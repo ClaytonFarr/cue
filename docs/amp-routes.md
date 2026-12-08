@@ -8,9 +8,9 @@ Cue is an experiment in a personal coordinator on top of Amp. Amp's published ro
 
 How Cue treats them:
 
-- **Your account only.** Cue acts as the signed-in person, with their own access token, on their own work. It reads and writes nothing it could not do in Amp's app.
-- **Published first.** When Amp publishes a route that covers a job, Cue moves to it. The [open questions](capability-map.md#open-questions) list what we have asked Amp for.
-- **Expect breakage.** Amp can change these calls at any time, and that is Amp's right. An Amp update can break Cue until Cue catches up. `pnpm smoke --full` checks the calls after each Amp CLI update.
+- **Your account only.** Cue acts as the signed-in person, with their own access token, on their own work. Every call does something the person can also do in Amp's app.
+- **Published first.** When Amp publishes a route that covers a job, Cue moves to it. The [open questions](capability-map.md#open-questions) list what we have asked, or will ask, Amp for.
+- **Expect breakage.** Amp can change these calls at any time, and that is Amp's right. An Amp update can break Cue until Cue catches up. `pnpm smoke --full` exercises the main calls; run it after an Amp CLI update.
 - **No more than needed.** This doc names each call and what Cue uses it for. It leaves out request formats and how the calls were found.
 
 ## Routes
@@ -107,7 +107,7 @@ These are Cue's local routes. They add no Amp call; each reuses calls in the tab
 - **Use:** the "Legacy Access Token" (`sgamp_…`) in [Settings → Access Tokens](https://ampcode.com/settings/security#access-token). Send it as `Authorization: Bearer`. Anyone who holds it can act as you, including answering human-only dialogs. Rotating it breaks anything that uses the old value.
 - **Where Cue reads it on a Mac (`server/token.ts`):** the Keychain item (service `cue`, account `access-token`; before the rename, `amp-malleable-client`, which is copied to the new name on first use), then `AMP_API_KEY`, then the key the Amp CLI saved at login (`~/.local/share/amp/secrets.json`). When the Keychain item differs from the CLI's saved key (after `amp login`), the CLI key wins and the item is updated, without a restart; this applies only to the Keychain, so `AMP_API_KEY` wins over the saved file when there is no item. The token goes to `security -i` on stdin, never on a command line or in a log. The item trusts `/usr/bin/security`, so any process run as the owner can read it, about the same exposure as the CLI's saved file (O).
 - **In an orb (`server/account-auth.ts`):** `AMC_ACCOUNT_AUTH=1` uses one named account key after checking its owner through `getUserInfo {}` (`result.id`), with its own CLI home. `AMC_LOCAL_AUTH=1` does the same for a key chosen by the rules above, on a helper that is not a portal. A changed key needs a restart. Under an environment key, `amp account list` reports an override without a user ID, so it cannot check the owner (O).
-- **Scope:** Cue uses the token only for the signed-in person's own account, from their own machine. It never sends the token anywhere but Amp.
+- **Scope:** Cue uses the token only for the signed-in person's own account, from a helper they run, on their Mac or in their own orb. It never sends the token anywhere but Amp.
 
 ## The External API v2
 
