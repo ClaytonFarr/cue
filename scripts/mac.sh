@@ -24,10 +24,10 @@ V=$(sw_vers -productVersion 2>/dev/null || echo 0)
 [ "$(printf '%s\n26.2\n' "$V" | sort -t. -k1,1n -k2,2n | head -1)" = 26.2 ] || miss "macOS 26.2 or later (this Mac has $V)"
 xcode-select -p >/dev/null 2>&1 && xcrun --find swift >/dev/null 2>&1 || miss "the Command Line Tools: xcode-select --install"
 if command -v node >/dev/null 2>&1; then
-  # Vite 8 needs ^20.19.0 || >=22.12.0.
-  node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit((a === 20 && b >= 19) || (a === 22 && b >= 12) || a > 22 ? 0 : 1)' ||
-    miss "node 22.12 or later (this Mac has $(node -v))"
-else miss "node 22.12 or later"; fi
+  # Dependencies need 22.14+ in 22.x and no Node 23; better-sqlite3 has prebuilt binaries only for Node 22, 24, 25 and 26.
+  node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit((a === 22 && b >= 14) || a >= 24 ? 0 : 1)' ||
+    miss "node 24, or 22.14 or later in 22.x (this Mac has $(node -v))"
+else miss "node 24, or 22.14 or later in 22.x"; fi
 command -v pnpm >/dev/null 2>&1 || miss "pnpm: npm install -g pnpm@9.15.9"
 if command -v amp >/dev/null 2>&1; then
   grep -q 'apiKey@' "${AMC_CLI_SECRETS:-$HOME/.local/share/amp/secrets.json}" 2>/dev/null ||

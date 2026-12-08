@@ -122,7 +122,7 @@ You need:
 
 - macOS 26.2 or later (the app's web view needs it)
 - Xcode Command Line Tools, to build the app: `xcode-select --install`
-- Node 22.12 or later
+- Node 24, or 22.14 or later in 22.x. With nvm, `nvm install` in the repo folder installs the version in `.nvmrc`; install pnpm after it.
 - pnpm 9.15.9: `npm install -g pnpm@9.15.9`
 - The [Amp CLI](https://ampcode.com/install), signed in: `amp login`
 - For voice: an Apple Silicon Mac and `uv` (`brew install uv`). First use downloads about 1.5 GB of speech models.
@@ -141,7 +141,7 @@ To update, use Apply when the foot of Work shows "Update ready", or run `pnpm ma
 
 ### Develop
 
-On your own machine:
+On your own machine, with Node and pnpm as listed above:
 
 ```sh copy Copy Commands
 pnpm install
