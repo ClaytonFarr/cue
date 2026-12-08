@@ -13,12 +13,18 @@ export type Automation = {
  */
 export const schedules = $state<{ list: Automation[] | null; error: string | null }>({ list: null, error: null });
 
+/** The person's own time zone adds nothing to a label: "Weekdays, 6:00 AM America/Denver" reads "Weekdays, 6:00 AM". */
+const ownZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const zoneRe = ownZone ? new RegExp(`\\s*\\(?${ownZone.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\)?`, 'g') : null;
+export const withoutOwnZone = (label: string) => (zoneRe ? label.replace(zoneRe, '').replace(/\s+,/g, ',').trim() : label);
+const local = (a: Automation): Automation => (a.schedule ? { ...a, schedule: withoutOwnZone(a.schedule) } : a);
+
 /** A read that started before the latest change or purge is dropped, so it cannot undo a just-made pause. */
 let generation = 0;
 export async function loadSchedules() {
   const g = ++generation;
   try {
-    const list = await api<Automation[]>('automations');
+    const list = (await api<Automation[]>('automations')).map(local);
     if (g === generation) (schedules.list = list), (schedules.error = null);
   } catch (e: any) {
     if (g === generation) schedules.error = e.message;
@@ -45,7 +51,7 @@ export const stateOf = (a: Automation) => (a.enabled ? null : a.disabledReason =
 export function putSchedule(id: string, a: Automation | null) {
   generation++;
   if (!schedules.list) return;
-  schedules.list = a ? schedules.list.map((x) => (x.id === id ? { ...x, ...a } : x)) : schedules.list.filter((x) => x.id !== id);
+  schedules.list = a ? schedules.list.map((x) => (x.id === id ? local({ ...x, ...a }) : x)) : schedules.list.filter((x) => x.id !== id);
 }
 
 /** "Tue 5:00 PM" within 6 days either way, else "Dec 2, 10:00 AM", so a weekday never means last week. */
