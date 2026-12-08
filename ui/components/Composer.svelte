@@ -295,7 +295,7 @@
 </div>
 
 <style>
-  .composer { border: 1px solid var(--rule-strong); border-radius: var(--radius-l); background: var(--bg-raised); padding: var(--sp-1) var(--sp-2); transition: border-color 0.12s, box-shadow 0.12s; }
+  .composer { border: 1px solid var(--rule-strong); border-radius: var(--radius-l); background: var(--bg-raised); padding: var(--sp-1) var(--sp-2) var(--sp-2); transition: border-color 0.12s, box-shadow 0.12s; }
   .composer:focus-within { border-color: var(--accent); }
   .cfield { display: flex; align-items: center; gap: var(--sp-2); }
   textarea { display: block; flex: 1; min-width: 0; border: 0; background: none; resize: none; padding: var(--sp-1); min-height: 44px; max-height: 40vh; field-sizing: content; line-height: 1.5; }
