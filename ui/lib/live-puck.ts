@@ -10,7 +10,7 @@
 export type Eye = { x: number; y: number; r: number; iris: { x: number; y: number; r: number }; sclera: string; lid: string };
 
 /** An eye's colours as `r g b`, so a drawing can add an alpha. */
-const rgb = (c: number[]) => c.map(Math.round).join(' ');
+const channels = (c: number[]) => c.map(Math.round).join(' ');
 
 /**
  * The two eyes in an avatar's pixels, in image pixels, or null when the picture has no clear pair. An eye is a round,
@@ -94,7 +94,7 @@ export function findEyes(px: Uint8ClampedArray, w: number, h: number): [Eye, Eye
     const lum = (cx: number, cy: number) => { const i = (Math.round(cy) * w + Math.round(cx)) * 4; return 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; };
     const sclera = mean((cx, cy) => Math.hypot(cx - x, cy - y) < r * 0.85 && Math.hypot(cx - iris.x, cy - iris.y) > iris.r * 1.2 && lum(cx, cy) > bright, x - r, y - r, x + r, y + r);
     const lid = mean((cx, cy) => { const d = Math.hypot(cx - x, cy - y); return d > r * 1.25 && d < r * 1.6 && cy < y - r * 0.8; }, x - r * 1.6, y - r * 1.6, x + r * 1.6, y);
-    return sclera && lid ? { x, y, r, iris, sclera: rgb(sclera), lid: rgb(lid) } : null;
+    return sclera && lid ? { x, y, r, iris, sclera: channels(sclera), lid: channels(lid) } : null;
   });
   return out[0] && out[1] && Math.max(out[0].iris.r, out[1].iris.r) / Math.min(out[0].iris.r, out[1].iris.r) < 1.45 ? [out[0], out[1]] : null;
 }
