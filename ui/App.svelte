@@ -85,8 +85,11 @@
       if (asking) return;
       asking = true;
       const r = await fetch(`${BASE}api/signed-in`, { cache: 'no-store' }).catch(() => null);
+      const j = r ? await r.json().catch(() => ({})) : null;
       asking = false;
-      if (r?.ok) location.reload();
+      // Signed in, or the account check now gives another answer (such as a key it can't confirm yet): reload, so the
+      // page shows that state instead of still waiting for a sign-in that already happened.
+      if (r && (r.ok || j?.code !== 'AMP_SIGNED_OUT')) location.reload();
     }, 3000);
     return () => clearInterval(t);
   });
