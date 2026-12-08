@@ -1,4 +1,4 @@
-/* Cue Home, ask page and controls, ported from the approved prototype (ClaytonFarr/ai-personal-coordinator 57761c4,
+/* Cue Home, ask page and controls, ported from the approved private prototype (its commit 57761c4,
    prototype/index.html) and scoped to Cue. Theme parts key on data-cue-* attributes set from ui/lib/cue-themes.ts, never on a
    theme name. Literal colours are Cue tokens (ui/lib/cue-themes.ts); the prototype's Talk, model picker and dictation are not
    ported (text-first round). */

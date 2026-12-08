@@ -381,7 +381,7 @@ test('catch-up settles before reading, and reads afresh a reply the work finishe
   await w.run();
   const first = (await w.service.read()).record.asks[0];
   // The person answers in Amp; the work replies with a new flagged question, which an earlier check folded in as an update.
-  // As on Clayton's account: the update is recorded after the person's message (answered at +20 ms, update at +60 ms).
+  // As on the owner's account: the update is recorded after the person's message (answered at +20 ms, update at +60 ms).
   await new Promise(r => setTimeout(r, 60));
   w.finish('T-a', '2', 'Published. Announce it too?'); w.flag('T-a', 'Announce it too?'); w.later(CUE_GAP_MS);
   await w.run();

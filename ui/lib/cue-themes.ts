@@ -1,4 +1,4 @@
-// Cue prototype 57761c4. Shared by the renderer and the contrast audit.
+// The private Cue prototype (its commit 57761c4). Shared by the renderer and the contrast audit.
 // Muted text is slightly darker than the prototype in six light palettes (all but Neo-Brutal), and faint text uses
 // the muted colour, so metadata passes 4.5:1 on panel and soft surfaces (check:cue-theme).
 type Palette = [string, string, string, string, string, string];

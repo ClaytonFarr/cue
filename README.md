@@ -1,5 +1,7 @@
 # Cue - a personal coordinator for AI work
 
+> **Work in progress.** I use Cue every day while I build it, so expect rough edges and changes without notice.
+
 The limit on scaling good AI work isn't the agents. It's us, trying to keep up with them.
 
 An exhausting amount of coordination lands on us - checking threads, rebuilding context, working out what needs our attention.
@@ -82,7 +84,7 @@ What Amp offers, as it appears in Cue.
 
 ↗️ *Through Amp*
 
-- **Amp pages** - one click opens the right page in Amp: a chat's Files, Terminal, Desktop and artifacts, Huddle, and sharing.
+- **Amp pages** - Open in Amp opens a chat's page in Amp, with its Files, Terminal, Desktop, Huddle and sharing. Artifact links in a chat open in Amp.
 - **Settings** - account, billing, Space and project settings open in Amp. You can also ask an agent to change a setting.
 - **Ask in chat** - Ship and Review need no screen. You ask an agent.
 
@@ -99,14 +101,14 @@ What Cue adds on top.
 
 ✅ *In the client*
 
-- **Coordinator-first UX** - the screens and behavior behind the key elements above: what needs you, what's in play, hand-offs, and evidence beside each ask. The design source is the archived [ai-personal-coordinator](https://github.com/ClaytonFarr/ai-personal-coordinator/tree/57761c43f52c3151ba422e63e2eb8a080d72185b) repository at `57761c4`: its brief, decisions, readout writing and prototype.
+- **Coordinator-first UX** - the screens and behavior behind the key elements above: what needs you, what's in play, hand-offs, and evidence beside each ask.
 - **Local real-time voice** - calls and dictation run on speech models on your Mac. A hosted real-time model such as GPT-Live bills by the minute. Here the voice layer costs nothing per minute, so you can use it freely.
 - **Custom themes** - themes that can vary color, type and layout, in light and dark.
 - **Mac app** - a thin native shell that installs with one command and keeps itself up to date.
 
-🤔 *On deck*
+🤔 *Later*
 
-- **Malleable software** - Cue edits itself. You ask inside the app and an agent makes the change: a new theme, a new feature, or anything else.
+- **Malleable software** - Cue edits itself. You ask inside the app and an agent makes the change: a new theme, a new feature, or anything else. An early version is set aside in `shaper/` and is not part of the app.
 
 ## Getting Started
 
@@ -131,9 +133,9 @@ pnpm mac:install
 
 The installer checks your tools first and tells you what is missing. Then it builds `~/Applications/Cue.app` and opens it. Run it again at any time to repair the install.
 
-Cue always shows your own Amp account, never sample data. If this computer is not signed in to Amp when Cue starts, Cue asks you to run `amp login` and continues by itself once you have.
+Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)). If this computer is not signed in to Amp when Cue starts, Cue asks you to run `amp login` and continues by itself once you have.
 
-To update, use Apply when the app shows "Update ready", or run `pnpm mac:update`. Cue checks your Amp account once when it starts: after you sign in to Amp as someone else, quit and reopen Cue.
+To update, use Apply when the foot of Work shows "Update ready", or run `pnpm mac:update`. Cue checks your Amp account once when it starts: after you sign in to Amp as someone else, quit and reopen Cue.
 
 ### Develop
 
@@ -153,6 +155,20 @@ bash .agents/setup
 amp orb services ensure
 ```
 
-This starts the developer preview and prints its URL. The preview is for working on Cue only: it uses made-up sample data, connects no Amp account and is labeled "Developer Preview · Sample Data" on every screen. It runs only when you start it this way; the Mac app and `pnpm dev` never load it. Only the orb's owner can open it, signed in to Amp, from the thread's Portal tab or in a browser tab. `scripts/check-portal.sh` checks both.
+This starts the developer preview and prints its URL. Only the orb's owner can open it, signed in to Amp, from the thread's Portal tab or in a browser tab. `scripts/check-portal.sh` checks both.
+
+### Sample Data and Demo States
+
+Two developer switches show made-up data. Both are off in a normal install. Neither changes anything in Amp: the preview has no account, and Demo States still read your real work but refuse every write.
+
+| Switch | What it shows | Turn on | Turn off |
+| --- | --- | --- | --- |
+| Developer preview | All of Cue on sample data, with no Amp account. Every screen says "Developer Preview · Sample Data" until you pick a demo state, and Demo States are always on. The Mac app and `pnpm dev` never load it. | In an orb: `bash .agents/setup`, then `amp orb services ensure` | `amp orb service stop client-preview` |
+| Demo States | A Demo States button at the top right of a real Cue. Each state shows one startup, Home, connection, Work, schedule or amount-of-data case in that tab, with sample asks where it needs them, labeled, for example, "Demo State · Many Asks · Sample Data". Exit goes back to your own work. | Add `"developer": true` to `settings.json` (below), or create the file as `{"developer": true}`, then reload | Exit any state, remove the line or set it to `false`, then reload |
+
+Where `settings.json` is:
+
+- Mac app and `pnpm dev`: `~/.cue/state/settings.json`
+- Cue in an orb, run by `scripts/account-helper.mjs`: `~/.local/state/cue/app/state/settings.json`
 
 Before you change code, read [AGENTS.md](AGENTS.md) and the [docs](docs/README.md).

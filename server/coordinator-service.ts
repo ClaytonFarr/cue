@@ -43,7 +43,7 @@ const SOURCE_FRESH_MS = 60_000;
 /**
  * An older check still answers a plain read at once, and the source is re-checked behind it, one source at a time
  * (Amp rejects bursts of page reads). Re-checking every source in line made a reload after a minute away wait 18.6 s
- * for Home's asks (O 2026-12-08, Clayton's account). A source Amp reports gone drops out of the next read.
+ * for Home's asks (O 2026-12-08, the owner's account). A source Amp reports gone drops out of the next read.
  */
 const rechecking = new Set<string>();
 /** Sources this run has checked with Amp. A saved check from an earlier run answers only until its first re-check here. */
@@ -51,7 +51,7 @@ const verified = new Set<string>();
 let recheckQueue: Promise<unknown> = Promise.resolve();
 /**
  * The last good checks are kept across helper restarts, per owner, so the first read after a restart or deploy answers
- * at once and re-checks behind it, instead of checking every source in line (about 18 s on Clayton's account, O
+ * at once and re-checks behind it, instead of checking every source in line (about 18 s on the owner's account, O
  * 2026-12-08). Only hashes and times are kept; a check older than 30 days is dropped, and every
  * saved check is re-checked behind the first read that uses it. If that re-check fails, the saved check is dropped.
  */

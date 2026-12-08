@@ -6,7 +6,7 @@ import type { CueService } from './cue-service.ts';
  * Cue's ask producer (decided 2026-12-08: Amp's waiting flag first). Work that set Amp's "waiting on you" flag after
  * the person's last message is an ask, built from the flag and the reply itself with no model call. A finished reply
  * without the flag goes to a one-shot Puck reading, because the flag misses real asks and so does a question mark
- * (O 2026-12-08, Clayton's account: 3 of 12 asks Puck had found ask for a decision in plain sentences, with no flag
+ * (O 2026-12-08, the owner's account: 3 of 12 asks Puck had found ask for a decision in plain sentences, with no flag
  * and no closing question).
  * This module owns the prompt, the strict grounding of Puck's answer and the writes. It imports no account code: the
  * helper and the fixture preview supply the ports.

@@ -53,7 +53,7 @@ Shaper has all five, built and parked: Git worktree drafts with a snapshot commi
 
 ### Intent
 
-- **Reason** (ClaytonFarr/reason, private): a connected record of choices and reasons, each with source, scope, approval state and history. Rules to reuse: inferred choices need the owner's confirmation; shipped behavior does not by itself establish intent; recording a proposal does not approve it; AI can propose but cannot silently change what the product should be.
+- **Reason** (a private project): a connected record of choices and reasons, each with source, scope, approval state and history. Rules to reuse: inferred choices need the owner's confirmation; shipped behavior does not by itself establish intent; recording a proposal does not approve it; AI can propose but cannot silently change what the product should be.
 - **Spec tools** (GitHub Spec Kit, Kiro, Tessl) and a study of spec-driven development (arXiv 2608.25202): intent stated only in chat is lost; specs full of implementation detail decay; the main gain is clarifying intent before delegating.
 - **Amp:** threads hold the full intent; Spaces take a Goal. Users wrote lazy goals for Handoff, so the model should gather context and the person should confirm the goal.
 
