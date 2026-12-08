@@ -427,7 +427,7 @@
       </div></div>
     {/if}
     <footer class="dock" hidden={Boolean(work)} bind:offsetHeight={dockH}>
-      <div class="deck"><button class="work-toggle" aria-label="Work" title="Work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}><svg viewBox="0 0 24 24" class="pi" aria-hidden="true"><path d={glyph('menu')} /></svg></button><button class="play" aria-expanded={pane === 'overview'} onclick={() => pane === 'overview' ? closePane() : openPane('overview')}>{@render pi('up')}What's in Play</button></div>
+      <div class="deck"><button class="work-toggle" aria-label="Work" title="Work (⌘B)" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}><svg viewBox="0 0 24 24" class="pi" aria-hidden="true"><path d={glyph('menu')} /></svg></button><button class="play" aria-expanded={pane === 'overview'} onclick={() => pane === 'overview' ? closePane() : openPane('overview')}>{@render pi('up')}What's in Play</button></div>
       {#if snapshot && (!selected || (current && subject(current.subject)))}
         <!-- While What's in Play is open the box is a Puck draft, as on Home: what changed there goes to Puck, never to a work thread. -->
         {@const onAsk = Boolean(selected && current) && pane !== 'overview'}
@@ -489,7 +489,7 @@
         {#if asks.some(parkedNow)}<h4 class="band">Parked</h4>{#each columns as c (c.key)}<div class="cell past">{#each asks.filter(parkedNow).filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
       </div>
       {#if workError}<p role="status" class="cov">Work status is unavailable: {workError}. Saved asks remain separate.</p>{/if}
-      {#if workRead}<p class="cov detail">In Progress comes from Amp: {workRead.coverage.loaded} conversations loaded · Limit {workRead.coverage.limit} · Partial account view · Observed {new Date(workRead.observedAt).toLocaleTimeString()} · <button class="text-btn" onclick={e => onwork(e.detail === 0)}>Browse in Work</button></p>{/if}
+      {#if workRead}<p class="cov detail">In Progress comes from Amp: {workRead.coverage.loaded} conversations loaded · Limit {workRead.coverage.limit} · Partial account view · Observed {new Date(workRead.observedAt).toLocaleTimeString()} · <button class="text-btn work-toggle" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}>Browse in Work</button></p>{/if}
       {#if snapshot?.unavailable.subjects.length}<p role="status" class="cov">{snapshot.unavailable.subjects.length} saved subjects are unavailable under current source access. Their private history remains stored.</p>{/if}
     </div>
     {:else}{@const es = current ? subject(current.subject) : null}<header class="sheet-head" style={cueProjectStyle(es?.project?.id)}>{#if narrow}<button class="sh-back" onclick={closePane}>‹ Back to {es?.title ?? 'Home'}</button>{/if}<span class="spacer"></span><button class="sh-x" aria-label={narrow ? 'Close Evidence' : 'Close'} onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></header>

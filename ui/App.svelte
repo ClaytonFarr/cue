@@ -19,7 +19,7 @@
   import Dialogs from './components/Dialogs.svelte';
   import NewChat from './components/NewChat.svelte';
   import RailMain from './components/RailMain.svelte';
-  import RailSide, { activeOf, type Automation, type Box } from './components/RailSide.svelte';
+  import { activeOf, type Automation, type Box } from './components/RailSide.svelte';
   import PuckView from './components/PuckView.svelte';
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -85,8 +85,7 @@
   /** The automation or box picked in the rail's Scheduled or Boxes list. */
   let railItem = $state<string | null>(params.get('item'));
 
-  /** The rail (docs/build-plan.md, "Rail"): Home is the sidebar and its views; Scheduled and Boxes replace the list; Settings keeps Home's list. */
-  // Scheduled is a group inside Work (Home), not a rail item (decided 2026-12-07).
+  /** The rail (docs/intent-and-direction.md, "Navigation"): Home, Boxes and Settings. Chats, Spaces and Puck belong to Home. */
   const section = $derived(view === 'boxes' ? view : view === 'settings' ? 'settings' : 'home');
   let automations = $state<Automation[] | null>(null);
   let boxes = $state<Box[] | null>(null);
@@ -116,24 +115,13 @@
   );
   /** Escape hides the rail's tooltips until the pointer leaves the item or focus moves. */
   let tipsOff = $state(false);
-  function goHome() {
-    go('cue');
-  }
-  type RailId = 'home' | 'scheduled' | 'boxes' | 'settings';
-  function rail(id: RailId, e?: MouseEvent) {
-    // With the sidebar hidden, a click navigates and shows the item's list as a flyout; it does not dock the sidebar.
-    if (hidden) {
-      clearTimeout(flyTimer);
-      if (id === 'settings') closeFly();
-      else {
-        flyout = id;
-        // From the keyboard (Enter or Space), focus moves into the flyout.
-        if (e?.detail === 0) nextTick().then(() => asideEl?.querySelector<HTMLElement>('button, input, [tabindex="0"]')?.focus());
-      }
-    }
-    if (id === 'settings') return view === 'settings' ? goHome() : go('settings');
-    if (id === 'home') return goHome();
-    if (view !== id) ((railItem = null), go(id));
+  type RailId = 'home' | 'boxes' | 'settings';
+  /** A rail item only navigates: Home always opens Home, and Settings again returns Home. */
+  function rail(id: RailId) {
+    closeWork();
+    if (id === 'home' || (id === 'settings' && view === 'settings')) return go('cue');
+    if (id === 'settings') return go('settings');
+    if (view !== id || railItem) ((railItem = null), go(id));
   }
   function newBox() {
     // New Box, as in Amp: New Chat with a request for one, not sent.
@@ -169,7 +157,7 @@
     data = status = automations = boxes = newProject = null;
     coordinatorSeen = cueSeen = false;
     railErrors = {};
-    closeFly();
+    workOpen = false;
     clearTimeout(statusTimer);
     store.clearProtected(scope);
     purgeThreadCaches();
@@ -183,108 +171,49 @@
     dialogs.toast = null;
   }));
   let tick = $state(0);
-  /** The sidebar can be hidden (⌘B, as in Amp); only the rail then shows. Kept per browser. */
-  let sidebarHidden = $state(store.get('sidebar:hidden') !== '0');
-  let narrowShell = $state(matchMedia('(max-width: 700px)').matches);
-  const hidden = $derived(sidebarHidden || narrowShell);
-  $effect(() => store.set('sidebar:hidden', sidebarHidden ? '1' : '0'));
-  onMount(() => {
-    const media = matchMedia('(max-width: 700px)');
-    const resize = () => { narrowShell = media.matches; closeFly(); };
-    media.addEventListener('change', resize);
-    return () => media.removeEventListener('change', resize);
-  });
 
   /**
-   * The flyout (docs/build-plan.md, "Rail"): with the sidebar hidden, resting on Home, Boxes or Scheduled shows that
-   * item's list over the main pane, as in Codex. It hides when the pointer leaves the rail and the flyout.
+   * Work (docs/intent-and-direction.md, "Navigation"): projects, Spaces and chats in a temporary drawer beside the rail,
+   * as in the prototype. Home's Work button or ⌘B opens it from any view; picking something, Escape, a click outside
+   * or Tab past its end closes it. Nothing docks: the work is reached, not kept in view.
    */
-  type Fly = Exclude<RailId, 'settings'>;
-  let flyout = $state<Fly | null>(null);
-  let asideEl = $state<HTMLElement>();
-  let railEl = $state<HTMLElement>();
-  let flyTimer: ReturnType<typeof setTimeout> | undefined;
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
-  let inRail = false;
-  let inFly = false;
-  let lastX = 0;
-  let movingRight = false;
-  const OPEN_MS = 150;
-  /** Switching items while open: quick when moving along the rail, slower when heading right toward the flyout, so a diagonal path across another item does not switch. */
-  const SWITCH_MS = 80;
-  const AIM_MS = 300;
-  const CLOSE_MS = 250;
-  /** Cue's Work button, when it opened the flyout: focus returns there, not to the rail. */
-  let flyOpener: HTMLElement | null = null;
-  const railBtn = (id: RailId) => railEl?.querySelector<HTMLElement>(`[data-rail="${id}"]`);
-  function closeFly() {
-    clearTimeout(flyTimer);
-    clearTimeout(closeTimer);
-    const was = flyout;
-    const hadFocus = Boolean(asideEl?.contains(document.activeElement));
-    flyout = null;
-    const opener = flyOpener;
-    flyOpener = null;
-    // Focus inside the flyout would be lost with it; it goes back to its opener, unless the new view took it.
-    if (was && hadFocus) nextTick().then(() => (document.activeElement === document.body || !document.activeElement) && (opener?.isConnected ? opener : railBtn(was))?.focus());
+  let workOpen = $state(false);
+  let drawerEl = $state<HTMLElement>();
+  /** The control that opened the drawer: focus returns there when it closes with focus inside. */
+  let workOpener: HTMLElement | null = null;
+  function openWork(keyboard: boolean) {
+    workOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    workOpen = true;
+    if (keyboard) nextTick().then(() => drawerEl?.querySelector<HTMLElement>('.scroll button, .scroll input')?.focus());
   }
-  function railEnter(id: RailId) {
-    if (!hidden) return;
-    clearTimeout(closeTimer);
-    clearTimeout(flyTimer);
-    if (flyout === id) return;
-    const ms = !flyout ? OPEN_MS : movingRight ? AIM_MS : SWITCH_MS;
-    flyTimer = setTimeout(() => (id === 'settings' ? closeFly() : (flyout = id)), ms);
+  function closeWork() {
+    if (!workOpen) return;
+    const hadFocus = Boolean(drawerEl?.contains(document.activeElement));
+    const opener = workOpener;
+    workOpen = false;
+    workOpener = null;
+    // Focus inside the drawer would be lost with it; it goes back to its opener, unless the new view took it.
+    if (hadFocus) nextTick().then(() => (document.activeElement === document.body || !document.activeElement) && opener?.isConnected && opener.focus());
   }
-  /** A menu, dialog or text field from the flyout keeps it open after the pointer leaves. */
-  const busy = () =>
-    Boolean(asideEl?.querySelector('.menu') || document.querySelector('dialog[open]') || (asideEl?.contains(document.activeElement) && document.activeElement?.matches('input, textarea')));
-  function leave() {
-    clearTimeout(closeTimer);
-    const check = () => {
-      if (inRail || inFly) return;
-      if (busy()) closeTimer = setTimeout(check, CLOSE_MS);
-      else closeFly();
-    };
-    closeTimer = setTimeout(check, CLOSE_MS);
-  }
-  const inside = (t: EventTarget | null) => t instanceof Node && Boolean(railEl?.contains(t) || asideEl?.contains(t) || (t instanceof Element && t.closest('dialog, .menu')));
-  /** Focus leaving the rail and the flyout (Tab past its end) hides it. */
-  const focusOut = (e: FocusEvent) => flyout && e.relatedTarget && !inside(e.relatedTarget) && closeFly();
-  /** ⌘B, or the flyout's sidebar button, docks the sidebar: the flyout gives way to it. */
-  function dock(show: boolean) {
-    // Small screens use the existing overlay, never a second grid column. Preserve the desktop preference.
-    if (narrowShell) {
-      if (flyout) closeFly();
-      else flyout = view === 'boxes' ? view : 'home';
-      return;
-    }
-    sidebarHidden = !show;
-    if (show) closeFly();
-  }
-  // A flyout for Scheduled or Boxes loads its list if no view has yet.
+  const toggleWork = (keyboard: boolean) => (workOpen ? closeWork() : openWork(keyboard));
+  /** Menus and dialogs opened from the drawer, and the Work button itself, count as inside it. */
+  const inside = (t: EventTarget | null) => t instanceof Node && Boolean(drawerEl?.contains(t) || (t instanceof Element && t.closest('dialog, .menu, .work-toggle')));
+  const focusOut = (e: FocusEvent) => workOpen && e.relatedTarget && !inside(e.relatedTarget) && closeWork();
+  // Work's Scheduled group loads with the list.
   $effect(() => {
-    // Work's Scheduled group loads with the list.
-    if ((flyout === 'home' || (!hidden && view !== 'boxes')) && !automations && !railErrors.scheduled && !accessBlocked) loadRail('scheduled');
-    if (flyout === 'boxes' && !boxes) loadRail('boxes');
+    if (workOpen && !automations && !railErrors.scheduled && !accessBlocked) loadRail('scheduled');
   });
 
   const onkey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       tipsOff = true;
-      // Escape in a menu, a dialog or a field inside the flyout belongs to that control. Focus returns to the rail
-      // item only when it was in the rail or the flyout, so a composer keeps its focus.
+      // Escape in a menu, a dialog or a field inside the drawer belongs to that control.
       const t = e.target instanceof Element ? e.target : null;
-      if (flyout && !t?.closest('.menu, dialog') && !(asideEl?.contains(t) && t?.matches('input, textarea'))) {
-        const was = flyout;
-        const fromRail = Boolean(railEl?.contains(document.activeElement));
-        closeFly();
-        if (fromRail) railBtn(was)?.focus();
-      }
+      if (workOpen && !t?.closest('.menu, dialog') && !(drawerEl?.contains(t) && t?.matches('input, textarea'))) closeWork();
     }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') (e.preventDefault(), dock(hidden));
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') (e.preventDefault(), toggleWork(true));
   };
-  const onpointerdown = (e: PointerEvent) => flyout && !inside(e.target) && closeFly();
+  const onpointerdown = (e: PointerEvent) => workOpen && !inside(e.target) && closeWork();
 
   const all = $derived(data ? [...data.pinned, ...data.projects.flatMap((p: any) => [...p.spaces, ...p.chats]), ...data.spaces, ...data.recent] : []);
   const find = (id: string | null) => all.find((i: any) => i.id === id);
@@ -414,31 +343,16 @@
 {:else if !recoveryReady}
   <p role="status">Verifying access…</p>
 {:else}
-  <div class="app" class:hidden class:cue-on={view === 'cue'}>
-    <nav
-      class="rail"
-      class:tips-off={tipsOff}
-      aria-label="Sections"
-      bind:this={railEl}
-      onpointerenter={() => ((inRail = true), clearTimeout(closeTimer))}
-      onpointerleave={(e) => ((inRail = false), clearTimeout(flyTimer), e.pointerType === 'mouse' && leave())}
-      onpointermove={(e) => ((movingRight = e.clientX > lastX), (lastX = e.clientX))}
-      onfocusout={focusOut}
-    >
-      {#snippet item(id: RailId, label: string, icon: 'home' | 'scheduled' | 'boxes' | 'settings')}
-        {@const flies = hidden && id !== 'settings'}
+  <div class="app" class:cue-on={view === 'cue'}>
+    <nav class="rail" class:tips-off={tipsOff} aria-label="Sections">
+      {#snippet item(id: RailId, label: string, icon: 'home' | 'boxes' | 'settings')}
         <button
           class="icon"
-          class:fly={flies}
-          class:open={flyout === id}
           data-rail={id}
           aria-label={id === 'home' && unread ? 'Home, unread chats' : label}
           aria-current={section === id ? 'page' : undefined}
-          aria-expanded={flies ? flyout === id : undefined}
-          aria-controls={flies ? 'side' : undefined}
-          onclick={(e) => rail(id, e)}
-          onpointerenter={() => railEnter(id)}
-          onpointerleave={() => ((tipsOff = false), clearTimeout(flyTimer))}
+          onclick={() => rail(id)}
+          onpointerleave={() => (tipsOff = false)}
           onfocus={() => (tipsOff = false)}
         >
           <Icon name={icon} size={20} />
@@ -451,38 +365,8 @@
       <span class="grow"></span>
       {@render item('settings', 'Settings', 'settings')}
     </nav>
-    {#if !hidden || flyout}
-    {@const kind = hidden ? flyout : view === 'boxes' ? view : 'home'}
-    <aside
-      id="side"
-      class:flyout={hidden}
-      bind:this={asideEl}
-      onpointerenter={() => ((inFly = true), clearTimeout(closeTimer), clearTimeout(flyTimer))}
-      onpointerleave={(e) => ((inFly = false), e.pointerType === 'mouse' && leave())}
-      onfocusout={focusOut}
-    >
-      {#if kind === 'scheduled' || kind === 'boxes'}
-        <RailSide
-          {kind}
-          {automations}
-          {boxes}
-          error={railErrors[kind] ?? null}
-          selected={view === kind ? shownItem : null}
-          docked={!hidden}
-          onselect={(id) => {
-            railItem = id;
-            if (view === kind) setUrl();
-            else go(kind);
-            closeFly();
-          }}
-          onretry={() => loadRail(kind)}
-          onhide={() => {
-            // Docking from a Boxes or Scheduled flyout docks that list, as clicking the item did before the flyout.
-            if (hidden && view !== kind) ((railItem = null), go(kind));
-            dock(hidden);
-          }}
-        />
-      {:else}
+    {#if workOpen}
+    <aside id="work" class="drawer" aria-label="Work" bind:this={drawerEl} onfocusout={focusOut}>
       <Sidebar
         {data}
         error={listError}
@@ -490,20 +374,17 @@
         live={status?.live ?? null}
         {view}
         selected={view === 'chat' ? chatId : view === 'space' ? spaceId : null}
-        docked={!hidden}
-        onopen={(id, kind) => (open(id, kind), closeFly())}
-        onpuck={() => ((puckId = null), go('puck'), closeFly())}
-        onnew={(p) => ((newProject = p ?? null), go('new'), closeFly())}
+        onopen={(id, kind) => (open(id, kind), closeWork())}
+        onnew={(p) => ((newProject = p ?? null), go('new'), closeWork())}
         onchange={refresh}
-        onhide={() => dock(hidden)}
-        ontheme={() => { closeFly(); go('cue'); setCueBar(true); }}
+        onclose={closeWork}
+        ontheme={() => { closeWork(); go('cue'); setCueBar(true); }}
         {automations}
         scheduledError={railErrors.scheduled ?? null}
         scheduledItem={shownItem}
-        onscheduled={(id) => { railItem = id; if (view === 'scheduled') setUrl(); else go('scheduled'); closeFly(); }}
+        onscheduled={(id) => { railItem = id; if (view === 'scheduled') setUrl(); else go('scheduled'); closeWork(); }}
         onscheduledretry={() => loadRail('scheduled')}
       />
-      {/if}
     </aside>
     {/if}
     <main>
@@ -513,16 +394,12 @@
         else go('new');
       }} />
       <div class="main-content">
-      {#if cueSeen}<div class="coordinator-entry" hidden={view !== 'cue'}><CueView active={view === 'cue'} version={tick} workOpen={!hidden || flyout !== null} projectNames={Object.fromEntries((data?.projects ?? []).map((p: any) => [p.id, p.name]))} titles={Object.fromEntries(all.map((i: any) => [i.id, i.title]))} onwork={(keyboard) => {
-        // As the rail does: the Work list opens over Cue, and from the keyboard focus moves into it.
-        if (hidden) { flyout = 'home'; flyOpener = document.activeElement as HTMLElement | null; }
-        if (keyboard || !hidden) nextTick().then(() => asideEl?.querySelector<HTMLElement>('button, input, [tabindex="0"]')?.focus());
-      }} onpuck={() => { puckId = null; go('puck'); }} /></div>{/if}
+      {#if cueSeen}<div class="coordinator-entry" hidden={view !== 'cue'}><CueView active={view === 'cue'} version={tick} workOpen={workOpen} projectNames={Object.fromEntries((data?.projects ?? []).map((p: any) => [p.id, p.name]))} titles={Object.fromEntries(all.map((i: any) => [i.id, i.title]))} onwork={toggleWork} onpuck={() => { puckId = null; go('puck'); }} /></div>{/if}
       {#if coordinatorSeen}<div class="coordinator-entry" hidden={view !== 'coordinator'}><CoordinatorView active={view === 'coordinator'} requestedTopic={coordinatorTopic} ontopic={id => { coordinatorTopic = id; setUrl(true); }} /></div>{/if}
       {#if view === 'settings'}
         <Settings {tick} onopen={(id, kind) => (open(id, kind), refresh())} onstatus={(s) => (status = s)} onchange={refresh} />
       {:else if view === 'scheduled' || view === 'boxes'}
-        <RailMain kind={view} {automations} {boxes} selected={shownItem} onopenthread={(id) => open(id, find(id)?.kind === 'space' ? 'space' : 'chat')} onnewbox={newBox} />
+        <RailMain kind={view} {automations} {boxes} selected={shownItem} error={railErrors[view] ?? null} onretry={() => loadRail(view as 'scheduled' | 'boxes')} onselect={(name) => ((railItem = name), setUrl())} onopenthread={(id) => open(id, find(id)?.kind === 'space' ? 'space' : 'chat')} onnewbox={newBox} />
       {:else if view === 'coordinator' || view === 'cue'}
         <!-- The coordinator stays mounted above while another view is open. -->
       {:else if view === 'puck'}
@@ -537,12 +414,12 @@
             pinned={Boolean(find(spaceId)?.pinned)}
             onchild={(id, replace) => ((childId = id), (sourceMessage = undefined), setUrl(replace))}
             onchange={refresh}
-            onremoved={() => (refresh(), go('new', true))}
+            onremoved={() => (refresh(), go('cue', true))}
           />
         {/key}
       {:else if view === 'chat' && chatId}
         {#key chatId}
-          <ChatView id={chatId} {sourceMessage} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('new', true))} />
+          <ChatView id={chatId} {sourceMessage} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('cue', true))} />
         {/key}
       {:else}
         {#key newProject?.id}
@@ -567,13 +444,11 @@
 <svelte:window onkeydown={onkey} {onpointerdown} />
 
 <style>
-  /* The content area is a card on the sidebar's grey, as in Codex: rounded, with a light border. */
-  .app { display: grid; grid-template-columns: var(--rail-w) var(--sidebar-w) 1fr; height: 100%; background: var(--bg-side); }
-  .app.hidden { grid-template-columns: var(--rail-w) 1fr; }
+  /* The content area is a card on the rail's grey, as in Codex: rounded, with a light border. */
+  .app { display: grid; grid-template-columns: var(--rail-w) 1fr; height: 100%; background: var(--bg-side); }
   /* Cue is the prototype's full-bleed page: no card around it, the rail on the same ground. */
   .app.cue-on { background: var(--bg); }
   .app.cue-on main { margin: 0; border: 0; border-radius: 0; }
-  aside { display: flex; flex-direction: column; min-height: 0; }
   main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: var(--sp-2) var(--sp-2) var(--sp-2) 0; border: 1px solid var(--rule); border-radius: var(--radius-l); background: var(--bg); overflow: hidden; }
   .main-content { flex: 1; min-height: 0; }
   .coordinator-entry { height: 100%; min-height: 0; }
@@ -584,14 +459,12 @@
   .rail .icon { position: relative; width: 32px; height: 32px; color: var(--muted); }
   .rail .icon[aria-current='page'] { background: var(--selected); color: var(--fg); }
   .rail .dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-side); }
+  .app.cue-on .rail .dot { box-shadow: 0 0 0 2px var(--bg); }
   .rail .tip { display: none; position: absolute; left: 40px; top: 50%; transform: translateY(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-s); white-space: nowrap; background: var(--bg-raised); color: var(--fg); font-size: var(--text-s); line-height: 1.2; box-shadow: var(--shadow-pop); pointer-events: none; }
   .rail:not(.tips-off) .icon:hover .tip, .rail:not(.tips-off) .icon:focus-visible .tip { display: block; }
-  /* With the sidebar hidden, the flyout names the item on hover, so its tooltip shows only on keyboard focus. */
-  .rail:not(.tips-off) .icon.fly:hover:not(:focus-visible) .tip, .rail .icon.open .tip { display: none; }
-  .rail .icon.open:not([aria-current='page']) { background: var(--hover); color: var(--fg); }
-  /* The flyout: the item's list over the main pane, top to bottom beside the rail (docs/design-system.md, Shell).
+  /* The Work drawer: temporary, over the main pane, top to bottom beside the rail (docs/design-system.md, Shell).
      No transform, so the menus and hover cards inside it stay fixed to the window. */
-  aside.flyout { box-sizing: border-box; position: fixed; z-index: 20; top: 0; bottom: 0; left: var(--rail-w); width: var(--sidebar-w); background: var(--bg-side); border-right: 1px solid var(--rule); box-shadow: var(--shadow-pop); animation: fly-in 0.12s ease-out; }
+  .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: 0; bottom: 0; left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; background: var(--bg-side); border-right: 1px solid var(--rule); box-shadow: var(--shadow-pop); animation: fly-in 0.12s ease-out; }
   @keyframes fly-in { from { opacity: 0; } }
   .grow { flex: 1; }
   .ask { margin: 0 0 var(--sp-4); }

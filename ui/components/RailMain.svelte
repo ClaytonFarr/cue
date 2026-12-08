@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import { boxName, stateLabel, type Automation, type Box } from './RailSide.svelte';
 
-  /** The main pane for the rail's Scheduled and Boxes items (docs/build-plan.md, "Rail"). Read only: changes stay in chat. */
+  /** The main pane for Scheduled and the rail's Boxes item (docs/build-plan.md, "Rail"). Read only: changes stay in chat. Boxes lists its boxes here; it has no sidebar. */
   let {
     kind,
     automations,
@@ -10,6 +10,9 @@
     selected,
     onopenthread,
     onnewbox,
+    onselect,
+    error = null,
+    onretry,
   }: {
     kind: 'scheduled' | 'boxes';
     automations: Automation[] | null;
@@ -17,6 +20,10 @@
     selected: string | null;
     onopenthread: (id: string) => void;
     onnewbox: () => void;
+    /** Picks a box by name, or null for all boxes. */
+    onselect: (name: string | null) => void;
+    error?: string | null;
+    onretry: () => void;
   } = $props();
 
   const when = (iso: string | null) =>
@@ -24,13 +31,15 @@
   /** App picks the shown automation, so the list marks the same row. */
   const auto = $derived(automations?.find((a) => a.id === selected) ?? null);
   const box = $derived(boxes?.find((b) => boxName(b) === selected) ?? null);
-  const title = $derived(kind === 'scheduled' ? (auto?.title ?? 'Scheduled') : box ? boxName(box) : 'Overview');
+  const title = $derived(kind === 'scheduled' ? (auto?.title ?? 'Scheduled') : box ? boxName(box) : 'Boxes');
 </script>
 
 <section class="rail-main">
   <header><h1>{title}</h1></header>
   <div class="page"><div class="col">
-    {#if kind === 'scheduled'}
+    {#if error}
+      <div class="notice"><span class="label" title={error}>Couldn't load {kind === 'scheduled' ? 'automations' : 'boxes'}</span><button onclick={onretry}>Retry</button></div>
+    {:else if kind === 'scheduled'}
       {#if !automations}
         <p class="muted">Loading…</p>
       {:else if !auto}
@@ -50,10 +59,13 @@
     {:else if !boxes}
       <p class="muted">Loading…</p>
     {:else if box}
+      <button class="link" onclick={() => onselect(null)}>‹ All Boxes</button>
       <p class="muted">Apps, deploys and state show on Amp's Boxes page for now.</p>
       <a class="btn" href="https://ampcode.com/boxes" target="_blank" rel="noreferrer">Open in Amp<Icon name="external" size={14} /></a>
     {:else}
-      <h2>{boxes.length ? `${boxes.length} box${boxes.length === 1 ? '' : 'es'}` : 'No boxes'}</h2>
+      {#if boxes.length}
+        <ul class="boxes">{#each boxes as b, i (i)}<li><button class="row" onclick={() => onselect(boxName(b))}><span class="label">{boxName(b)}</span></button></li>{/each}</ul>
+      {:else}<h2>No boxes</h2>{/if}
       <p class="muted">A box is an always-on Amp machine that hosts apps you deploy.</p>
       <button class="primary" onclick={onnewbox}><Icon name="plus" size={14} />New Box</button>
     {/if}
@@ -75,4 +87,5 @@
   dt { color: var(--muted); }
   dd { margin: 0; overflow-wrap: anywhere; }
   .primary { display: inline-flex; align-items: center; gap: 6px; }
+  .boxes { list-style: none; margin: 0; padding: 0; align-self: stretch; }
 </style>

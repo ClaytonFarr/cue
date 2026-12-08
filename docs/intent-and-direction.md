@@ -19,7 +19,15 @@ What Cue is for, the decisions behind its design, and how it is built. The [READ
 
 The design source is the [ai-personal-coordinator prototype at 57761c4](https://github.com/ClaytonFarr/ai-personal-coordinator/tree/57761c43f52c3151ba422e63e2eb8a080d72185b): `prototype/index.html`, `docs/decisions.md` and `docs/readout-writing.md`. The original [design brief and diagram](design/personal-coordinator/README.md) are kept unchanged. This section owns the current decisions.
 
-**Product (decided).** Cue is the app; Puck, Amp's personal agent, is its coordinator. Arrival, current subjects and direction come first. Projects, Spaces and chats are secondary Work infrastructure, reached through the Work list. The client keeps its project management, rename, rich conversation and settings functions. The rail is Home, Boxes and Settings; projects, chats and Scheduled are groups inside Work.
+**Product (decided).** Cue is the app; Puck, Amp's personal agent, is its coordinator. Arrival, current subjects and direction come first. Projects, Spaces and chats are secondary Work infrastructure, reached through the Work drawer ([Navigation](#navigation-decided-2026-12-08)). The client keeps its project management, rename, rich conversation and settings functions.
+
+### Navigation (decided 2026-12-08)
+
+- **Rail:** Home, Boxes and Settings, nothing else. Home always opens Cue's Home. Boxes is separate from directing work, so it has its own page with its own list, and no sidebar.
+- **Home** is where the work comes to you: asks, What's in Play and the box that talks to Puck. Puck is not a place in the navigation. You reach it by writing or talking on Home, and a send goes to its conversation.
+- **Work** is the full list, kept secondary as in the prototype: a temporary drawer beside the rail, opened by Home's Work button (left of What's in Play) or ⌘B from any view. Picking something, Escape, a click outside or the close button closes it. It never docks, and the rail never opens it on hover.
+- **What Work holds:** Pinned, Projects (each with its Spaces and chats), No Project (Spaces, then chats outside any project) and Scheduled. It has no Puck row and no New Chat row. New direction starts on Home. A new chat in a project starts from that project's row, and the No Project heading adds a Space. Rename, archive and other menus stay on each row.
+- **Open (I):** whether a chat or Space should show its own way back into Work. Today the way back is Home or ⌘B.
 
 **Home and attention (decided).** Needs You holds actual asks, not unread activity. At most three pressing asks get prominence: work explicitly blocked by the answer, or a real external due date within three days. Further pressing asks lead the smaller rows; other asks follow. Order communicates priority. Done holds outcomes, including explicit partial outcomes, not sends or progress. What's in Play shows priorities, running work, open asks, parked concerns and earlier directions. New reports don't replace the current subject, evidence, draft, scroll or focus. Coming back after time away brings back due parked work and unresolved concerns, not a firehose. Age never resolves an ask.
 
@@ -74,7 +82,7 @@ How what the client builds maps to Amp (the Amp facts are in the [capability map
 
 ## Using it day to day
 
-- The daily loop is ready: Cue, chats, Puck, Spaces, projects, the rail and the model menu. 43 of the 50 built rows are verified. The 3 partly verified rows: the model picker by account (its out-of-credits states and banners ran only on stubs), the Mac app (a real logout while it is open) and a box's page (no box existed to test). Four rows are Built / No: dictation and calls across composers, the changed Puck voice pipeline, the fixture-only cloud preview and the opt-in coordinator read slice.
+- The daily loop is ready: Cue, chats, Puck, Spaces, projects, the rail and the model menu. 42 of the 50 built rows are verified. The 3 partly verified rows: the model picker by account (its out-of-credits states and banners ran only on stubs), the Mac app (a real logout while it is open) and a box's page (no box existed to test). Five rows are Built / No: the Work drawer (checked in the fixture preview only), dictation and calls across composers, the changed Puck voice pipeline, the fixture-only cloud preview and the opt-in coordinator read slice.
 - **Updates.** The page reloads only when the built UI changed, and keeps the open view, typed text, folds and scroll. A deploy runs the type check, the read-only smoke test and a start check of the new build before it switches; a failing check keeps the current build. When a new build fails to start twice, the launcher runs the build that most recently started cleanly.
 - Private Amp calls can change when Amp updates. Run `pnpm smoke --full` after each CLI update.
 - **Keep Amp's app for:** notifications, search, tabs, Import Threads, Desktop, Huddle, settings pages, Space settings, the phone and diffs.

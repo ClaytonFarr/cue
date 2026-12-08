@@ -13,7 +13,7 @@
   import { restoreScroll, takeScroll } from '../lib/keep.ts';
   import { activeOf, stateLabel, type Automation } from './RailSide.svelte';
 
-  /** The sidebar (docs/build-plan.md, "Sidebar"): Puck, Pinned, Projects, Spaces with no project, Recent, Scheduled. Cue calls it Work. */
+  /** Work (docs/intent-and-direction.md, "Navigation"): the drawer listing Pinned, Projects, No Project (Spaces and chats outside a project) and Scheduled. Access, not a home: Puck and new direction start from Home. */
   type Item = { id: string; kind: 'chat' | 'space'; title: string; updatedAt: string; unread: boolean; state: string | null; pinned: boolean; projectName: string | null; repo: string | null; model: string | null; status: string | null; spaceName?: string };
   type Project = { id: string; name: string; namespace: string; repo: string | null; spaces: Item[]; chats: Item[] };
   type Data = { pinned: Item[]; projects: Project[]; spaces: Item[]; recent: Item[] };
@@ -26,17 +26,15 @@
     selected,
     view,
     onopen,
-    onpuck,
     onnew,
     onchange,
-    onhide,
+    onclose,
     ontheme,
     automations = null,
     scheduledError = null,
     scheduledItem = null,
     onscheduled,
     onscheduledretry,
-    docked = true,
   }: {
     data: Data | null;
     error?: string | null;
@@ -50,10 +48,10 @@
     selected: string | null;
     view: string;
     onopen: (id: string, kind: 'chat' | 'space') => void;
-    onpuck: () => void;
     onnew: (project?: { id: string; name: string }) => void;
     onchange: () => void;
-    onhide: () => void;
+    /** Closes the drawer. */
+    onclose: () => void;
     /** Opens Cue's theme bar, as the prototype's Work footer does. */
     ontheme?: () => void;
     /** Amp's automations, shown as Work's Scheduled group (decided 2026-12-07: Scheduled lives in Work, not on the rail). */
@@ -62,8 +60,6 @@
     scheduledItem?: string | null;
     onscheduled?: (id: string) => void;
     onscheduledretry?: () => void;
-    /** False in the flyout: the button then docks the sidebar. */
-    docked?: boolean;
   } = $props();
 
   /** Version 3 writes the app identity for the launcher's force-quit watch; both update only with mac:update. */
@@ -221,9 +217,8 @@
 
 <nav class="side">
   <div class="top" class:scrolled>
-    <button class="icon small hide" onclick={onhide} aria-label={docked ? 'Hide sidebar' : 'Show sidebar'} title="{docked ? 'Hide' : 'Show'} sidebar (⌘B)"><Icon name="sidebar" size={14} /></button>
-    <button class="row puck" class:selected={view === 'puck'} onclick={onpuck}><Icon name="puck" /><span class="label">Puck</span></button>
-    <button class="row" class:selected={view === 'new'} onclick={() => onnew()}><Icon name="compose" /><span class="label">New Chat</span></button>
+    <h2>Work</h2>
+    <button class="icon small" onclick={onclose} aria-label="Close Work" title="Close (Esc)"><Icon name="close" size={14} /></button>
   </div>
 
   <div class="scroll" data-keep-scroll="sidebar" bind:this={scrollEl} onscroll={(e) => ((scrolled = e.currentTarget.scrollTop > 0), (card = null))}>
@@ -277,11 +272,9 @@
       {/each}
       {/if}
 
-      {@render head('spaces', 'Spaces', { label: 'New Space', icon: 'plus', run: () => (adding = 'space') })}
-      {#if !collapsed['g:spaces']}<ul>{#each data.spaces as c (c.id)}{@render row(c)}{:else}{@render none()}{/each}</ul>{/if}
-
-      {@render head('recent', 'Recent', { label: 'New chat without a project', icon: 'compose', run: () => onnew() })}
-      {#if !collapsed['g:recent']}<ul>{#each data.recent as c (c.id)}{@render row(c)}{:else}{@render none()}{/each}</ul>{/if}
+      <!-- Spaces and chats outside any project, as the prototype's No Project: Spaces first, then chats. -->
+      {@render head('loose', 'No Project', { label: 'New Space without a project', icon: 'plus', run: () => (adding = 'space') })}
+      {#if !collapsed['g:loose']}<ul>{#each [...data.spaces, ...data.recent] as c (c.id)}{@render row(c)}{:else}{@render none()}{/each}</ul>{/if}
 
       {#if onscheduled}
         {@render head('scheduled', 'Scheduled')}
@@ -333,13 +326,9 @@
 
 <style>
   .side { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-  .top { position: relative; display: flex; flex-direction: column; gap: 1px; padding: var(--sp-3) var(--sp-2) var(--sp-1); border-bottom: 1px solid transparent; transition: border-color 0.12s; }
+  .top { display: flex; align-items: center; justify-content: space-between; height: var(--header-h); padding: 0 var(--sp-3) 0 var(--sp-4); box-sizing: border-box; flex: none; border-bottom: 1px solid transparent; transition: border-color 0.12s; }
   .top.scrolled { border-bottom-color: var(--rule); }
-  .top .row :global(.icon) { color: var(--muted); }
-  .puck, .puck :global(.icon) { color: var(--accent) !important; }
-  /* Puck's row stops short of the hide-sidebar button. */
-  .puck { width: calc(100% - 30px); }
-  .puck.selected { background: var(--accent-soft); }
+  .top h2 { margin: 0; font-size: var(--text-m); font-weight: var(--weight-medium); }
   .scroll { flex: 1; overflow-y: auto; padding: 0 var(--sp-2) var(--sp-4); }
   .scroll > .notice { margin-top: var(--sp-2); }
   .scroll > .notice .label { flex: 1; }
@@ -347,7 +336,7 @@
 
   /* Groups: a muted label with room above it, as in the Codex sidebar. The chevron and the group's add button show on hover. */
   .group-head { position: relative; display: flex; align-items: center; height: 28px; margin-top: 20px; }
-  .group-head:first-child { margin-top: var(--sp-3); }
+  .group-head:first-child { margin-top: 0; }
   .group-toggle { height: 28px; padding: 0 var(--sp-2); gap: 4px; border: 0; background: none; color: var(--muted); font-size: var(--text-m); font-weight: var(--weight-medium); }
   .group-toggle:hover:not(:disabled) { background: none; color: var(--fg); }
   .caret { display: flex; width: 12px; color: var(--faint); transition: transform 0.12s; }
@@ -356,7 +345,7 @@
   .group-head:hover .caret, .group-toggle:focus-visible .caret, .group-toggle .caret:not(.open) { opacity: 1; }
 
   /* One content column: every row has a 16px lead slot (a folder, a Space diamond, or nothing), so every label starts
-     where Puck's and New Chat's labels start. Group labels sit on the icon column. */
+     on one column. Group labels sit on the icon column. */
   .lead { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; color: var(--muted); }
   .item { height: 28px; }
   .work { color: var(--muted); }
@@ -370,7 +359,6 @@
   .children { margin-bottom: var(--sp-2); }
 
   /* Add buttons share one right edge: each group's add button and a project's ... and New chat show on hover. */
-  .hide { position: absolute; top: calc(var(--sp-3) + 3px); right: calc(var(--sp-2) + 3px); z-index: 1; }
   .icon.small { width: 22px; height: 22px; border-radius: 4px; color: var(--muted); }
   .icon.small:hover { background: var(--hover); color: var(--fg); }
   .act, .pacts { position: absolute; right: 3px; opacity: 0; }
