@@ -15,7 +15,7 @@ const setTheme=(id,mode)=>{ab('open',base+'?settings=1');wait('!!document.queryS
 const checks=[];
 const check=(value,name)=>{assert.ok(value,name);checks.push(name);console.log('PASS '+name);};
 const draft=()=>ev(`const e=document.querySelector('#cue-draft'),s=document.querySelector('.subject-scroll');return {text:e.value,start:e.selectionStart,end:e.selectionEnd,direction:e.selectionDirection,scroll:s.scrollTop,focus:document.activeElement===e};`);
-const noOverflow=()=>ev(`return document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.cue .home,.cue .subject-scroll,.cue .side')].filter(e=>e.getClientRects().length).every(e=>e.scrollWidth<=e.clientWidth+1);`);
+const noOverflow=()=>ev(`return document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.cue .home,.cue .subject-scroll,.cue .side,.cue .overview')].filter(e=>e.getClientRects().length).every(e=>e.scrollWidth<=e.clientWidth+1);`);
 try {
   ab('open',base);ab('set','viewport','1280','900','2');wait("document.querySelectorAll('.ask-card').length===2");
   check(ev('return document.title==="Cue" && !location.search && document.querySelectorAll(".ask-row").length===2'),'root is Cue with two pressing asks and two nonpressing rows');

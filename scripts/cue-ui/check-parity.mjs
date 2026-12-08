@@ -42,10 +42,16 @@ try {
   capture('themebar-on');
   ab('click','.tb-done');ab('open',base);wait('!!document.querySelector(".hero")');ck(ev('return !document.querySelector(".themebar")'),'Done turns the theme bar off and it stays off');
   const over=()=>ev('return !!document.querySelector(".side.over")');
-  ab('click','.play');wait('!!document.querySelector(".side.over")');ck(ev('const s=document.querySelector(".side.over"),c=getComputedStyle(s);return parseFloat(c.borderTopWidth)>=1 && s.getBoundingClientRect().top>8 && !!document.querySelector(".scrim")'),"What's in Play reads as a drawer with a top line below the page edge");ev('await Promise.all(document.querySelector(".side.over").getAnimations().map(a=>a.finished));');capture('drawer');
+  ab('click','.play');wait('!!document.querySelector(".side.over")');ev('await Promise.all(document.querySelector(".side.over").getAnimations().map(a=>a.finished));');
+  ck(ev('const s=document.querySelector(".side.over").getBoundingClientRect(),c=document.querySelector("section.cue").getBoundingClientRect(),r=document.querySelector("nav.rail").getBoundingClientRect();return s.top===c.top && Math.abs(s.left-r.right)<1 && s.right===c.right'),"What's in Play covers Cue's content area from its top, beside the rail");
+  ck(ev('return document.querySelector(".side.over .overview").getBoundingClientRect().bottom<=document.querySelector(".dock .deck").getBoundingClientRect().top'),"What's in Play's list ends above the deck and the composer");
+  ck(ev('const c=document.querySelector(".side.over .cols");return !c.classList.contains("stack") && getComputedStyle(c.querySelector("h3")).display!=="none"'),"with room, each project is a column");capture('drawer');
   ab('click','#cue-home');ab('type','#cue-home','Finance first');ck(over() && ev('return document.querySelector("#cue-home").value==="Finance first" && document.activeElement.id==="cue-home"'),'typing in the input leaves the drawer open');
   ab('click','.play');ck(!over(),'clicking What\'s in Play again closes the drawer');
-  ab('click','.play');wait('!!document.querySelector(".side.over")');ev('const r=document.querySelector(".scrim").getBoundingClientRect();document.elementFromPoint(r.left+r.width/2,r.top+4).click()');ck(!over(),'clicking the page background closes the drawer');
+  ab('click','.play');wait('!!document.querySelector(".side.over")');ev('document.querySelector(".side.over button").focus()');ab('press','Escape');ck(!over(),'Escape closes the drawer');
+  ab('set','viewport','560','900','2');ab('click','.play');wait('!!document.querySelector(".side.over .cols.stack")');
+  ck(ev('const o=document.querySelector(".side.over .overview"),cells=[...o.querySelectorAll(".cell")].filter(c=>c.getClientRects().length);return o.scrollWidth<=o.clientWidth && cells.length>0 && cells.every(c=>c.querySelector(".orow") && getComputedStyle(c,"::before").content===JSON.stringify(c.dataset.project))'),"without room, each band lists its projects by name and nothing runs off the side");
+  capture('drawer-narrow');ab('press','Escape');ab('set','viewport','1280','900','2');
   ab('click','.play');wait('!!document.querySelector(".side.over")');ab('find','role','button','click','--name','Close','--exact');ck(!over(),'the Close button still closes the drawer');
   ev('document.querySelector("#cue-home").value="";document.querySelector("#cue-home").dispatchEvent(new Event("input",{bubbles:true}))');
   ck(ev('return !!document.querySelector(".mslot .trigger") && document.querySelector(".mslot .trigger").textContent.includes("Preview Fixture")'),"the model menu is Puck's model picker");

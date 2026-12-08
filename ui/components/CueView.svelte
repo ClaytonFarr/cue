@@ -37,6 +37,7 @@
   let drafts = $state<Record<string, string>>({});
   // Home's input is a Puck draft: Continue hands it to Puck's own composer, which starts the conversation.
   let dockH = $state(150);
+  let colsW = $state(0);
   let homeDraft = $state(store.get('compose:cue:home') ?? '');
   $effect(() => store.set('compose:cue:home', homeDraft));
   loadPuck();
@@ -492,9 +493,8 @@
     </footer>
   </div>
   {#if toast}<div class="toast" role="status">{toast}</div>{/if}
-  <!-- What's in Play is a drawer over the page: the page edge above it closes it; the dock and its input stay live for comments. -->
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  {#if pane === 'overview'}<div class="scrim" onclick={closePane}></div>{/if}
+  <!-- What's in Play covers Cue's content area from the top (the prototype's #over); the rail stays beside it, and the dock
+       and its input stay live above it for comments. -->
   {#if pane}<aside bind:this={side} class="side" class:over={pane === 'overview'} style={pane === 'evidence' && current ? cueProjectStyle(subject(current.subject)?.project?.id) : undefined} aria-label={pane === 'overview' ? "What's in Play" : 'Evidence'} tabindex="-1">
     {#if pane === 'overview'}<div class="overview">
       <!-- The prototype's map: Current Priorities, then one column per project, bands by what is yours, running, completed and parked. -->
@@ -503,14 +503,15 @@
         {#if snapshot?.record.priorities.length}<ul class="priority-list">{#each snapshot.record.priorities as p}{@const off = p.retiredAt !== null || (p.expiresAt !== null && p.expiresAt <= now)}<li class:off><b>{p.text}</b><small>{[p.origin === 'user' ? 'You said' : 'Assumed', off && 'Not active now'].filter(Boolean).join(' · ')}</small></li>{/each}</ul>
         {:else}<p class="none">Default priority: work that is blocked first, then what waiting costs.</p>{/if}
       </section>
-      <div class="cols" style="--cols:{columns.length}">
+      <!-- One column per project while each gets 130px, as in the prototype; otherwise each band wraps its projects, each named. -->
+      <div class="cols" class:stack={columns.length * 130 + (columns.length - 1) * 20 > colsW} style="--cols:{columns.length}" bind:clientWidth={colsW}>
         {#each columns as c (c.key)}<h3 style={cueProjectStyle(c.id)}><span class="mk">{c.name}</span></h3>{/each}
         {#snippet orow(a: CueAsk)}{@const st = subject(a.subject)}<button class="orow overview-row" data-ask={a.id} style={cueProjectStyle(st?.project?.id)} onclick={() => choose(a)}>{#if a.id === selected}<em>On now</em>{/if}<b>{st?.title ?? 'Unavailable Subject'}</b><small class="detail">{a.state === 'resolved' ? a.outcome : parkedNow(a) ? `Parked${a.returnAt ? ` until ${new Date(a.returnAt).toLocaleString()}` : ''} · Unresolved` : a.blocking ? a.blocking : a.dueAt !== null ? `Due ${day(a.dueAt)}` : `Open since ${day(a.openedAt)}`}</small></button>{/snippet}
-        {#if open.length}<h4 class="band">Needs You</h4>{#each columns as c (c.key)}<div class="cell">{#each open.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
-        {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run">{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}<div class="orow work-row" style={cueProjectStyle(c.id)}><em class:failed={row.state === 'error'}>{row.waitingOnInput ? 'Waiting for input' : row.state ? row.state[0].toUpperCase() + row.state.slice(1) : 'State unknown'}</em><b>{row.title}</b>{#if row.status}<small>{row.status}</small>{/if}</div>{/each}</div>{/each}{/if}
-        {#if done.length}<h4 class="band">Completed</h4>{#each columns as c (c.key)}<div class="cell past">{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
-        {#if dirView?.directions.length}<h4 class="band">Earlier Directions</h4>{#each columns as c (c.key)}<div class="cell past">{#each [...dirView.directions].reverse().filter(d => { const a = asks.find(a => a.id === d.ask); return a && column(a) === c.key; }) as d (d.id)}{@const a = asks.find(a => a.id === d.ask)!}<button class="orow direction-row" style={cueProjectStyle(subject(a.subject)?.project?.id)} onclick={() => choose(a)}><b>{subject(a.subject)?.title ?? 'Unavailable Subject'}</b><small class="detail">“{d.text}” · {legSummary(d)}</small></button>{/each}</div>{/each}{/if}
-        {#if asks.some(parkedNow)}<h4 class="band">Parked</h4>{#each columns as c (c.key)}<div class="cell past">{#each asks.filter(parkedNow).filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
+        {#if open.length}<h4 class="band">Needs You</h4>{#each columns as c (c.key)}<div class="cell" data-project={c.name} style={cueProjectStyle(c.id)}>{#each open.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
+        {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run" data-project={c.name} style={cueProjectStyle(c.id)}>{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}<div class="orow work-row" style={cueProjectStyle(c.id)}><em class:failed={row.state === 'error'}>{row.waitingOnInput ? 'Waiting for input' : row.state ? row.state[0].toUpperCase() + row.state.slice(1) : 'State unknown'}</em><b>{row.title}</b>{#if row.status}<small>{row.status}</small>{/if}</div>{/each}</div>{/each}{/if}
+        {#if done.length}<h4 class="band">Completed</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} style={cueProjectStyle(c.id)}>{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
+        {#if dirView?.directions.length}<h4 class="band">Earlier Directions</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} style={cueProjectStyle(c.id)}>{#each [...dirView.directions].reverse().filter(d => { const a = asks.find(a => a.id === d.ask); return a && column(a) === c.key; }) as d (d.id)}{@const a = asks.find(a => a.id === d.ask)!}<button class="orow direction-row" style={cueProjectStyle(subject(a.subject)?.project?.id)} onclick={() => choose(a)}><b>{subject(a.subject)?.title ?? 'Unavailable Subject'}</b><small class="detail">“{d.text}” · {legSummary(d)}</small></button>{/each}</div>{/each}{/if}
+        {#if asks.some(parkedNow)}<h4 class="band">Parked</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} style={cueProjectStyle(c.id)}>{#each asks.filter(parkedNow).filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
       </div>
       {#if workError}<p role="status" class="cov">Work status is unavailable: {workError}. Saved asks remain separate.</p>{/if}
       {#if workRead}<p class="cov detail">In Progress comes from Amp: {workRead.coverage.loaded} conversations loaded · Limit {workRead.coverage.limit} · Partial account view · Observed {new Date(workRead.observedAt).toLocaleTimeString()} · <button class="text-btn work-toggle" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}>Browse in Work</button></p>{/if}
@@ -584,16 +585,13 @@
   :global([data-cue-panel='serif']) .side:not(.over) h2 { font-style:italic; font-weight:400; }
   .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .cue { position:relative; }
-  .side.over { position:absolute; inset:clamp(16px,5vh,44px) 0 0; z-index:3; width:auto; min-width:0; padding:0; border:max(var(--bw),1px) solid var(--line); border-bottom:0; border-radius:min(var(--r),14px) min(var(--r),14px) 0 0; background:var(--bg); box-shadow:0 -12px 32px color-mix(in srgb,var(--cue-shade) 12%,transparent); animation:over-in .24s ease-out; }
-  :global([data-cue-appearance='dark']) .scrim { background:color-mix(in srgb,var(--cue-shade) 55%,transparent); }
-  .scrim { position:absolute; inset:0; z-index:3; background:color-mix(in srgb,var(--cue-shade) 22%,transparent); animation:scrim-in .24s ease-out; }
-  @keyframes scrim-in { from { opacity:0; } }
-  .side.over > * { box-sizing:border-box; width:100%; max-width:1240px; margin-inline:auto; }
-  /* The prototype's #over: the map covers the surface and the reply dock stays above it. */
-  .side.over .overview { overflow:auto; height:100%; padding:22px 36px calc(var(--dock-h) + 8px); }
-  @keyframes over-in { from { transform:translateY(24px); } }
-  @media (prefers-reduced-motion:reduce) { .side.over,.scrim { animation:none; } }
-  @media(max-width:850px) { .side.over .overview { padding:16px 16px calc(var(--dock-h) + 8px); } }
+  .side.over { position:absolute; inset:0; z-index:3; width:auto; min-width:0; padding:0; border:0; background:var(--bg); animation:over-in .24s ease-out; }
+  /* The list scrolls only above the deck, so no row sits under the What's in Play button or the composer. */
+  .side.over .overview { flex:1; min-height:0; overflow:auto; margin-bottom:calc(var(--dock-h) - 36px); padding:22px 36px 28px; mask-image:linear-gradient(var(--fg) calc(100% - 28px),transparent); }
+  .side.over .overview > * { max-width:1240px; margin-inline:auto; }
+  @keyframes over-in { from { opacity:0; transform:translateY(-14px); } }
+  @media (prefers-reduced-motion:reduce) { .side.over { animation:none; } }
+  @media(max-width:850px) { .side.over .overview { padding:16px 16px 28px; } }
   /* The prototype's surface: the page scrolls under a dock that keeps the reply box at the bottom. */
   .primary { position:relative; }
   /* 52px above the stage is the prototype's space for its project flag (#main padding-top). */
