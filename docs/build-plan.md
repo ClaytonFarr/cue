@@ -213,7 +213,7 @@ Background and the comparison of options: [prior art](prior-art.md#agent-design)
 
 ## Decisions after first use (2026-11-28)
 
-- **Runner:** keep the client's own runner (`amc-<LocalHostName>`), because the Amp app may not be running. Since 2026-11-30 (owner): it runs while the Mac app is open, and when Amp's app runner is live on the same Mac, the client asks once which one chats on My Mac use (Settings > Mac Runner; [intent, Lifecycle](intent-and-direction.md#lifecycle-the-app-runs-the-helper-decided-2026-11-30)). Managing runner folders can move into the client's preferences later.
+- **Runner:** keep the client's own runner (`amc-<LocalHostName>`), because the Amp app may not be running. Since 2026-11-30 (owner): it runs while the Mac app is open, and when Amp's app runner is live on the same Mac, the client asks once which one chats on My Mac use (Settings > This Mac, shown only then; [intent, Lifecycle](intent-and-direction.md#lifecycle-the-app-runs-the-helper-decided-2026-11-30)). Managing runner folders can move into the client's preferences later.
 - **Also decided** (background in [prior art](prior-art.md)):
   - **Customization ledger per ship (built):** during ship, after the merge from `main` and before the checks, the client writes `shaper/ledger/<draft>.md` with the facts (draft, branch, chat, requests) and the agent fills What changed, Why and How to check. It is part of the shipped merge.
   - **Element-context format (documented):** [element-context.md](element-context.md), version 1.
@@ -310,7 +310,7 @@ Background and the comparison of options: [prior art](prior-art.md#agent-design)
   - Thread mentions: Amp's CLI searches threads with @@; on the web a pasted thread URL or ID works the same in both.
   - File mentions: Amp's web and apps leave them out on purpose (D), so this is not a gap.
 
-**Settings:** Amp's web settings by link; Theme (this Mac's override, or Same as Amp); Archived Chats; Archived Projects. (Edit App, the editing switch and drafts, left with Shaper on 2026-12-08.)
+**Settings (reworked 2026-12-08; layout open to the owner's veto):** one row per setting, label left and control right, and each section shows only where it applies. Account: picture, name and email from Amp's profile, with Amp Settings beside them (no user ID). Appearance: Cue theme, Auto/Light/Dark, and Theme Bar on Home; this is the only way in, because the Work list no longer has a Theme row (the sidebar lists work only). Voice: what works where the page runs ([voice input design](voice-input-design.md#current-contract-2026-12-01)). This Mac: the runner choice, only in the installed (live) app and only while Amp's app also runs a runner there. Updates: Mac app only. Archived: Chats or Projects, ten at a time with Show All, each restored only by its own Restore button, then Open. (Edit App left with Shaper on 2026-12-08.)
 
 Amp facts found while building (model switch, image blocks, child threads, list fields) are in the [capability map](capability-map.md#threads)'s findings, with the verification of each feature.
 

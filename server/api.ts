@@ -66,7 +66,12 @@ async function agentModeOf(id: string) {
 }
 
 route('GET', '/health', () => ({ ok: true, mode: MODE, base: BASE, pid: process.pid }));
-route('GET', '/status', async () => ({ mode: MODE, base: BASE, token: tokenSource(), authentication: VERIFIED_AUTH ? { ownerId: accountUserId(), credentialPolicy: 'restart-only' } : null, runnerId: RUNNER_ID, runner: await runnerState(), lastGood: LAST_GOOD, buildId: buildId(), live: liveState() }));
+route('GET', '/status', async () => ({ mode: MODE, base: BASE, token: tokenSource(), authentication: VERIFIED_AUTH ? { ownerId: accountUserId(), credentialPolicy: 'restart-only' } : null, runnerId: RUNNER_ID, runner: MODE === 'live' ? await runnerState() : null, lastGood: LAST_GOOD, buildId: buildId(), live: liveState() }));
+/** Who is signed in, as Settings > Account shows it: the name, email and picture from Amp's profile. */
+route('GET', '/account', async () => {
+  const u = await internal<{ firstName?: string; lastName?: string; username?: string; email?: string; profilePictureUrl?: string }>('getUserInfo', {});
+  return { name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username || null, email: u.email ?? null, picture: u.profilePictureUrl ?? null };
+});
 
 /** What the sidebar's foot says about the live app: a deploy that did not go live, or a fallback build. */
 function liveState() {

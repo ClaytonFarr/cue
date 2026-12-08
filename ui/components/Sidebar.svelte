@@ -29,7 +29,6 @@
     onnew,
     onchange,
     onclose,
-    ontheme,
     automations = null,
     scheduledError = null,
     scheduledItem = null,
@@ -52,8 +51,6 @@
     onchange: () => void;
     /** Closes the drawer. */
     onclose: () => void;
-    /** Opens Cue's theme bar, as the prototype's Work footer does. */
-    ontheme?: () => void;
     /** Amp's automations, shown as Work's Scheduled group (decided 2026-12-07: Scheduled lives in Work, not on the rail). */
     automations?: Automation[] | null;
     scheduledError?: string | null;
@@ -291,7 +288,6 @@
     {/if}
   </div>
 
-  {#if ontheme}<div class="foot nav-foot"><button class="row" onclick={ontheme}><Icon name="settings" /><span class="label">Theme</span></button></div>{/if}
   {#if lastGood}<div class="foot"><p class="muted build">Last-good build</p></div>{/if}
   {#if live?.update?.ready || macUpdate}
     <div class="foot update" role="status">

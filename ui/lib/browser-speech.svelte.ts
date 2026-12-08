@@ -295,7 +295,7 @@ export function stopSpeech() {
 }
 
 async function speakNeural(text: string, id: number) {
-  if (neuralSpeech.status !== 'ready' || neuralSpeech.backend !== 'webgpu' || !worker) throw new Error('Load the local GPU model in Voice settings, or choose Use System Voices explicitly; no fallback was used');
+  if (neuralSpeech.status !== 'ready' || neuralSpeech.backend !== 'webgpu' || !worker) throw new Error('Natural voice is not loaded. Turn it on again in Settings > Voice, or turn it off to use the read-aloud voice.');
   const audioContext = context = new AudioContext();
   await audioContext.resume();
   // Bounded chunks keep inference cancellable between phrases, without dropping text.

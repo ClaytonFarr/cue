@@ -30,7 +30,7 @@ export async function ampAppRunner(): Promise<string | null> {
 export async function macRunnerId(): Promise<string> {
   if (appSettings().runner !== 'amp-app') return RUNNER_ID;
   const id = await ampAppRunner();
-  if (!id) throw Object.assign(new Error("Amp's app runner is not running. Open Amp's app, or choose this client's runner in Settings > Mac Runner."), { status: 409 });
+  if (!id) throw Object.assign(new Error("Amp's app runner is not running. Open Amp's app, or choose Cue in Settings > This Mac."), { status: 409 });
   return id;
 }
 

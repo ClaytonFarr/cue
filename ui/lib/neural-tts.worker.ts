@@ -36,7 +36,7 @@ globalThis.onmessage = async (event: MessageEvent) => {
     if (event.data.type === 'load') {
       if (event.data.device !== 'webgpu') throw new Error('Only local WebGPU speech is supported; choose System Voices explicitly');
       const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
-      if (!gpu || !await gpu.requestAdapter()) throw new Error('Local WebGPU is unavailable; choose Use System Voices explicitly');
+      if (!gpu || !await gpu.requestAdapter()) throw new Error('This device cannot run the natural voice. Turn it off in Settings > Voice to use the read-aloud voice.');
       // API/adapter presence is not readiness. A failed ONNX model/session load
       // reaches the error response, never ready and never a CPU fallback.
       tts = await KokoroTTS.from_pretrained(model, { device: 'webgpu', dtype: 'fp32',

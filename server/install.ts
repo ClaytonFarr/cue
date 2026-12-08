@@ -98,7 +98,7 @@ if (oldId && oldId !== runnerId) {
 }
 if (appSettings().runner === 'amp-app') {
   await unloadJob(`${LABEL_PREFIX}.runner`);
-  console.log(`runner ${runnerId} stopped: New Chat on the Mac uses Amp's app runner (Settings > Mac Runner)`);
+  console.log(`runner ${runnerId} stopped: New Chat on the Mac uses Amp's app runner (Settings > This Mac)`);
 }
 
 console.log('deploy origin/main');

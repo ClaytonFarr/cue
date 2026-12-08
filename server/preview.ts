@@ -238,6 +238,7 @@ server.on('request', async (req, res) => {
       }
       if (p === '/status') return json(res, 200, { mode: 'preview', fake: true, live: null, buildId: 'fake-preview' });
       if (p === '/settings') return json(res, 200, settings);
+      if (p === '/account') return json(res, 200, { name: 'Preview Owner', email: 'owner@example.com', picture: null });
       if (p === '/amp-theme') return json(res, 200, { theme: 'theme-0' });
       if (p === '/composer-settings') return json(res, 200, { sendBehavior: 'steer', enterKey: 'send', suggestedReplies: false });
       if (p === '/models') return json(res, 200, { models: [{ id: 'preview', label: 'Preview Fixture', summary: 'No model calls', description: 'In-memory fake replies', featured: true, staffPick: false, startsNewThreads: true, effort: null, efforts: [], connectionOnly: false, notice: null, enabled: true, billing: null }] });

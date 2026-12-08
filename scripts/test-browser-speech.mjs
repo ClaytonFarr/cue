@@ -248,7 +248,7 @@ test('neural loading is explicit, cancellation cannot revive it, errors never ch
   n.workers[1].reply({ type: 'error', error: 'WebGPU unavailable' }); await failed;
   assert.equal(neuralSpeech.status, 'error'); assert.match(neuralSpeech.error, /WebGPU unavailable/);
   speak('no fallback', 'x'); await flush();
-  assert.match(browserSpeech.error, /no fallback/); assert.equal(h.spoken.length, 0);
+  assert.match(browserSpeech.error, /Natural voice is not loaded/); assert.equal(h.spoken.length, 0);
   const timed = loadNeuralSpeech(); t.mock.timers.tick(180_000); await timed;
   assert.equal(neuralSpeech.status, 'error'); assert.match(neuralSpeech.error, /timed out/);
   assert.equal(n.workers.at(-1).terminated, true);

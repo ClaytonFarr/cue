@@ -14,7 +14,6 @@
   import Modal from './components/Modal.svelte';
   import ChatView from './components/ChatView.svelte';
   import CoordinatorView from './components/CoordinatorView.svelte';
-  import { setCueBar } from './lib/cue-theme.svelte.ts';
   import CueView from './components/CueView.svelte';
   import Dialogs from './components/Dialogs.svelte';
   import NewChat from './components/NewChat.svelte';
@@ -378,7 +377,6 @@
         onnew={(p) => ((newProject = p ?? null), go('new'), closeWork())}
         onchange={refresh}
         onclose={closeWork}
-        ontheme={() => { closeWork(); go('cue'); setCueBar(true); }}
         {automations}
         scheduledError={railErrors.scheduled ?? null}
         scheduledItem={shownItem}
@@ -433,11 +431,11 @@
 
 {#if !accessBlocked}<Dialogs />{/if}
 {#if !accessBlocked && status?.runner?.ask && !runnerAsked}
-  <Modal title="Choose the Mac Runner" onclose={() => (runnerAsked = true)}>
-    <p class="ask">Amp's app runs a runner on this Mac too. Which one should chats on My Mac use? Settings can change it later.</p>
+  <Modal title="Where Should Chats on This Mac Run?" onclose={() => (runnerAsked = true)}>
+    <p class="ask">Amp's app can also run chats on this Mac. Cue works while Cue is open; Amp's app works only while that app is open. You can change this in Settings.</p>
     <div class="choices">
-      <button onclick={() => chooseRunner('own')} title={status.runner.own.id}>This Client's Runner</button>
-      <button onclick={() => chooseRunner('amp-app')} title={status.runner.ampApp ?? ''}>Amp's App Runner</button>
+      <button onclick={() => chooseRunner('own')} title={status.runner.own.id}>Cue</button>
+      <button onclick={() => chooseRunner('amp-app')} title={status.runner.ampApp ?? ''}>Amp App</button>
     </div>
   </Modal>
 {/if}
