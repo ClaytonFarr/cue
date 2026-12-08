@@ -4,7 +4,7 @@
    * (docs/design-system.md). Name here, Lucide name: chevron chevron-right, more ellipsis, puck sparkles,
    * compose square-pen, settings settings-2, attach paperclip, send arrow-up, stop square, close x,
    * external external-link, alert triangle-alert, down arrow-down, sidebar panel-left, chat message-square,
-   * repo git-branch, home compass, boxes box, scheduled calendar (without its header bar), call phone, hangup phone-off, flask flask-conical; the rest keep Lucide's name.
+   * repo git-branch, home Cue's Talk waveform, boxes box, scheduled calendar (without its header bar), call phone, hangup phone-off, flask flask-conical; the rest keep Lucide's name.
    * The viewBox adds 1.5 units around Lucide's grid, so a 16px icon holds about 13px of ink, as Codex's do.
    */
   const PATHS = {
@@ -33,8 +33,9 @@
     sidebar: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM9 3v18',
     chat: 'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z',
     repo: 'M15 6a9 9 0 0 0-9 9V3M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
-    // Home is the coordinator, where you give your work direction: a compass, tied to neither Amp nor Puck.
-    home: 'm16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265zM2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0',
+    // Home is the coordinator you talk to: Cue's own Talk waveform, tied to neither Amp nor Puck, spaced to fill
+    // a square (18 by 19 units, about the size of Boxes).
+    home: 'M3 9.5v5M7.5 6v12M12 2.5v19M16.5 6v12M21 9.5v5',
     boxes: 'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16ZM3.3 7l8.7 5 8.7-5M12 22V12',
     // A plain calendar, a page with two binder rings: Lucide's clock and header bar closed into a block at 12px under
     // the heavier theme lines (2px Swiss, 2.4px Neo-Brutal); its rings rise above the page so they show under them too.
