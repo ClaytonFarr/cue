@@ -19,6 +19,7 @@
   import { setCueBar } from './lib/cue-theme.svelte.ts';
   import CueView from './components/CueView.svelte';
   import Dialogs from './components/Dialogs.svelte';
+  import VoiceSetup from './components/VoiceSetup.svelte';
   import NewChat from './components/NewChat.svelte';
   import RailMain from './components/RailMain.svelte';
   import { type Box } from './components/RailSide.svelte';
@@ -469,7 +470,7 @@
   </div>
 {/if}
 
-{#if !accessBlocked}<Dialogs />{/if}
+{#if !accessBlocked}<Dialogs /><VoiceSetup />{/if}
 <!-- The developer preview's data is made up: say so on every screen, so it is never mistaken for a real account. -->
 {#if FAKE_PREVIEW}<div class="preview-badge" title="Developer preview with made-up data. No Amp account is connected.">Developer Preview · Sample Data</div>{/if}
 {#if !accessBlocked && status?.runner?.ask && !runnerAsked}

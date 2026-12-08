@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+  import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick, type Snippet } from 'svelte';
   import { readFiles, type Attachment } from '../lib/files.ts';
   import { createDictation, dictation } from '../lib/dictation.svelte.ts';
@@ -129,7 +130,7 @@
   async function dictate() {
     if (FAKE_PREVIEW) return;
     if (recording.recording) await recording.stop();
-    else if (!recording.busy && !recording.canRetry) await recording.start();
+    else if (!recording.busy && !recording.canRetry) await requestVoice('dictate', () => (!disposed ? recording.start() : undefined));
   }
   async function phone() {
     if (FAKE_PREVIEW || !voiceTarget || callDisabled) return;
@@ -138,7 +139,7 @@
     if (recording.busy) await recording.stop();
     if (disposed || request !== command || recording.error || dictation.active) return;
     // Binding is not a send acknowledgement. The current composer owns the draft until send settles.
-    await startCall(target, threadBound);
+    await requestVoice('talk', () => (!disposed && request === command ? startCall(target, threadBound) : undefined));
   }
   async function submit(other = false) {
     if (sendDisabled) return;

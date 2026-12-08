@@ -4,7 +4,7 @@ import * as ort from 'onnxruntime-web/wasm';
 import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import mjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
 import { whisperFeatures, lastEightSeconds } from './whisper-features.ts';
-import { TURN_MODELS } from './voice-models.ts';
+import { TURN_CACHE, TURN_MODELS } from './voice-models.ts';
 
 ort.env.wasm.wasmPaths = { wasm, mjs };
 ort.env.wasm.numThreads = 1;
@@ -14,7 +14,7 @@ let state = new Float32Array(2 * 128), context = new Float32Array(64);
 const sr = new ort.Tensor('int64', BigInt64Array.from([16000n]), []);
 
 async function fetchModel(url: string, name: string) {
-  const cache = await caches.open('cue-turn-models').catch(() => null);
+  const cache = await caches.open(TURN_CACHE).catch(() => null);
   const hit = await cache?.match(url);
   if (hit) return new Uint8Array(await hit.arrayBuffer());
   const response = await fetch(url);

@@ -1,0 +1,156 @@
+import { BROWSER_SPEECH } from './api.ts';
+import { availability, browserSpeechPack, installBrowserSpeech, localRecognition } from './browser-speech.svelte.ts';
+import { checkParakeet, parakeet, setParakeet } from './browser-stt.svelte.ts';
+import { downloadTurnModels, mb, turnModelsCached, TURN_BYTES } from './voice-models.ts';
+
+/**
+ * First use of the mic or Talk in the browser (docs/voice-input-design.md). When something they need is not on this
+ * device yet, a panel opens beside the button with one choice and its size. Its download shows progress there and then
+ * goes on into what was asked for. Settings › Voice is the fallback for other choices.
+ */
+export type Purpose = 'dictate' | 'talk';
+type Phase = 'offer' | 'downloading' | 'unsupported' | 'error';
+
+export const voiceSetup = $state({
+  /** Set while the panel is open. */
+  purpose: null as Purpose | null,
+  anchor: null as { top: number; bottom: number; left: number; width: number } | null,
+  phase: 'offer' as Phase,
+  /** What gives the words: Chrome's speech pack, or Parakeet where Chrome cannot. Null when it is ready. */
+  words: null as 'pack' | 'parakeet' | null,
+  /** Talk also needs the turn-taking models. */
+  turn: false,
+  progress: '',
+  /** 0 to 1 when the download reports its size; null while it cannot. */
+  fraction: null as number | null,
+  error: '',
+});
+let next: (() => unknown) | null = null;
+let checking = 0;
+/** The one download at a time, and what it is for; a click while it runs reopens its progress. */
+let inflight: { purpose: Purpose; done: Promise<void> } | null = null;
+/** The control that opened the panel; focus returns to it on close. */
+let opener: HTMLElement | null = null;
+
+/** What is missing for this purpose; 'unsupported' when nothing can be downloaded to make it work here. */
+async function missing(purpose: Purpose): Promise<{ words: 'pack' | 'parakeet' | null; turn: boolean } | 'unsupported'> {
+  const turn = purpose === 'talk' && !(await turnModelsCached());
+  // Status only: loading the model here would hold up the click with no feedback; dictation and calls load it.
+  if (parakeet.enabled) {
+    if (parakeet.status === 'unchecked' || parakeet.status === 'checking') await checkParakeet();
+    if (['ready', 'downloaded', 'loading'].includes(parakeet.status)) return { words: null, turn };
+  }
+  let pack = 'unsupported';
+  try { pack = await availability(localRecognition().Ctor); } catch {}
+  if (pack === 'available') return { words: null, turn };
+  if (pack === 'downloadable' || pack === 'downloading') return { words: 'pack', turn };
+  await checkParakeet();
+  if (parakeet.status === 'downloadable' || parakeet.status === 'downloaded') return { words: 'parakeet', turn };
+  return 'unsupported';
+}
+
+/** Runs `go` now when everything is ready; otherwise opens the setup panel beside the focused control. */
+export async function requestVoice(purpose: Purpose, go: () => unknown) {
+  if (!BROWSER_SPEECH) return go();
+  // A shortcut pressed inside the open panel keeps its place and its opener.
+  const inside = voiceSetup.purpose !== null && document.activeElement?.closest('.voice-setup');
+  const focused = inside ? opener : document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const at = inside ? null : focused?.getBoundingClientRect();
+  const anchor = inside ? voiceSetup.anchor : at ? { top: at.top, bottom: at.bottom, left: at.left, width: at.width } : null;
+  if (inflight) {
+    // A download is running (perhaps hidden): show its progress again; it goes on into this request if it is the same kind.
+    opener = focused;
+    next = inflight.purpose === purpose ? go : null;
+    Object.assign(voiceSetup, { purpose: inflight.purpose, anchor, phase: 'downloading' });
+    return;
+  }
+  const id = ++checking;
+  const need = await missing(purpose);
+  if (id !== checking || inflight) return;
+  if (need !== 'unsupported' && !need.words && !need.turn) return go();
+  next = go;
+  opener = focused;
+  Object.assign(voiceSetup, {
+    purpose, anchor, phase: need === 'unsupported' ? 'unsupported' : 'offer',
+    words: need === 'unsupported' ? null : need.words, turn: need !== 'unsupported' && need.turn, progress: '', fraction: null, error: '',
+  });
+}
+
+/** The panel's one choice: download what is missing, then go on into what was asked for, if the panel is still open. */
+export function acceptVoiceSetup() {
+  const { purpose, words, turn } = voiceSetup;
+  if (!purpose || inflight) return;
+  Object.assign(voiceSetup, { phase: 'downloading', error: '', fraction: null });
+  const done = (async () => {
+    try {
+      if (words === 'pack') {
+        voiceSetup.progress = "Downloading Chrome's speech pack…";
+        await installBrowserSpeech();
+        if (browserSpeechPack.status !== 'available') throw new Error(browserSpeechPack.error ?? "Chrome's speech pack did not install.");
+      } else if (words === 'parakeet') {
+        voiceSetup.progress = 'Downloading More Accurate Dictation…';
+        await setParakeet(true);
+        if (parakeet.status !== 'ready') throw new Error(parakeet.error || 'More Accurate Dictation did not load.');
+      }
+      if (turn) {
+        voiceSetup.fraction = 0;
+        await downloadTurnModels((got, total) => {
+          voiceSetup.progress = `Downloading turn-taking models · ${Math.round(got / 1_000_000)} of ${mb(total)}`;
+          voiceSetup.fraction = got / total;
+        });
+      }
+    } catch (error) {
+      inflight = null;
+      // Hidden: the next click checks again and offers what is still missing.
+      if (voiceSetup.purpose) Object.assign(voiceSetup, { phase: 'error', error: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    inflight = null;
+    const go = voiceSetup.purpose ? next : null;
+    closeVoiceSetup(false);
+    await go?.();
+  })();
+  inflight = { purpose, done };
+}
+
+/** Not Now, Hide, Escape or a click outside. A download in progress goes on; it only does not continue afterwards. */
+export function closeVoiceSetup(refocus = true) {
+  checking++;
+  next = null;
+  voiceSetup.purpose = null;
+  if (refocus && opener?.isConnected) opener.focus({ preventScroll: true });
+  opener = null;
+}
+
+/** The fallback: Settings › Voice, scrolled to its section. */
+export function openVoiceSettings() {
+  closeVoiceSetup(false);
+  const url = new URL(location.href);
+  url.searchParams.set('settings', '1');
+  history.pushState(null, '', url);
+  dispatchEvent(new PopStateEvent('popstate'));
+  let tries = 0;
+  const scroll = () => {
+    const heading = document.getElementById('voice-heading');
+    if (heading) heading.scrollIntoView({ block: 'start' });
+    else if (++tries < 20) setTimeout(scroll, 50);
+  };
+  setTimeout(scroll, 0);
+}
+
+/** The panel's words: what runs here, and what the one choice downloads. */
+export function setupText(s: typeof voiceSetup) {
+  const talk = s.purpose === 'talk';
+  if (s.phase === 'unsupported') return { title: talk ? 'Talk Needs Chrome' : 'Dictation Needs Chrome',
+    body: "This browser can't turn speech into text on this device. Open Cue in desktop Chrome." };
+  const parts = [
+    s.words === 'pack' ? "Chrome's English speech pack" : s.words === 'parakeet' && parakeet.status !== 'downloaded' ? `More Accurate Dictation (${mb(parakeet.bytes)})` : '',
+    s.turn ? `${mb(TURN_BYTES)} to hear when you finish speaking` : '',
+  ].filter(Boolean);
+  const what = talk ? 'Talk' : 'Dictation';
+  return {
+    title: talk ? 'Set Up Talk' : 'Set Up Dictation',
+    body: !parts.length ? `${what} runs on this device. It turns on More Accurate Dictation, which is already downloaded.` : `${talk ? 'Talk' : 'Dictation'} runs on this device. The first time, it downloads ${parts.join(' and ')}.`,
+    action: parts.length ? (talk ? 'Download and Talk' : 'Download and Dictate') : (talk ? 'Turn On and Talk' : 'Turn On and Dictate'),
+  };
+}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH } from '../lib/api.ts';
   import { createDictation, dictation } from '../lib/dictation.svelte.ts';
@@ -74,7 +75,7 @@
     if (recording.busy) return;
     if (dictation.active || browserDictation.active) return say('Another dictation is using the microphone.');
     dictating = selected && current && pane !== 'overview' ? current.id : null;
-    await recording.start();
+    await requestVoice('dictate', () => recording.start());
   }
   async function talkNow(onAsk: boolean) {
     if (onAsk) return say('Talking about one ask comes with direction. Talk on Home calls Puck.');
@@ -82,7 +83,7 @@
     if (recording.busy) await recording.stop();
     if (recording.error || dictation.active || browserDictation.active) return;
     // The call shows in the floating call bar, which opens its Puck conversation; Cue stays where it is.
-    await startCall({ kind: 'puck', thread: null, title: 'Puck' });
+    await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck' }));
   }
   let more = $state<HTMLElement>();
   const themeIds = Object.keys(CUE_THEMES);

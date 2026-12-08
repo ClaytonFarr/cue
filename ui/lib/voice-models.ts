@@ -9,3 +9,25 @@ export const PARAKEET_BYTES = { fp16: 405_363_502, fp32: 440_817_198 };
 /** phonon-tts 0.8.2 default model (q8 weights, tokenizer, config, default voice). */
 export const PHONON_BYTES = 64_512_352 + 277_967 + 4_634 + 256_136;
 export const mb = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
+
+/** The Cache API store the turn worker reads its models from. */
+export const TURN_CACHE = 'cue-turn-models';
+export async function turnModelsCached() {
+  const cache = await caches.open(TURN_CACHE).catch(() => null);
+  const hits = await Promise.all([TURN_MODELS.vad.url, TURN_MODELS.turn.url].map((url) => cache?.match(url)));
+  return hits.every(Boolean);
+}
+/** Downloads the turn-taking models into the worker's cache ahead of a call, with byte progress. */
+export async function downloadTurnModels(onprogress: (done: number, total: number) => void) {
+  const cache = await caches.open(TURN_CACHE);
+  let done = 0;
+  for (const { url, bytes } of [TURN_MODELS.vad, TURN_MODELS.turn]) {
+    if (await cache.match(url)) { done += bytes; onprogress(done, TURN_BYTES); continue; }
+    const response = await fetch(url);
+    if (!response.ok || !response.body) throw new Error(`The turn-taking models did not download (${response.status})`);
+    const chunks: Uint8Array[] = [];
+    const reader = response.body.getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) { chunks.push(r.value); done += r.value.length; onprogress(done, TURN_BYTES); }
+    await cache.put(url, new Response(new Blob(chunks as BlobPart[])));
+  }
+}

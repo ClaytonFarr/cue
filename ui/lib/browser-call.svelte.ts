@@ -9,7 +9,7 @@ import { availability, browserSpeech, localRecognition, speak, speechEngine, spo
 import { transcribe } from './browser-stt.svelte.ts';
 import { dbfs, openMic, type Mic } from './mic.ts';
 import { TurnTaker } from './turn-taking.ts';
-import { TURN_BYTES, TURN_MODELS, mb } from './voice-models.ts';
+import { TURN_BYTES, mb, turnModelsCached } from './voice-models.ts';
 
 /**
  * The browser's hands-free call, all on this device (docs/voice-input-design.md): the mic goes to Silero VAD and
@@ -118,12 +118,6 @@ class Session {
 }
 let session: Session | null = null;
 
-async function turnModelsCached() {
-  const cache = await caches.open('cue-turn-models').catch(() => null);
-  const hits = await Promise.all([TURN_MODELS.vad.url, TURN_MODELS.turn.url].map((url) => cache?.match(url)));
-  return hits.every(Boolean);
-}
-
 function show(s: Session) {
   if (s !== session || !['listening', 'hearing', 'speaking', 'working'].includes(call.state)) return;
   call.state = s.hearing ? 'hearing' : s.speaking ? 'speaking' : s.pending ? 'working' : 'listening';
@@ -139,7 +133,7 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean):
   if (engine === 'chrome') {
     const { Ctor } = localRecognition();
     const pack = await availability(Ctor);
-    if (pack !== 'available') throw new Error("Calls need Chrome's speech pack, or Accurate Dictation. Turn one on in Settings › Voice.");
+    if (pack !== 'available') throw new Error("Talk needs Chrome's speech pack or More Accurate Dictation. Set one up in Settings › Voice.");
   }
   if (gone()) return true;
   if (!(await turnModelsCached()) && !(await confirmAction({ title: 'Download Turn-Taking Models?',
