@@ -257,6 +257,10 @@
   /** Each new view gets its own history entry, as in Amp; replace is for a view that is gone (a deleted chat). */
   function setUrl(replace = false) {
     const u = new URL(location.href);
+    // Reopening the chat or Space already shown keeps its schedules view: the same ChatView stays, list open.
+    const where = (q: URLSearchParams) => ['chat', 'space', 'child'].map((k) => q.get(k) ?? '').join('|');
+    const before = where(u.searchParams);
+    const keptView = u.searchParams.get('view');
     for (const k of ['new', 'chat', 'space', 'child', 'puck', 'coordinator', 'topic', 'settings', 'rail', 'item', 'message', 'view']) u.searchParams.delete(k);
     if (view === 'new') u.searchParams.set('new', '1');
     if (view === 'coordinator') {
@@ -275,6 +279,7 @@
       u.searchParams.set('rail', view);
       if (railItem) u.searchParams.set('item', railItem);
     }
+    if (keptView && (view === 'chat' || view === 'space') && where(u.searchParams) === before) u.searchParams.set('view', keptView);
     if (u.href === location.href) return;
     // The editor's preview frame shares the editor window's history, so it only replaces.
     if (replace || embedded) history.replaceState(null, '', u);
