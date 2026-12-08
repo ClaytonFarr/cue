@@ -4,11 +4,14 @@ import type { CueService } from './cue-service.ts';
 import type { CueAsk, CueDirection, CueLeg } from './cue-store.ts';
 
 /**
- * Direction on a Cue ask (milestone 3). Puck proposes how the person's words split between pieces of work; a clear
- * follow-up to the work that asked goes straight there, anything else is shown as an editable split first. Each leg
- * is a reservation in the operation journal, which alone owns delivery state: a confirmed leg is never resent, an
- * unconfirmed one is only checked again, and the Cue record keeps just the words and the operation IDs.
+ * Direction on a Cue ask (milestone 3; no model since 2026-12-08). The person's words go unchanged to the work that
+ * asked, straight away. To reach more work, the person asks for it: every piece of work with an open ask gets the same
+ * words in an editable preview, where any can be left out or trimmed before sending. Each leg is a reservation in the
+ * operation journal, which alone owns delivery state: a confirmed leg is never resent, an unconfirmed one is only
+ * checked again, and the Cue record keeps just the words and the operation IDs.
  */
+/** At most this many legs per direction; Send to More Work beyond it asks the person to leave some out. */
+export const CUE_MAX_LEGS = 8;
 export type CueDestination = { thread: string; ask: string; subject: string; project: string | null; question: string };
 export type CuePlan = { legs: { destination: string; text: string }[]; review: boolean; why: string | null; straight: boolean };
 export type CueLegState = Operation['state'] | 'missing';
@@ -17,8 +20,6 @@ export type CueLegLook = 'queued' | 'absent' | 'too-soon';
 export type CueLegView = CueLeg & { state: CueLegState; held: boolean; review: boolean; archived: boolean; look: CueLegLook | null; updated: number | null };
 export type CueDirectionView = Omit<CueDirection, 'legs'> & { legs: CueLegView[] };
 export type CueDirectionPorts = {
-  /** Sends the planning prompt to Puck (a scripted reader in fixtures) and returns its reply text. */
-  plan: (prompt: string) => Promise<string>;
   /** The journal-backed effect boundary, opened on first use; null where sending is not enabled (the real account, for now). */
   operations: () => CoordinatorOperations | null;
   /** False for work that takes no new direction: archived, or no longer available; `fresh` skips any recent lookup. Absent: all work is open. */
@@ -27,7 +28,6 @@ export type CueDirectionPorts = {
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 const disabled = () => fail(501, 'Sending direction is not enabled here yet. Your draft is kept.');
 const str = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max ? v.trim() : null;
-const quote = (s: string) => s.replace(/"/g, "'");
 
 type CueRead = Awaited<ReturnType<CueService['read']>>;
 const held = (read: CueRead, a: CueAsk) => Boolean(a.pending) || a.sources.some(s => read.staleSources.some(t => JSON.stringify(t) === JSON.stringify(s)));
@@ -48,42 +48,6 @@ export function cueDestinations(read: CueRead, current: string): CueDestination[
   return out;
 }
 
-export function cueDirectionPrompt(ask: CueAsk, text: string, destinations: CueDestination[]) {
-  const list = destinations.map((d, i) => `<destination n="${i + 1}" project="${quote(d.project ?? 'none')}" subject="${quote(d.subject)}">${d.question}</destination>`).join('\n');
-  return `Cue direction split. Do not run tools, change anything, or message any thread. Reply with JSON only.
-
-I am answering this question from destination 1: <ask>${ask.question}</ask>
-My direction: <direction>${text}</direction>
-
-These are the pieces of work I can direct, each with its own open question:
-${list}
-
-Split my direction into what each destination must do. Use only the destinations listed, at most one leg each, and include a destination only if my direction says something for it. Write each leg as a short instruction to that work, in my words where possible; never add an instruction I did not give. Set "review" to true when the direction goes to more than one destination, changes something consequential (money, prices, publishing, deleting, anything hard to undo), or you are unsure where part of it belongs; then say why in "why", in one short sentence.
-
-Reply exactly in this shape:
-{"legs":[{"destination":1,"text":"the instruction for that work"}],"review":false,"why":null}`;
-}
-
-/** Strict: unknown destinations, extra fields and a second leg to one destination are refused, not repaired. */
-export function cueParsePlan(reply: string, destinations: CueDestination[]): CuePlan {
-  const start = reply.indexOf('{'), end = reply.lastIndexOf('}');
-  let v: any;
-  try { v = JSON.parse(reply.slice(start, end + 1)); } catch { return fail(502, "Puck's split was not valid JSON; nothing was sent"); }
-  if (!v || typeof v !== 'object' || Object.keys(v).some(k => !['legs', 'review', 'why'].includes(k)) || !Array.isArray(v.legs) || !v.legs.length || v.legs.length > 8 || typeof v.review !== 'boolean') return fail(502, "Puck's split had an unexpected shape; nothing was sent");
-  const why = v.why === null || v.why === undefined ? null : str(v.why, 300);
-  if (v.why != null && !why) return fail(502, "Puck's split had an unreadable reason; nothing was sent");
-  const seen = new Set<number>();
-  const legs = (v.legs as any[]).map(l => {
-    if (!l || typeof l !== 'object' || Object.keys(l).some(k => !['destination', 'text'].includes(k))) return fail(502, "Puck's split had an unexpected field; nothing was sent");
-    if (!Number.isInteger(l.destination) || l.destination < 1 || l.destination > destinations.length || seen.has(l.destination)) return fail(502, "Puck's split named work it was not given; nothing was sent");
-    seen.add(l.destination);
-    const text = str(l.text, 4000) ?? fail(502, "Puck's split left a leg empty; nothing was sent");
-    return { destination: destinations[l.destination - 1].thread, text };
-  });
-  // Only one leg back to the work that asked may skip the preview, whatever the reader says.
-  return { legs, review: v.review, why, straight: !v.review && legs.length === 1 && legs[0].destination === destinations[0]?.thread };
-}
-
 export class CueDirections {
   private queue: Promise<unknown> = Promise.resolve();
   /** The last strict look per Not Confirmed leg, kept in memory: a restart only hides Mark Not Sent until the next check. */
@@ -102,22 +66,31 @@ export class CueDirections {
     return { read, ask };
   }
 
+  /**
+   * The words as written, to the work that asked; with `several`, to every piece of work with an open ask, shown first.
+   * No model call: the receiving work takes its own part (decided 2026-12-08).
+   */
   async plan(input: unknown): Promise<CuePlan & { destinations: CueDestination[] }> {
     if (!this.ports.operations()) return disabled();
     const b = input as Record<string, unknown>;
-    if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['ask', 'text'].includes(k))) return fail(400, 'Expected an ask and text only');
+    if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['ask', 'text', 'several'].includes(k)) || (b.several !== undefined && typeof b.several !== 'boolean')) return fail(400, 'Expected an ask, text and whether it goes to several pieces of work');
     const text = str(b.text, 16000) ?? fail(400, 'Write the direction first');
     const { read, ask } = await this.ask(b.ask);
     const destinations = cueDestinations(read, ask.id);
-    return { ...cueParsePlan(await this.ports.plan(cueDirectionPrompt(ask, text, destinations)), destinations), destinations };
+    const own = destinations.find(d => d.thread === ask.sources[0].thread) ?? fail(409, 'The work that asked cannot take direction right now. Your draft is kept.');
+    const legs = (b.several ? destinations : [own]).map(d => ({ destination: d.thread, text }));
+    const review = legs.length > 1;
+    // Send to More Work always shows its preview, even when the asking work is the only open one.
+    return { legs, review, why: review ? 'It goes to more than one piece of work, each with your words as written.' : null, straight: !b.several && !review, destinations };
   }
 
   /** Reserves every leg, records the direction, then starts delivery. A repeated request with the same ID sends nothing new. */
   private async sendNow(input: unknown) {
     const ops = this.ports.operations() ?? disabled();
     const b = input as Record<string, any>;
+    if (Array.isArray(b?.legs) && b.legs.length > CUE_MAX_LEGS) fail(400, `Send to at most ${CUE_MAX_LEGS} pieces of work at once. Leave some out.`);
     if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['id', 'ask', 'text', 'corrects', 'legs'].includes(k)) ||
-        typeof b.id !== 'string' || !/^[\w-]{16,90}$/.test(b.id) || !Array.isArray(b.legs) || !b.legs.length || b.legs.length > 8 ||
+        typeof b.id !== 'string' || !/^[\w-]{16,90}$/.test(b.id) || !Array.isArray(b.legs) || !b.legs.length ||
         !(b.corrects === null || typeof b.corrects === 'string')) return fail(400, 'Expected a direction ID, ask, text, correction and legs only');
     const text = str(b.text, 16000) ?? fail(400, 'Write the direction first');
     const { read, ask } = await this.ask(b.ask, b.legs.map((l: any) => typeof l?.destination === 'string' ? l.destination : '').filter(Boolean));

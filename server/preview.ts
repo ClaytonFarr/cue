@@ -120,7 +120,7 @@ if ((await cue.read()).record.revision === 0) {
 }
 // Producer fixture: the production producer with fake reports and a scripted reader in place of Puck (no model call).
 const billing = { id: 'T-preview-billing', title: 'EU tax check', project: fixtureProjects[0] };
-const billingMessage = { messageId: 'M-preview-billing-report', role: 'assistant', state: { type: 'complete' }, content: [{ type: 'text', text: 'Product / EU tax check\n\nBilling compared EU checkout totals. Prices shown today exclude VAT for 3 of 12 countries. Fixing display is ready; changing the charged amount needs your choice.\n\nFixture ask: Show EU prices with VAT included?\n\nSynthetic acceptance report, not account state.' }] };
+const billingMessage = { messageId: 'M-preview-billing-report', role: 'assistant', state: { type: 'complete' }, content: [{ type: 'text', text: 'Billing compared EU checkout totals. Prices shown today exclude VAT for 3 of 12 countries. Fixing display is ready; changing the charged amount needs your choice.\n\nSynthetic acceptance report, not account state.\n\nShow EU prices with VAT included?' }] };
 chats.set(billing.id, { id: billing.id, title: billing.title, events: [
   { method: 'thread_title', params: { title: billing.title } },
   { method: 'message_added', params: { message: billingMessage } },
@@ -130,10 +130,12 @@ chats.set(billing.id, { id: billing.id, title: billing.title, events: [
 let billingFinished = false;
 let watch: CueWatch | null = null;
 const lastMessage = (id: string) => chats.get(id)!.events.filter(e => e.method === 'message_added').at(-1)!.params.message as any;
-const fixtureWork = () => [...coordinatorWork.filter(w => w.state === 'idle').map(w => ({ thread: w.id, title: w.title, project: { id: null, name: w.projectName }, updatedAt: w.updatedAt })),
-  ...(billingFinished ? [{ thread: billing.id, title: billing.title, project: { id: billing.project.id, name: billing.project.name }, updatedAt: new Date().toISOString() }] : [])]
+// The billing thread finishes with Amp's waiting flag set, as a work agent does when its turn ends on a question.
+const fixtureWork = () => [...coordinatorWork.filter(w => w.state === 'idle').map(w => ({ thread: w.id, title: w.title, project: { id: null, name: w.projectName }, updatedAt: w.updatedAt, asking: w.waitingOnInput ? w.status : null })),
+  ...(billingFinished ? [{ thread: billing.id, title: billing.title, project: { id: billing.project.id, name: billing.project.name }, updatedAt: new Date().toISOString(), asking: 'Include VAT in EU prices?' }] : [])]
   .map(w => ({ ...w, signal: lastMessage(w.thread).messageId }));
-// Scripted stand-in for Puck: one ask per report with a "Fixture ask:" line, nothing else. No model call.
+// Scripted stand-in for the one-shot Puck reading of unflagged replies: one ask per report with a "Fixture ask:" line,
+// nothing else. No model call.
 const fixtureReader = async (prompt: string) => {
   const asks = prompt.split('</report>').flatMap(part => {
     const m = /<report n="(\d+)"[\s\S]*?Fixture ask: ([^\n]+)/.exec(part);
@@ -142,7 +144,7 @@ const fixtureReader = async (prompt: string) => {
   return JSON.stringify({ asks });
 };
 // Direction fixture: the production direction code, operations and SQLite journal in the disposable fixture folder.
-// Only the work transport (in-memory chats) and the planner (a scripted stand-in for Puck) are fake.
+// Only the work transport (in-memory chats) is fake.
 // A thread set to 'late' gets the message, but its receipt stays hidden until it is set back to 'ok'.
 // 'drop': the send fails and nothing arrives (the case Mark Not Sent is for).
 const delivery = new Map<string, 'ok' | 'late' | 'drop'>(), hiddenReceipts = new Set<string>();
@@ -173,20 +175,7 @@ const openOperations = () => fixtureOperations !== undefined ? fixtureOperations
   absence: async (thread, messageId) => !workMessage(thread, messageId) ? 'absent' : hiddenReceipts.has(`${thread}/${messageId}`) ? 'queued' : 'present',
   // No two-minute wait in the fixture: a dropped message here is known never to have arrived.
 }, { profile: 'cue-direction', settleAfterMs: 0, confirmAfterMs: 0 }); } catch { return null; } })());
-// Scripted planner: the asking work always gets the direction; other open work gets a leg when the words name its subject.
-const fixturePlanner = async (prompt: string) => {
-  const text = /<direction>([\s\S]*?)<\/direction>/.exec(prompt)![1];
-  const named = [...prompt.matchAll(/<destination n="(\d+)"[^>]*subject="([^"]*)"/g)];
-  const words = (s: string) => s.toLowerCase().split(/\W+/).filter(w => w.length > 3);
-  // Each clause goes to the work whose subject it names; clauses naming no other work go to the asking work.
-  const clauses = text.split(/[;,]\s*(?:and\s+|but\s+)?|\.\s+/).map(c => c.trim().replace(/\.$/, '')).filter(Boolean);
-  const owner = (c: string) => named.find(([, n, subject]) => n !== '1' && words(subject).some(w => words(c).includes(w)))?.[1] ?? '1';
-  const legs = named.map(([, n]) => ({ destination: Number(n), parts: clauses.filter(c => owner(c) === n) })).filter(l => l.parts.length)
-    .map(l => ({ destination: l.destination, text: l.parts.map(c => c[0].toUpperCase() + c.slice(1)).join('. ') + '.' }));
-  const review = legs.length > 1 || /\$\s?\d|price|publish|delete/i.test(text);
-  return JSON.stringify({ legs, review, why: review ? (legs.length > 1 ? 'It goes to more than one piece of work.' : 'It changes something hard to undo.') : null });
-};
-const directions = new CueDirections(cue, { plan: fixturePlanner, operations: openOperations, open: async thread => !archivedWork.has(thread) });
+const directions = new CueDirections(cue, { operations: openOperations, open: async thread => !archivedWork.has(thread) });
 process.once('exit', () => { fixtureOperations?.close(); cue.close(); firstCue.close(); });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const subscriptions = new Map<import('ws').WebSocket, string>();

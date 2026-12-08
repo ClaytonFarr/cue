@@ -1,4 +1,4 @@
-/** Direction on Cue asks over the real store, service, journal and operations; only Puck and the work transport are fakes. */
+/** Direction on Cue asks over the real store, service, journal and operations; only the work transport is fake. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
 import { CoordinatorJournal } from '../server/coordinator-journal.ts';
 import { CoordinatorOperations } from '../server/coordinator-operations.ts';
-import { CueDirections, cueParsePlan, type CueDestination } from '../server/cue-direction.ts';
+import { CueDirections } from '../server/cue-direction.ts';
 
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
@@ -51,16 +51,13 @@ async function setup() {
   const allowed = new Set(['T-price', 'T-copy']);
   const access = { check: () => {}, recipient: async (t: string) => allowed.has(t), source: async (s: { thread: string; message: string }) => live.has(`${s.thread}/${s.message}`) };
   let ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction', get settleAfterMs() { return settleAfterMs; }, get confirmAfterMs() { return confirmAfterMs; } });
-  let reply = '';
-  const prompts: string[] = [];
-  const make = () => new CueDirections(service, { plan: async p => { prompts.push(p); return reply; }, operations: () => ops });
+  const make = () => new CueDirections(service, { operations: () => ops });
   let directions = make();
   const settle = async () => {
     for (let i = 0; i < 100; i++) { const v = await directions.view(); if (!v.directions.some(d => d.legs.some(l => l.state === 'dispatching' || (l.state === 'reserved' && !l.held)))) return v; await new Promise(r => setTimeout(r, 10)); }
     return directions.view();
   };
-  return { dir, live, service, modes, fresh, allowed, vanish: () => { for (const k of hidden) { arrived.delete(k); gone.add(k); } hidden.clear(); }, listLate: () => { for (const k of gone) arrived.add(k); gone.clear(); }, failLooks: (v: boolean) => { lookFails = v; }, waitBeforeAbsent: (ms: number) => { settleAfterMs = ms; }, confirmGap: (ms: number) => { confirmAfterMs = ms; }, sends, prompts, texts: (r: string) => texts.filter(x => x[0] === r).map(x => x[1]), get directions() { return directions; }, settle,
-    answer: (v: unknown) => { reply = JSON.stringify(v); },
+  return { dir, live, service, modes, fresh, allowed, vanish: () => { for (const k of hidden) { arrived.delete(k); gone.add(k); } hidden.clear(); }, listLate: () => { for (const k of gone) arrived.add(k); gone.clear(); }, failLooks: (v: boolean) => { lookFails = v; }, waitBeforeAbsent: (ms: number) => { settleAfterMs = ms; }, confirmGap: (ms: number) => { confirmAfterMs = ms; }, sends, texts: (r: string) => texts.filter(x => x[0] === r).map(x => x[1]), get directions() { return directions; }, settle,
     reveal: () => hidden.clear(),
     restart: () => { ops.close(); ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction', get settleAfterMs() { return settleAfterMs; }, get confirmAfterMs() { return confirmAfterMs; } }); directions = make(); },
     close: () => { ops.close(); service.close(); } };
@@ -68,26 +65,32 @@ async function setup() {
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
 const D1 = 'd-pricing-0000000000001';
 
-test('the split is strict, and only one leg back to the work that asked may skip the preview', () => {
-  const dest: CueDestination[] = [{ thread: 'T-price', ask: 'a', subject: 'Annual Pricing', project: null, question: 'q' }, { thread: 'T-copy', ask: 'b', subject: 'Launch Copy', project: null, question: 'q' }];
-  const plan = (v: unknown) => cueParsePlan(JSON.stringify(v), dest);
-  assert.equal(plan({ legs: [{ destination: 1, text: 'Check tax first.' }], review: false, why: null }).straight, true);
-  assert.equal(plan({ legs: [{ destination: 2, text: 'Hold the copy.' }], review: false, why: null }).straight, false, 'one clear leg to other work is still shown');
-  assert.equal(plan({ legs: [{ destination: 1, text: 'Set $290.' }], review: true, why: 'Price change' }).straight, false);
-  const split = plan({ legs: [{ destination: 1, text: 'Check tax.' }, { destination: 2, text: 'Ready the copy.' }], review: true, why: 'Two destinations' });
-  assert.deepEqual(split.legs.map(l => l.destination), ['T-price', 'T-copy']);
-  for (const bad of [{ legs: [{ destination: 3, text: 'x' }], review: false, why: null }, { legs: [{ destination: 1, text: 'x', to: 'all' }], review: false, why: null },
-    { legs: [{ destination: 1, text: 'a' }, { destination: 1, text: 'b' }], review: true, why: null }, { legs: [], review: false, why: null }, { legs: [{ destination: 1, text: 'x' }], review: 'no', why: null }])
-    assert.throws(() => plan(bad), (e: any) => e.status === 502, JSON.stringify(bad));
+test('the words go as written: straight to the work that asked, or to all open work only when asked, shown first', async () => {
+  const t = await setup();
+  try {
+    const words = 'Check tax first; ready the copy but do not publish.';
+    const one = await t.directions.plan({ ask: 'ask-pricing', text: words });
+    assert.deepEqual(one.legs, [{ destination: 'T-price', text: words }]);
+    assert.equal(one.straight, true);
+    const several = await t.directions.plan({ ask: 'ask-copy', text: words, several: true });
+    assert.deepEqual(several.legs, [{ destination: 'T-copy', text: words }, { destination: 'T-price', text: words }], 'the asking work first, each with the same words');
+    assert.equal(several.straight, false);
+    assert.match(several.why!, /more than one/);
+    for (const bad of [{ ask: 'ask-pricing', text: words, several: 'yes' }, { ask: 'ask-pricing', text: words, legs: [] }, { ask: 'ask-pricing', text: '  ' }])
+      await assert.rejects(t.directions.plan(bad), (e: any) => e.status === 400, JSON.stringify(bad));
+    const nine = Array.from({ length: 9 }, () => ({ destination: 'T-price', text: words }));
+    await assert.rejects(t.directions.send({ id: D1, ask: 'ask-pricing', text: words, corrects: null, legs: nine }), (e: any) => e.status === 400 && /at most 8/.test(e.message));
+    assert.equal(t.sends.length, 0, 'planning sends nothing');
+  } finally { t.close(); }
 });
 
 test('a split direction reserves one leg per work; a confirmed leg is never resent and an unconfirmed one is only checked', async () => {
   const t = await setup();
   try {
-    t.answer({ legs: [{ destination: 1, text: 'Check tax first.' }, { destination: 2, text: 'Ready the copy; do not publish.' }], review: true, why: 'Two destinations' });
-    const plan = await t.directions.plan({ ask: 'ask-pricing', text: 'Check tax first; ready the copy but do not publish.' });
+    const plan = await t.directions.plan({ ask: 'ask-pricing', text: 'Check tax first; ready the copy but do not publish.', several: true });
     assert.equal(plan.straight, false);
-    assert.match(t.prompts[0], /Launch Copy/);
+    // The person trims each leg in the preview before sending.
+    plan.legs[0].text = 'Check tax first.'; plan.legs[1].text = 'Ready the copy; do not publish.';
     t.modes['T-copy'] = 'late';
     await t.directions.send({ id: D1, ask: 'ask-pricing', text: 'Check tax first; ready the copy but do not publish.', corrects: null, legs: plan.legs });
     let l = legs(await t.settle(), D1);
@@ -171,17 +174,15 @@ test('changed evidence holds direction; the browser record route cannot write di
   const t = await setup();
   try {
     t.live.set('T-price/M-price', body('Checkout now charges $290.'));
-    t.answer({ legs: [{ destination: 1, text: 'x' }], review: false, why: null });
     await assert.rejects(t.directions.plan({ ask: 'ask-pricing', text: 'Change it.' }), (e: any) => e.status === 409);
     await assert.rejects(t.directions.send({ id: D1, ask: 'ask-pricing', text: 'Change it.', corrects: null, legs: [{ destination: 'T-price', text: 'Change it.' }] }), (e: any) => e.status === 409);
-    assert.equal(t.prompts.length, 0, 'no Puck call on held evidence');
 
     assert.equal(t.sends.length, 0);
-    // The hold covers the work itself, not only its own ask: another ask cannot direct it, and Puck is not offered it.
+    // The hold covers the work itself, not only its own ask: another ask cannot direct it, and it is not offered.
     await assert.rejects(t.directions.send({ id: 'd-copy-to-price-000000001', ask: 'ask-copy', text: 'Change the price now.', corrects: null, legs: [{ destination: 'T-price', text: 'Change the price now.' }] }), (e: any) => e.status === 409);
-    t.answer({ legs: [{ destination: 1, text: 'Ready the copy.' }], review: false, why: null });
-    const plan = await t.directions.plan({ ask: 'ask-copy', text: 'Ready the copy and change the price.' });
-    assert.deepEqual(plan.destinations.map(d => d.thread), ['T-copy']);
+    const plan = await t.directions.plan({ ask: 'ask-copy', text: 'Ready the copy and change the price.', several: true });
+    assert.deepEqual(plan.legs.map(l => l.destination), ['T-copy']);
+    assert.equal(plan.straight, false, 'Send to More Work shows its preview even with one piece of work');
     assert.equal(t.sends.length, 0);
     const r = await t.service.read();
     await assert.rejects(t.service.update({ generation: r.generation, revision: r.record.revision, change: { kind: 'direction', direction: { id: D1, ask: 'ask-copy', text: 'x', corrects: null, legs: [{ operation: 'op-000000000000000001', destination: 'T-copy', text: 'x' }] } } }), (e: any) => e.status === 400);
@@ -191,7 +192,7 @@ test('changed evidence holds direction; the browser record route cannot write di
 test('without a send transport, direction is refused and nothing is planned', async () => {
   const t = await setup();
   try {
-    const off = new CueDirections(t.service, { plan: async () => { throw new Error('no Puck call expected'); }, operations: () => null });
+    const off = new CueDirections(t.service, { operations: () => null });
     await assert.rejects(off.plan({ ask: 'ask-pricing', text: 'Check tax.' }), (e: any) => e.status === 501);
     await assert.rejects(off.send({ id: D1, ask: 'ask-pricing', text: 'x', corrects: null, legs: [{ destination: 'T-price', text: 'x' }] }), (e: any) => e.status === 501);
     assert.deepEqual(await off.view(), { enabled: false, directions: [] });
@@ -334,7 +335,7 @@ test('a send re-reads only the evidence it depends on, not every source on the r
 test('a direction to archived work is refused before anything is reserved or sent', async () => {
   const t = await setup();
   try {
-    const closed = new CueDirections(t.service, { plan: async () => '', operations: () => (t.directions as any).ports.operations(), open: async thread => thread !== 'T-copy' });
+    const closed = new CueDirections(t.service, { operations: () => (t.directions as any).ports.operations(), open: async thread => thread !== 'T-copy' });
     await assert.rejects(closed.send({ id: 'd-archived-000000000001', ask: 'ask-pricing', text: 'Keep $249 and publish.', corrects: null,
       legs: [{ destination: 'T-price', text: 'Keep $249.' }, { destination: 'T-copy', text: 'Publish.' }] }), (e: any) => e.status === 409 && /archived/.test(e.message));
     const v = await t.settle();
@@ -348,7 +349,7 @@ test('a queued leg to work archived since stays reserved and cancellable, never 
   try {
     const archived = new Set<string>();
     const ops = () => (t.directions as any).ports.operations();
-    const d = new CueDirections(t.service, { plan: async () => '', operations: ops, open: async thread => !archived.has(thread) });
+    const d = new CueDirections(t.service, { operations: ops, open: async thread => !archived.has(thread) });
     t.modes['T-price'] = 'late';
     await d.send({ id: 'd-arch-first-00000000001', ask: 'ask-pricing', text: 'Keep $249.', corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] });
     await t.settle();

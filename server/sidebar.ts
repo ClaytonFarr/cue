@@ -26,6 +26,8 @@ export type Item = {
   status: string | null;
   /** Actual Amp status flag; absent is unknown, not a resolved question. */
   waitingOnInput: boolean | null;
+  /** The status text while the work waits on the person, as Amp's app counts it: the flag set after their last message. */
+  asking?: string | null;
   /** The message ID of the turn Amp last saw finish (`meta.lastKnownAgentState` while idle); a new ID means a new finished turn. */
   finished?: string | null;
   archived: boolean;
@@ -38,6 +40,14 @@ export type Item = {
 export type Project = { id: string; name: string; namespace: string; repo: string | null; spaces: Item[]; chats: Item[] };
 
 const repoName = (url: string | undefined) => (url ? url.replace(/^https?:\/\/[^/]+\/@?/, '').replace(/\.git$/, '') : null);
+
+/** Amp's app counts a thread as waiting on the person when its waiting flag was set after their last message (O 2026-11-30). */
+function asking(side: any): string | null {
+  const s = side?.statusMessage;
+  if (s?.waitingOnInput !== true || typeof s.text !== 'string' || !s.text.trim()) return null;
+  const set = Date.parse(s.updatedAt), user = Date.parse(side.meta?.lastUserMessageAt);
+  return Number.isNaN(user) || (!Number.isNaN(set) && set > user) ? s.text.trim() : null;
+}
 
 function toItem(t: any, side: any | undefined): Item {
   const mode = t.agentMode ?? side?.agentMode ?? side?.meta?.agentMode ?? null;
@@ -56,6 +66,7 @@ function toItem(t: any, side: any | undefined): Item {
     model: mode === 'project-puck' ? null : mode,
     status: side?.statusMessage?.text ?? null,
     waitingOnInput: typeof side?.statusMessage?.waitingOnInput === 'boolean' ? side.statusMessage.waitingOnInput : null,
+    asking: asking(side),
     finished: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.messageID === 'string' ? side.meta.lastKnownAgentState.messageID : null,
     archived: Boolean(t.archived),
   };
@@ -249,6 +260,9 @@ export async function archived() {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+/** The title of Cue's one-shot background Puck readings (server/puck-ask.ts). */
+export const CUE_BACKGROUND = 'Cue (background)';
+
 /**
  * Puck conversations as Amp's Puck list shows them: not archived, with messages
  * or pinned, and not an editor chat. Pinned first, then newest first; the UI folds ones idle for 72 hours.
@@ -273,6 +287,8 @@ export async function puckConversations(): Promise<PuckConversation[]> {
       if (owner && (!t || t.creatorUserID !== owner || t.agentMode !== 'puck' || t.archived)) return null;
       const pinned = Boolean(t?.pinned);
       if (!pinned && !(t?.messageCount > 0)) return null;
+      // Cue's one-shot background readings, while they run; each is archived as soon as it answers.
+      if (t?.title === CUE_BACKGROUND) return null;
       if (await isEditorChat(f.id).catch(() => false)) return null;
       return { id: f.id, title: t?.title || f.title || 'Untitled', updatedAt: f.updatedAt, pinned };
     }),

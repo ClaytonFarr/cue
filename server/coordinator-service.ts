@@ -5,11 +5,11 @@ import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from '.
 import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { puckConversation, sidebar } from './sidebar.ts';
+import { CUE_BACKGROUND, puckConversation, sidebar } from './sidebar.ts';
 import { findHistoryMessage, lastReply } from './amp/history.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
-import { cueCatchUp, CUE_READ_CHARS } from './cue-producer.ts';
+import { cueCatchUp } from './cue-producer.ts';
 import { startPuck } from './amp/internal.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import { CueStore } from './cue-store.ts';
@@ -78,12 +78,12 @@ export function cueKnowledge() {
  * Direction to work threads (live sending approved 2026-12-08). On unless AMC_CUE_SENDING=0. Each leg is an
  * operation in its own journal under the helper's state; it goes only to a work conversation the account owns
  * (never Puck, a Space or an archived one), as a user message with the journal's message ID, and counts as received
- * only once that message is in the work's history. Puck plans the split in its own planning conversation.
+ * only once that message is in the work's history. The words go as written; no model plans them.
  */
 let directions: CueDirections | undefined;
 let sending: CoordinatorOperations | null | undefined;
 export function cueDirections() {
-  return directions ??= new CueDirections(cueKnowledge(), { plan: prompt => askPuck('planner', 'Cue direction planning', prompt), operations: cueSending,
+  return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
     open: async (id, fresh) => (await workThread(id, accountUserId(), fresh))?.archived === false });
 }
 /**
@@ -158,27 +158,22 @@ function cueSending() {
   return sending;
 }
 
-/**
- * Puck conversations for planning splits and for catch-up reading, one prompt at a time each (server/puck-ask.ts).
- */
+/** One-shot Puck readings of finished work without Amp's waiting flag, each archived once it answers (server/puck-ask.ts). */
 const askPuck = puckAsker({
-  load: name => loadState(accountUserId(), name),
-  save: (name, state) => saveState(accountUserId(), name, state),
-  usable: async thread => Boolean(await puckConversation(thread, accountUserId())),
   start: async title => { const thread = await startPuck(); await amp.update(thread, { title }).catch(() => {}); return thread; },
   last: lastReply,
   send: (thread, prompt) => threadSocket(thread).call(s => s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() })).then(() => {}),
-  budget: CUE_READ_CHARS,
+  archive: async thread => { await amp.archive(thread); },
 });
 const stateFile = (ownerId: string, name: string) => path.join(PATHS.state, `cue-producer-${ownerId}-${name}.json`);
 function loadState(ownerId: string, name: string) { try { return JSON.parse(fs.readFileSync(stateFile(ownerId, name), 'utf8')); } catch { return null; } }
 function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(stateFile(ownerId, name), JSON.stringify(v), { mode: 0o600 }); }
 
 /**
- * Puck reads newly finished work into Cue asks, automatically (decided 2026-12-07). The page asks for a catch-up when
- * it opens, when it becomes visible again and every few minutes while open. The check itself is Amp's thread list
- * (no model call); Puck runs only for threads that finished something new, in one dedicated reading conversation.
- * It never sends to the work threads it reads.
+ * Newly finished work becomes Cue asks, automatically (decided 2026-12-07; flag first since 2026-12-08). The page asks
+ * for a catch-up when it opens, when it becomes visible again and every few minutes while open. The check is Amp's
+ * thread list with its waiting flag (no model call); flagged work becomes an ask with no model, and a one-shot Puck
+ * reading runs only for finished work without the flag. It never sends to the work threads it reads.
  */
 let catching: Promise<unknown> | null = null;
 export function cueCatchUpNow() {
@@ -186,14 +181,13 @@ export function cueCatchUpNow() {
   const ownerId = accountUserId();
   catching ??= cueCatchUp(service, {
     work: async () => {
-      const reader = loadState(ownerId, 'reader')?.thread;
       const { work } = await sidebar();
       // A finished turn: idle, with the ID of the turn Amp last saw finish; the update time only when that is unknown.
-      return work.filter(w => w.kind === 'chat' && w.model !== 'puck' && w.id !== reader && !w.archived && (w.state === 'idle' || w.state === null))
-        .map(w => ({ thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null, signal: w.finished ?? w.updatedAt, updatedAt: w.updatedAt }));
+      return work.filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && (w.state === 'idle' || w.state === null))
+        .map(w => ({ thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null, signal: w.finished ?? w.updatedAt, updatedAt: w.updatedAt, asking: w.asking ?? null }));
     },
     report: lastReply,
-    interpret: prompt => askPuck('reader', 'Cue catch-up', prompt),
+    interpret: prompt => askPuck(CUE_BACKGROUND, prompt),
     // Only legs the work received; a direction view that fails shows Puck none rather than unsent words.
     delivered: async () => {
       try { return new Set((await cueSending()?.discover())?.operations.filter(o => o.state === 'received').map(o => o.id)); }

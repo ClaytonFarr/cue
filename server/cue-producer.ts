@@ -3,17 +3,23 @@ import { cueSourceHash, type CueRecord } from './cue-store.ts';
 import type { CueService } from './cue-service.ts';
 
 /**
- * Cue's ask producer (decided 2026-12-07: Puck produces asks). Puck reads each work thread's newest completed report
- * and says whether it asks the person something. This module owns the prompt, the strict grounding of Puck's answer
- * and the writes. It imports no account code: the helper and the fixture preview supply the ports.
+ * Cue's ask producer (decided 2026-12-08: Amp's waiting flag first). Work that set Amp's "waiting on you" flag after
+ * the person's last message is an ask, built from the flag and the reply itself with no model call. A finished reply
+ * without the flag goes to a one-shot Puck reading, because the flag misses real asks and so does a question mark
+ * (O 2026-12-08, Clayton's account: 3 of 12 asks Puck had found ask for a decision in plain sentences, with no flag
+ * and no closing question).
+ * This module owns the prompt, the strict grounding of Puck's answer and the writes. It imports no account code: the
+ * helper and the fixture preview supply the ports.
  */
 
 /** One thread's newest completed assistant message. `content` is the exact message content the source hash covers. */
-export type CueReport = { thread: string; title: string; project: { id: string | null; name: string } | null; message: string; content: unknown; text: string };
+export type CueReport = { thread: string; title: string; project: { id: string | null; name: string } | null; message: string; content: unknown; text: string;
+  /** Amp's status text when the work set its waiting flag after the person's last message; null or absent otherwise. */
+  asking?: string | null };
 export type CueProducerPorts = {
   /** Newest completed report per work thread, newest thread first, bounded. Excludes Puck conversations. */
   reports: () => Promise<CueReport[]>;
-  /** Sends the prompt to Puck and returns its complete reply text. */
+  /** Sends the prompt to a one-shot Puck reading and returns its complete reply text; called only for unflagged reports. */
   interpret: (prompt: string) => Promise<string>;
   /** Last interpreted message per thread. Saved only after a run's writes finish. */
   cursor: { read: () => Record<string, string>; write: (next: Record<string, string>) => void };
@@ -25,8 +31,8 @@ export type CueProduced = { read: number; asks: { id: string; subject: string; r
 /**
  * Size, not count, bounds a reading (decided 2026-12-07: a count of 12 was arbitrary). One Puck call gets at most
  * CUE_READ_CHARS of report text, about 15k tokens: the prompt stays small and one failed reading loses little. Total
- * cost does not depend on it, because every new report is read either way, so a catch-up reads all of them in as many
- * consecutive calls as the budget needs. One report gets at most a quarter of the budget; a longer one keeps its start
+ * cost does not depend on it, because every new unflagged report is read either way, so a catch-up reads all of them in
+ * as many consecutive calls as the budget needs. One report gets at most a quarter of the budget; a longer one keeps its start
  * for context and its end, where a report states its question.
  */
 export const CUE_READ_CHARS = 60_000;
@@ -34,6 +40,38 @@ const REPORT_CHARS = CUE_READ_CHARS / 4, REPORT_HEAD = REPORT_CHARS / 5;
 const fit = (text: string) => text.length <= REPORT_CHARS ? text
   : `${text.slice(0, REPORT_HEAD)}\n[middle omitted]\n${text.slice(text.length - (REPORT_CHARS - REPORT_HEAD))}`;
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
+
+/** The reply without its suggested-replies block, which Amp shows as buttons rather than as text. */
+const body = (text: string) => text.replace(/<suggested-replies>[\s\S]*?(<\/suggested-replies>|$)/g, '').trim();
+const paragraphs = (text: string) => body(text).split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+/** Markdown to plain words: links keep their text; headings, emphasis and code marks go. */
+const plain = (p: string) => p.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^#+\s*/, '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
+/**
+ * The question a reply ends with: the last sentence of its last paragraph, when that ends in "?". Lines wrapped within
+ * the paragraph are joined; quote marks go. A paragraph that ends in a list item of a longer list is not one question
+ * ("Want me to:\n- push it, or\n- open a PR?"), so the caller falls back to Amp's status text.
+ */
+export function cueClosingQuestion(text: string): string | null {
+  const lines = paragraphs(text).at(-1)?.split('\n').map(l => l.trim().replace(/^>\s*/, '')).filter(Boolean) ?? [];
+  const item = /^(?:[-*+]|\d+[.)])\s+/;
+  if (!lines.length || (lines.length > 1 && item.test(lines.at(-1)!))) return null;
+  let start = lines.length - 1;
+  while (start > 0 && !item.test(lines[start - 1])) start--;
+  const line = lines.slice(start).join(' ').replace(item, '');
+  if (!/\?[\s*_`"”')\]]*$/.test(line)) return null;
+  const q = plain(line).replace(/[*_"”')\]\s]+$/, '');
+  return q.split(/(?<=[.!?:])\s+(?=[A-Z])/).at(-1)!.trim();
+}
+const clip = (t: string, max: number) => t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
+
+/** An ask from Amp's flag and the reply, with no model: the reply's closing question (else the status) and its opening. */
+export function cueFlaggedAsk(report: CueReport, status: string): Proposal {
+  const closing = cueClosingQuestion(report.text);
+  const question = clip(closing && closing.length <= 400 ? closing : status.trim(), 400);
+  const summary = clip(plain(paragraphs(report.text)[0] ?? '') || question, 2000);
+  return { report, subject: clip(report.title.trim() || 'Untitled', 80), question, summary, blocking: null, dueAt: null };
+}
+type Proposal = { report: CueReport; subject: string; question: string; summary: string; blocking: string | null; dueAt: number | null };
 
 export function cueProducerPrompt(reports: CueReport[], record: Pick<CueRecord, 'asks'> & Partial<Pick<CueRecord, 'directions'>>, delivered: Set<string> = new Set()) {
   const open = (thread: string) => record.asks.find(a => a.state !== 'resolved' && a.sources.some(s => s.thread === thread));
@@ -60,7 +98,7 @@ ${list}`;
 const str = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= max ? v.trim() : null;
 
 /** Strict: unknown reports, extra fields, invented dates and a second ask per report are refused, not repaired. */
-export function cueParseInterpretation(reply: string, reports: CueReport[]) {
+export function cueParseInterpretation(reply: string, reports: CueReport[]): Proposal[] {
   const start = reply.indexOf('{'), end = reply.lastIndexOf('}');
   let value: any;
   try { value = JSON.parse(reply.slice(start, end + 1)); } catch { return fail(502, "Puck's reading was not valid JSON; nothing was saved"); }
@@ -86,14 +124,34 @@ export function cueParseInterpretation(reply: string, reports: CueReport[]) {
   });
 }
 
-/** Reads new reports with Puck and writes grounded asks through the same service checks as the browser. */
+/**
+ * Turns new reports into grounded asks through the same service checks as the browser: flagged work directly, with no
+ * model; unflagged work through one Puck reading. Flagged asks are written and marked read first, so a failed reading
+ * never holds them back.
+ */
 export async function cueProduce(service: CueService, ports: CueProducerPorts): Promise<CueProduced> {
   const cursor = ports.cursor.read();
   const reports = (await ports.reports()).filter(r => cursor[r.thread] !== r.message);
   const result: CueProduced = { read: reports.length, asks: [], skipped: [] };
   if (!reports.length) return result;
-  const first = await service.read();
-  const proposals = cueParseInterpretation(await ports.interpret(cueProducerPrompt(reports, first.record, await ports.delivered?.() ?? new Set())), reports);
+  const flagged = reports.filter(r => r.asking?.trim());
+  const unflagged = reports.filter(r => !r.asking?.trim());
+  const done = (list: CueReport[]) => {
+    const skipped = new Set(result.skipped.map(s => s.thread));
+    for (const r of list) if (!skipped.has(r.thread)) cursor[r.thread] = r.message;
+    ports.cursor.write(cursor);
+  };
+  await cueWrite(service, flagged.map(r => cueFlaggedAsk(r, r.asking!)), result, cursor);
+  done(flagged);
+  if (unflagged.length) {
+    const first = await service.read();
+    await cueWrite(service, cueParseInterpretation(await ports.interpret(cueProducerPrompt(unflagged, first.record, await ports.delivered?.() ?? new Set())), unflagged), result, cursor);
+    done(unflagged);
+  }
+  return result;
+}
+
+async function cueWrite(service: CueService, proposals: Proposal[], result: CueProduced, cursor: Record<string, string>) {
   for (const p of proposals) {
     const { report } = p;
     let read = await service.read();
@@ -116,13 +174,8 @@ export async function cueProduce(service: CueService, ports: CueProducerPorts): 
       if (e.status !== 409 && e.status !== 404) throw e;
       result.skipped.push({ thread: report.thread, reason: e.message });
       delete cursor[report.thread];
-      continue;
     }
   }
-  const skipped = new Set(result.skipped.map(s => s.thread));
-  for (const r of reports) if (!skipped.has(r.thread)) cursor[r.thread] = r.message;
-  ports.cursor.write(cursor);
-  return result;
 }
 
 /**
@@ -132,7 +185,9 @@ export async function cueProduce(service: CueService, ports: CueProducerPorts): 
  * gap, so work that finishes close together is read together. The first check reads only the last CUE_FIRST_DAYS
  * (the return-after-absence case) and marks older threads as seen without reading them; their threads stay in Work.
  */
-export type CueWork = { thread: string; title: string; project: { id: string | null; name: string } | null; signal: string; updatedAt: string };
+export type CueWork = { thread: string; title: string; project: { id: string | null; name: string } | null; signal: string; updatedAt: string;
+  /** Amp's status text when the work set its waiting flag after the person's last message, else null. */
+  asking?: string | null };
 export type CueWatch = { seen: Record<string, string>; cursor: Record<string, string>; lastReadAt: number | null; failures: number };
 export type CueCatchUpPorts = {
   /** Finished, idle work threads (no Puck conversations) with their cheap change signal. */
@@ -161,6 +216,9 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
     for (const w of fresh) if (Date.parse(w.updatedAt) < since) state.seen[w.thread] = w.signal;
     fresh = fresh.filter(w => Date.parse(w.updatedAt) >= since);
   }
+  // Flagged work costs no reading, so it all goes first, into the first batch, where it is written before any reading:
+  // a failed reading then holds back only unflagged work.
+  fresh.sort((a, b) => Number(Boolean(b.asking?.trim())) - Number(Boolean(a.asking?.trim())));
   const quiet = (waiting: number): CueCaughtUp => ({ read: 0, asks: [], skipped: [], checked: work.length, waiting, first });
   // After a failure the gap doubles, up to 16 times, so a broken reading cannot call Puck every few minutes.
   const gap = (ports.gapMs ?? CUE_GAP_MS) * 2 ** Math.min(state.failures, 4);
@@ -183,9 +241,10 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
           const r = await ports.report(w.thread);
           // No reply yet, or the same reply read before (a title change moves the signal too): seen, without Puck.
           if (!r?.text || state.cursor[w.thread] === r.message) { state.seen[w.thread] = w.signal; continue; }
-          item = { work: w, report: { thread: w.thread, title: w.title, project: w.project, ...r } };
+          item = { work: w, report: { thread: w.thread, title: w.title, project: w.project, asking: w.asking ?? null, ...r } };
         }
-        const chars = fit(item.report.text).length;
+        // Flagged reports cost no reading, so only unflagged ones count against a reading's size.
+        const chars = item.report.asking?.trim() ? 0 : fit(item.report.text).length;
         if (batch.length && size + chars > CUE_READ_CHARS) { held = item; break; }
         batch.push(item);
         size += chars;

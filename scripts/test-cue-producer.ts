@@ -1,11 +1,11 @@
-/** Cue's Puck ask producer on the real store and service; reports and Puck's reply are fakes. */
+/** Cue's ask producer (Amp's flag first, then a Puck reading) on the real store and service; reports and Puck's reply are fakes. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CueStore } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
-import { cueCatchUp, cueProduce, cueProducerPrompt, CUE_GAP_MS, CUE_READ_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
+import { cueCatchUp, cueClosingQuestion, cueProduce, cueProducerPrompt, CUE_GAP_MS, CUE_READ_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
 const report = (thread: string, message: string, text: string): CueReport =>
@@ -29,7 +29,7 @@ function setup(reports: CueReport[]) {
 const ask = (n: number, extra: Record<string, unknown> = {}) => ({ report: n, subject: 'Annual Pricing', question: 'Change checkout before the launch?', summary: 'Checkout charges $249; the draft says $290.', blocking: 'Launch verification', dueAt: null, ...extra });
 
 test('a grounded ask is saved with its exact source, and a progress report adds nothing', async () => {
-  const t = setup([report('T-a', 'M-a1', 'Price question. Due 2026-12-09.'), report('T-b', 'M-b1', 'Tests pass; done.')]);
+  const t = setup([report('T-a', 'M-a1', 'Due 2026-12-09. Change the price?'), report('T-b', 'M-b1', 'Tests pass; done.')]);
   t.answer({ asks: [ask(1, { dueAt: '2026-12-09' })] });
   const r = await cueProduce(t.service, t.ports);
   assert.equal(r.read, 2);
@@ -52,7 +52,7 @@ test('reports already read are not sent to Puck again', async () => {
 });
 
 test('a due date the report does not state is dropped, so age never makes an ask pressing', async () => {
-  const t = setup([report('T-a', 'M-a1', 'Question with no date.')]);
+  const t = setup([report('T-a', 'M-a1', 'Question with no date?')]);
   t.answer({ asks: [ask(1, { dueAt: '2026-12-08' })] });
   await cueProduce(t.service, t.ports);
   assert.equal((await t.service.read()).record.asks[0].dueAt, null);
@@ -110,7 +110,8 @@ function watcher(threads: { id: string; daysAgo: number; text: string }[]) {
   let saved: CueWatch | null = null, clock = NOW, puck = 0, reportCalls = 0;
   const sync = () => { for (const [id, m] of msg) t.live.set(`${id}/${m}`, JSON.stringify([{ type: 'text', text: text.get(id) }])); };
   sync();
-  const work = (): CueWork[] => threads.map(w => ({ thread: w.id, title: w.id, project: null, signal: msg.get(w.id)!, updatedAt: new Date(NOW - w.daysAgo * DAY).toISOString() }));
+  const asking = new Map<string, string | null>();
+  const work = (): CueWork[] => threads.map(w => ({ thread: w.id, title: w.id, project: null, signal: msg.get(w.id)!, updatedAt: new Date(NOW - w.daysAgo * DAY).toISOString(), asking: asking.get(w.id) ?? null }));
   const ports = {
     work: async () => work(),
     report: async (id: string) => { reportCalls++; return { message: msg.get(id)!, content: [{ type: 'text', text: text.get(id) }], text: text.get(id)! }; },
@@ -121,6 +122,7 @@ function watcher(threads: { id: string; daysAgo: number; text: string }[]) {
   let replyText = '{"asks":[]}';
   (t as any).reply = () => replyText;
   return { ...t, ports, run: () => cueCatchUp(t.service, ports), puck: () => puck, reports: () => reportCalls,
+    flag: (id: string, status: string | null) => { asking.set(id, status); },
     later: (ms: number) => { clock += ms; }, answer: (v: unknown) => { replyText = typeof v === 'string' ? v : JSON.stringify(v); },
     finish: (id: string, n: string, body: string) => { msg.set(id, `M-${id}-${n}`); text.set(id, body); sync(); } };
 }
@@ -154,13 +156,13 @@ test('the cheap check makes no Puck call and reads no thread until something fin
 });
 
 test('newly finished work within the gap waits and is batched into the next reading', async () => {
-  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'A' }, { id: 'T-b', daysAgo: 1, text: 'B' }]);
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'A?' }, { id: 'T-b', daysAgo: 1, text: 'B?' }]);
   await w.run();
-  w.finish('T-a', '2', 'A done'); w.later(60_000);
+  w.finish('T-a', '2', 'A done?'); w.later(60_000);
   const waiting = await w.run();
   assert.equal(waiting.waiting, 1);
   assert.equal(w.puck(), 1);
-  w.finish('T-b', '2', 'B done'); w.later(CUE_GAP_MS);
+  w.finish('T-b', '2', 'B done?'); w.later(CUE_GAP_MS);
   await w.run();
   assert.equal(w.puck(), 2, 'both finished threads in one reading');
   assert.match(w.prompts[1], /A done[\s\S]*B done|B done[\s\S]*A done/);
@@ -190,7 +192,7 @@ test('a signal change with the same reply (for example a rename) costs no Puck c
 });
 
 test('a catch-up reads every new report, in consecutive calls that each stay within the size budget', async () => {
-  const long = (n: number) => `Report ${n}. ${'x'.repeat(CUE_READ_CHARS / 5)}`;
+  const long = (n: number) => `Report ${n}. ${'x'.repeat(CUE_READ_CHARS / 5)} Go ahead?`;
   const w = watcher(Array.from({ length: 20 }, (_, i) => ({ id: `T-${i}`, daysAgo: 1, text: long(i) })));
   const r = await w.run();
   assert.equal(r.read, 20, 'nothing waits for a later catch-up');
@@ -239,4 +241,79 @@ test('catch-up passes received legs through, so Puck sees the direction that wor
   w.answer({ asks: [] });
   await w.run();
   assert.match(w.prompts[1], /<my-direction-to-it>Use option 1\.<\/my-direction-to-it>/);
+});
+
+test('flagged work becomes an ask with no Puck call: its closing question, its opening, its title', async () => {
+  const text = '**Result:** the export leaks 2 private comments.\n\nI checked all 40 threads.\n\nShould I drop private comments from the export?\n\n<suggested-replies>\nYes, drop them\n</suggested-replies>';
+  const t = setup([{ ...report('T-a', 'M-a1', text), asking: 'Drop private comments?' }, { ...report('T-b', 'M-b1', 'Done. Nothing else needed.'), asking: 'Approve the export?' }]);
+  t.answer('must not be read');
+  const r = await cueProduce(t.service, t.ports);
+  assert.equal(t.prompts.length, 0, 'no Puck call');
+  const asks = (await t.service.read()).record.asks;
+  const a = asks.find(x => x.sources[0].thread === 'T-a')!, b = asks.find(x => x.sources[0].thread === 'T-b')!;
+  assert.equal(a.question, 'Should I drop private comments from the export?');
+  assert.equal(a.summary, 'Result: the export leaks 2 private comments.');
+  assert.equal(b.question, 'Approve the export?', 'without a closing question, the status Amp shows is the question');
+  assert.equal(a.blocking, null); assert.equal(a.dueAt, null);
+  assert.deepEqual((await t.service.read()).record.subjects.map(s => s.title).sort(), ['Thread T-a', 'Thread T-b']);
+  assert.equal(r.asks.length, 2);
+  assert.deepEqual(t.cursor(), { 'T-a': 'M-a1', 'T-b': 'M-b1' });
+});
+
+test('only unflagged replies are read, in one reading; flagged ones cost nothing', async () => {
+  const t = setup([{ ...report('T-a', 'M-a1', 'Flagged. Ship it?'), asking: 'Ship it?' }, report('T-b', 'M-b1', 'Unflagged. Which buyer group next?'), report('T-c', 'M-c1', 'Progress: 3 of 5 done.')]);
+  t.answer({ asks: [ask(1)] });
+  await cueProduce(t.service, t.ports);
+  assert.equal(t.prompts.length, 1);
+  assert.match(t.prompts[0], /Which buyer group next\?/);
+  assert.match(t.prompts[0], /3 of 5 done/, 'a reply without a question mark is still read: it may ask for a decision in plain words');
+  assert.doesNotMatch(t.prompts[0], /Flagged\. Ship/);
+  const asks = (await t.service.read()).record.asks;
+  assert.deepEqual(asks.map(a => a.sources[0].thread).sort(), ['T-a', 'T-b'], 'report 1 of the reading is T-b, not T-a');
+});
+
+test('the closing question is the last sentence of the reply, without list or quote marks', () => {
+  assert.equal(cueClosingQuestion('Should I? I checked and went ahead.\n\nDone.'), null);
+  assert.equal(cueClosingQuestion('Done.\n\nThe tests pass. Do you want me to push it?'), 'Do you want me to push it?');
+  assert.equal(cueClosingQuestion('Done.\n\n**Push it now?**\n\n<suggested-replies>\nYes\n</suggested-replies>'), 'Push it now?');
+  assert.equal(cueClosingQuestion(''), null);
+  assert.equal(cueClosingQuestion('Two options:\n- A\n- Should I ship?'), null, 'a list item is not the whole question');
+  assert.equal(cueClosingQuestion('Want me to:\n- push it, or\n- open a PR?'), null);
+  assert.equal(cueClosingQuestion('Pick one:\n\n- A\n- B?'), null);
+  assert.equal(cueClosingQuestion('Do you want me to push\nthe branch now?'), 'Do you want me to push the branch now?');
+  assert.equal(cueClosingQuestion('- Should I ship?'), 'Should I ship?');
+  assert.equal(cueClosingQuestion('> Proceed with the merge?'), 'Proceed with the merge?');
+  assert.equal(cueClosingQuestion('Ready? Want me to merge?'), 'Want me to merge?');
+  assert.equal(cueClosingQuestion('Run `pnpm test`?'), 'Run pnpm test?');
+  assert.equal(cueClosingQuestion('Done.\n\nShall I open the [Preview](https://x.dev "amp-portal") for `main`?'), 'Shall I open the Preview for main?');
+});
+
+test('catch-up: flagged work costs no Puck call, and a flag after a new turn is an ask again', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Ready. Publish now?' }]);
+  w.flag('T-a', 'Publish now?');
+  const r = await w.run();
+  assert.equal(w.puck(), 0);
+  assert.equal(r.asks.length, 1);
+  w.finish('T-a', '2', 'Fixed the typo. Publish now?'); w.later(CUE_GAP_MS);
+  await w.run();
+  assert.equal(w.puck(), 0);
+  assert.equal((await w.service.read()).record.asks.length, 1, 'the newer report revises the same ask');
+  assert.ok((await w.service.read()).record.asks[0].pending, 'the revision waits for review');
+});
+
+test('a failed reading does not hold back flagged asks', async () => {
+  const t = setup([{ ...report('T-a', 'M-a1', 'Ready. Ship it?'), asking: 'Ship it?' }, report('T-b', 'M-b1', 'Four decisions wait on you.')]);
+  t.ports.interpret = async () => { throw Object.assign(new Error('Puck did not answer'), { status: 504 }); };
+  await assert.rejects(cueProduce(t.service, t.ports), (e: any) => e.status === 504);
+  assert.deepEqual((await t.service.read()).record.asks.map(a => a.question), ['Ship it?']);
+  assert.deepEqual(t.cursor(), { 'T-a': 'M-a1' }, 'the flagged report is marked read; the unflagged one is read again later');
+});
+
+test('catch-up: a failed reading does not hold back flagged work, even behind a full batch', async () => {
+  const long = (n: number) => `Report ${n}. ${'x'.repeat(CUE_READ_CHARS / 5)}`;
+  const w = watcher([...Array.from({ length: 8 }, (_, i) => ({ id: `T-${i}`, daysAgo: 1, text: long(i) })), { id: 'T-flag', daysAgo: 2, text: 'Ready. Publish now?' }]);
+  w.flag('T-flag', 'Publish now?');
+  w.answer('not json');
+  await assert.rejects(w.run());
+  assert.deepEqual((await w.service.read()).record.asks.map(a => a.sources[0].thread), ['T-flag']);
 });

@@ -1,55 +1,55 @@
-/** The Puck asker over a scripted Puck: replies are matched to prompts only by order, so prompts must take turns. */
+/** The one-shot Puck reading over a scripted Puck: each prompt gets its own conversation, archived once it ends. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { puckAsker } from '../server/puck-ask.ts';
 
-/**
- * Puck answers during the asker's wait step, newest pending prompt first, so without turns a later prompt's answer
- * lands before an earlier one's. `silent` prompts get no answer until `release()`, which models a late reply.
- */
+/** Puck answers a prompt during the asker's wait step, unless the prompt is silent (a reply that never comes in time). */
 function scripted() {
-  const state = new Map<string, { thread: string; chars: number }>();
   const replies = new Map<string, { message: string; text: string }[]>();
   const pending: { thread: string; prompt: string }[] = [];
   const silent = new Set<string>();
+  const archived: string[] = [], titles: string[] = [];
   let n = 0;
-  const answer = (p: { thread: string; prompt: string }) => replies.get(p.thread)!.push({ message: `M-${p.prompt}`, text: `answer to ${p.prompt}` });
   const io = {
-    load: (name: string) => state.get(name) ?? null,
-    save: (name: string, s: { thread: string; chars: number }) => { state.set(name, s); },
-    usable: async () => true,
-    start: async () => { const t = `T-${++n}`; replies.set(t, []); return t; },
+    start: async (title: string) => { titles.push(title); const t = `T-${++n}`; replies.set(t, []); return t; },
     last: async (thread: string) => replies.get(thread)!.at(-1),
     send: async (thread: string, prompt: string) => { pending.push({ thread, prompt }); },
-    budget: 1000,
+    archive: async (thread: string) => { archived.push(thread); },
     wait: async () => {
       await new Promise(r => setImmediate(r));
       const i = pending.findLastIndex(p => !silent.has(p.prompt));
-      if (i >= 0) answer(pending.splice(i, 1)[0]);
+      if (i >= 0) { const p = pending.splice(i, 1)[0]; replies.get(p.thread)!.push({ message: `M-${p.prompt}`, text: `answer to ${p.prompt}` }); }
     },
-    timeoutMs: 0,
+    timeoutMs: 60_000,
   };
-  return { io, state, silent, release: (prompt: string) => { const i = pending.findIndex(p => p.prompt === prompt); answer(pending.splice(i, 1)[0]); } };
+  return { io, silent, archived, titles };
 }
 
-test('two prompts at once each get the answer to their own prompt', async () => {
+test('two prompts at once each get their own conversation and their own answer, and both are archived', async () => {
   const s = scripted();
-  s.io.timeoutMs = 60_000;
   const ask = puckAsker(s.io);
-  await ask('planner', 'Planning', 'W'); // the planning conversation already exists, as in use
-  const [a, b] = await Promise.all([ask('planner', 'Planning', 'X'), ask('planner', 'Planning', 'Y')]);
+  const [a, b] = await Promise.all([ask('Cue (background)', 'X'), ask('Cue (background)', 'Y')]);
   assert.equal(a, 'answer to X');
   assert.equal(b, 'answer to Y');
+  assert.deepEqual(s.titles, ['Cue (background)', 'Cue (background)']);
+  assert.deepEqual(s.archived.sort(), ['T-1', 'T-2']);
 });
 
-test('a prompt that times out retires its conversation, so its late reply never answers the next prompt', async () => {
+test('a prompt that times out is archived too, and the next prompt starts fresh', async () => {
   const s = scripted();
+  s.io.timeoutMs = 0;
   const ask = puckAsker(s.io);
   s.silent.add('X');
-  await assert.rejects(ask('planner', 'Planning', 'X'), (e: any) => e.status === 504);
-  const first = s.state.get('planner')!.thread;
-  s.release('X'); // the late answer to X lands in the old conversation
+  await assert.rejects(ask('Cue (background)', 'X'), (e: any) => e.status === 504);
+  assert.deepEqual(s.archived, ['T-1']);
   s.io.timeoutMs = 60_000;
-  assert.equal(await ask('planner', 'Planning', 'Y'), 'answer to Y');
-  assert.notEqual(s.state.get('planner')!.thread, first, 'a new conversation was started');
+  assert.equal(await ask('Cue (background)', 'Y'), 'answer to Y');
+  assert.deepEqual(s.archived, ['T-1', 'T-2']);
+});
+
+test('a failed archive does not lose the answer', async () => {
+  const s = scripted();
+  s.io.archive = async () => { throw new Error('archiveThread: 500'); };
+  const ask = puckAsker(s.io);
+  assert.equal(await ask('Cue (background)', 'X'), 'answer to X');
 });

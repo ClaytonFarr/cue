@@ -10,6 +10,8 @@
     split: CueSplit | null; directions: CueDirectionView[]; question: string; busy: boolean; work: (thread: string) => Work;
     onsend: () => void; oncancel: () => void; onleg: (operation: string, action: 'check' | 'cancel' | 'abandon') => void; oncorrect: (id: string) => void;
   } = $props();
+  /** The server's limit per direction (CUE_MAX_LEGS in server/cue-direction.ts). */
+  const MAX_LEGS = 8;
   // Words come from the operation journal's state only; no receipt is never shown as lost.
   const label = (l: CueLegView) => ({ reserved: l.archived ? 'Waiting: work archived or unavailable' : l.review ? 'Waiting for your review' : l.held ? 'Waiting behind your earlier direction' : 'Sending…', dispatching: 'Sending…', received: 'Received',
     unconfirmed: 'Not confirmed', cancelled: 'Not sent', missing: 'Delivery record unavailable' })[l.state];
@@ -47,6 +49,7 @@
           <textarea class="leg-text" rows="2" aria-label="Direction for {work(leg.destination).title}" disabled={busy} bind:value={leg.text}></textarea></li>
       {/each}
     </ol>
-    <div class="chips"><button class="btn primary" disabled={busy || split.legs.some(l => !l.text.trim())} onclick={onsend}>{split.legs.length === 1 ? 'Send' : split.legs.length === 2 ? 'Send Both' : `Send All ${split.legs.length}`}</button><button class="btn quiet" disabled={busy} onclick={oncancel}>Don’t Send</button></div>
+    {#if split.legs.length > MAX_LEGS}<p class="ho-why" role="status">Send to at most {MAX_LEGS} pieces of work at once. Leave out {split.legs.length - MAX_LEGS} more.</p>{/if}
+    <div class="chips"><button class="btn primary" disabled={busy || split.legs.length > MAX_LEGS || split.legs.some(l => !l.text.trim())} onclick={onsend}>{split.legs.length === 1 ? 'Send' : split.legs.length === 2 ? 'Send Both' : `Send All ${split.legs.length}`}</button><button class="btn quiet" disabled={busy} onclick={oncancel}>Don’t Send</button></div>
   </section>
 {/if}

@@ -174,16 +174,17 @@
     if (n('received') === all) return all === 1 ? 'Received' : 'All received';
     return [n('received') && `${n('received')} received`, n('unconfirmed') && `${n('unconfirmed')} not confirmed`, (n('reserved') + n('dispatching')) && `${n('reserved') + n('dispatching')} sending or waiting`, n('cancelled') && `${n('cancelled')} not sent`].filter(Boolean).join(' · ');
   };
-  async function direct() {
+  /** Sends the draft as written to the work that asked; `several` first shows it going to every piece of work with an open ask. */
+  async function direct(several = false) {
     if (!current || sending) return;
     const text = (drafts[current.id] ?? '').trim();
-    if (!text) return;
+    if (!text) return several ? say('Write the direction first, then choose Send to More Work.') : undefined;
     if (!dirView?.enabled) return say('Sending direction is not enabled here yet. Your draft is kept.');
     if (recording.busy || recording.canRetry) return say('Finish or discard the dictation first.');
     if (split) return say('Send or discard the split above first. Your draft is kept.');
     sending = true;
     try {
-      const plan = await api<{ legs: CueSplit['legs']; why: string | null; straight: boolean }>('cue/direction/plan', { ask: current.id, text });
+      const plan = await api<{ legs: CueSplit['legs']; why: string | null; straight: boolean }>('cue/direction/plan', { ask: current.id, text, ...(several ? { several } : {}) });
       split = { id: `d-${crypto.randomUUID()}`, ask: current.id, text, corrects: correcting, why: plan.why, legs: plan.legs };
       error = '';
       // The split's Send must be visible above the dock; focus stays in the composer with the draft.
@@ -474,7 +475,8 @@
         <div id="cue-more" class="more" popover bind:this={more} onbeforetoggle={e => { if (e.newState !== 'open' || !more) return; const b = more.parentElement?.querySelector('.plus')?.getBoundingClientRect(); if (b) { more.style.left = `${b.left}px`; more.style.bottom = `${innerHeight - b.top + 10}px`; } }}>
           {#if onAsk}<button class="mi" onclick={() => { more?.hidePopover(); change({ kind: 'park', id: current!.id, until: null }); }}>Park Until You Bring It Back</button>
             <button class="mi" onclick={() => { more?.hidePopover(); const t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); change({ kind: 'park', id: current!.id, until: t.getTime() }); }}>Park Until Tomorrow Morning</button>
-            {#if current!.sources[0]}<button class="mi" onclick={() => { more?.hidePopover(); openPane('evidence', current!.sources[0]); }}>Open Source Conversation</button>{/if}{/if}
+            {#if current!.sources[0]}<button class="mi" onclick={() => { more?.hidePopover(); openPane('evidence', current!.sources[0]); }}>Open Source Conversation</button>{/if}
+            <button class="mi" onclick={() => { more?.hidePopover(); void direct(true); }}>Send to More Work</button>{/if}
           <button class="mi" onclick={() => { more?.hidePopover(); say('Attaching files is not connected yet.'); }}>Attach a File</button>
         </div>
       {/if}
