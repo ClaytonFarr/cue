@@ -27,7 +27,10 @@ export async function loadSchedules() {
   const g = ++generation;
   try {
     const list = (await api<Automation[]>('automations')).map(local);
-    if (g === generation) (schedules.list = list), (schedules.error = null), store.set('schedules:last', JSON.stringify(list));
+    if (g !== generation) return;
+    schedules.list = list;
+    schedules.error = null;
+    store.set('schedules:last', JSON.stringify(list));
   } catch (e: any) {
     if (g !== generation) return;
     // Amp has no other sign of a schedule on a thread: the last list that loaded (kept for this account, like drafts)
