@@ -12,9 +12,7 @@ Done isn't necessarily ready for you, so finished work waits until you're ready 
 
 ## Key Elements
 
-<img src="docs/images/key-ideas-index.png" alt="Agents work in parallel. You don't. A coordinator keeps track of the work, and what matters most to you: Attention, Familiarity, Trust.">
-
-<p><a href="docs/images/key-ideas-attention-1.png"><img width="24%" src="docs/images/key-ideas-attention-1.png" alt="Protect Attention, 1 of 2: One surface for all your work, Structure is secondary, Done can wait."></a> <a href="docs/images/key-ideas-attention-2.png"><img width="24%" src="docs/images/key-ideas-attention-2.png" alt="Protect Attention, 2 of 2: One decision at a time, Always oriented, Just say it."></a> <a href="docs/images/key-ideas-familiar.png"><img width="24%" src="docs/images/key-ideas-familiar.png" alt="Make it Familiar: Real-time voice, Someone you know."></a> <a href="docs/images/key-ideas-trust.png"><img width="24%" src="docs/images/key-ideas-trust.png" alt="Earn Trust: Not now, not never; No false all-clears; Ask why, correct once."></a></p>
+<p><a href="docs/images/key-ideas-index.png"><img width="18%" src="docs/images/key-ideas-index.png" alt="Agents work in parallel. You don't. A coordinator keeps track of the work, and what matters most to you: Attention, Familiarity, Trust."></a> <a href="docs/images/key-ideas-attention-1.png"><img width="18%" src="docs/images/key-ideas-attention-1.png" alt="Protect Attention, 1 of 2: One surface for all your work, Structure is secondary, Done can wait."></a> <a href="docs/images/key-ideas-attention-2.png"><img width="18%" src="docs/images/key-ideas-attention-2.png" alt="Protect Attention, 2 of 2: One decision at a time, Always oriented, Just say it."></a> <a href="docs/images/key-ideas-familiar.png"><img width="18%" src="docs/images/key-ideas-familiar.png" alt="Make it Familiar: Real-time voice, Someone you know."></a> <a href="docs/images/key-ideas-trust.png"><img width="18%" src="docs/images/key-ideas-trust.png" alt="Earn Trust: Not now, not never; No false all-clears; Ask why, correct once."></a></p>
 
 ### Attention - what it takes off you
 
