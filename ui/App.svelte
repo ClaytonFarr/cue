@@ -18,7 +18,8 @@
   import Dialogs from './components/Dialogs.svelte';
   import NewChat from './components/NewChat.svelte';
   import RailMain from './components/RailMain.svelte';
-  import { activeOf, type Automation, type Box } from './components/RailSide.svelte';
+  import { type Box } from './components/RailSide.svelte';
+  import { loadSchedules, purgeSchedules } from './lib/schedules.svelte.ts';
   import PuckView from './components/PuckView.svelte';
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -31,10 +32,11 @@
   if (!embedded) window.name = 'amc-main';
 
   /** What the main pane shows; kept in the URL, so a reload after a deploy reopens it, and Back and Forward move between views. */
-  type View = 'cue' | 'new' | 'chat' | 'space' | 'puck' | 'coordinator' | 'settings' | 'scheduled' | 'boxes';
+  type View = 'cue' | 'new' | 'chat' | 'space' | 'puck' | 'coordinator' | 'settings' | 'boxes';
   const viewOf = (p: URLSearchParams): View => {
     if (p.get('settings') === '1') return 'settings';
-    if (p.get('rail') === 'scheduled' || p.get('rail') === 'boxes') return p.get('rail') as View;
+    // Schedules show on their chat or Space now; an old `?rail=scheduled` link opens Cue.
+    if (p.get('rail') === 'boxes') return 'boxes';
     if (p.has('puck')) return 'puck';
     if (p.get('space')) return 'space';
     if (p.get('chat')) return 'chat';
@@ -81,18 +83,23 @@
   $effect(() => { if (view === 'cue') cueSeen = true; });
   $effect(() => { if (view === 'coordinator') coordinatorSeen = true; });
   let newProject = $state<{ id: string; name: string } | null>(null);
-  /** The automation or box picked in the rail's Scheduled or Boxes list. */
+  /** The box picked in the Boxes list. */
   let railItem = $state<string | null>(params.get('item'));
 
   /** The rail (docs/intent-and-direction.md, "Navigation"): Home, Boxes and Settings. Chats, Spaces and Puck belong to Home. */
   const section = $derived(view === 'boxes' ? view : view === 'settings' ? 'settings' : 'home');
-  let automations = $state<Automation[] | null>(null);
   let boxes = $state<Box[] | null>(null);
   let railErrors = $state<Record<string, string | null>>({});
-  async function loadRail(kind: 'scheduled' | 'boxes') {
+  // Schedules show on their chat or Space (docs/build-plan.md, "Schedules on their work"): read on load, then every minute.
+  $effect(() => {
+    if (accessBlocked) return;
+    loadSchedules();
+    const t = setInterval(loadSchedules, 60_000);
+    return () => clearInterval(t);
+  });
+  async function loadRail(kind: 'boxes') {
     try {
-      if (kind === 'scheduled') automations = await api<Automation[]>('automations');
-      else boxes = await api<Box[]>('boxes');
+      boxes = await api<Box[]>('boxes');
       railErrors[kind] = null;
     } catch (e: any) {
       railErrors[kind] = e.message;
@@ -100,18 +107,13 @@
   }
   // Load on entry, then every minute while shown, so next runs stay current.
   $effect(() => {
-    if (accessBlocked || (view !== 'scheduled' && view !== 'boxes')) return;
+    if (accessBlocked || view !== 'boxes') return;
     const kind = view;
     loadRail(kind);
     const t = setInterval(() => loadRail(kind), 60_000);
     return () => clearInterval(t);
   });
-  /** The automation shown: the picked one, else the first active one, else the first. One choice for the list and the pane. */
-  const shownItem = $derived(
-    view === 'scheduled'
-      ? ((automations?.find((a) => a.id === railItem) ?? activeOf(automations ?? [])[0] ?? automations?.[0])?.id ?? null)
-      : railItem,
-  );
+  const shownItem = $derived(railItem);
   /** Escape hides the rail's tooltips until the pointer leaves the item or focus moves. */
   let tipsOff = $state(false);
   type RailId = 'home' | 'boxes' | 'settings';
@@ -153,7 +155,8 @@
   };
   onMount(() => onAccessRefused((message, scope) => {
     accessBlocked = message;
-    data = status = automations = boxes = newProject = null;
+    data = status = boxes = newProject = null;
+    purgeSchedules();
     coordinatorSeen = cueSeen = false;
     railErrors = {};
     workOpen = false;
@@ -198,10 +201,6 @@
   /** Menus and dialogs opened from the drawer, and the Work button itself, count as inside it. */
   const inside = (t: EventTarget | null) => t instanceof Node && Boolean(drawerEl?.contains(t) || (t instanceof Element && t.closest('dialog, .menu, .work-toggle')));
   const focusOut = (e: FocusEvent) => workOpen && e.relatedTarget && !inside(e.relatedTarget) && closeWork();
-  // Work's Scheduled group loads with the list.
-  $effect(() => {
-    if (workOpen && !automations && !railErrors.scheduled && !accessBlocked) loadRail('scheduled');
-  });
 
   const onkey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -245,7 +244,7 @@
     if (view === 'puck') u.searchParams.set('puck', puckId ?? '');
     if (sourceMessage && (view === 'chat' || view === 'space' || view === 'puck')) u.searchParams.set('message', sourceMessage);
     if (view === 'settings') u.searchParams.set('settings', '1');
-    if (view === 'scheduled' || view === 'boxes') {
+    if (view === 'boxes') {
       u.searchParams.set('rail', view);
       if (railItem) u.searchParams.set('item', railItem);
     }
@@ -290,6 +289,8 @@
     // A thread chip in a transcript opens that thread here.
     const onOpen = (e: Event) => {
       const d = (e as CustomEvent).detail;
+      // A thread inside the open Space opens beside its posts, as from its Chats pane.
+      if (d.inSpace && view === 'space' && spaceId === d.inSpace) return ((childId = d.id), (sourceMessage = undefined), setUrl());
       open(d.id, d.space ? 'space' : 'chat', false, d.message);
     };
     window.addEventListener('focus', onFocus);
@@ -377,11 +378,6 @@
         onnew={(p) => ((newProject = p ?? null), go('new'), closeWork())}
         onchange={refresh}
         onclose={closeWork}
-        {automations}
-        scheduledError={railErrors.scheduled ?? null}
-        scheduledItem={shownItem}
-        onscheduled={(id) => { railItem = id; if (view === 'scheduled') setUrl(); else go('scheduled'); closeWork(); }}
-        onscheduledretry={() => loadRail('scheduled')}
       />
     </aside>
     {/if}
@@ -396,8 +392,8 @@
       {#if coordinatorSeen}<div class="coordinator-entry" hidden={view !== 'coordinator'}><CoordinatorView active={view === 'coordinator'} requestedTopic={coordinatorTopic} ontopic={id => { coordinatorTopic = id; setUrl(true); }} /></div>{/if}
       {#if view === 'settings'}
         <Settings {tick} onopen={(id, kind) => (open(id, kind), refresh())} onstatus={(s) => (status = s)} onchange={refresh} />
-      {:else if view === 'scheduled' || view === 'boxes'}
-        <RailMain kind={view} {automations} {boxes} selected={shownItem} error={railErrors[view] ?? null} onretry={() => loadRail(view as 'scheduled' | 'boxes')} onselect={(name) => ((railItem = name), setUrl())} onopenthread={(id) => open(id, find(id)?.kind === 'space' ? 'space' : 'chat')} onnewbox={newBox} />
+      {:else if view === 'boxes'}
+        <RailMain {boxes} selected={shownItem} error={railErrors.boxes ?? null} onretry={() => loadRail('boxes')} onselect={(name) => ((railItem = name), setUrl())} onnewbox={newBox} />
       {:else if view === 'coordinator' || view === 'cue'}
         <!-- The coordinator stays mounted above while another view is open. -->
       {:else if view === 'puck'}

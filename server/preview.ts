@@ -88,6 +88,12 @@ const cueFixtures = [
   { id: 'research', project: 'Studio', title: 'Buyer Research', question: 'Which buyer group should the next interviews cover?', summary: 'The first five interviews are complete. We can focus on small teams or independent operators next.', blocking: 'Recruiting the next interview group', thread: 'T-preview-studio' },
   { id: 'comments', project: 'Field Notes', title: 'Private Reviewer Comments', question: 'Include private reviewer comments in the export?', summary: 'This older concern is still unresolved. The export excludes private comments unless you explicitly choose otherwise.', blocking: null, thread: 'T-preview-wait' },
 ];
+const day = (d: number, h: number) => { const t = new Date(); t.setDate(t.getDate() + d); t.setHours(h, 0, 0, 0); return t.toISOString(); };
+const fixtureSchedules = new Map([
+  { id: '11111111-aaaa-4aaa-8aaa-000000000001', title: 'Morning work digest (fixture)', schedule: 'Weekdays, 8:00 AM', enabled: true, disabledReason: null as string | null, nextRunAt: day(1, 8) as string | null, lastRunAt: day(0, 8), lastRunError: null as string | null, threadId: 'T-preview-client', threadTitle: 'Reading layout evidence', spaceId: null, prompt: 'Summarise what changed in the layout evidence since yesterday. If nothing changed, say so in one line.' },
+  { id: '11111111-aaaa-4aaa-8aaa-000000000002', title: 'Recheck the export (fixture)', schedule: 'Mondays, 9:00 AM', enabled: false, disabledReason: 'user-paused' as string | null, nextRunAt: null, lastRunAt: day(-6, 9), lastRunError: 'Source connection unavailable' as string | null, threadId: 'T-preview-client', threadTitle: 'Reading layout evidence', spaceId: null, prompt: 'Run the comment export again and report any private comments that leak through.' },
+  { id: '11111111-aaaa-4aaa-8aaa-000000000003', title: 'Interview recruiting nudge (fixture)', schedule: 'Fridays, 3:00 PM', enabled: true, disabledReason: null, nextRunAt: day(3, 15), lastRunAt: null, lastRunError: null, threadId: 'T-preview-studio', threadTitle: 'Buyer research', spaceId: null, prompt: 'Check whether the next interview group has replied and draft one follow-up if not.' },
+].map((a) => [a.id, a]));
 const fixtureProjects = ['Product', 'Marketing', 'Studio', 'Field Notes'].map((name, i) => ({ id: `${i + 1}1111111-1111-4111-8111-111111111111`, name, namespace: 'fixture', repo: null }));
 const changedPricing = { question: 'Verify tax before changing the annual price?', summary: 'Billing found that the new annual price excludes tax. Keep the price change on hold until the tax-inclusive path is verified.' };
 const taxMessage = { messageId: 'M-cue-tax-update', role: 'assistant', content: [{ type: 'text', text: `${changedPricing.summary}\n\n${changedPricing.question}\n\nSynthetic acceptance report, not account state.` }] };
@@ -252,11 +258,10 @@ server.on('request', async (req, res) => {
         return json(res, 200, { pinned: [], projects: fixtureProjects.map(project => ({ ...project, spaces: [], chats: rows.filter(row => row.projectId === project.id) })), spaces: [], recent: rows });
       }
       if (p === '/projects') return json(res, 200, fixtureProjects);
-      // Fixture automations so Work's Scheduled group renders; read only, no schedule runs.
-      if (p === '/automations') return json(res, 200, [
-        { id: 'A-preview-digest', title: 'Morning work digest (fixture)', schedule: 'Weekdays at 08:00', enabled: true, disabledReason: null, nextRunAt: '2026-12-08T15:00:00Z', lastRunAt: '2026-12-07T15:00:00Z', lastRunError: null, threadId: null, threadTitle: null },
-        { id: 'A-preview-check', title: 'Billing check reminder (fixture)', schedule: 'Once', enabled: false, disabledReason: 'schedule-exhausted', nextRunAt: null, lastRunAt: '2026-12-02T17:00:00Z', lastRunError: null, threadId: null, threadTitle: null },
-      ]);
+      // Fixture schedules on fixture chats, so their markers and header panel render. Nothing runs on them.
+      if (p === '/automations') return json(res, 200, [...fixtureSchedules.values()].map(({ prompt, ...a }) => a));
+      const sched = /^\/automations\/([\w-]+)$/.exec(p);
+      if (sched) return fixtureSchedules.has(sched[1]) ? json(res, 200, fixtureSchedules.get(sched[1])) : json(res, 404, { error: 'Automation not found' });
       if (['/projects', '/projects/archived', '/archived', '/boxes', '/runner/dirs'].includes(p)) return json(res, 200, []);
       if (p === '/puck') return json(res, 200, [puckConversation, olderPuckConversation]);
       if (p === '/puck/settings') return json(res, 200, { avatar: { image: '', thumbnail: '' }, model: { model: 'preview' }, fast: false, settingsURL: 'https://ampcode.com/settings' });
@@ -271,6 +276,15 @@ server.on('request', async (req, res) => {
       }
     }
     if (req.method === 'POST') {
+      const schedAct = /^\/automations\/([\w-]+)\/(enabled|delete)$/.exec(p);
+      if (schedAct) {
+        const a = fixtureSchedules.get(schedAct[1]);
+        if (!a) return json(res, 404, { error: 'Automation not found' });
+        if (schedAct[2] === 'delete') return (fixtureSchedules.delete(a.id), json(res, 200, { ok: true }));
+        if (typeof body.enabled !== 'boolean') return json(res, 400, { error: 'enabled must be true or false' });
+        Object.assign(a, body.enabled ? { enabled: true, disabledReason: null, nextRunAt: a.nextRunAt ?? new Date(Date.now() + 864e5).toISOString() } : { enabled: false, disabledReason: 'user-paused', nextRunAt: null });
+        return json(res, 200, a);
+      }
       if (p === '/cue') return json(res, 200, await cue.update(body));
       if (p === '/cue/catch-up') return json(res, 200, { ...(await cueCatchUp(cue, { work: async () => fixtureWork(), gapMs: 0,
         report: async thread => { const m = lastMessage(thread); return { message: m.messageId, content: m.content, text: m.content.map((b: any) => b.text ?? '').join('\n') }; },

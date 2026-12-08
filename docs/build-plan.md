@@ -256,7 +256,17 @@ Background and the comparison of options: [prior art](prior-art.md#agent-design)
 
 **Navigation (decided 2026-12-08):** the docked sidebar and the rail's hover flyouts are gone. Work is a temporary drawer opened from Home's Work button or ⌘B; Spaces and Recent merge into No Project; Puck and New Chat leave the list; Boxes lists its boxes on its own page. Current rules: [intent, Navigation](intent-and-direction.md#navigation-decided-2026-12-08). The sections below are history.
 
-**Rail update (decided 2026-12-07):** the rail is Home, Boxes and Settings. Scheduled is a group in the Work list (the Home sidebar), after Recent, beside Projects, Spaces and chats; `?rail=scheduled` links still open an automation. The 2026-11-29 rail below is history.
+### Schedules on their work (2026-12-08)
+
+Schedules are part of the work they belong to, not a place to browse (the owner: "an expression of the work"; secondary, but visible). Replaces Work's Scheduled group, the Scheduled page and `?rail=scheduled` (an old link opens Cue).
+
+- **Knowing:** a 12px clock after the title of each chat or Space row in Work, and of each thread in a Space's Chats pane; faint when every schedule on it is paused or ended. The row's hover card adds one line per schedule: when it runs and when it next runs.
+- **What it does and when:** a quiet chip in the chat or Space header: the schedule ("Weekdays, 5:00 PM"), "2 schedules", or Paused or Ended, with a red dot when a last run failed. Below 700px only the clock shows. The chip opens a panel: each schedule's title, Runs, Next, Last (and its error), and its task, read on demand.
+- **Changing it:** Pause and Resume, and Delete after a confirmation, go straight to Amp. Change… puts "Change the “…” schedule:" in the chat's composer, because a new time or task needs the agent to write the RRULE and label, as Amp's docs advise. On a Space, a schedule that wakes a thread inside it shows too, with Open Thread instead of Change….
+- **A Space's schedules:** a schedule belongs to the thread it wakes, so a Space shows its own and those of the threads it holds, as Amp's sidebar marks a Space.
+- **Not chosen:** a Scheduled list at the top level (the old group, or a page or rail item, as some apps do). It answers "what runs when" across everything, but it is the structure-first view Cue avoids, and the same question can go to Puck. Revisit if the owner finds he looks for a schedule without knowing its work.
+
+**Rail update (decided 2026-12-07):** the rail is Home, Boxes and Settings. Scheduled was a group in the Work list until 2026-12-08 (Schedules on their work, above). The 2026-11-29 rail below is history.
 
 **Rail (decided 2026-11-29):** a 48px icon rail left of the sidebar, as in Codex and Amp's Mac app: Home, Boxes, Scheduled and, later, More, with Settings at the foot. Each item has a tooltip and a selected state. **Built 2026-11-29** with Home, Boxes, Scheduled and Settings; More is left out (proof).
 - **What the others have (O, 2026-11-29):**

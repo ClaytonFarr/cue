@@ -4,6 +4,7 @@
   import { ago, api } from '../lib/api.ts';
   import ChatView from './ChatView.svelte';
   import Icon from './Icon.svelte';
+  import { schedulesOn } from '../lib/schedules.svelte.ts';
 
   /** A Space: its orchestrator chat, with an inner list of its child threads (as in Amp's app). */
   let { space, child, title, pinned, sourceMessage, onchild, onchange, onremoved }: {
@@ -53,9 +54,11 @@
 </script>
 
 {#snippet thread(t: any, archived = false, kids: any[] = [], shown = false)}
+  {@const sch = archived ? [] : schedulesOn(t.id)}
   <li class:fold={kids.length}>
     <button class="row" class:archived class:nested={!archived && t.depth} class:selected={t.id === child} title={[t.repo, t.model, t.status].filter(Boolean).join('\n')} onclick={() => selectChild(t.id)}>
       <span class="label">{t.title}</span>
+      {#if sch.length}<span class="sched" class:off={!sch.some((a) => a.enabled)} aria-label={sch.some((a) => a.enabled) ? 'Scheduled' : 'Schedule paused'} title={sch.map((a) => a.schedule ?? a.title).join('\n')}><Icon name="scheduled" size={12} /></span>{/if}
       {#if !archived && t.state && t.state !== 'idle'}<span class="meta" aria-label="Working"><span class="spinner"></span></span>
       {:else if !archived && t.unread && t.id !== child}<span class="unread-dot" aria-label="Unread"></span>
       {:else}<span class="meta">{ago(t.updatedAt)}</span>{/if}
@@ -117,6 +120,8 @@
   .row { height: 28px; }
   .lead { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; }
   .archived .label { color: var(--muted); }
+  .sched { display: flex; flex: none; color: var(--muted); }
+  .sched.off { color: var(--faint); }
   /* A thread under the thread that started it, on the Posts label's column. */
   .nested { padding-left: calc(var(--sp-2) * 2 + 16px); }
   /* A row with threads folded under it: the fold's chevron sits after the row, as in Amp's Space panel. */

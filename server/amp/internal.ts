@@ -30,8 +30,12 @@ export const amp = {
     internal<{ threads: any[] }>('listThreads', { offset: 0, includeArchived: false, ...o }),
   /** The model picker's list: top models, summaries, Staff Pick, efforts (docs/capability-map.md, Threads). */
   agentModes: () => internal<any[]>('listAgentModes', { client: 'model-picker' }),
-  /** Scheduled automations, read only (docs/capability-map.md, Automations). */
+  /** Scheduled automations (docs/capability-map.md, Automations). One adds its saved prompt. */
   automations: () => internal<{ automations: any[] }>('listAutomations', {}).then((r) => r.automations ?? []),
+  automation: (automationID: string) => internal('getAutomation', { automationID }),
+  /** Pause (`enabled: false`) or resume; Amp returns the automation as it now is. */
+  setAutomationEnabled: (automationID: string, enabled: boolean) => internal('updateAutomation', { automationID, enabled }),
+  deleteAutomation: (automationID: string) => internal('deleteAutomation', { automationID }),
   startedThreads: (thread: string) =>
     internal<{ startedThreads?: { threadID: string; title: string }[] }>('getThreadMetadata', { thread, includeStartedThreads: true }).then((m) => m.startedThreads ?? []),
 };

@@ -7,7 +7,7 @@ import { amp as cli, newOrbChat, newRunnerChat, runner } from './amp/cli.ts';
 import { amp, internal, startPuck } from './amp/internal.ts';
 import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
-import { archived, projects, puckConversation, puckConversations, sidebar, spaceThreads } from './sidebar.ts';
+import { archived, projects, puckConversation, puckConversations, sidebar, spaceIds, spaceThreads } from './sidebar.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
@@ -212,21 +212,34 @@ route('GET', '/spaces/(T-[\\w-]+)/catchup', async (_q, _r, m) => {
     threads: kids.filter((k) => k.updatedAt > since).map((k) => ({ id: k.id, title: k.title, status: k.status, state: k.state, archived: k.archived, updatedAt: k.updatedAt })),
   };
 });
-// The rail's Scheduled and Boxes views (docs/build-plan.md, "Rail"). Read only: changes stay in chat.
-route('GET', '/automations', async () =>
-  (await amp.automations()).map((a) => ({
-    id: a.id,
-    title: a.title,
-    schedule: a.trigger?.scheduleLabel ?? null,
-    enabled: Boolean(a.enabled),
-    disabledReason: a.disabledReason ?? null,
-    nextRunAt: a.nextRunAt ?? null,
-    lastRunAt: a.lastRunAt ?? null,
-    lastRunError: a.lastRunError ?? null,
-    threadId: a.targetThreadID ?? null,
-    threadTitle: a.targetThreadTitle ?? null,
-  })),
-);
+// Schedules show on the chat or Space they wake (docs/build-plan.md, "Schedules on their work"). Pause, resume and
+// delete go to Amp; a new time or task is asked of the thread, as Amp's own panel does.
+const automation = async (a: any, spaces?: Map<string, string>) => ({
+  id: a.id,
+  title: a.title,
+  schedule: a.trigger?.scheduleLabel ?? null,
+  enabled: Boolean(a.enabled),
+  disabledReason: a.disabledReason ?? null,
+  nextRunAt: a.nextRunAt ?? null,
+  lastRunAt: a.lastRunAt ?? null,
+  lastRunError: a.lastRunError ?? null,
+  threadId: a.targetThreadID ?? null,
+  threadTitle: a.targetThreadTitle ?? null,
+  spaceId: a.targetThreadID ? ((spaces ?? (await spaceIds().catch(() => null)))?.get(a.targetThreadID) ?? null) : null,
+  ...(typeof a.prompt === 'string' ? { prompt: a.prompt } : {}),
+});
+const AUTOMATION = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
+route('GET', '/automations', async () => {
+  const [list, spaces] = await Promise.all([amp.automations(), spaceIds().catch(() => new Map<string, string>())]);
+  return Promise.all(list.map((a) => automation(a, spaces)));
+});
+route('GET', `/automations/${AUTOMATION}`, async (_q, _r, m) => automation(await amp.automation(m[1])));
+route('POST', `/automations/${AUTOMATION}/enabled`, async (req, _r, m) => {
+  const { enabled } = await readJSON<{ enabled: unknown }>(req);
+  if (typeof enabled !== 'boolean') throw Object.assign(new Error('enabled must be true or false'), { status: 400 });
+  return automation(await amp.setAutomationEnabled(m[1], enabled));
+});
+route('POST', `/automations/${AUTOMATION}/delete`, async (_q, _r, m) => (await amp.deleteAutomation(m[1]), { ok: true }));
 // Only known fields: a box's full shape is unknown until one exists, and it may carry URLs or settings.
 route('GET', '/boxes', async () => {
   const out = JSON.parse(await cli(['boxes', 'list']));

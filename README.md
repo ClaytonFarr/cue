@@ -86,7 +86,6 @@ What Amp offers, as it appears in Cue.
 
 🤔 *Not yet*
 
-- **Scheduled** - still thinking on best way to likely surface these per 'structure is secondary' approach.
 - **Multiplayer** - other people in your chats, mentions, notifications, Activity and Live Now.
 - **Smaller gaps** - thread search, labels and snooze, cost and context use, and reactions and comments on Space posts.
 

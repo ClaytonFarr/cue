@@ -1,24 +1,18 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { boxName, stateLabel, type Automation, type Box } from './RailSide.svelte';
+  import { boxName, type Box } from './RailSide.svelte';
 
-  /** The main pane for Scheduled and the rail's Boxes item (docs/build-plan.md, "Rail"). Read only: changes stay in chat. Boxes lists its boxes here; it has no sidebar. */
+  /** The rail's Boxes page (docs/build-plan.md, "Rail"): its boxes, then one box. Read only. */
   let {
-    kind,
-    automations,
     boxes,
     selected,
-    onopenthread,
     onnewbox,
     onselect,
     error = null,
     onretry,
   }: {
-    kind: 'scheduled' | 'boxes';
-    automations: Automation[] | null;
     boxes: Box[] | null;
     selected: string | null;
-    onopenthread: (id: string) => void;
     onnewbox: () => void;
     /** Picks a box by name, or null for all boxes. */
     onselect: (name: string | null) => void;
@@ -26,36 +20,15 @@
     onretry: () => void;
   } = $props();
 
-  const when = (iso: string | null) =>
-    iso ? new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '-';
-  /** App picks the shown automation, so the list marks the same row. */
-  const auto = $derived(automations?.find((a) => a.id === selected) ?? null);
   const box = $derived(boxes?.find((b) => boxName(b) === selected) ?? null);
-  const title = $derived(kind === 'scheduled' ? (auto?.title ?? 'Scheduled') : box ? boxName(box) : 'Boxes');
+  const title = $derived(box ? boxName(box) : 'Boxes');
 </script>
 
 <section class="rail-main">
   <header><h1>{title}</h1></header>
   <div class="page"><div class="col">
     {#if error}
-      <div class="notice"><span class="label" title={error}>Couldn't load {kind === 'scheduled' ? 'automations' : 'boxes'}</span><button onclick={onretry}>Retry</button></div>
-    {:else if kind === 'scheduled'}
-      {#if !automations}
-        <p class="muted">Loading…</p>
-      {:else if !auto}
-        <h2>No automations</h2>
-        <p class="muted">Ask in any chat to run something on a schedule.</p>
-      {:else}
-        <dl>
-          <dt>Runs</dt><dd>{auto.schedule ?? '-'}</dd>
-          <dt>State</dt><dd>{stateLabel(auto) ?? 'Active'}</dd>
-          <dt>Next run</dt><dd>{auto.enabled ? when(auto.nextRunAt) : '-'}</dd>
-          <dt>Last run</dt><dd>{when(auto.lastRunAt)}{#if auto.lastRunError}<span class="err"> - {auto.lastRunError}</span>{/if}</dd>
-          <dt>Runs in</dt><dd>{auto.threadTitle ?? auto.threadId ?? '-'}</dd>
-        </dl>
-        {#if auto.threadId}<button onclick={() => onopenthread(auto.threadId!)}>Open Thread</button>{/if}
-        <p class="muted">To change or pause it, ask in that thread or in any chat.</p>
-      {/if}
+      <div class="notice"><span class="label" title={error}>Couldn't load boxes</span><button onclick={onretry}>Retry</button></div>
     {:else if !boxes}
       <p class="muted">Loading…</p>
     {:else if box}
@@ -83,9 +56,6 @@
   .btn:hover { background: var(--hover); }
   .btn :global(.icon) { color: var(--muted); }
   p { margin: 0; font-size: var(--text-s); }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--sp-4); margin: 0; font-size: var(--text-s); }
-  dt { color: var(--muted); }
-  dd { margin: 0; overflow-wrap: anywhere; }
   .primary { display: inline-flex; align-items: center; gap: 6px; }
   .boxes { list-style: none; margin: 0; padding: 0; align-self: stretch; }
 </style>

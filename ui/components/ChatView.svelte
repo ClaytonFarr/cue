@@ -9,6 +9,7 @@
   import { call, endCall, inCall } from '../lib/voice.svelte.ts';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
+  import Schedules from './Schedules.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import UsageBanner from './UsageBanner.svelte';
   import PuckModelPicker from './PuckModelPicker.svelte';
@@ -692,6 +693,7 @@
           <button class:on={showAgent} aria-pressed={showAgent} onclick={() => ((showAgent = true), (stick = true), jumpRun++)} title="The Space agent's own transcript: its notes, tool calls and thinking">Agent</button>
         </div>
       {/if}
+      {#if !readOnly}<Schedules {id} space={isSpace} onask={sendLocked ? undefined : useReply} />{/if}
       {#if !readOnly}<button class="icon" onclick={openMenu} aria-label="Chat actions" title="Chat actions"><Icon name="more" /></button>{/if}
     </header>
     {/if}

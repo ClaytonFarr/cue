@@ -100,7 +100,10 @@ Credential column: **S** = Settings token, **M** = Mac `secrets.json` key, **O**
 | `createSpace {name, sharedWith:"only-me"}` | Defaults to workspace-shared | S, M |
 | `sendMessageToPuckThread {threadID, message}` | Message a Puck chat | S, M |
 | `listAgentModes {client:"model-picker"}` | The model picker's list: top models, summaries, Staff Pick, efforts, `disabled` and `notice`; no `billing` (the client derives who pays from `amp config model-providers list --json`) | S |
-| `listAutomations {}` | Scheduled automations, read only (fields in the capability map, Automations) | S |
+| `listAutomations {}` | Scheduled automations (fields in the capability map, Automations) | S |
+| `getAutomation {automationID}` | One automation, with its saved `prompt` | S |
+| `updateAutomation {automationID, enabled}` | Pause or resume; returns the automation. Also takes `title`, `prompt`, `trigger`, `runMode`, `agentMode`, `reasoningEffort` (the client does not send them) | S |
+| `deleteAutomation {automationID}` | Delete; `{ok:true}` | S |
 | `getAgentSettings {keys?}` | Account settings as `{settings:[{key, value}]}`; without `keys`, all of them. About 130 ms for one key | S |
 | `POST /api/thread-actors {executorType:"virtual", agentMode:"puck", usesThreadActors:true, features:[]}` | Start a Puck chat, about 530 ms | S, M |
 

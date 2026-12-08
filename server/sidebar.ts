@@ -111,6 +111,14 @@ function family(side: { recentThreads: any[]; sourceThreadAncestors?: Record<str
 }
 
 let me: string | null | undefined;
+/** The Space each thread in the last sidebar read belongs to, by ID: a schedule on a Space's thread shows on the Space too. */
+let lastSpaceIds: Map<string, string> | null = null;
+let firstRead: Promise<unknown> | null = null;
+/** Each automation's Space, from one sidebar read: the last one, else a single shared read. */
+export async function spaceIds() {
+  if (!lastSpaceIds) await (firstRead ??= sidebar().finally(() => (firstRead = null)));
+  return lastSpaceIds ?? new Map<string, string>();
+}
 
 export async function sidebar() {
   me ??= await currentUserId();
@@ -127,10 +135,9 @@ export async function sidebar() {
   const items = mine.map((t) => toItem(t, sideById.get(t.id)));
   const spaces = items.filter((i) => i.kind === 'space');
   const kids = await Promise.all(spaces.map((s) => children(s.id)));
-  const spaceOf = new Map([
-    ...[...fam.space].map(([id, s]) => [id, fam.title(s) || 'Untitled'] as const),
-    ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].title] as const)),
-  ]);
+  const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);
+  lastSpaceIds = spaceIds;
+  const spaceOf = new Map([...spaceIds].map(([id, s]) => [id, fam.title(s) || spaces.find((x) => x.id === s)?.title || 'Untitled'] as const));
   const inSpace = new Set(spaceOf.keys());
   // A pinned chat or Space shows only in Pinned (decided 2026-11-29); its hover card says where it lives.
   const loose = items.filter((i) => i.kind === 'chat' && !inSpace.has(i.id) && !i.pinned);

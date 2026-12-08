@@ -1,0 +1,54 @@
+import { api } from './api.ts';
+
+/** A schedule from Amp's `listAutomations`, as `/api/automations` returns it; `prompt` only from `/api/automations/<id>`. */
+export type Automation = {
+  id: string; title: string; schedule: string | null; enabled: boolean; disabledReason: string | null;
+  nextRunAt: string | null; lastRunAt: string | null; lastRunError: string | null;
+  threadId: string | null; threadTitle: string | null; spaceId: string | null; prompt?: string;
+};
+
+/**
+ * Amp's schedules, shown on the chat or Space they wake (docs/build-plan.md, "Schedules on their work"). One list for
+ * the whole page, read on first use and every minute after, so sidebar markers and headers agree.
+ */
+export const schedules = $state<{ list: Automation[] | null; error: string | null }>({ list: null, error: null });
+
+/** A read that started before the latest change or purge is dropped, so it cannot undo a just-made pause. */
+let generation = 0;
+export async function loadSchedules() {
+  const g = ++generation;
+  try {
+    const list = await api<Automation[]>('automations');
+    if (g === generation) (schedules.list = list), (schedules.error = null);
+  } catch (e: any) {
+    if (g === generation) schedules.error = e.message;
+  }
+}
+/** App reads on load and every minute while access holds (App.svelte); it purges on refused access. */
+export function purgeSchedules() {
+  generation++;
+  schedules.list = null;
+  schedules.error = null;
+}
+
+/** Schedules that wake this thread; for a Space, also those that wake a thread inside it. Active first, soonest next. */
+export function schedulesOn(id: string, space = false): Automation[] {
+  return (schedules.list ?? [])
+    .filter((a) => a.threadId === id || (space && a.spaceId === id))
+    .sort((a, b) => Number(b.enabled) - Number(a.enabled) || (a.nextRunAt ?? '9').localeCompare(b.nextRunAt ?? '9'));
+}
+
+/** Replaces one schedule with Amp's answer, or drops it after a delete. */
+export function putSchedule(id: string, a: Automation | null) {
+  generation++;
+  if (!schedules.list) return;
+  schedules.list = a ? schedules.list.map((x) => (x.id === id ? { ...x, ...a } : x)) : schedules.list.filter((x) => x.id !== id);
+}
+
+/** "Tue 5:00 PM" within 6 days either way, else "Dec 2, 10:00 AM", so a weekday never means last week. */
+export function nextRun(iso: string | null) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  const soon = Math.abs(d.getTime() - Date.now()) < 6 * 864e5;
+  return d.toLocaleString(undefined, soon ? { weekday: 'short', hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}

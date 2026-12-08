@@ -11,9 +11,9 @@
   import { slide } from 'svelte/transition';
   import { tick } from 'svelte';
   import { restoreScroll, takeScroll } from '../lib/keep.ts';
-  import { activeOf, stateLabel, type Automation } from './RailSide.svelte';
+  import { nextRun, schedulesOn } from '../lib/schedules.svelte.ts';
 
-  /** Work (docs/intent-and-direction.md, "Navigation"): the drawer listing Pinned, Projects, No Project (Spaces and chats outside a project) and Scheduled. Access, not a home: Puck and new direction start from Home. */
+  /** Work (docs/intent-and-direction.md, "Navigation"): the drawer listing Pinned, Projects, No Project (Spaces and chats outside a project). A chat or Space with a schedule carries a small clock; its header says what the schedule does (Schedules.svelte). Access, not a home: Puck and new direction start from Home. */
   type Item = { id: string; kind: 'chat' | 'space'; title: string; updatedAt: string; unread: boolean; state: string | null; pinned: boolean; projectName: string | null; repo: string | null; model: string | null; status: string | null; spaceName?: string };
   type Project = { id: string; name: string; namespace: string; repo: string | null; spaces: Item[]; chats: Item[] };
   type Data = { pinned: Item[]; projects: Project[]; spaces: Item[]; recent: Item[] };
@@ -29,11 +29,6 @@
     onnew,
     onchange,
     onclose,
-    automations = null,
-    scheduledError = null,
-    scheduledItem = null,
-    onscheduled,
-    onscheduledretry,
   }: {
     data: Data | null;
     error?: string | null;
@@ -51,12 +46,6 @@
     onchange: () => void;
     /** Closes the drawer. */
     onclose: () => void;
-    /** Amp's automations, shown as Work's Scheduled group (decided 2026-12-07: Scheduled lives in Work, not on the rail). */
-    automations?: Automation[] | null;
-    scheduledError?: string | null;
-    scheduledItem?: string | null;
-    onscheduled?: (id: string) => void;
-    onscheduledretry?: () => void;
   } = $props();
 
   /** Version 3 writes the app identity for the launcher's force-quit watch; both update only with mac:update. */
@@ -173,8 +162,11 @@
       { icon: 'folder' as const, text: c.projectName ?? 'No project' },
       c.repo ? { icon: 'repo' as const, text: c.repo } : null,
       c.status ? { icon: 'chat' as const, text: c.status } : null,
+      ...schedulesOn(c.id, c.kind === 'space').map((a) => ({ icon: 'scheduled' as const, text: scheduleLine(a) })),
     ].filter((l) => l !== null),
   });
+  const scheduleLine = (a: ReturnType<typeof schedulesOn>[number]) =>
+    `${a.schedule ?? a.title}${a.enabled ? (a.nextRunAt ? ` · next ${nextRun(a.nextRunAt)}` : '') : a.disabledReason === 'schedule-exhausted' ? ' · ended' : ' · paused'}`;
   const projectCard = (p: Project) => ({
     title: p.name,
     lines: [
@@ -194,6 +186,7 @@
 {/snippet}
 
 {#snippet row(c: Item, nested = false)}
+  {@const sch = schedulesOn(c.id, c.kind === 'space')}
   <li>
     {#if renaming === c.id}
       <!-- svelte-ignore a11y_autofocus -->
@@ -202,6 +195,7 @@
       <button class="row item" data-id={c.id} class:selected={c.id === selected} class:unread={c.unread && c.id !== selected} onclick={() => ((card = null), onopen(c.id, c.kind))} onpointerenter={(e) => (prefetch(c.id), hover(e, () => itemCard(c)))} onpointerleave={unhover} oncontextmenu={(e) => ((card = null), contextMenu(e, c))}>
         {#if c.kind === 'space' || nested}<span class="lead">{#if c.kind === 'space'}<span class="diamond" aria-label="Space"></span>{/if}</span>{/if}
         <span class="label">{c.title}</span>
+        {#if sch.length}<span class="sched" class:off={!sch.some((a) => a.enabled)} aria-label={sch.some((a) => a.enabled) ? 'Scheduled' : 'Schedule paused'}><Icon name="scheduled" size={12} /></span>{/if}
         {#if working(c)}<span class="meta work" aria-label="Working"><span class="spinner"></span></span>
         {:else if c.unread && c.id !== selected}<span class="unread-dot" aria-label="Unread"></span>
         {:else}<span class="meta">{ago(c.updatedAt)}</span>{/if}
@@ -272,19 +266,6 @@
       <!-- Spaces and chats outside any project, as the prototype's No Project: Spaces first, then chats. -->
       {@render head('loose', 'No Project', { label: 'New Space without a project', icon: 'plus', run: () => (adding = 'space') })}
       {#if !collapsed['g:loose']}<ul>{#each [...data.spaces, ...data.recent] as c (c.id)}{@render row(c)}{:else}{@render none()}{/each}</ul>{/if}
-
-      {#if onscheduled}
-        {@render head('scheduled', 'Scheduled')}
-        {#if !collapsed['g:scheduled']}
-          {#if scheduledError}<div class="notice"><span class="label" title={scheduledError}>Couldn't load automations</span><button onclick={onscheduledretry}>Retry</button></div>
-          {:else if !automations}<ul><li class="none">Loading…</li></ul>
-          {:else}<ul>{#each [...activeOf(automations), ...automations.filter((a) => !a.enabled)] as a (a.id)}
-            <li><button class="row item" class:off={!a.enabled} class:selected={view === 'scheduled' && a.id === scheduledItem} onclick={() => onscheduled(a.id)}>
-              <span class="label">{a.title}</span><span class="meta">{stateLabel(a) ?? (a.nextRunAt ? new Date(a.nextRunAt).toLocaleDateString(undefined, { weekday: 'short' }) : '')}</span>
-            </button></li>
-          {:else}{@render none()}{/each}</ul>{/if}
-        {/if}
-      {/if}
     {/if}
   </div>
 
@@ -345,6 +326,9 @@
   .lead { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; color: var(--muted); }
   .item { height: 28px; }
   .work { color: var(--muted); }
+  /* A schedule on the chat or Space: a small clock after the title, faint when every schedule is paused or ended. */
+  .sched { display: flex; flex: none; color: var(--muted); }
+  .sched.off { color: var(--faint); }
   .item .meta:not(.work) { opacity: 0; }
   .item:hover .meta, .item.selected .meta, .item:focus-visible .meta { opacity: 1; }
   .none { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-2); color: var(--faint); }
