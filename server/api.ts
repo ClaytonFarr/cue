@@ -200,7 +200,7 @@ route('POST', '/coordinator/operations/([\\w-]{16,100})/reconcile', (_q, _r, m) 
 route('GET', '/spaces/(T-[\\w-]+)/threads', (_q, _r, m) => spaceThreads(m[1]));
 /**
  * "Since you've been gone" for a Space: its threads that changed since the Space was last read. Amp's own card
- * text comes from a web-session call the access token cannot use (docs/capability-map.md, Spaces), so this is built from data.
+ * text comes from a web-session call the access token cannot use, so this is built from data.
  */
 route('GET', '/spaces/(T-[\\w-]+)/catchup', async (_q, _r, m) => {
   const side = await amp.sidebar();
@@ -400,7 +400,7 @@ route('POST', '/chats/(T-[\\w-]+)/delete', (_q, _r, m) => amp.remove(m[1]));
 
 route('GET', '/puck', () => puckConversations());
 /**
- * Puck's look and model from Amp's settings (docs/capability-map.md, Puck): the avatar picked in Amp, and the model
+ * Puck's look and model from Amp's settings: the avatar picked in Amp, and the model
  * and speed every Puck conversation runs on. Amp lets only its settings page change the model, so the URL comes along.
  */
 let puckSettings: { at: number; v: unknown } | null = null;

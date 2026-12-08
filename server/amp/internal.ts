@@ -1,7 +1,7 @@
 import { authFetch } from '../token.ts';
 import { VERIFIED_AUTH, accountToken } from '../account-auth.ts';
 
-/** Private route: POST /api/internal?<method>. Undocumented; can change without notice (see docs/amp-routes.md, Private-call risks). */
+/** Private route: POST /api/internal?<method>. Undocumented; can change without notice. */
 export async function internal<T = any>(method: string, params: Record<string, unknown>): Promise<T> {
   const r = await authFetch(`https://ampcode.com/api/internal?${method}`, {
     method: 'POST',
@@ -28,9 +28,9 @@ export const amp = {
   remove: (thread: string) => internal('deleteThread', { thread }),
   threads: (o: { limit: number; offset?: number; includeArchived?: boolean; threadIDs?: string[] }) =>
     internal<{ threads: any[] }>('listThreads', { offset: 0, includeArchived: false, ...o }),
-  /** The model picker's list: top models, summaries, Staff Pick, efforts (docs/capability-map.md, Threads). */
+  /** The model picker's list: top models, summaries, Staff Pick, efforts. */
   agentModes: () => internal<any[]>('listAgentModes', { client: 'model-picker' }),
-  /** Scheduled automations (docs/capability-map.md, Automations). One adds its saved prompt. */
+  /** Scheduled automations. One adds its saved prompt. */
   automations: () => internal<{ automations: any[] }>('listAutomations', {}).then((r) => r.automations ?? []),
   automation: (automationID: string) => internal('getAutomation', { automationID }),
   /** Pause (`enabled: false`) or resume; Amp returns the automation as it now is. */
@@ -40,7 +40,7 @@ export const amp = {
     internal<{ startedThreads?: { threadID: string; title: string }[] }>('getThreadMetadata', { thread, includeStartedThreads: true }).then((m) => m.startedThreads ?? []),
 };
 
-/** A new Puck conversation (docs/capability-map.md, Puck). Returns its thread ID. It gets no automatic title. */
+/** A new Puck conversation. Returns its thread ID. It gets no automatic title. */
 export async function startPuck(): Promise<string> {
   const r = await authFetch('https://ampcode.com/api/thread-actors', {
     method: 'POST',

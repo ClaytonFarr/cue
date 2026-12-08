@@ -3,10 +3,7 @@
  *   pnpm smoke          read-only checks
  *   pnpm smoke --full   also starts a throwaway orb chat, sends, queues, interrupts, answers a dialog,
  *                       labels, marks read, archives, then deletes it
- * Both end with the capability map's drift check (pnpm check:map).
  */
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { amp as cli, newOrbChat } from './cli.ts';
 import { amp, wsToken } from './internal.ts';
 import { connections, whoPays } from './billing.ts';
@@ -112,12 +109,6 @@ if (full) {
     await check('delete chat', async () => void (await cli(['threads', 'delete', id])));
   }
 }
-
-await check('capability map (pnpm check:map)', async () => {
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../../scripts/check-capability-map.mjs', import.meta.url))], { encoding: 'utf8' });
-  process.stdout.write(r.stdout.split('\n').filter((l) => /^(warn|FAIL) /.test(l)).map((l) => `     ${l}\n`).join(''));
-  if (r.status !== 0) throw new Error('the map and the code or its counts differ; see above');
-});
 
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

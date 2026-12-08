@@ -1,5 +1,5 @@
 /**
- * Amp's out-of-usage banners, in its words (docs/capability-map.md, Threads, "Model picker by account"). Amp sends the
+ * Amp's out-of-usage banners, in its words. Amp sends the
  * chat's active error as `error_set {seq, error}` on the thread socket and `error_cleared` when it ends; the texts and
  * actions follow its web app's banner code. The client does not know the user's plan or free hourly grant (a web-only
  * read), so it shows the variants without them.

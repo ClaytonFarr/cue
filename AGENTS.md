@@ -4,9 +4,9 @@ Guidance for agents working in this repository. Start with the [README](README.m
 
 ## Docs
 
-- `docs/` holds the decisions, what Amp exposes and how the client calls it. When a decision changes or a finding is confirmed, update the matching doc in the same change. Mark decided, leaning and open items as such.
+- `docs/` holds the decisions and the design. When a decision changes or a finding is confirmed, update the matching doc in the same change. Mark decided, leaning and open items as such.
 - Mark claims about Amp as D (documented), O (observed), or I (inferred or untested).
-- Keep `docs/capability-map.md` current whenever a change affects what is implemented or what Amp exposes, including its counts. `pnpm check:map` checks the counts, values, proof and the server's Amp calls against it. Mark a row verified only with linked proof, as its "How to read it" section defines. How to call Amp is in `docs/amp-routes.md`.
+- Cue uses some Amp calls that Amp has not published. Keep notes about them out of this repo; a short code comment at the call is enough.
 - Never commit secrets, such as Amp access tokens (`sgamp_…`) or API keys.
 
 ## Working method

@@ -89,7 +89,7 @@ What Amp offers, as it appears in Cue.
 - **Multiplayer** - other people in your chats, mentions, notifications, Activity and Live Now.
 - **Smaller gaps** - thread search, labels and snooze, cost and context use, and reactions and comments on Space posts.
 
-Detail: the [Capability Map](docs/capability-map.md) lists every capability and its status. [Amp Routes](docs/amp-routes.md) shows how Cue calls Amp.
+Cue relies on some parts of Amp that Amp hasn't officially published, so an Amp update could break it.
 
 ### Custom Functionality
 

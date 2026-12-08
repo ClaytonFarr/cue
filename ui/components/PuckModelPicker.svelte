@@ -6,7 +6,7 @@
   /**
    * The model menu for Puck. Puck runs every conversation on one model, an Amp setting (mode_model_overrides.puck),
    * which Amp's own composer changes for all Puck conversations. Amp refuses that change from an access token, so a
-   * pick here opens Amp's settings page instead (docs/capability-map.md, Puck).
+   * pick here opens Amp's settings page instead.
    */
   let pick = $state<{ model: string; effort: string; fast: boolean } | null>(null);
   loadPuck();

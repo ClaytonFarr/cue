@@ -1,7 +1,7 @@
 import { amp as cli } from './cli.ts';
 
 /**
- * Who pays for each model (docs/capability-map.md, Threads, "Model picker by account"). Amp's app reads `billing` from
+ * Who pays for each model. Amp's app reads `billing` from
  * a web-only route the token cannot call, so the client derives it from the CLI's connection list, as Amp routes:
  * personal connections by priority, then the workspace's, then Amp. Types, labels and the name rule follow Amp's web
  * code; only connection types with a known provider are mapped, so other types (gateways, custom URLs) count as Amp.

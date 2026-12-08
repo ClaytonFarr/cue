@@ -10,7 +10,7 @@ What Cue is for, the decisions behind its design, and how it is built. The [READ
 
 ## Principles
 
-- **Reach Amp through the routes in [Amp routes](amp-routes.md) and the [capability map](capability-map.md):** supported routes first; private calls behind one adapter per capability, each with its fallback.
+- **Reach Amp through supported routes first:** private calls behind one adapter per capability, each with its fallback.
 - **Don't rebuild what Amp's pages do well.** Hand off to Amp's pages for Space settings and members, Huddle, Desktop, billing and settings.
 - **Settings:** the main way to change them is asking an agent. Amp's settings pages are the explicit view, through each setting's deep link. No rebuilt settings screens.
 - **Smoke test** the private calls after each Amp CLI update (`pnpm smoke --full`).
@@ -46,7 +46,7 @@ See Evidence opens a short summary beside the ask: what changed, the readout, th
 
 ### Producing asks
 
-Puck produces asks by reading the work threads' latest reports through Amp (decided 2026-12-07). It reads automatically, with no button, and only work that finished since its last look ([routes](amp-routes.md), Cue catch-up). A catch-up reads every new report, split only by size: at most 60,000 characters of report text per Puck call, so one prompt stays small and one failure loses little. The catch-up prompt shows the leg each work thread last received, so a repeated question reads as unanswered rather than unchanged.
+Puck produces asks by reading the work threads' latest reports through Amp (decided 2026-12-07). It reads automatically, with no button, and only work that finished since its last look. A catch-up reads every new report, split only by size: at most 60,000 characters of report text per Puck call, so one prompt stays small and one failure loses little. The catch-up prompt shows the leg each work thread last received, so a repeated question reads as unanswered rather than unchanged.
 
 ### Continuity and data
 
@@ -71,7 +71,7 @@ Real-time voice is a lead mode: a Puck call and dictation run on local speech mo
 
 ## Client implications
 
-How what the client builds maps to Amp (the Amp facts are in the [capability map](capability-map.md)).
+How what the client builds maps to Amp.
 
 - A project-level chat is a thread in that project.
 - A Space with no project belongs to the workspace, and its threads run in orbs with no repository.
@@ -166,6 +166,6 @@ How what the client builds maps to Amp (the Amp facts are in the [capability map
 ## Open decisions
 
 - Talk-mode presentation for Cue (a large persona with talk-and-listen) beyond the current call controls.
-- Backlog ideas, with nothing waiting on an answer ([capability map](capability-map.md)): tabs, a Space's status groups and Space post writes.
+- Backlog ideas, with nothing waiting on an answer: tabs, a Space's status groups and Space post writes.
 - Open P3 items from the last review: raw Amp text when a fresh read fails during a send; the first page read after a helper restart can still fail if Amp rejects it; Leave Out has no undo.
 - Longer term (vision, not to build): how end users of published software can shape their own version without it feeling like development, and whether their changes can flow back upstream. See the [Shaper doc](shaper.md).

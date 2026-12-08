@@ -250,7 +250,7 @@ export async function archived() {
 }
 
 /**
- * Puck conversations as Amp's Puck list shows them (docs/capability-map.md, Puck): not archived, with messages
+ * Puck conversations as Amp's Puck list shows them: not archived, with messages
  * or pinned, and not an editor chat. Pinned first, then newest first; the UI folds ones idle for 72 hours.
  */
 export type PuckConversation = { id: string; title: string; updatedAt: string; pinned: boolean };
