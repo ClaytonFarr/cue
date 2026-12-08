@@ -235,7 +235,7 @@
   }
   const toggleWork = (keyboard: boolean) => (workOpen ? closeWork() : openWork(keyboard));
   /** Menus and dialogs opened from the drawer, and the Work button itself, count as inside it. */
-  const inside = (t: EventTarget | null) => t instanceof Node && Boolean(drawerEl?.contains(t) || (t instanceof Element && t.closest('dialog, .menu, .work-toggle')));
+  const inside = (t: EventTarget | null) => t instanceof Node && Boolean(drawerEl?.contains(t) || (t instanceof Element && t.closest('dialog, .menu, [aria-controls="work"]')));
   const focusOut = (e: FocusEvent) => workOpen && e.relatedTarget && !inside(e.relatedTarget) && closeWork();
 
   const onkey = (e: KeyboardEvent) => {

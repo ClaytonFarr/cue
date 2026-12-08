@@ -7,7 +7,7 @@ section.cue{font:var(--fs,15px)/1.5 var(--font);font-weight:400;--ink:var(--fg);
 [data-cue-controls=square] section.cue,[data-cue-controls=hard] section.cue{--bw:2px}
 [data-cue-controls=hard] section.cue{--sh:3px 3px 0 var(--ink)}
 [data-cue-controls=borderless] section.cue{--bw:0px}
-section.cue :is(.tc,.ar,.ur,.talk-big,.play,.work-toggle,.go,.text-btn,.home-link,.btn,.nx-under,.ib,.orow,.mi,.sh-x,.sh-back){height:auto;padding:0;border:0;border-radius:0;background:none;justify-content:normal;text-align:left;font:inherit;color:inherit;gap:0;white-space:normal;min-width:0;align-items:normal;justify-items:normal}
+section.cue :is(.tc,.ar,.ur,.talk-big,.play,.work-toggle,.go,.text-btn,.home-link,.btn,.nx-under,.ib,.orow,.mi,.sh-x,.sh-back,.lg){height:auto;padding:0;border:0;border-radius:0;background:none;justify-content:normal;text-align:left;font:inherit;color:inherit;gap:0;white-space:normal;min-width:0;align-items:normal;justify-items:normal}
 section.cue .text-btn:where(:not(.chat *)){color:var(--mute);font-size:13px;text-underline-offset:4px;white-space:nowrap}
 section.cue .text-btn:hover:where(:not(.chat *)),section.cue .text-btn[aria-expanded=true]:where(:not(.chat *)){color:var(--ink);text-decoration:underline}
 section.cue .btn:where(:not(.chat *)){display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 15px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-weight:500;white-space:nowrap}
@@ -92,8 +92,10 @@ section.cue .sheet-head:where(:not(.chat *)){display:flex;align-items:center;gap
 section.cue .sheet-head h2:where(:not(.chat *)){margin:0;font-size:16px;font-weight:500}
 section.cue .none:where(:not(.chat *)){color:var(--mute);font-size:14px;margin:6px 0 0}
 section.cue .matters:where(:not(.chat *)){margin:0 0 24px;padding-bottom:20px;border-bottom:1px solid var(--line)}
-section.cue .matters-head:where(:not(.chat *)){display:flex;align-items:center;gap:12px;margin-bottom:8px}
-section.cue .matters h2:where(:not(.chat *)){margin:0;font-size:13px;font-weight:400;color:var(--mute)}
+/* Current Priorities reads as the first band: the same label as Needs You and In Progress, without a rule above it. */
+section.cue .matters h2.band:where(:not(.chat *)){margin:0 0 6px;padding:0;border-top:0}
+/* Here the label sits under the sheet's title, so it never outgrows it (serif and bold themes enlarge band labels). */
+section.cue .matters h2.band{font-size:13px}
 section.cue .priority-list:where(:not(.chat *)){display:flex;flex-wrap:wrap;gap:12px 32px}
 section.cue .rule:where(:not(.chat *)){display:flex;align-items:baseline;gap:8px}
 section.cue .rule b:where(:not(.chat *)){font-weight:500}
@@ -443,14 +445,18 @@ section.cue .spacer{flex:1}
 section.cue button:focus-visible{outline-offset:2px}
 section.cue :where(svg.pi){width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:var(--icon-stroke,1.6);stroke-linecap:var(--ic,round);stroke-linejoin:var(--ij,round);flex:none}
 section.cue .work-toggle svg{width:18px;height:18px;stroke-width:2}
-/* What's in Play: one column per project when each gets 130px (CueView sets .stack otherwise). Stacked, each band wraps
+/* What's in Play: one column per project when each gets 160px (CueView sets .stack otherwise). Stacked, each band wraps
    its projects in named groups, as many to a row as fit. */
 section.cue .cols{grid-template-columns:repeat(var(--cols),minmax(0,1fr));min-width:0}
 section.cue .cols h3 .mk{white-space:normal;overflow-wrap:anywhere}
 section.cue .cols.stack{grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))}
 section.cue .cols.stack>h3,section.cue .cols.stack .cell:not(:has(.orow)){display:none}
 /* Stacked, no project chips sit between the priorities' rule and the first band, so the band keeps no rule of its own. */
-section.cue .cols.stack>.band:first-of-type{margin-top:0;padding-top:0;border-top:0}
+/* Stacked, the project names lead the list as links, so each reads as a way to its group, not as a key. */
+section.cue .legend{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 20px}
+section.cue .legend .lg{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
+section.cue .legend .lg:hover{text-decoration-color:currentColor}
+section.cue .legend .lg:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 section.cue .cols.stack .cell::before{content:attr(data-project);display:block;padding:8px 0 2px 16px;background:linear-gradient(var(--c),var(--c)) 0 11px/10px 10px no-repeat;font-size:13px;line-height:1.3;color:var(--mute);overflow-wrap:anywhere}
 section.cue .in{resize:none;height:40px;line-height:24px;padding:8px 6px}
 section.cue .in:focus-visible{box-shadow:none;border-radius:0}
