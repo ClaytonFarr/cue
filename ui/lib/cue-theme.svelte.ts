@@ -24,10 +24,14 @@ export function applyCueTheme() {
   for (const [k,v] of Object.entries({ cueFrame: t.frame, cuePressing: t.pressing, cueCard: t.card, cueRow: t.row, cueHeading: t.heading, cueHero: t.hero ?? 'center', cueControls: t.controls ?? 'plain', cuePanel: t.panel ?? 'plain', cueDone: t.done ?? 'none', cueAsk: t.ask ?? 'filled', cueAppearance: dark ? 'dark' : 'light' })) root.dataset[k] = v;
   try { localStorage.setItem(key, JSON.stringify(cueTheme)); } catch { /* Appearance is optional browser state, not private knowledge. */ }
 }
-const barKey = `amc-cue-theme-bar:${BASE}`;
-/** The theme bar (prototype): shown at the bottom of Cue while on. Settings > Appearance > Preview Themes opens it; Done closes it. */
-export const cueBar = $state({ open: (() => { try { return localStorage.getItem(barKey) === '1'; } catch { return false; } })() });
-export function setCueBar(open: boolean) { cueBar.open = open; try { localStorage.setItem(barKey, open ? '1' : '0'); } catch { /* Optional browser state. */ } }
+/**
+ * The theme bar (prototype): shown at the bottom of Cue while on. Settings > Appearance > Preview Themes opens it; Done
+ * closes it. It lasts only for this page, so Cue never opens with it (decided 2026-12-08: it had been saved in the
+ * browser and reopened on every load once left without Done). The old saved value is removed.
+ */
+try { localStorage.removeItem(`amc-cue-theme-bar:${BASE}`); } catch { /* Optional browser state. */ }
+export const cueBar = $state({ open: false });
+export function setCueBar(open: boolean) { cueBar.open = open; }
 export function setCueTheme(id: string, appearance = cueTheme.appearance) {
   if (!Object.hasOwn(CUE_THEMES, id) || !['auto','light','dark'].includes(appearance)) return;
   cueTheme.id = id; cueTheme.appearance = appearance; applyCueTheme();

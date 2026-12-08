@@ -34,13 +34,13 @@ try {
   ab('click','.home-link');wait('!!document.querySelector(".hero")');
   ab('open',base+'?settings=1');wait('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="Preview Themes")');
   ev('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Preview Themes").click()');wait('!!document.querySelector(".themebar")');
-  ck(ev('return !new URL(location.href).searchParams.has("settings") && localStorage.getItem("amc-cue-theme-bar:/")==="1"'),'Settings > Preview Themes opens Home with the theme bar');
-  ab('open',base);wait('!!document.querySelector(".hero")');ck(ev('return !!document.querySelector(".themebar")'),'the theme bar stays on across reload until Done');
+  ck(ev('return !new URL(location.href).searchParams.has("settings")'),'Settings > Preview Themes opens Home with the theme bar');
   const before=ev('return document.querySelector(".tb-strip input:checked").value');
   ev('document.querySelector(".tb-strip input:checked").focus()');ab('press','ArrowRight');
   ck(ev('return document.querySelector(".tb-strip input:checked").value')!==before,'ArrowRight steps the theme');
   capture('themebar-on');
-  ab('click','.tb-done');ab('open',base);wait('!!document.querySelector(".hero")');ck(ev('return !document.querySelector(".themebar")'),'Done turns the theme bar off and it stays off');
+  ab('click','.tb-done');ck(ev('return !document.querySelector(".themebar")'),'Done turns the theme bar off');
+  ev('localStorage.setItem("amc-cue-theme-bar:/","1")');ab('open',base);wait('!!document.querySelector(".hero")');ck(ev('return !document.querySelector(".themebar") && localStorage.getItem("amc-cue-theme-bar:/")===null'),'Cue never opens with the theme bar, even with an old saved value, and removes that value');
   const over=()=>ev('return !!document.querySelector(".side.over")');
   ab('click','.play');wait('!!document.querySelector(".side.over")');ev('await Promise.all(document.querySelector(".side.over").getAnimations().map(a=>a.finished));');
   ck(ev('const s=document.querySelector(".side.over").getBoundingClientRect(),c=document.querySelector("section.cue").getBoundingClientRect(),r=document.querySelector("nav.rail").getBoundingClientRect();return s.top===c.top && Math.abs(s.left-r.right)<1 && s.right===c.right'),"What's in Play covers Cue's content area from its top, beside the rail");
