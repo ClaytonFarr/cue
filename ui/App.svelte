@@ -256,7 +256,7 @@
   /** Each new view gets its own history entry, as in Amp; replace is for a view that is gone (a deleted chat). */
   function setUrl(replace = false) {
     const u = new URL(location.href);
-    for (const k of ['new', 'chat', 'space', 'child', 'puck', 'coordinator', 'topic', 'settings', 'rail', 'item', 'message']) u.searchParams.delete(k);
+    for (const k of ['new', 'chat', 'space', 'child', 'puck', 'coordinator', 'topic', 'settings', 'rail', 'item', 'message', 'view']) u.searchParams.delete(k);
     if (view === 'new') u.searchParams.set('new', '1');
     if (view === 'coordinator') {
       u.searchParams.set('coordinator', '1');

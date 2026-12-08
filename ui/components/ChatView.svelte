@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { api, store, BROWSER_SPEECH } from '../lib/api.ts';
   import BrowserReadAloud from './BrowserReadAloud.svelte';
   import { fillChipTitles, markdown, suggestedReplies, threadInfo, imageSrc } from '../lib/markdown.ts';
@@ -10,6 +10,7 @@
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import Schedules from './Schedules.svelte';
+  import SchedulesView from './SchedulesView.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import UsageBanner from './UsageBanner.svelte';
   import PuckModelPicker from './PuckModelPicker.svelte';
@@ -324,6 +325,18 @@
 
   /** A Space shows its posts (Amp's Space chat feed) by default; the agent's own transcript is one click away. */
   let showAgent = $state(false);
+  /** The content area shows the chat's schedules in place of the transcript (`?view=schedules`, kept across reloads). */
+  let showSchedules = $state(untrack(() => !compact && !readOnly && new URLSearchParams(location.search).get('view') === 'schedules'));
+  $effect(() => {
+    if (compact || readOnly) return;
+    const u = new URL(location.href);
+    if (showSchedules === (u.searchParams.get('view') === 'schedules')) return;
+    if (showSchedules) u.searchParams.set('view', 'schedules');
+    else u.searchParams.delete('view');
+    history.replaceState(history.state, '', u);
+  });
+  // Turning to the agent's transcript leaves the schedules.
+  $effect(() => { if (showAgent) untrack(() => (showSchedules = false)); });
   const dayOf = (iso?: string) => (iso ? new Date(iso).toDateString() : '');
   function dayLabel(iso?: string) {
     if (!iso) return '';
@@ -698,15 +711,16 @@
       {:else if t.working}<span class="state working" title={t.state ?? ''}><span class="spinner"></span>Working</span>{/if}
       <span class="grow"></span>
       {#if isSpace && showAgent}<button class="ghost back-conv" onclick={() => ((showAgent = false), (stick = true), jumpRun++)}>Back to Conversation</button>{/if}
-      {#if !readOnly}<Schedules {id} space={isSpace} onask={sendLocked ? undefined : useReply} />{/if}
+      {#if !readOnly}<Schedules {id} space={isSpace} bind:open={showSchedules} />{/if}
       {#if !readOnly}<button class="icon" onclick={openMenu} aria-label="Chat actions" title="Chat actions"><Icon name="more" /></button>{/if}
       {#if onwork}<button class="icon work-toggle" onclick={(e) => onwork(e.detail === 0)} aria-label="Work" aria-controls="work" aria-expanded={workOpen} title="Work (⌘B)"><Icon name="list" /></button>{/if}
     </header>
     {/if}
 
+    {#if showSchedules}<SchedulesView {id} space={isSpace} onask={sendLocked ? undefined : useReply} />{/if}
     <!-- The person's own scrolling (wheel, touch, keys, the scrollbar) stops an outline jump from re-centering. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="transcript" bind:this={scroller} {onscroll} onwheel={() => jumpRun++} ontouchstart={() => jumpRun++} onkeydown={() => jumpRun++} onpointerdown={() => jumpRun++} data-keep-scroll={`chat:${id}`}>
+    <div class="transcript" class:hide={showSchedules} bind:this={scroller} {onscroll} onwheel={() => jumpRun++} ontouchstart={() => jumpRun++} onkeydown={() => jumpRun++} onpointerdown={() => jumpRun++} data-keep-scroll={`chat:${id}`}>
       <!-- Delegated clicks on thread chips (links, so Enter works too). -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="column" bind:this={column} data-complete={t.complete ? '1' : '0'} onclick={chipClick}>
@@ -823,7 +837,7 @@
     </div>
 
     <div class="dock" bind:this={dock}>
-      {#if below || outlineShown}
+      {#if !showSchedules && (below || outlineShown)}
         <!-- Amp's thread navigator: the outline button, then the jump button while scrolled up. -->
         <div class="jump-row">
           <div class="nav-pill">
@@ -945,6 +959,7 @@
   .state { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--text-s); flex: none; }
   .state.working { color: var(--accent); }
 
+  .transcript.hide { display: none; }
   .transcript { flex: 1; overflow-y: auto; padding: var(--sp-5) var(--sp-5) var(--sp-6); }
   .column { max-width: var(--content-w); margin: 0 auto; }
   article { margin: 0 0 var(--sp-5); line-height: 1.6; }
