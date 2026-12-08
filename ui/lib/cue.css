@@ -506,3 +506,40 @@ section.cue .sync.failed:where(:not(.chat *)){color:var(--alert)}
 section.cue .sync.failed .text-btn:where(:not(.chat *)){color:var(--ink);text-decoration:underline}
 section.cue .boot:where(:not(.chat *)){flex:1;height:auto;background:none}
 section.cue .boot h1:where(:not(.chat *)){font-size:22px;margin:0}
+/* Review round 2026-12-08 (Clayton). Headlines and meta lines balance their wrapped lines. */
+section.cue :is(.tc-q,.tc-t,.tc-b,.tc-w,.ar .w,.orow b,.orow small,.greet,.quiet-h):where(:not(.chat *)){text-wrap-style:balance}
+/* A row's title and question keep a full first line (pretty), so a row just over one line doesn't break halfway. */
+section.cue :is(.ar .t,.ur .t):where(:not(.chat *)){text-wrap-style:pretty}
+/* What's in Play's active button is a quiet fill, never a box outline; Neo-Brutal's hard controls keep their border. */
+section.cue .play[aria-expanded=true]:where(:not(.chat *)){border-color:transparent;background:var(--soft)}
+section.cue .play:hover:not([aria-expanded=true]):where(:not(.chat *)){border-color:transparent;background:var(--soft)}
+[data-cue-controls=hard] section.cue .play:where(:not(.chat *)),[data-cue-controls=hard] section.cue .play[aria-expanded=true]:where(:not(.chat *)){border-color:var(--ink)}
+[data-cue-controls=hard] section.cue :is(.play,.work-toggle):is(:hover,:focus-visible,[aria-expanded=true]):where(:not(.chat *)){background:var(--panel);color:var(--ink)}
+/* Stacked What's in Play: a project's name sits clear of the boxed rows under it. */
+section.cue .cols.stack .cell::before{padding-bottom:8px}
+/* Swiss: Done rows keep their project's colour, softened so Done recedes behind Needs You. */
+[data-cue-done=square] section.cue .ur .lp:where(:not(.chat *)){background:color-mix(in srgb,var(--c) 45%,var(--bg))}
+/* Terminal: the title stands clear of the first band; Talk is reversed, with its space key drawn over it. */
+[data-cue-heading=hash] section.cue .sheet-head:where(:not(.chat *)){margin-bottom:22px}
+[data-cue-hero=inline] section.cue .talk-big:where(:not(.chat *)){background:var(--ink);color:var(--bg);font-weight:600}
+[data-cue-hero=inline] section.cue .talk-big:where(:not(.chat *))::after{border-color:color-mix(in srgb,var(--bg) 55%,transparent);background:color-mix(in srgb,var(--bg) 14%,transparent);color:color-mix(in srgb,var(--bg) 85%,transparent)}
+[data-cue-hero=inline] section.cue .talk-big:hover:where(:not(.chat *)){opacity:.88}
+/* Terminal Done: one type size for project, title, outcome and date, with room between wrapped rows. */
+[data-cue-done=check] section.cue .ur:where(:not(.chat *)){font-size:12.5px;line-height:1.55;padding:6px 0}
+[data-cue-done=check] section.cue .ur :is(.lp,.t,.when):where(:not(.chat *)){font-size:12.5px}
+[data-cue-done=check] section.cue .hs h2+.ur:where(:not(.chat *)){margin-top:4px}
+/* Centred heroes (Spotlight, Editorial, Neo-Brutal): the first section sits closer under Talk, as Swiss's does. */
+:root:is([data-cue-hero=center],[data-cue-hero=serif],[data-cue-hero=sticker]) section.cue .home>.hero+.hs:where(:not(.chat *)){margin-top:8px}
+/* Bento: Puck fills the hero tile, centred in the height its two rows give it. */
+section.cue .f-board .b-hero:where(:not(.chat *)){justify-content:center}
+section.cue .f-board .b-hero .puck:where(:not(.chat *)){height:clamp(150px,26vh,230px)}
+section.cue .f-board .tile h2:where(:not(.chat *)){margin-bottom:10px}
+/* Agenda: less above Now, a little more under each group, and no rule under the last one. */
+section.cue .f-slots>.status:where(:not(.chat *)){margin:2px 0 0}
+section.cue .f-slots .slot:where(:not(.chat *)){padding:16px 0 20px}
+section.cue .f-slots>.status+.slot:where(:not(.chat *)){padding-top:6px}
+section.cue .f-slots>.slot:last-child:where(:not(.chat *)){border-bottom:0}
+/* Bento with two featured asks: both take the full width beside the hero, so no tile is left empty. */
+section.cue .f-board .tc:nth-of-type(2):last-of-type:where(:not(.chat *)){grid-column:span 2}
+/* A band's label stands clear of the boxed rows under it, as a project's name does. */
+section.cue .cols>.band:where(:not(.chat *)){padding-bottom:8px}

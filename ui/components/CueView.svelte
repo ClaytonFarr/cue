@@ -446,11 +446,11 @@
       {#if cueBar.open}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <div class="themebar" role="group" aria-label="Theme" onkeydown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); stepTheme(e.key === 'ArrowLeft' ? -1 : 1); } }}>
-        <div class="tb-seg" role="radiogroup" aria-label="Appearance">{#each [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [v, label]}<label><input type="radio" name="cue-appearance" value={v} checked={cueTheme.appearance === v} onchange={() => setCueTheme(cueTheme.id, v)} />{label}</label>{/each}</div>
+        <div class="tb-seg" role="radiogroup" aria-label="Appearance">{#each [['auto', 'Auto', 'M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 21h8M12 17v4'], ['light', 'Light', 'M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'], ['dark', 'Dark', 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z']] as [v, label, d]}<label title={label}><input type="radio" name="cue-appearance" value={v} aria-label={label} checked={cueTheme.appearance === v} onchange={() => setCueTheme(cueTheme.id, v)} /><svg class="tb-i" viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg></label>{/each}</div>
         <button type="button" class="tb-step" aria-label="Previous theme" onclick={() => stepTheme(-1)}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5L7 10l5.5 5.5" /></svg></button>
         <div class="tb-strip" role="radiogroup" aria-label="Theme" bind:this={strip}>{#each Object.entries(CUE_THEMES) as [id, t]}<label><input type="radio" name="cue-theme" value={id} checked={cueTheme.id === id} onchange={() => setCueTheme(id)} />{t.name}</label>{/each}</div>
         <button type="button" class="tb-step next" aria-label="Next theme" onclick={() => stepTheme(1)}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.5L13 10l-5.5 5.5" /></svg></button>
-        <button type="button" class="tb-done" onclick={closeBar}>Done</button>
+        <button type="button" class="tb-done" aria-label="Done" title="Done" onclick={closeBar}><svg class="tb-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></button>
       </div>{/if}
     </footer>
   </div>
@@ -572,21 +572,25 @@
   .dock > :global(*) { pointer-events:auto; max-width:var(--measure); margin-inline:auto; }
   .deck { display:flex; justify-content:center; align-items:center; gap:6px; margin-bottom:8px; font-size:13px; color:var(--mute); }
   /* The theme bar stays neutral whatever theme it shows, so it reads as a tool laid over the page. */
-  .themebar { display:flex; align-items:center; gap:6px; margin-top:10px; padding:6px; border-radius:12px; background:var(--tb-bg); color:var(--tb-ink); font:13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; letter-spacing:0; text-transform:none; box-shadow:0 8px 24px color-mix(in srgb,var(--cue-shade) 20%,transparent); animation:tb-in .18s ease-out; }
+  .themebar { display:flex; align-items:center; gap:4px; max-width:560px; margin-top:18px; padding:4px; border-radius:10px; background:var(--tb-bg); color:var(--tb-ink); font:13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; letter-spacing:0; text-transform:none; box-shadow:0 8px 24px color-mix(in srgb,var(--cue-shade) 20%,transparent); animation:tb-in .18s ease-out; }
   @keyframes tb-in { from { opacity:0; transform:translateY(6px); } }
   .themebar input { position:absolute; opacity:0; pointer-events:none; }
   .tb-seg { display:flex; flex:none; padding:2px; border-radius:8px; background:var(--tb-fill); }
-  .tb-seg label,.tb-strip label { position:relative; display:flex; align-items:center; height:30px; padding:0 11px; border-radius:6px; cursor:pointer; white-space:nowrap; color:var(--tb-mute); }
+  .tb-seg label,.tb-strip label { position:relative; display:flex; align-items:center; height:28px; padding:0 10px; border-radius:6px; cursor:pointer; white-space:nowrap; color:var(--tb-mute); }
   .tb-seg label:has(input:checked),.tb-strip label:has(input:checked) { background:var(--tb-on); color:var(--tb-onInk); }
   .tb-strip { position:relative; flex:1; min-width:0; display:flex; gap:2px; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; mask-image:linear-gradient(90deg,transparent,var(--tb-ink) 14px,var(--tb-ink) calc(100% - 14px),transparent); padding-inline:8px; scroll-padding-inline:8px; }
   .tb-strip label { scroll-snap-align:center; }
-  .tb-step :global(svg) { stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  .tb-step :global(svg) { stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   .tb-step:hover { background:var(--tb-fill); }
   .themebar label:has(input:focus-visible),.themebar button:focus-visible { outline:2px solid var(--tb-ink); outline-offset:-2px; }
-  .themebar button { flex:none; height:34px; padding:0; border:0; border-radius:8px; background:none; color:var(--tb-mute); font:inherit; }
+  .themebar button { flex:none; height:30px; padding:0; border:0; border-radius:8px; background:none; color:var(--tb-mute); font:inherit; }
   .themebar button:hover:not(:disabled),.tb-seg label:hover,.tb-strip label:hover { color:var(--tb-ink); }
-  .tb-step { display:grid; place-items:center; width:34px; }
-  .themebar .tb-done { padding:0 14px; background:var(--tb-fill); color:var(--tb-ink); }
+  .tb-step { display:grid; place-items:center; width:28px; }
+  /* Appearance and Done are icons (monitor for Auto, sun, moon, check); only the theme names are words. */
+  .tb-i { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .tb-i path { vector-effect:non-scaling-stroke; }
+  .tb-seg label { padding:0 8px; }
+  .themebar .tb-done { display:grid; place-items:center; width:36px; background:var(--tb-fill); color:var(--tb-ink); }
   @media (max-width:640px) { .themebar { flex-wrap:wrap; } .tb-done { order:1; margin-left:auto; } .tb-step { display:none; } .tb-strip { order:2; flex-basis:100%; } }
   @media (max-width:850px) { .cue.split .side { width:100%; min-width:0; } .cue.split .primary { display:none; } .home-scroll,.subject-scroll { padding-inline:14px; } .dock { padding:44px 14px 12px; } }
 </style>
