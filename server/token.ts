@@ -67,6 +67,9 @@ function load(): { token: string; source: TokenSource } {
   return { token: saved, source: 'cli' };
 }
 
+/** Whether `amp login` (or the Keychain item, or AMP_API_KEY) now gives a key, without selecting it. */
+export function cliSignedIn() { return Boolean(keychainToken() || process.env.AMP_API_KEY || cliToken()); }
+
 let cached: { token: string; source: TokenSource } | undefined;
 /** Opt-in local helper: select once, verify that exact credential, then require restart for replacement. */
 export async function initializeLocalAuth() {

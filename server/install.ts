@@ -124,7 +124,8 @@ await startJob({
   program: process.execPath,
   args: [launcher],
   cwd: PATHS.home,
-  env: { ...env, AMC_MODE: 'live', PORT: String(LIVE_PORT) },
+  // Verified-account mode: the helper checks the Amp key once at start, so Cue opens the person's own saved work.
+  env: { ...env, AMC_MODE: 'live', AMC_LOCAL_AUTH: '1', PORT: String(LIVE_PORT) },
   keepAlive: 'always',
 });
 for (let i = 0; i < 60; i++) {

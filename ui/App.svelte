@@ -364,7 +364,7 @@
     {:else if accessKind() === 'connection'}
       <h1>Couldn't reconnect</h1><p>Cue still can't confirm your Amp account. Check your internet connection, then try again.</p>
       <div class="actions"><button class="primary" onclick={() => reconnect(false)}>Try Again</button></div>
-      <p class="note">If this keeps happening, sign in to Amp again on this computer.</p>
+      <p class="note">If this keeps happening, run <code>amp login</code> in Terminal, then quit and reopen Cue. Cue checks your Amp account once when it starts.</p>
     {:else if accessKind() === 'signedout'}
       <h1>Sign in to Amp</h1><p>Cue works with your Amp account. Open Terminal, run the command below and sign in. Cue continues by itself.</p>
       <code class="command">amp login</code>

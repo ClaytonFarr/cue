@@ -8,7 +8,10 @@ import { previewAccess, previewTarget } from './preview-access.ts';
 import { uiRoot } from './deploy.ts';
 import { voiceUpgradeAllowed, voiceWss } from './voice.ts';
 import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, initializeAccountAuth, stopAccountAuth } from './account-auth.ts';
-import { initializeLocalAuth } from './token.ts';
+import { cliSignedIn, initializeLocalAuth } from './token.ts';
+
+/** The verified local helper started without a confirmed Amp key: why, as the code the page reads. */
+let held: 'AMP_SIGNED_OUT' | 'ACCOUNT_ACCESS_UNAVAILABLE' | null = null;
 
 // The same owner boundary protects verification and the authenticated account app.
 const portalOrigin = process.env.AMC_PORTAL_ORIGIN ?? process.env.PUBLIC_URL;
@@ -19,7 +22,17 @@ if (VERIFIED_AUTH) {
   if (ACCOUNT_AUTH && !portal) throw new Error('Account authentication requires the protected portal boundary');
   if (LOCAL_AUTH && portal) throw new Error('Local authentication cannot replace the portal account boundary');
   for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { stopAccountAuth(); process.exit(0); });
-  if (LOCAL_AUTH) await initializeLocalAuth();
+  if (LOCAL_AUTH) await initializeLocalAuth().catch((e) => {
+    // The helper still starts, so the page can explain: not signed in to Amp yet (AMP_SIGNED_OUT, the sign-in screen),
+    // or the key could not be confirmed, such as offline (the reconnecting screen). It restarts (exit 0, which the
+    // launcher treats as a restart) once a key appears, or after a minute to try again, so each key is verified from a
+    // clean start. It never exits before the launcher's 10-second start check, which would count as a failed build.
+    held = e?.code === 'AMP_SIGNED_OUT' ? 'AMP_SIGNED_OUT' : 'ACCOUNT_ACCESS_UNAVAILABLE';
+    console.log(held === 'AMP_SIGNED_OUT' ? 'not signed in to Amp; waiting for amp login' : 'could not confirm the Amp key; trying again in a minute');
+    const restart = (why: string) => { if (process.uptime() > 15) { console.log(`${why}; restarting`); process.exit(0); } };
+    setInterval(() => { if (held === 'AMP_SIGNED_OUT' && cliSignedIn()) restart('signed in to Amp'); }, 2000).unref();
+    if (held !== 'AMP_SIGNED_OUT') setInterval(() => restart('retrying the Amp key'), 60_000).unref();
+  });
   else await initializeAccountAuth();
 }
 const server = http.createServer();
@@ -71,6 +84,9 @@ server.on('request', async (req, res) => {
     return vite!.middlewares(req, res);
   }
   const url = req.url ?? '/';
+  // Health answers, so the Mac app opens the page instead of waiting on "Starting Cue".
+  if (held && url.split('?')[0] === `${BASE}api/health`) return sendJSON(res, 200, { ok: true, mode: MODE, base: BASE, pid: process.pid, held });
+  if (held && url.startsWith(`${BASE}api/`)) return sendJSON(res, 503, { error: held === 'AMP_SIGNED_OUT' ? 'Not signed in to Amp. Run amp login, then come back.' : 'Could not confirm your Amp account', code: held });
   if (url.startsWith(`${BASE}api/`)) return handleApi(req, res);
   if (vite) return vite.middlewares(req, res);
   serveStatic(uiRoot(), new URL(url, 'http://x').pathname.slice(BASE.length - 1), res);
@@ -90,6 +106,8 @@ server.on('upgrade', (req, socket, head) => {
     return reject('503 Service Unavailable');
   }
   const url = req.url ?? '/';
+  // Chats and voice need the account; Vite's hot reload (dev only) still connects.
+  if (held && (url.startsWith(`${BASE}ws?`) || url.split('?')[0] === '/voice/puck')) return socket.destroy();
   if (url.startsWith(`${BASE}ws?`)) return wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
   // The local voice process's Puck bridge (server/voice.ts).
   if (url.split('?')[0] === '/voice/puck') {
@@ -101,6 +119,6 @@ server.on('upgrade', (req, socket, head) => {
 
 server.listen(PORT, '127.0.0.1', () => console.log(`amc ${MODE} on http://127.0.0.1:${PORT}${BASE}`));
 
-if (MODE === 'live' && !LAST_GOOD) (await import('./deploy.ts')).startDeployWatcher();
+if (MODE === 'live' && !LAST_GOOD && !held) (await import('./deploy.ts')).startDeployWatcher();
 // The client's own runner runs while the helper does (server/runner.ts); the Mac app stops both when it quits.
-if (MODE === 'live' && !LAST_GOOD) (await import('./runner.ts')).ensureRunner().catch((e) => console.error('runner:', e.message));
+if (MODE === 'live' && !LAST_GOOD && !held) (await import('./runner.ts')).ensureRunner().catch((e) => console.error('runner:', e.message));
