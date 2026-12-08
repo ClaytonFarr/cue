@@ -189,6 +189,17 @@ export class CoordinatorJournal {
       return result.changes === 1;
     }).immediate();
   }
+  /**
+   * Not confirmed → cancelled ("Not sent"), the one way out of uncertainty. The caller must have just confirmed the
+   * message is absent from the recipient's history and queue. Never back to reserved, so it can never be sent again.
+   */
+  abandon(id: string, now = Date.now()) {
+    return this.db.prepare("UPDATE operations SET state = 'cancelled', updated = ? WHERE scope = ? AND id = ? AND state = 'unconfirmed'").run(now, this.scope, id).changes === 1;
+  }
+  /** A Not Confirmed operation was just seen on its way (queued or taken for a turn): its age starts again. */
+  seen(id: string, now = Date.now()) {
+    return this.db.prepare("UPDATE operations SET updated = ? WHERE scope = ? AND id = ? AND state = 'unconfirmed'").run(now, this.scope, id).changes === 1;
+  }
   unconfirmed(id: string, now = Date.now()) {
     return this.db.prepare("UPDATE operations SET state = 'unconfirmed', updated = ? WHERE scope = ? AND id = ? AND state = 'dispatching'").run(now, this.scope, id).changes === 1;
   }

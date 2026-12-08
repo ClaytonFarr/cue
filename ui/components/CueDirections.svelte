@@ -8,7 +8,7 @@
   type Work = { title: string; project: { id: string | null; name: string } | null };
   let { split = $bindable(), directions, question, busy, work, onsend, oncancel, onleg, oncorrect }: {
     split: CueSplit | null; directions: CueDirectionView[]; question: string; busy: boolean; work: (thread: string) => Work;
-    onsend: () => void; oncancel: () => void; onleg: (operation: string, action: 'check' | 'cancel') => void; oncorrect: (id: string) => void;
+    onsend: () => void; oncancel: () => void; onleg: (operation: string, action: 'check' | 'cancel' | 'abandon') => void; oncorrect: (id: string) => void;
   } = $props();
   // Words come from the operation journal's state only; no receipt is never shown as lost.
   const label = (l: CueLegView) => ({ reserved: l.archived ? 'Waiting: work archived or unavailable' : l.review ? 'Waiting for your review' : l.held ? 'Waiting behind your earlier direction' : 'Sending…', dispatching: 'Sending…', received: 'Received',
@@ -25,7 +25,8 @@
       {#each d.legs as l (l.operation)}
         <li class="leg" data-leg={l.operation} data-state={l.state} tabindex="-1" style={cueProjectStyle(work(l.destination).project?.id)}><div class="leg-h">{@render head(l.destination)}<span class="spacer"></span><span class="st st-{l.state}" role="status">{label(l)}</span></div>
           <p>{l.text}</p>
-          {#if l.state === 'unconfirmed'}<p class="leg-res">It may still have arrived. Checking looks again without sending it twice. <button class="btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'check')}>Check Again</button></p>
+          {#if l.state === 'unconfirmed' && l.look === 'absent'}<p class="leg-res">Cue read that work and your words are not there now. Marking it not sent lets later direction to this work go; it is never sent again. <button class="btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'abandon')}>Mark Not Sent</button> <button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'check')}>Check Again</button></p>
+          {:else if l.state === 'unconfirmed'}<p class="leg-res">{l.look === 'queued' ? 'It is waiting in that work’s queue and goes in when the work is free.' : l.look === 'too-soon' ? 'Not in that work yet. Amp can take a while to list a message, so Cue waits 10 minutes and looks twice, minutes apart, before it can mark it not sent.' : 'It may still have arrived. Checking looks again without sending it twice.'} <button class="btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'check')}>Check Again</button></p>
           {:else if l.state === 'reserved'}<p class="leg-res">{l.archived ? 'This work, or the report it answers, is archived or no longer available. If the work is only archived, unarchive it in Amp and this goes by itself; otherwise, don’t send it.' : l.review ? 'The evidence for this work changed. It goes once you review the update.' : l.held ? 'It goes by itself once the earlier one is received.' : ''}<button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'cancel')}>Don’t Send</button></p>
           {:else if l.state === 'received' && d.legs.some(o => o.state === 'unconfirmed')}<p class="leg-res quiet">Confirmed. Not resent.</p>{/if}
         </li>

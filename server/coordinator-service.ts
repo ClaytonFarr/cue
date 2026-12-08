@@ -141,6 +141,17 @@ function cueSending() {
       }
       return false;
     },
+    // Not sent only on proof: the queue on a resumed socket (its snapshot may follow the resume reply by a moment; no
+    // snapshot refuses), then every history page; any failed read throws. Any match in the history counts as present.
+    absence: async (id, messageId) => {
+      const queue = await threadSocket(id).call(async s => {
+        for (let i = 0; i < 10 && s.queueState(messageId) === null; i++) await new Promise(r => setTimeout(r, 300));
+        return s.queueState(messageId);
+      });
+      if (queue === null) throw Object.assign(new Error('Cue could not read that work’s queue; nothing was changed'), { status: 503 });
+      if (queue !== 'none') return 'queued';
+      return (await findHistoryMessage(id, messageId)) ? 'present' : 'absent';
+    },
   }, { profile: 'cue-direction' });
   onAccountAuthStop(() => sending?.close());
   process.once('exit', () => sending?.close());

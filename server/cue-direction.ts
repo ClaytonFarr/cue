@@ -12,7 +12,9 @@ import type { CueAsk, CueDirection, CueLeg } from './cue-store.ts';
 export type CueDestination = { thread: string; ask: string; subject: string; project: string | null; question: string };
 export type CuePlan = { legs: { destination: string; text: string }[]; review: boolean; why: string | null; straight: boolean };
 export type CueLegState = Operation['state'] | 'missing';
-export type CueLegView = CueLeg & { state: CueLegState; held: boolean; review: boolean; archived: boolean; updated: number | null };
+/** What the last strict look found for a Not Confirmed leg (Check Again): only 'absent' offers Mark Not Sent. */
+export type CueLegLook = 'queued' | 'absent' | 'too-soon';
+export type CueLegView = CueLeg & { state: CueLegState; held: boolean; review: boolean; archived: boolean; look: CueLegLook | null; updated: number | null };
 export type CueDirectionView = Omit<CueDirection, 'legs'> & { legs: CueLegView[] };
 export type CueDirectionPorts = {
   /** Sends the planning prompt to Puck (a scripted reader in fixtures) and returns its reply text. */
@@ -84,6 +86,8 @@ export function cueParsePlan(reply: string, destinations: CueDestination[]): Cue
 
 export class CueDirections {
   private queue: Promise<unknown> = Promise.resolve();
+  /** The last strict look per Not Confirmed leg, kept in memory: a restart only hides Mark Not Sent until the next check. */
+  private looks = new Map<string, CueLegLook>();
   constructor(private service: CueService, private ports: CueDirectionPorts) {}
   /** One send at a time, so the one-correction rule cannot race between two tabs. */
   send(input: unknown) { const run = this.queue.then(() => this.sendNow(input)); this.queue = run.catch(() => {}); return run; }
@@ -204,7 +208,7 @@ export class CueDirections {
       // Held: waiting behind an earlier direction to the same work that is not yet received (journal order).
       const held = op?.state === 'reserved' && operations.some(o => o.id !== op.id && o.recipient === l.destination && o.created <= op.created &&
         (o.state === 'dispatching' || o.state === 'unconfirmed' || (o.state === 'reserved' && (o.created < op.created || o.id < op.id))));
-      return { ...l, state: op?.state ?? 'missing' as CueLegState, held, review: op?.state === 'reserved' && blocked.has(l.destination), archived: op?.state === 'reserved' && closed.has(l.destination), updated: op?.updated ?? null };
+      return { ...l, state: op?.state ?? 'missing' as CueLegState, held, review: op?.state === 'reserved' && blocked.has(l.destination), archived: op?.state === 'reserved' && closed.has(l.destination), look: op?.state === 'unconfirmed' ? this.looks.get(l.operation) ?? null : null, updated: op?.updated ?? null };
     }) }));
     // A queue can stop (a failed check, a restart, an update now reviewed): start the oldest free leg again.
     // Safe to repeat: the journal's claim lets only one caller send it.
@@ -213,11 +217,30 @@ export class CueDirections {
   }
 
   /** Leg actions: check only re-reads the destination; cancel only an unsent leg. Either may let the next leg to that work go. */
-  async leg(operation: string, action: 'check' | 'cancel') {
+  /**
+   * Check Again looks strictly where the journal supports it (history and queue; see CoordinatorOperations.settle) and
+   * remembers what it found; Mark Not Sent looks again and changes only a leg found absent. Elsewhere Check Again only
+   * reconciles the receipt.
+   */
+  async leg(operation: string, action: 'check' | 'cancel' | 'abandon') {
     const ops = this.ports.operations() ?? disabled();
     const read = await this.service.read();
     const leg = read.record.directions.flatMap(d => d.legs).find(l => l.operation === operation) ?? fail(404, 'This direction is unavailable');
-    const state = action === 'check' ? (await ops.reconcile(operation)).state : (await ops.cancel(operation)).state;
+    let state: string;
+    if (action === 'cancel') state = (await ops.cancel(operation)).state;
+    else {
+      const op = (await ops.discover()).operations.find(o => o.id === operation);
+      if (action === 'check' && op?.state !== 'unconfirmed') state = (await ops.reconcile(operation)).state;
+      else {
+        const found = action === 'abandon' ? await ops.abandon(operation) : { state: await ops.settle(operation).catch(e => e.status === 501 ? null : Promise.reject(e)) };
+        if (found.state === null) state = (await ops.reconcile(operation)).state;
+        else {
+          if (found.state === 'received' || (action === 'abandon' && found.state === 'absent')) this.looks.delete(operation);
+          else this.looks.set(operation, found.state);
+          state = found.state === 'received' ? 'received' : action === 'abandon' && found.state === 'absent' ? 'cancelled' : 'unconfirmed';
+        }
+      }
+    }
     if (state === 'received' || state === 'cancelled') this.next(ops, leg.destination);
     return this.view();
   }

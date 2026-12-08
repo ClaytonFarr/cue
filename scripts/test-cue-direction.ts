@@ -12,7 +12,7 @@ import { CueDirections, cueParsePlan, type CueDestination } from '../server/cue-
 
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
-type Mode = 'ok' | 'late' | 'stall';
+type Mode = 'ok' | 'late' | 'stall' | 'drop';
 
 async function setup() {
   const dir = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/cue-direction-test-'));
@@ -29,19 +29,28 @@ async function setup() {
   const arrived = new Set<string>(), hidden = new Set<string>();
   const modes: Record<string, Mode> = {};
   const sends: string[] = [], texts: [string, string][] = [];
+  const gone = new Set<string>(); // arrived, then unlisted for a while (vanish), until listLate()
   const transport = {
     create: async () => { throw new Error('directions never create conversations'); },
     send: async (recipient: string, messageId: string, text: string) => {
+      if (modes[recipient] === 'drop') throw new Error('connection dropped before the message arrived');
       sends.push(recipient); texts.push([recipient, text]);
       arrived.add(`${recipient}/${messageId}`);
       if (modes[recipient] === 'late') hidden.add(`${recipient}/${messageId}`);
       if (modes[recipient] === 'stall') await new Promise(() => {});
     },
     receipt: async (recipient: string, messageId: string) => arrived.has(`${recipient}/${messageId}`) && !hidden.has(`${recipient}/${messageId}`),
+    // A hidden (late) message arrived but is not listed: it reads as waiting, never as absent.
+    absence: async (recipient: string, messageId: string) => {
+      if (lookFails) throw new Error('getThreadMessagesPage: 200 request rejected');
+      const k = `${recipient}/${messageId}`;
+      return !arrived.has(k) ? 'absent' as const : hidden.has(k) ? 'queued' as const : 'present' as const;
+    },
   };
+  let lookFails = false, settleAfterMs = 0, confirmAfterMs = 0;
   const allowed = new Set(['T-price', 'T-copy']);
   const access = { check: () => {}, recipient: async (t: string) => allowed.has(t), source: async (s: { thread: string; message: string }) => live.has(`${s.thread}/${s.message}`) };
-  let ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction' });
+  let ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction', get settleAfterMs() { return settleAfterMs; }, get confirmAfterMs() { return confirmAfterMs; } });
   let reply = '';
   const prompts: string[] = [];
   const make = () => new CueDirections(service, { plan: async p => { prompts.push(p); return reply; }, operations: () => ops });
@@ -50,10 +59,10 @@ async function setup() {
     for (let i = 0; i < 100; i++) { const v = await directions.view(); if (!v.directions.some(d => d.legs.some(l => l.state === 'dispatching' || (l.state === 'reserved' && !l.held)))) return v; await new Promise(r => setTimeout(r, 10)); }
     return directions.view();
   };
-  return { dir, live, service, modes, fresh, allowed, sends, prompts, texts: (r: string) => texts.filter(x => x[0] === r).map(x => x[1]), get directions() { return directions; }, settle,
+  return { dir, live, service, modes, fresh, allowed, vanish: () => { for (const k of hidden) { arrived.delete(k); gone.add(k); } hidden.clear(); }, listLate: () => { for (const k of gone) arrived.add(k); gone.clear(); }, failLooks: (v: boolean) => { lookFails = v; }, waitBeforeAbsent: (ms: number) => { settleAfterMs = ms; }, confirmGap: (ms: number) => { confirmAfterMs = ms; }, sends, prompts, texts: (r: string) => texts.filter(x => x[0] === r).map(x => x[1]), get directions() { return directions; }, settle,
     answer: (v: unknown) => { reply = JSON.stringify(v); },
     reveal: () => hidden.clear(),
-    restart: () => { ops.close(); ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction' }); directions = make(); },
+    restart: () => { ops.close(); ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction', get settleAfterMs() { return settleAfterMs; }, get confirmAfterMs() { return confirmAfterMs; } }); directions = make(); },
     close: () => { ops.close(); service.close(); } };
 }
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
@@ -388,5 +397,98 @@ test('Not confirmed and queued legs to work that is gone since block nothing, an
     v = await t.directions.leg('d-gone2-second-000000001-1', 'cancel');
     assert.equal(legs(v, 'd-gone2-second-000000001')['T-copy'].state, 'cancelled');
     assert.equal(t.texts('T-copy').length, 1, 'nothing more went to the work that is gone');
+  } finally { t.close(); }
+});
+
+const look = (v: Awaited<ReturnType<CueDirections['view']>>, id: string, to: string) => legs(v, id)[to];
+
+test('Mark Not Sent: offered only after a look finds the words absent, then lets later direction go; never resent', async () => {
+  const t = await setup();
+  try {
+    t.modes['T-price'] = 'drop';
+    await t.directions.send({ id: 'd-drop-first-00000000001', ask: 'ask-pricing', text: 'Keep $249.', corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] });
+    await t.settle();
+    t.modes['T-price'] = 'ok';
+    await t.directions.send({ id: 'd-drop-second-0000000001', ask: 'ask-pricing', text: 'And note why.', corrects: null, legs: [{ destination: 'T-price', text: 'And note why.' }] });
+    let v = await t.settle();
+    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').state, 'unconfirmed');
+    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').look, null, 'not offered before a look');
+    assert.equal(look(v, 'd-drop-second-0000000001', 'T-price').state, 'reserved', 'later direction waits');
+    v = await t.directions.leg('d-drop-first-00000000001-1', 'check');
+    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').look, 'too-soon', 'one absent look is not enough');
+    v = await t.directions.leg('d-drop-first-00000000001-1', 'check');
+    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').look, 'absent');
+    v = await t.directions.leg('d-drop-first-00000000001-1', 'abandon');
+    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').state, 'cancelled');
+    v = await t.settle();
+    assert.equal(look(v, 'd-drop-second-0000000001', 'T-price').state, 'received', 'the waiting leg goes');
+    assert.deepEqual(t.texts('T-price'), ['And note why.'], 'the abandoned words were never sent');
+  } finally { t.close(); }
+});
+
+test('Mark Not Sent never marks words that arrived, are not listed yet, are too recent, or could not be looked for', async () => {
+  const t = await setup();
+  try {
+    t.modes['T-price'] = 'late';
+    await t.directions.send({ id: 'd-late-look-00000000001', ask: 'ask-pricing', text: 'Keep $249.', corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] });
+    let v = await t.settle();
+    assert.equal(look(v, 'd-late-look-00000000001', 'T-price').state, 'unconfirmed');
+    v = await t.directions.leg('d-late-look-00000000001-1', 'abandon');
+    assert.equal(look(v, 'd-late-look-00000000001', 'T-price').state, 'unconfirmed', 'arrived but not listed: not marked');
+    assert.equal(look(v, 'd-late-look-00000000001', 'T-price').look, 'queued');
+    t.reveal();
+    v = await t.directions.leg('d-late-look-00000000001-1', 'abandon');
+    assert.equal(look(v, 'd-late-look-00000000001', 'T-price').state, 'received', 'a listed message records the receipt instead');
+
+    t.modes['T-copy'] = 'drop';
+    await t.directions.send({ id: 'd-soon-look-00000000001', ask: 'ask-copy', text: 'Publish.', corrects: null, legs: [{ destination: 'T-copy', text: 'Publish.' }] });
+    await t.settle();
+    t.waitBeforeAbsent(60_000);
+    v = await t.directions.leg('d-soon-look-00000000001-1', 'abandon');
+    assert.equal(look(v, 'd-soon-look-00000000001', 'T-copy').state, 'unconfirmed', 'too recent: not marked');
+    assert.equal(look(v, 'd-soon-look-00000000001', 'T-copy').look, 'too-soon');
+    t.waitBeforeAbsent(0); t.failLooks(true);
+    await assert.rejects(t.directions.leg('d-soon-look-00000000001-1', 'abandon'));
+    v = await t.directions.view();
+    assert.equal(look(v, 'd-soon-look-00000000001', 'T-copy').state, 'unconfirmed', 'a failed read is never absence');
+    t.failLooks(false);
+    await assert.rejects(t.directions.leg('d-late-look-00000000001-1', 'abandon'), (e: any) => e.status === 409, 'only a Not Confirmed leg');
+  } finally { t.close(); }
+});
+
+test('a leg seen on its way waits the full time again before it can be marked not sent', async () => {
+  const t = await setup();
+  try {
+    t.modes['T-price'] = 'late';
+    await t.directions.send({ id: 'd-moving-look-0000000001', ask: 'ask-pricing', text: 'Keep $249.', corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] });
+    await t.settle();
+    await new Promise(r => setTimeout(r, 60));
+    t.waitBeforeAbsent(40); // the leg is already older than this
+    let v = await t.directions.leg('d-moving-look-0000000001-1', 'check');
+    assert.equal(look(v, 'd-moving-look-0000000001', 'T-price').look, 'queued');
+    t.vanish(); // taken for a turn, not listed yet: reads as absent
+    v = await t.directions.leg('d-moving-look-0000000001-1', 'abandon');
+    assert.equal(look(v, 'd-moving-look-0000000001', 'T-price').state, 'unconfirmed', 'seen on its way moments ago: not marked');
+    assert.equal(look(v, 'd-moving-look-0000000001', 'T-price').look, 'too-soon');
+  } finally { t.close(); }
+});
+
+test('words taken from the queue between looks and listed late are found by the second look, not marked', async () => {
+  const t = await setup();
+  try {
+    t.modes['T-price'] = 'late';
+    await t.directions.send({ id: 'd-gap-look-000000000001', ask: 'ask-pricing', text: 'Keep $249.', corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] });
+    await t.settle();
+    t.confirmGap(40);
+    // Arrived but not listed, and no look saw it queued: the fake reads it absent until reveal().
+    t.vanish();
+    let v = await t.directions.leg('d-gap-look-000000000001-1', 'check');
+    assert.equal(look(v, 'd-gap-look-000000000001', 'T-price').look, 'too-soon');
+    v = await t.directions.leg('d-gap-look-000000000001-1', 'abandon');
+    assert.equal(look(v, 'd-gap-look-000000000001', 'T-price').state, 'unconfirmed', 'second look too soon: not marked');
+    await new Promise(r => setTimeout(r, 60));
+    t.listLate();
+    v = await t.directions.leg('d-gap-look-000000000001-1', 'abandon');
+    assert.equal(look(v, 'd-gap-look-000000000001', 'T-price').state, 'received', 'the later look finds it listed');
   } finally { t.close(); }
 });

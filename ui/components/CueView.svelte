@@ -213,12 +213,13 @@
       if (e.status === 409 && /fresh split/.test(e.message)) split = null;
     } finally { sending = false; }
   }
-  async function leg(operation: string, action: 'check' | 'cancel') {
+  async function leg(operation: string, action: 'check' | 'cancel' | 'abandon') {
     sending = true;
     try {
       dirView = await api(`cue/direction/legs/${operation}/${action}`, {}); error = '';
       const now = dirView?.directions.flatMap(d => d.legs).find(l => l.operation === operation);
-      if (action === 'check') say(now?.state === 'received' ? 'Received.' : 'Still not confirmed. Nothing was sent again.');
+      if (action === 'check') say(now?.state === 'received' ? 'Received.' : now?.look === 'absent' ? 'Not in that work. You can mark it not sent.' : 'Still not confirmed. Nothing was sent again.');
+      if (action === 'abandon') say(now?.state === 'cancelled' ? 'Marked not sent. Later direction to this work can go.' : now?.state === 'received' ? 'It had arrived after all: Received.' : 'Not marked: Cue could not confirm it is absent. Nothing was sent.');
     } catch (e: any) { error = failure(e); } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.
     await tick(); (document.querySelector(`[data-leg="${operation}"]`) as HTMLElement | null)?.focus({ preventScroll: true });

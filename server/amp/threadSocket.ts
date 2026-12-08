@@ -297,6 +297,27 @@ export class ThreadSocket {
   cancel() {
     return this.request('client_cancel', {});
   }
+  /**
+   * Where one message stands in the thread's queue, from the events since this socket resumed: 'queued' while waiting,
+   * 'moving' once Amp took it out of the queue for a turn or added it (it may not be listed in the history yet), 'none'
+   * if it was never queued here or the person removed it. Null when no queue snapshot (`queued_messages`) has arrived
+   * since resume: the queue is then unknown. Amp sends that snapshot when a work thread resumes (O 2026-12-08).
+   */
+  queueState(messageId: string): 'queued' | 'moving' | 'none' | null {
+    const idOf = (m: any) => (m?.queuedMessage ?? m)?.messageId ?? m?.batchId;
+    let snapshot = false, state: 'queued' | 'moving' | 'none' = 'none';
+    for (const e of this.log) {
+      if (e.method === 'queued_messages') {
+        snapshot = true;
+        if ((e.params?.messages ?? []).some((m: any) => idOf(m) === messageId)) state = 'queued';
+        else if (state === 'queued') state = 'moving';
+      } else if (e.method === 'queued_message_added' && idOf(e.params?.message) === messageId) state = 'queued';
+      else if (e.method === 'queued_message_dequeued' && e.params?.queuedMessageId === messageId) state = 'moving';
+      else if (e.method === 'queued_message_removed' && e.params?.queuedMessageId === messageId) state = 'none';
+      else if (e.method === 'message_added' && (e.params?.message?.messageId ?? e.params?.message?.protocolMessageID) === messageId) state = 'moving';
+    }
+    return snapshot ? state : null;
+  }
   /** Send a queued message into the running turn at its next step (Amp's steer). */
   steerQueued(queuedMessageId: string) {
     return this.request('client_steer_queued_msg', { queuedMessageId });

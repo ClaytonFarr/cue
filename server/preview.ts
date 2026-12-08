@@ -139,7 +139,8 @@ const fixtureReader = async (prompt: string) => {
 // Direction fixture: the production direction code, operations and SQLite journal in the disposable fixture folder.
 // Only the work transport (in-memory chats) and the planner (a scripted stand-in for Puck) are fake.
 // A thread set to 'late' gets the message, but its receipt stays hidden until it is set back to 'ok'.
-const delivery = new Map<string, 'ok' | 'late'>(), hiddenReceipts = new Set<string>();
+// 'drop': the send fails and nothing arrives (the case Mark Not Sent is for).
+const delivery = new Map<string, 'ok' | 'late' | 'drop'>(), hiddenReceipts = new Set<string>();
 // Fixture work archived through /cue-preview/archive: it takes no new direction, and its queued legs wait.
 const archivedWork = new Set<string>();
 const workMessage = (thread: string, messageId: string) => chats.get(thread)?.events.some(e => e.method === 'message_added' && (e.params.message as any)?.messageId === messageId);
@@ -156,13 +157,17 @@ const openOperations = () => fixtureOperations !== undefined ? fixtureOperations
   create: async () => { throw new Error('Directions never create conversations'); },
   send: async (thread, messageId, text) => {
     const chat = chats.get(thread)!;
+    if (delivery.get(thread) === 'drop') throw new Error('Fixture: the connection dropped before the message arrived');
     if (delivery.get(thread) === 'late') hiddenReceipts.add(`${thread}/${messageId}`);
     const event = { method: 'message_added', params: { message: { messageId, role: 'user', content: [{ type: 'text', text }] } } };
     chat.events.push(event);
     for (const [ws, id] of subscriptions) if (id === thread && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'event', event }));
   },
   receipt: async (thread, messageId) => Boolean(workMessage(thread, messageId)) && !hiddenReceipts.has(`${thread}/${messageId}`),
-}, { profile: 'cue-direction' }); } catch { return null; } })());
+  // A late message arrived but is not listed yet; it reads as waiting, never as absent.
+  absence: async (thread, messageId) => !workMessage(thread, messageId) ? 'absent' : hiddenReceipts.has(`${thread}/${messageId}`) ? 'queued' : 'present',
+  // No two-minute wait in the fixture: a dropped message here is known never to have arrived.
+}, { profile: 'cue-direction', settleAfterMs: 0, confirmAfterMs: 0 }); } catch { return null; } })());
 // Scripted planner: the asking work always gets the direction; other open work gets a leg when the words name its subject.
 const fixturePlanner = async (prompt: string) => {
   const text = /<direction>([\s\S]*?)<\/direction>/.exec(prompt)![1];
@@ -291,10 +296,10 @@ server.on('request', async (req, res) => {
         interpret: fixtureReader, state: { read: () => watch, write: v => { watch = v; } } })), fixture: true });
       if (p === '/cue/direction/plan') return json(res, 200, await directions.plan(body));
       if (p === '/cue/direction') return json(res, 200, await directions.send(body));
-      const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/(check|cancel)$/.exec(p);
-      if (leg) return json(res, 200, await directions.leg(leg[1], leg[2] as 'check' | 'cancel'));
+      const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/(check|cancel|abandon)$/.exec(p);
+      if (leg) return json(res, 200, await directions.leg(leg[1], leg[2] as 'check' | 'cancel' | 'abandon'));
       if (p === '/cue-preview/delivery') {
-        if (!chats.has(body.thread) || !['ok', 'late'].includes(body.mode)) return json(res, 400, { error: 'Expected a fixture thread and ok or late' });
+        if (!chats.has(body.thread) || !['ok', 'late', 'drop'].includes(body.mode)) return json(res, 400, { error: 'Expected a fixture thread and ok, late or drop' });
         delivery.set(body.thread, body.mode);
         if (body.mode === 'ok') for (const k of [...hiddenReceipts]) if (k.startsWith(`${body.thread}/`)) hiddenReceipts.delete(k);
         return json(res, 200, { ok: true, fake: true });

@@ -10,6 +10,11 @@ export type OperationTransport = {
   create(): Promise<string>;
   send(recipient: string, messageId: string, text: string): Promise<void>;
   receipt(recipient: string, messageId: string): Promise<boolean>;
+  /**
+   * A strict look for the message: 'present' in the recipient's history, 'queued' in its queue, else 'absent'. Throws
+   * when the look is incomplete; a failed read is never absence. Only Cue direction provides it.
+   */
+  absence?(recipient: string, messageId: string): Promise<'present' | 'queued' | 'absent'>;
 };
 const unavailable = () => Object.assign(new Error('Coordinator recovery is unavailable; sending is blocked'), {status:409});
 const missing = () => Object.assign(new Error('Coordinator operation or current source is unavailable'), {status:404});
@@ -30,7 +35,9 @@ export class CoordinatorOperations {
    * - A bound recipient is not checked again after the claim: it was checked just before, and a failure there could
    *   only leave the leg unconfirmed with nothing sent.
    */
-  constructor(private journal: CoordinatorJournal, private access: OperationAccess, private transport: OperationTransport, private opts: { profile?: 'coordinator' | 'cue-direction' } = {}) {}
+  constructor(private journal: CoordinatorJournal, private access: OperationAccess, private transport: OperationTransport, private opts: { profile?: 'coordinator' | 'cue-direction'; settleAfterMs?: number; confirmAfterMs?: number } = {}) {}
+  /** First absent look per Not Confirmed operation, in memory: losing it on restart only asks for another look. */
+  private absentSince = new Map<string, number>();
   private get cue() { return this.opts.profile === 'cue-direction'; }
   close() { if (this.closed) return; this.closed = true; this.journal.close(); }
   private check() { this.access.check(); if (this.closed) throw unavailable(); }
@@ -99,6 +106,36 @@ export class CoordinatorOperations {
     }
     // Absence is not permission to retry; unknown creation cannot be reconciled by title/body.
     return this.operation(id);
+  }
+  /**
+   * Cue direction only: how a Not Confirmed operation stands now, by a strict look (see `absence`). 'absent' is
+   * reported only once `settleAfterMs` (default 10 minutes) has passed since it became Not Confirmed or was last seen on
+   * its way, which restarts the wait, and then only on the second of two absent looks at least `confirmAfterMs` apart. Amp was seen to list an accepted message about a minute late (O 2026-12-08); the
+   * margin also covers a send that timed out but is processed late, whose bound is not known (I). A 'present' message
+   * records the receipt.
+   */
+  async settle(id: string): Promise<'received' | 'queued' | 'absent' | 'too-soon'> {
+    if (!this.cue || !this.transport.absence) throw Object.assign(new Error('Marking a direction as not sent is not available here'), {status:501});
+    const op = await this.operation(id);
+    if (op.state !== 'unconfirmed' || !op.recipient) throw Object.assign(new Error('Only a leg that is not confirmed can be checked this way'), {status:409});
+    const found = await this.transport.absence(op.recipient, op.messageId);
+    this.check();
+    if (found !== 'absent') this.absentSince.delete(id);
+    if (found === 'present') { this.journal.recordReceipt(id, op.recipient, op.messageId); return 'received'; }
+    if (found === 'queued') { this.journal.seen(id); return 'queued'; }
+    if (Date.now() - op.updated < (this.opts.settleAfterMs ?? 600_000)) return 'too-soon';
+    // Two absent looks, at least `confirmAfterMs` (default 2 minutes) apart. A message that left the queue between two
+    // looks is in no socket log, and Amp lists it about a minute late (O 2026-12-08): the second look finds it.
+    // A first look older than 30 minutes no longer counts: the pair must bracket a recent stretch.
+    const first = this.absentSince.get(id);
+    if (first === undefined || Date.now() - first > 30 * 60_000) { this.absentSince.set(id, Date.now()); return 'too-soon'; }
+    return Date.now() - first < (this.opts.confirmAfterMs ?? 120_000) ? 'too-soon' : 'absent';
+  }
+  /** Cue direction only: marks a Not Confirmed operation Not Sent, after a fresh strict look finds it absent. */
+  async abandon(id: string) {
+    const state = await this.settle(id);
+    if (state === 'absent') this.journal.abandon(id);
+    return { state, operation: await this.operation(id) };
   }
   async dispatch(id: string) {
     await this.operation(id);

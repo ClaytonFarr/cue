@@ -164,7 +164,7 @@ route('POST', '/cue/catch-up', () => cueCatchUpNow());
 route('GET', '/cue/directions', () => cueDirections().view());
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));
-route('POST', '/cue/direction/legs/([\\w-]{16,100})/(check|cancel)', (_q, _r, m) => cueDirections().leg(m[1], m[2] as 'check' | 'cancel'));
+route('POST', '/cue/direction/legs/([\\w-]{16,100})/(check|cancel|abandon)', (_q, _r, m) => cueDirections().leg(m[1], m[2] as 'check' | 'cancel' | 'abandon'));
 /** Incremental coordinator read slice. No new dispatch route is enabled here. */
 route('GET', '/coordinator', async () => {
   if (!VERIFIED_AUTH) throw httpError(503, 'Coordinator scope is not verified on this helper');
