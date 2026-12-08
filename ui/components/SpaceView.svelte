@@ -7,9 +7,12 @@
   import { schedulesOn } from '../lib/schedules.svelte.ts';
 
   /** A Space: its orchestrator chat, with an inner list of its child threads (as in Amp's app). */
-  let { space, child, title, pinned, sourceMessage, onchild, onchange, onremoved }: {
+  let { space, child, title, pinned, sourceMessage, onchild, onchange, onremoved, onwork, workOpen = false }: {
     space: string; child: string | null; title: string; pinned: boolean; sourceMessage?: string;
     onchild: (id: string | null, replace?: boolean) => void; onchange: () => void; onremoved: () => void;
+    /** Opens the Work drawer (App), from the list's header. */
+    onwork?: (keyboard: boolean) => void;
+    workOpen?: boolean;
   } = $props();
 
   let threads = $state<any[]>([]);
@@ -53,6 +56,10 @@
   const current = $derived(threads.find((t) => t.id === child));
 </script>
 
+{#snippet workButton()}
+  {#if onwork}<button class="icon small work-toggle" onclick={(e) => onwork(e.detail === 0)} aria-label="Work" aria-controls="work" aria-expanded={workOpen} title="Work (⌘B)"><Icon name="list" size={14} /></button>{/if}
+{/snippet}
+
 {#snippet thread(t: any, archived = false, kids: any[] = [], shown = false)}
   {@const sch = archived ? [] : schedulesOn(t.id)}
   <li class:fold={kids.length}>
@@ -78,11 +85,13 @@
 {/snippet}
 
 <div class="space" class:navigation-open={navigationOpen}>
-  <button bind:this={navigationToggle} class="ghost navigation-toggle" aria-expanded={navigationOpen} aria-controls="space-chats" onclick={() => (navigationOpen = !navigationOpen)}>Space Chats <Icon name="chevron" size={12} /></button>
+  <!-- Narrow screens: the list folds under this bar, which keeps the Space's name and Work in reach. -->
+  <div class="narrow-bar"><button bind:this={navigationToggle} class="ghost navigation-toggle" aria-expanded={navigationOpen} aria-controls="space-chats" onclick={() => (navigationOpen = !navigationOpen)}>{title} <Icon name="chevron" size={12} /></button>{@render workButton()}</div>
   <aside id="space-chats">
-    <div class="head"><h2>Chats</h2></div>
+    <!-- The Space names the list; the main header names what is open in it (docs/intent-and-direction.md, Navigation). -->
+    <div class="head"><h2><span class="diamond" aria-label="Space"></span>{title}</h2>{@render workButton()}</div>
     <ul>
-      <li><button class="row main" class:selected={!child} onclick={() => selectChild(null)}><span class="lead"><span class="diamond" aria-label="Space"></span></span><span class="label">Posts</span></button></li>
+      <li><button class="row main" class:selected={!child} onclick={() => selectChild(null)}><span class="lead"><span class="diamond" aria-label="Space"></span></span><span class="label">Main Conversation</span></button></li>
       {#each families as f (f.t.id)}
         {@const shown = showsKids(f)}
         {@render thread(f.t, false, f.kids, shown)}
@@ -103,7 +112,7 @@
       {#if child}
         <ChatView id={child} {sourceMessage} fallbackTitle={current?.title} pinned={current?.pinned} onchange={() => (load(), onchange())} onremoved={() => (onchild(null, true), load())} />
       {:else}
-        <ChatView id={space} {sourceMessage} fallbackTitle={title} kind="space" {pinned} {onchange} {onremoved} />
+        <ChatView id={space} {sourceMessage} fallbackTitle={title} heading="Main Conversation" kind="space" {pinned} {onchange} {onremoved} />
       {/if}
     {/key}
   </section>
@@ -111,10 +120,13 @@
 
 <style>
   .space { display: grid; grid-template-columns: 240px 1fr; height: 100%; min-height: 0; }
-  .navigation-toggle { display: none; }
+  .narrow-bar { display: none; }
   aside { border-right: 1px solid var(--rule); overflow-y: auto; padding: 0 var(--sp-2) var(--sp-2); }
   .head { display: flex; align-items: center; height: var(--header-h); margin: 0 calc(-1 * var(--sp-2)); padding: 0 var(--sp-2); border-bottom: 1px solid var(--rule); box-sizing: border-box; margin-bottom: var(--sp-2); }
-  .head h2 { font-size: var(--text-m); font-weight: var(--weight-medium); padding: 0 var(--sp-2); }
+  .head { justify-content: space-between; gap: var(--sp-2); }
+  .head h2 { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; font-size: var(--text-m); font-weight: var(--weight-medium); padding: 0 var(--sp-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon.small { flex: none; width: 22px; height: 22px; border-radius: 4px; color: var(--muted); }
+  .icon.small:hover { background: var(--hover); color: var(--fg); }
   section { min-width: 0; min-height: 0; }
   ul { list-style: none; margin: 0; padding: 0; }
   .row { height: 28px; }
@@ -122,7 +134,7 @@
   .archived .label { color: var(--muted); }
   .sched { display: flex; flex: none; color: var(--muted); }
   .sched.off { color: var(--faint); }
-  /* A thread under the thread that started it, on the Posts label's column. */
+  /* A thread under the thread that started it, on the Main Conversation label's column. */
   .nested { padding-left: calc(var(--sp-2) * 2 + 16px); }
   /* A row with threads folded under it: the fold's chevron sits after the row, as in Amp's Space panel. */
   .fold { display: flex; align-items: center; }
@@ -134,7 +146,8 @@
   .caret.open { transform: rotate(90deg); }
   @media (max-width: 700px) {
     .space { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
-    .navigation-toggle { display: flex; justify-content: space-between; border-bottom: 1px solid var(--rule); }
+    .narrow-bar { display: flex; align-items: center; gap: var(--sp-2); padding-right: var(--sp-2); border-bottom: 1px solid var(--rule); }
+    .navigation-toggle { flex: 1; display: flex; justify-content: space-between; }
     aside { display: none; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--rule); }
     .space.navigation-open aside { display: block; }
     section { grid-row: 3; }

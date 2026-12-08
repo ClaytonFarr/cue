@@ -26,6 +26,13 @@ for (const [id, t] of Object.entries(CUE_THEMES)) for (const appearance of ['lig
   assert.ok(contrast(puck, bg) >= 1.12, `${id}/${appearance}: Puck's view is not clearly set apart from the page`);
   assert.ok(user !== soft && user !== panel && puck !== soft, `${id}/${appearance}: user, Puck and code surfaces must be distinct`);
   assert.ok(contrast(bg, ink) >= 4.5, `${id}/${appearance}: inverse control`); count++;
+  // The attention dot is a non-text mark: at least 3:1 on every Work surface, and clearly not the ink.
+  const attention = t.attention[appearance === 'dark' ? 1 : 0];
+  for (const [name, surface] of Object.entries({ bg, panel, soft })) {
+    const ratio = contrast(attention, surface);
+    assert.ok(ratio >= 3, `${id}/${appearance}: attention on ${name}: ${ratio.toFixed(2)}:1`); count++;
+  }
+  assert.notEqual(attention.toLowerCase(), ink.toLowerCase(), `${id}/${appearance}: attention must differ from the ink`);
   for (const [i, [light, base, fill]] of CUE_PROJECT_COLORS.entries()) {
     const dark = t.projectDark?.[i] ?? base;
     const pairs = t.card === 'filled' || t.card === 'tile' ? [[CUE_COLORS.inverse, mix(appearance === 'dark' ? dark : light, CUE_COLORS.shade, appearance === 'dark' ? 0.4 : 0.86)]] : t.card === 'block' ? [[CUE_COLORS.pastelInk, fill]] : [];

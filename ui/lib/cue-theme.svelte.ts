@@ -15,7 +15,7 @@ export function applyCueTheme() {
     ...Object.fromEntries(Object.entries(CUE_COLORS.bar[dark ? 'dark' : 'light']).map(([k, v]) => [`--tb-${k}`, v])),
     '--bg': bg, '--bg-side': bg, '--bg-raised': panel, '--bg-subtle': soft, '--bg-user': roles.user, '--code-bg': soft,
     '--fg': ink, '--muted': mute, '--faint': mute, '--rule': line, '--rule-strong': mute, '--accent': ink, '--accent-fill': ink, '--accent-fill-hover': mute,
-    '--on-accent': bg, '--link-line': 'underline', '--accent-soft': soft, '--puck-bg': roles.puck, '--danger': roles.danger, '--hover': soft, '--selected': soft,
+    '--on-accent': bg, '--link-line': 'underline', '--accent-soft': soft, '--puck-bg': roles.puck, '--attention': t.attention[dark ? 1 : 0], '--danger': roles.danger, '--hover': soft, '--selected': soft,
     '--radius-s': t.radius, '--radius-m': t.radius, '--radius-l': t.radius, '--icon-stroke': t.stroke ?? '1.6', '--cue-display': t.heading === 'serif' ? '"Iowan Old Style","Palatino Linotype",Palatino,Charter,Georgia,serif' : 'var(--font)',
     '--ic': t.cap ?? 'round', '--ij': t.cap === 'square' ? 'miter' : 'round',
     '--font': t.font ?? '-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif' };

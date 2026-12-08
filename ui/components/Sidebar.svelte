@@ -333,8 +333,8 @@
   .sched { display: flex; flex: none; color: var(--muted); }
   .sched.off { color: var(--faint); }
   .item .meta:not(.work) { display: none; }
-  /* The new-work dot takes the theme's action color, the fill of its primary buttons. */
-  .item .unread-dot { width: 8px; height: 8px; margin: 0 3px; background: var(--accent-fill); }
+  /* The new-work dot is a little larger here, in the theme's attention color (app.css). */
+  .item .unread-dot { width: 8px; height: 8px; margin: 0 3px; }
   .item:hover .meta, .item.selected .meta, .item:focus-visible .meta { display: block; }
   .none { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-2); color: var(--faint); }
   .project { position: relative; display: flex; align-items: center; margin-top: 2px; }

@@ -28,6 +28,8 @@
   /* Color: roles. The accent is the theme's own (Amp's --theme-accent); --puck-bg is a shade of it for Puck's view,
      --bg-user tints a person's messages with it. */
   --puck-bg: light-dark(#e1f3e2, #172218);
+  /* New-work marks (unread dots). Amp's themes use their accent; each Cue theme sets its own attention color. */
+  --attention: var(--accent);
   --accent: light-dark(#427049, #97cc9a);
   --accent-soft: light-dark(rgb(66 112 73 / 0.1), rgb(151 204 154 / 0.12));
   --accent-fill: light-dark(#4a7d52, #97cc9a);
@@ -352,7 +354,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); margi
 
 /* Small status marks. The Space marker: a small diamond, the same in the sidebar, a Space's Chats pane, headers and hover cards. */
 .diamond { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 1px; background: var(--diamond); transform: rotate(45deg); }
-.unread-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.unread-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--attention); flex: none; }
 .spinner { display: inline-block; box-sizing: border-box; width: 12px; height: 12px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }

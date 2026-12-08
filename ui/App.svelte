@@ -243,8 +243,6 @@
 
   const all = $derived(data ? [...data.pinned, ...data.projects.flatMap((p: any) => [...p.spaces, ...p.chats]), ...data.spaces, ...data.recent] : []);
   const find = (id: string | null) => all.find((i: any) => i.id === id);
-  /** Home's unread dot: any chat or Space unread, other than the one open. */
-  const unread = $derived(all.some((i: any) => i.unread && !(view === 'chat' && i.id === chatId) && !(view === 'space' && i.id === spaceId)));
 
   async function refresh() {
     try {
@@ -388,14 +386,13 @@
         <button
           class="icon"
           data-rail={id}
-          aria-label={id === 'home' && unread ? 'Home, unread chats' : label}
+          aria-label={label}
           aria-current={section === id ? 'page' : undefined}
           onclick={() => rail(id)}
           onpointerleave={() => (tipsOff = false)}
           onfocus={() => (tipsOff = false)}
         >
           <Icon name={icon} size={20} />
-          {#if id === 'home' && unread}<span class="dot" aria-hidden="true"></span>{/if}
           <span class="tip" aria-hidden="true">{label}</span>
         </button>
       {/snippet}
@@ -440,6 +437,8 @@
       {:else if view === 'space' && spaceId}
         {#key spaceId}
           <SpaceView
+            onwork={toggleWork}
+            {workOpen}
             space={spaceId}
             child={childId}
             {sourceMessage}
@@ -452,7 +451,7 @@
         {/key}
       {:else if view === 'chat' && chatId}
         {#key chatId}
-          <ChatView id={chatId} {sourceMessage} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('cue', true))} />
+          <ChatView id={chatId} onwork={toggleWork} {workOpen} {sourceMessage} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('cue', true))} />
         {/key}
       {:else}
         {#key newProject?.id}
@@ -492,8 +491,6 @@
   .rail { position: relative; z-index: 21; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: var(--sp-3) 0 var(--sp-2); }
   .rail .icon { position: relative; width: 32px; height: 32px; color: var(--muted); }
   .rail .icon[aria-current='page'] { background: var(--selected); color: var(--fg); }
-  .rail .dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-side); }
-  .app.cue-on .rail .dot { box-shadow: 0 0 0 2px var(--bg); }
   .rail .tip { display: none; position: absolute; left: 40px; top: 50%; transform: translateY(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-s); white-space: nowrap; background: var(--bg-raised); color: var(--fg); font-size: var(--text-s); line-height: 1.2; box-shadow: var(--shadow-pop); pointer-events: none; }
   .rail:not(.tips-off) .icon:hover .tip, .rail:not(.tips-off) .icon:focus-visible .tip { display: block; }
   /* The Work drawer: a temporary card beside the rail that slides in and out (docs/design-system.md, Shell). It moves

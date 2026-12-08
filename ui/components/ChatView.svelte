@@ -42,7 +42,10 @@
     onprepare,
     preparing = false,
     operationRecovery,
-  }: { id: string; fallbackTitle?: string; onactivity?: () => void; compact?: boolean; pinned?: boolean; kind?: string; onchange?: () => void; onremoved?: () => void; readOnly?: boolean; sendLocked?: boolean; memoryOnly?: boolean; active?: boolean; sourceMessage?: string; oninspect?: (message: string) => void; onopenthread?: (id: string, title: string, message?: string) => void; onunavailable?: (error: string, status: number | null) => void; recovery?: CoordinatorRecovery | null; onprepare?: (text: string, attachments: boolean, edits: number) => void; preparing?: boolean; operationRecovery?: Snippet<[string, number]> } = $props();
+    onwork,
+    workOpen = false,
+    heading,
+  }: { id: string; fallbackTitle?: string; onactivity?: () => void; compact?: boolean; pinned?: boolean; kind?: string; onchange?: () => void; onremoved?: () => void; readOnly?: boolean; sendLocked?: boolean; memoryOnly?: boolean; active?: boolean; sourceMessage?: string; oninspect?: (message: string) => void; onopenthread?: (id: string, title: string, message?: string) => void; onunavailable?: (error: string, status: number | null) => void; recovery?: CoordinatorRecovery | null; onprepare?: (text: string, attachments: boolean, edits: number) => void; preparing?: boolean; operationRecovery?: Snippet<[string, number]>; onwork?: (keyboard: boolean) => void; workOpen?: boolean; heading?: string } = $props();
 
   let files = $state<Attachment[]>([]);
   let model = $state<{ model: string; effort: string; fast: boolean } | null>(null);
@@ -56,7 +59,12 @@
     menu = {
       x: r.right - 188,
       y: r.bottom + 4,
-      items: chatMenu({ id, title, pinned, kind: isSpace ? 'space' : 'chat' }, { onrename: () => ((renaming = true), (renameText = title)), onchange: () => onchange?.(), onremoved }),
+      items: [
+        // The Space's agent transcript (its notes, tool calls and thinking) stays reachable for checking its work, but
+        // is not a view of its own: the Space reads as the conversation with its coordinator.
+        ...(isSpace && t?.spaceChat ? [{ label: showAgent ? 'Show Conversation' : 'Show Agent Transcript', run: () => ((showAgent = !showAgent), (stick = true), jumpRun++) }] : []),
+        ...chatMenu({ id, title, pinned, kind: isSpace ? 'space' : 'chat' }, { onrename: () => ((renaming = true), (renameText = title)), onchange: () => onchange?.(), onremoved }),
+      ],
     };
   }
   async function rename() {
@@ -682,19 +690,15 @@
         <!-- svelte-ignore a11y_autofocus -->
         <input class="rename" bind:value={renameText} autofocus onblur={rename} onkeydown={(e) => (e.key === 'Enter' ? rename() : e.key === 'Escape' && (renaming = false))} />
       {:else}
-        <h1 ondblclick={() => !readOnly && !isSpace && ((renaming = true), (renameText = title))} title={readOnly || isSpace ? undefined : 'Double-click to rename'}>{#if isSpace}<span class="kind"><span class="diamond" aria-label="Space"></span></span>{/if}{title}</h1>
+        <h1 ondblclick={() => !readOnly && !isSpace && ((renaming = true), (renameText = title))} title={readOnly || isSpace ? undefined : 'Double-click to rename'}>{#if isSpace && !heading}<span class="kind"><span class="diamond" aria-label="Space"></span></span>{/if}{isSpace && showAgent ? 'Agent Transcript' : (heading ?? title)}</h1>
       {/if}
       {#if !t.connected}<span class="state"><span class="spinner"></span>Connecting</span>
       {:else if t.working}<span class="state working" title={t.state ?? ''}><span class="spinner"></span>Working</span>{/if}
       <span class="grow"></span>
-      {#if isSpace && t.spaceChat}
-        <div class="seg" role="group" aria-label="Space view">
-          <button class:on={!showAgent} aria-pressed={!showAgent} onclick={() => ((showAgent = false), (stick = true), jumpRun++)} title="What people see in the Space">Posts</button>
-          <button class:on={showAgent} aria-pressed={showAgent} onclick={() => ((showAgent = true), (stick = true), jumpRun++)} title="The Space agent's own transcript: its notes, tool calls and thinking">Agent</button>
-        </div>
-      {/if}
+      {#if isSpace && showAgent}<button class="ghost back-conv" onclick={() => ((showAgent = false), (stick = true), jumpRun++)}>Back to Conversation</button>{/if}
       {#if !readOnly}<Schedules {id} space={isSpace} onask={sendLocked ? undefined : useReply} />{/if}
       {#if !readOnly}<button class="icon" onclick={openMenu} aria-label="Chat actions" title="Chat actions"><Icon name="more" /></button>{/if}
+      {#if onwork}<button class="icon work-toggle" onclick={(e) => onwork(e.detail === 0)} aria-label="Work" aria-controls="work" aria-expanded={workOpen} title="Work (⌘B)"><Icon name="list" /></button>{/if}
     </header>
     {/if}
 
@@ -997,9 +1001,8 @@
   .cu-note { margin-left: auto; font-size: var(--text-s); color: var(--faint); }
   .cu-head .icon { width: 22px; height: 22px; align-self: center; }
   .catchup .md { color: var(--fg); }
-  .seg { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: var(--radius-m); padding: 1px; flex: none; }
-  .seg button { height: 24px; border: 0; background: none; padding: 0 var(--sp-2); font-size: var(--text-s); color: var(--muted); border-radius: 5px; }
-  .seg button.on { background: var(--selected); color: var(--fg); }
+  .back-conv { height: 24px; padding: 0 var(--sp-2); font-size: var(--text-s); color: var(--muted); }
+  .work-toggle { color: var(--muted); }
   .thinking { margin: var(--sp-1) 0 var(--sp-2); }
   .thinking summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--text-s); cursor: pointer; }
   .thinking summary::-webkit-details-marker { display: none; }
