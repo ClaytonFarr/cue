@@ -277,9 +277,10 @@ server.on('request', async (req, res) => {
       if (p === '/sidebar') {
         const rows = [...chats.values()].map(c => {
           const f = cueFixtures.find(f => f.thread === c.id), project = fixtureProjects[cueFixtures.findIndex(f => f.thread === c.id)];
-          return { id: c.id, title: c.title, kind: 'chat', updatedAt: new Date().toISOString(), unread: false, state: 'idle', pinned: false, projectId: f ? project.id : null, projectName: f ? project.name : null, repo: null, model: 'preview', status: null, archived: false };
+          return { id: c.id, title: c.title, kind: 'chat', updatedAt: new Date().toISOString(), unread: false, state: 'idle', pinned: c.id === 'T-preview-welcome', projectId: f ? project.id : null, projectName: f ? project.name : null, repo: null, model: 'preview', status: null, archived: false };
         });
-        return json(res, 200, { pinned: [], projects: fixtureProjects.map(project => ({ ...project, spaces: [], chats: rows.filter(row => row.projectId === project.id) })), spaces: [], recent: rows });
+        // As server/sidebar.ts: a pinned chat shows only in Pinned; No Project (`recent`) holds the other chats outside a project.
+        return json(res, 200, { pinned: rows.filter(row => row.pinned), projects: fixtureProjects.map(project => ({ ...project, spaces: [], chats: rows.filter(row => row.projectId === project.id && !row.pinned) })), spaces: [], recent: rows.filter(row => !row.projectId && !row.pinned) });
       }
       if (p === '/projects') return json(res, 200, fixtureProjects);
       // Fixture schedules on fixture chats, so their markers and header panel render. Nothing runs on them.
