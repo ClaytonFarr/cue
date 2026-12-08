@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { schedules, schedulesOn, type Automation } from '../lib/schedules.svelte.ts';
+  import { schedules, schedulesOn, stateOf } from '../lib/schedules.svelte.ts';
   import Icon from './Icon.svelte';
 
   /**
@@ -10,16 +10,15 @@
 
   const list = $derived(schedulesOn(id, space));
   const active = $derived(list.filter((a) => a.enabled));
-  const stateOf = (a: Automation) => (a.enabled ? null : a.disabledReason === 'schedule-exhausted' ? 'Ended' : 'Paused');
   const chip = $derived(
-    list.length > 1 ? `${list.length} schedules` : active.length ? (active[0].schedule ?? 'Scheduled') : list.length ? (stateOf(list[0]) ?? 'Scheduled') : '',
+    list.length > 1 ? `${list.length} schedules` : active.length ? (active[0].schedule ?? 'Scheduled') : list.length ? (stateOf(list[0]) ?? 'Scheduled') : 'Schedules',
   );
   const failed = $derived(list.some((a) => a.lastRunError));
   // The view closes with the last schedule (once the list has loaded, so a reload that keeps the view open survives).
   $effect(() => { if (open && schedules.list && !list.length) open = false; });
 </script>
 
-{#if list.length}
+{#if list.length || open}
   <button
     class="chip"
     class:off={!active.length}

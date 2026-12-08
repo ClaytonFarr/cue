@@ -110,9 +110,9 @@
   <section>
     {#key child ?? space}
       {#if child}
-        <ChatView id={child} {sourceMessage} fallbackTitle={current?.title} pinned={current?.pinned} onchange={() => (load(), onchange())} onremoved={() => (onchild(null, true), load())} />
+        <ChatView routed id={child} {sourceMessage} fallbackTitle={current?.title} pinned={current?.pinned} onchange={() => (load(), onchange())} onremoved={() => (onchild(null, true), load())} />
       {:else}
-        <ChatView id={space} {sourceMessage} fallbackTitle={title} kind="space" {pinned} {onchange} {onremoved} />
+        <ChatView routed id={space} {sourceMessage} fallbackTitle={title} kind="space" {pinned} {onchange} {onremoved} />
       {/if}
     {/key}
   </section>

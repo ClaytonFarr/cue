@@ -46,7 +46,8 @@
     onwork,
     workOpen = false,
     heading,
-  }: { id: string; fallbackTitle?: string; onactivity?: () => void; compact?: boolean; pinned?: boolean; kind?: string; onchange?: () => void; onremoved?: () => void; readOnly?: boolean; sendLocked?: boolean; memoryOnly?: boolean; active?: boolean; sourceMessage?: string; oninspect?: (message: string) => void; onopenthread?: (id: string, title: string, message?: string) => void; onunavailable?: (error: string, status: number | null) => void; recovery?: CoordinatorRecovery | null; onprepare?: (text: string, attachments: boolean, edits: number) => void; preparing?: boolean; operationRecovery?: Snippet<[string, number]>; onwork?: (keyboard: boolean) => void; workOpen?: boolean; heading?: string } = $props();
+    routed = false,
+  }: { id: string; fallbackTitle?: string; onactivity?: () => void; compact?: boolean; pinned?: boolean; kind?: string; onchange?: () => void; onremoved?: () => void; readOnly?: boolean; sendLocked?: boolean; memoryOnly?: boolean; active?: boolean; sourceMessage?: string; oninspect?: (message: string) => void; onopenthread?: (id: string, title: string, message?: string) => void; onunavailable?: (error: string, status: number | null) => void; recovery?: CoordinatorRecovery | null; onprepare?: (text: string, attachments: boolean, edits: number) => void; preparing?: boolean; operationRecovery?: Snippet<[string, number]>; /** App's own chat or Space view: its schedules view is kept in the URL. */ routed?: boolean; onwork?: (keyboard: boolean) => void; workOpen?: boolean; heading?: string } = $props();
 
   let files = $state<Attachment[]>([]);
   let model = $state<{ model: string; effort: string; fast: boolean } | null>(null);
@@ -287,6 +288,8 @@
     located = message;
     stick = false;
     // Exact links can name a Space post or a message in its agent transcript.
+    // A link to a message shows that message, not the schedules.
+    showSchedules = false;
     if (isSpace && t.spaceChat) showAgent = !t.spaceChat.some(p => p.messageId === message);
     const run = ++jumpRun;
     tick().then(() => {
@@ -326,9 +329,9 @@
   /** A Space shows its posts (Amp's Space chat feed) by default; the agent's own transcript is one click away. */
   let showAgent = $state(false);
   /** The content area shows the chat's schedules in place of the transcript (`?view=schedules`, kept across reloads). */
-  let showSchedules = $state(untrack(() => !compact && !readOnly && new URLSearchParams(location.search).get('view') === 'schedules'));
+  let showSchedules = $state(untrack(() => routed && !compact && !readOnly && new URLSearchParams(location.search).get('view') === 'schedules'));
   $effect(() => {
-    if (compact || readOnly) return;
+    if (!routed || compact || readOnly) return;
     const u = new URL(location.href);
     if (showSchedules === (u.searchParams.get('view') === 'schedules')) return;
     if (showSchedules) u.searchParams.set('view', 'schedules');
@@ -337,6 +340,8 @@
   });
   // Turning to the agent's transcript leaves the schedules.
   $effect(() => { if (showAgent) untrack(() => (showSchedules = false)); });
+  // And opening the schedules leaves the Activity Log.
+  $effect(() => { if (showSchedules) untrack(() => (showAgent = false)); });
   const dayOf = (iso?: string) => (iso ? new Date(iso).toDateString() : '');
   function dayLabel(iso?: string) {
     if (!iso) return '';
@@ -591,6 +596,8 @@
       text = '';
       files = [];
       stick = true;
+      // The reply to a sent message shows, so a change asked from the schedules view is followed in the chat.
+      showSchedules = false;
     } catch (e: any) {
       error = e.message;
     } finally {

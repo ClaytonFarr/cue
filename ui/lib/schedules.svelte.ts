@@ -38,6 +38,9 @@ export function schedulesOn(id: string, space = false): Automation[] {
     .sort((a, b) => Number(b.enabled) - Number(a.enabled) || (a.nextRunAt ?? '9').localeCompare(b.nextRunAt ?? '9'));
 }
 
+/** Paused by the user, or a one-time schedule that has run; null while active. */
+export const stateOf = (a: Automation) => (a.enabled ? null : a.disabledReason === 'schedule-exhausted' ? 'Ended' : 'Paused');
+
 /** Replaces one schedule with Amp's answer, or drops it after a delete. */
 export function putSchedule(id: string, a: Automation | null) {
   generation++;

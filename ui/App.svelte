@@ -451,7 +451,7 @@
         {/key}
       {:else if view === 'chat' && chatId}
         {#key chatId}
-          <ChatView id={chatId} onwork={toggleWork} {workOpen} {sourceMessage} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('cue', true))} />
+          <ChatView routed id={chatId} onwork={toggleWork} {workOpen} {sourceMessage} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('cue', true))} />
         {/key}
       {:else}
         {#key newProject?.id}

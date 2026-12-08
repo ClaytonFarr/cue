@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { api } from '../lib/api.ts';
   import { confirmAction, showError } from '../lib/dialog.svelte.ts';
-  import { loadSchedules, nextRun, putSchedule, schedulesOn, type Automation } from '../lib/schedules.svelte.ts';
+  import { loadSchedules, nextRun, putSchedule, schedules, schedulesOn, stateOf, type Automation } from '../lib/schedules.svelte.ts';
   import Icon from './Icon.svelte';
 
   /**
@@ -13,13 +13,13 @@
   let { id, space = false, onask }: { id: string; space?: boolean; onask?: (text: string) => void } = $props();
 
   const list = $derived(schedulesOn(id, space));
-  const stateOf = (a: Automation) => (a.enabled ? null : a.disabledReason === 'schedule-exhausted' ? 'Ended' : 'Paused');
   const summary = $derived.by(() => {
     const on = list.filter((a) => a.enabled).length;
     const failed = list.filter((a) => a.lastRunError).length;
     return [`${list.length} ${list.length === 1 ? 'schedule' : 'schedules'}`, on < list.length ? `${on} active` : null, failed ? `${failed} failed last run` : null].filter(Boolean).join(' · ');
   });
 
+  let root: HTMLElement | undefined = $state();
   let expanded = $state<string | null>(null);
   let busy = $state<string | null>(null);
   /** The saved task, read each time a row opens, so a change made in the chat shows. */
@@ -33,6 +33,7 @@
       prompts[a.id] = (await api<Automation>(`automations/${a.id}`)).prompt ?? '';
     } catch (e: any) {
       delete prompts[a.id];
+      expanded = null;
       void loadSchedules();
       showError(`Could not load the task: ${e.message}`);
     }
@@ -58,8 +59,8 @@
       expanded = null;
       // Focus moves to the next row, or to the header's actions when the last one goes with the view.
       await tick();
-      const rows = document.querySelectorAll<HTMLElement>('.sv .row');
-      (rows[Math.min(at, rows.length - 1)] ?? document.querySelector<HTMLElement>('header [aria-label="Chat actions"]'))?.focus();
+      const rows = root?.querySelectorAll<HTMLElement>('.row') ?? [];
+      (rows[Math.min(at, rows.length - 1)] ?? root?.closest('.chat')?.querySelector<HTMLElement>('header [aria-label="Chat actions"]'))?.focus();
     } catch (e: any) {
       showError(`Could not delete “${a.title}”: ${e.message}`);
       void loadSchedules();
@@ -70,9 +71,10 @@
   const openThread = (a: Automation) => window.dispatchEvent(new CustomEvent('amc-open', { detail: { id: a.threadId, space: false, inSpace: id } }));
 </script>
 
-<div class="sv">
+<div class="sv" bind:this={root}>
   <div class="col">
-    <p class="summary">{summary}</p>
+    {#if !schedules.list}<p class="summary">{schedules.error ? `Couldn't load schedules: ${schedules.error}` : 'Loading…'}</p>
+    {:else}<p class="summary">{summary}</p>{/if}
     <ul>
       {#each list as a (a.id)}
         {@const open = expanded === a.id}
@@ -81,7 +83,7 @@
           <button class="row" aria-expanded={open} onclick={() => toggle(a)}>
             <span class="caret" class:open><Icon name="chevron" size={12} /></span>
             <span class="name">
-              <span class="title">{a.title}{#if a.lastRunError}<span class="err-dot" aria-label="Last run failed"></span>{/if}</span>
+              <span class="title">{a.title}{#if a.lastRunError}<span class="err-dot" role="img" aria-label="Last run failed"></span>{/if}</span>
               {#if elsewhere}<span class="sub">{a.threadTitle ?? 'A thread in this Space'}</span>{/if}
             </span>
             <span class="runs">{a.schedule ?? '-'}</span>
