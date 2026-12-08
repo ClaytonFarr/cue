@@ -112,7 +112,7 @@ const ROWS: Row[] = [
   ] },
   { key: 'backfill', kind: 'chat', title: 'Backfill invoice totals on staging', project: 'ledger', space: 'launch', under: 'migrate', hours: 9, status: 'Backfilled 12,408 invoices on staging', turns: [
     'Backfill the new total columns on staging from the line items, and list any invoice whose totals disagree.',
-    'Backfilled 12,408 invoices on staging in 4 minutes. Three invoices disagree by one cent, and all three use the rounding rule from before 2024; the new totals are correct.\n\nThe list is in `scripts/backfill-report.csv`.',
+    'Backfilled 12,408 invoices on staging in 4 minutes. Three invoices disagree by one cent, and all three come from the old rounding rule; the new totals are correct.\n\nThe list is in `scripts/backfill-report.csv`.',
   ] },
   { key: 'email', kind: 'chat', title: 'Launch announcement email', project: 'ledger', space: 'launch', hours: 6, unread: true, tier: 2, model: 'rush', status: 'Drafted the launch email', ask: { topic: 'Launch Email Subject', question: 'Which subject line goes to the full list?', summary: 'The launch email is drafted for the release-day send. One subject line names the new invoice features; the other leads with EU tax support, which only holds if VAT goes live.', blocking: 'the launch email send', due: 2 }, turns: [
     'Draft the launch announcement for the full list. Keep it under 200 words.',
@@ -130,7 +130,7 @@ const ROWS: Row[] = [
   ] },
   { key: 'csv', kind: 'chat', title: 'Fix CSV import date parsing', project: 'ledger', hours: 3, gap: 7, unread: true, status: 'Fixed day-first dates in the CSV import', ask: { topic: 'CSV Date Format', question: 'Treat ambiguous dates as day-first for EU accounts?', summary: 'Xero exports from EU accounts write the day first, so 1,102 imported rows landed in the wrong month.', turn: 1, settled: SETTLED_REPLY }, turns: [
     'Imports from Xero put some dates in the wrong month. Find out why.',
-    'The importer reads 03/04/2026 as March 4. Xero exports from EU accounts write the day first, so every date with a day under 13 lands in the wrong month. 1,102 imported rows are affected.\n\nI can use the account\'s region to read ambiguous dates as day-first. Treat ambiguous dates as day-first for EU accounts?',
+    'The importer reads 03/04 as March 4. Xero exports from EU accounts write the day first, so every date with a day under 13 lands in the wrong month. 1,102 imported rows are affected.\n\nI can use the account\'s region to read ambiguous dates as day-first. Treat ambiguous dates as day-first for EU accounts?',
     'Yes, day-first for EU accounts. Fix the rows already imported too.',
     'Fixed. EU accounts now read ambiguous dates day-first, and a one-time script moved the 1,102 rows to the right month. A test covers both formats.\n\nThe fix is on the `fix-csv-dates` branch, ready to merge.',
   ] },
@@ -180,13 +180,13 @@ const ROWS: Row[] = [
     'Deploy the refresh branch to the website box as a preview.',
     'Deployed the `refresh` branch to the website box. All 14 pages load, and the Lighthouse scores match the live site except the pricing page, which is 4 points lower because of the new comparison table images.',
   ] },
-  { key: 'blog', kind: 'chat', title: 'Year in review post', project: 'site', hours: 30, tier: 3, status: 'Drafted the year in review post', ask: { topic: 'Revenue in Year Review', question: 'Publish the revenue numbers in the year in review post?', summary: 'The draft covers the year\'s releases and customer growth. Two paragraphs give monthly revenue, which no earlier post has shared.' }, turns: [
-    'Draft a year in review post from the changelog and the monthly notes.',
-    'The draft is in `content/blog/year-in-review.md`, about 900 words. It covers the four releases, the import rewrite and the growth in customers.\n\nTwo paragraphs give monthly revenue, which no earlier post has shared. Publish the revenue numbers, or keep them out?',
+  { key: 'blog', kind: 'chat', title: 'Ledger turns two post', project: 'site', hours: 30, tier: 3, status: 'Drafted the Ledger turns two post', ask: { topic: 'Revenue in Anniversary Post', question: 'Publish the revenue numbers in the Ledger turns two post?', summary: 'The draft covers two years of releases and customer growth. Two paragraphs give monthly revenue, which no earlier post has shared.' }, turns: [
+    'Draft a post for Ledger\'s second birthday from the changelog and the monthly notes.',
+    'The draft is in `content/blog/ledger-turns-two.md`, about 900 words. It covers the four big releases, the import rewrite and the growth in customers.\n\nTwo paragraphs give monthly revenue, which no earlier post has shared. Publish the revenue numbers, or keep them out?',
   ] },
   { key: 'cookies', kind: 'chat', title: 'Cookie banner', project: 'site', hours: 52, tier: 3, status: 'Checked which cookies the site sets', ask: { topic: 'Cookie Banner', question: 'Remove the cookie banner now that analytics sets no cookies?', summary: 'Since the analytics change, the site sets only one cookie, for the session, which needs no consent banner.' }, turns: [
     'Check whether we still need the cookie banner.',
-    'Since the analytics change in the spring, the site sets one cookie: the session cookie for signed-in pages. Strictly necessary cookies need no consent, so the banner no longer has anything to ask about.\n\nRemove the cookie banner from the website?',
+    'Since the analytics change three months ago, the site sets one cookie: the session cookie for signed-in pages. Strictly necessary cookies need no consent, so the banner no longer has anything to ask about.\n\nRemove the cookie banner from the website?',
   ] },
   // Design System.
   { key: 'tokens', kind: 'chat', title: 'Dark mode color tokens', project: 'tokens', hours: 7, pinned: true, unread: true, tier: 1, status: 'Proposed 14 dark mode tokens', ask: { topic: 'Secondary Text Contrast', question: 'Raise contrast on secondary text to pass AA?', summary: 'Secondary text in dark mode measures 3.9:1, below the 4.5:1 AA minimum. Raising it to 4.6:1 passes, but secondary text then looks closer to body text.', blocking: 'dark mode in Ledger' }, turns: [
@@ -198,9 +198,9 @@ const ROWS: Row[] = [
     'Found 9 button variants. Five are used once and can map to the main three. Ghost and link buttons differ only in padding, and 31 places use one where the other would do.\n\nMerge the ghost and link buttons into one?',
   ] },
   // A client.
-  { key: 'preorder', kind: 'chat', title: 'Holiday preorder form', project: 'bakery', hours: 2, unread: true, tier: 1, status: 'Built the holiday preorder form', ask: { topic: 'Preorder Cutoff', question: 'Close holiday preorders on the 20th or the 22nd?', summary: 'The preorder form is built and tested. The bakery needs a cutoff date by {dueDay} to print the order cards; the 22nd allows two more days of orders but leaves one day to bake.', due: 2 }, turns: [
-    'Build the holiday preorder form for the bakery site. Pickup slots, a deposit, and a cutoff date.',
-    'The preorder form is built and tested: 30-minute pickup slots, a 25% deposit through their Stripe account, and an email receipt. It is on the staging site.\n\nThe bakery needs the cutoff date by {due} to print the order cards. The 22nd allows two more days of orders but leaves one day to bake. Close preorders on the 20th or the 22nd?',
+  { key: 'preorder', kind: 'chat', title: 'Custom cake preorder form', project: 'bakery', hours: 2, unread: true, tier: 1, status: 'Built the cake preorder form', ask: { topic: 'Preorder Cutoff', question: 'Close cake preorders two days or three days before pickup?', summary: 'The preorder form is built and tested. The bakery needs the cutoff by {dueDay} to print the new menu cards; two days takes more orders but leaves one day to bake.', due: 2 }, turns: [
+    'Build a custom cake preorder form for the bakery site. Pickup slots, a deposit, and a cutoff before pickup.',
+    'The preorder form is built and tested: 30-minute pickup slots, a 25% deposit through their Stripe account, and an email receipt. It is on the staging site.\n\nThe bakery needs the cutoff by {due} to print the new menu cards. Two days before pickup takes more orders but leaves one day to bake. Close cake preorders two days or three days before pickup?',
   ] },
   { key: 'invoice', kind: 'chat', title: '{lastMonth} invoice for Meadow Bakery', project: 'bakery', hours: 26, gap: 4, status: 'Sent the {lastMonth} invoice', ask: { topic: 'Bakery Invoice', question: 'Bill the extra menu work at the agreed hourly rate?', summary: 'The {lastMonth} invoice covers the retainer plus 6 hours of menu changes they asked for outside it.', turn: 1, settled: SETTLED_REPLY }, turns: [
     'Draft the {lastMonth} invoice for Meadow Bakery.',
@@ -218,9 +218,9 @@ const ROWS: Row[] = [
     'Summarized seven articles in `reading/pricing.md`. The common advice: price on the outcome, keep three plans, and raise prices for new customers first.',
   ] },
   // No project.
-  { key: 'accountant', kind: 'chat', title: 'Reply to the accountant', project: null, hours: 52, tier: 3, waiting: true, status: 'Send the Q4 estimate as it is?', turns: [
-    'Draft a reply to the accountant with the Q4 estimate from Ledger.',
-    'The reply is drafted with the Q4 estimate from Ledger\'s reports: revenue, expenses by category, and the estimated tax payment. Two December invoices are still unpaid, so the estimate may move.\n\nSend the Q4 estimate as it is?',
+  { key: 'accountant', kind: 'chat', title: 'Reply to the accountant', project: null, hours: 52, tier: 3, waiting: true, status: 'Send the {quarter} estimate as it is?', turns: [
+    'Draft a reply to the accountant with the {quarter} estimate from Ledger.',
+    'The reply is drafted with the {quarter} estimate from Ledger\'s reports: revenue, expenses by category, and the estimated tax payment. Two invoices from this month are still unpaid, so the estimate may move.\n\nSend the {quarter} estimate as it is?',
   ] },
   { key: 'photos', kind: 'chat', title: 'Rename trip photos by date', project: null, hours: 80, model: 'rush', status: 'Renamed 214 photos by date', turns: [
     'Rename the photos in ~/Pictures/Trip by the date they were taken.',
@@ -252,7 +252,7 @@ const ROWS: Row[] = [
 const PUCK = [
   { key: 'p-week', title: 'Plan for this week', hours: 30, pinned: true, turns: [
     'What should I focus on this week?',
-    'The launch is the week\'s center. Three things move it most: the EU tax decision, the launch email subject, and dark mode tokens, which Ledger\'s dark mode waits on.\n\nThe bakery\'s preorder cutoff has a date on it, so answer that early in the week. Everything else can wait for the weekly review.',
+    'The launch is the week\'s center. Three things move it most: the EU tax decision, the launch email subject, and dark mode tokens, which Ledger\'s dark mode waits on.\n\nThe bakery needs its preorder cutoff by a set day, so answer that early in the week. Everything else can wait for the weekly review.',
   ] },
   { key: 'p-morning', title: 'Morning check-in', hours: 4, turns: [
     'Anything new overnight?',
@@ -271,6 +271,7 @@ const PUCK = [
 const fill = (s: string) => s
   .replace(/\{t:([\w-]+)\}/g, (_, k) => tid(k))
   .replace(/\{dueDay\}/g, () => dayFrom(ROWS.find(r => r.key === 'preorder')!.ask!.due!).toLocaleDateString(undefined, { weekday: 'long' }))
+  .replace(/\{quarter\}/g, () => `Q${Math.floor(new Date().getMonth() / 3) + 1}`)
   .replace(/\{lastMonth\}/g, () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.toLocaleDateString(undefined, { month: 'long' }); });
 /** A row's text, with its due date written as the reply states it (YYYY-MM-DD). */
 const text = (r: Row, s: string) => fill(s).replace(/\{due\}/g, () => ymd(dayFrom(r.ask?.due ?? 0)));
@@ -389,7 +390,7 @@ function schedules(level: SampleLevel) {
     { key: 'deps', title: 'Weekly dependency check', schedule: 'Mondays, 9:00 AM', target: 'deps', ...runs([1], 9), enabled: false, disabledReason: 'user-paused', nextRunAt: null,
       prompt: 'Check which dependencies have new releases. Upgrade patch and minor releases if the tests pass, and hold major ones for me.' },
     { key: 'invoice-reminder', title: 'Send the bakery invoice', schedule: `Once, ${new Date(once).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`, target: 'invoice', days: [], hour: 9, nextRunAt: null, lastRunAt: iso(once), enabled: false, disabledReason: 'schedule-exhausted',
-      prompt: 'Remind me to send this month\'s Meadow Bakery invoice.' },
+      prompt: fill('Remind me to send the {lastMonth} invoice to Meadow Bakery.') },
   ];
   const here = rows(level);
   return list.flatMap(({ key, target, days, hour, ...s }) => {
