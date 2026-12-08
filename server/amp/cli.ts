@@ -1,0 +1,138 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PATHS, RUNNER_ID } from '../config.ts';
+import { freshToken, tokenSource } from '../token.ts';
+import { VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild } from '../account-auth.ts';
+
+/** Supported route: the Amp CLI. */
+export const AMP_BIN = process.env.AMC_AMP_BIN ?? 'amp';
+
+function env() {
+  if (VERIFIED_AUTH) return accountEnv();
+  // The client's token for CLI calls too, checked against the CLI's saved key first, so a new `amp login` wins.
+  const t = freshToken();
+  return tokenSource() === 'cli' ? process.env : { ...process.env, AMP_API_KEY: t };
+}
+
+export function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<string> {
+  // stdin must be closed: with a pipe, `amp -x` waits to read a prompt from it.
+  return new Promise((resolve, reject) => {
+    const p = spawn(AMP_BIN, args, { cwd: opts.cwd, env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+    if (VERIFIED_AUTH) trackAccountChild(p);
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    const t = setTimeout(() => p.kill(VERIFIED_AUTH ? 'SIGKILL' : 'SIGTERM'), opts.timeoutMs ?? 60_000);
+    p.on('error', e => {
+      clearTimeout(t);
+      if (VERIFIED_AUTH) { void confirmAccount('CLI could not start'); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
+      else reject(e);
+    });
+    p.on('close', (code) => {
+      clearTimeout(t);
+      if (VERIFIED_AUTH) {
+        try { accountToken(); } catch (e) { reject(e); return; }
+      }
+      if (code === 0) resolve(out);
+      else if (VERIFIED_AUTH) { void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
+      else reject(new Error(`amp ${args[0]} ${args[1] ?? ''}: ${(err || out || `exit ${code}`).trim().slice(0, 500)}`));
+    });
+  });
+}
+
+const THREAD_RE = /T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+
+/** A folder with no Git remote, so a new orb chat gets no project (Part A). */
+function emptyDir() {
+  const d = path.join(PATHS.home, 'empty');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+
+export type NewChatOptions = { project?: string; space?: string; model?: string; effort?: string; fast?: boolean; attach?: string[] };
+function newChatArgs(o: NewChatOptions) {
+  const a: string[] = [];
+  if (o.project) a.push('--project', o.project);
+  if (o.space) a.push('--space', o.space);
+  if (o.model) a.push('--model', o.model);
+  if (o.model && o.effort) a.push('--effort', o.effort);
+  if (o.fast) a.push('--fast');
+  for (const f of o.attach ?? []) a.push('--attach', f);
+  return a;
+}
+
+/** New chat in an orb: no project unless one is given. Returns at once with the thread ID. */
+export async function newOrbChat(text: string, o: NewChatOptions = {}): Promise<string> {
+  const out = await amp(['-ox', text, '--no-archive-after-execute', ...newChatArgs(o)], { cwd: emptyDir(), timeoutMs: 120_000 });
+  const id = THREAD_RE.exec(out)?.[0];
+  if (!id) throw new Error(VERIFIED_AUTH ? 'Account CLI returned no thread ID; outcome unknown' : `No thread ID in: ${out.slice(0, 200)}`);
+  return id;
+}
+
+/**
+ * New chat on a runner on this Mac (the client's own, or Amp's app's: server/runner.ts), in one of its folders.
+ * `amp -x` runs until the first turn ends, so this resolves as soon as the stream names the thread and lets the
+ * process finish on its own.
+ */
+export function newRunnerChat(text: string, dir: string, labels: string[] = [], o: NewChatOptions = {}, id = RUNNER_ID): Promise<string> {
+  const args = ['-x', text, '--executor', `runner:${id}`, '--runner-dir', dir, '--no-archive-after-execute', '--stream-json', ...newChatArgs({ ...o, attach: [] })];
+  for (const l of labels) args.push('--label', l);
+  return new Promise((resolve, reject) => {
+    const p = spawn(AMP_BIN, args, { cwd: dir, env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+    if (VERIFIED_AUTH) trackAccountChild(p);
+    let buf = '';
+    let err = '';
+    let done = false;
+    p.stdout.on('data', (d) => {
+      buf += d;
+      const id = !done && THREAD_RE.exec(buf)?.[0];
+      if (id) {
+        if (VERIFIED_AUTH) {
+          try { accountToken(); } catch (e) { reject(e); return; }
+        }
+        done = true;
+        resolve(id);
+      }
+      if (buf.length > 1 << 20) buf = buf.slice(-4096);
+    });
+    p.stderr.on('data', (d) => (err += d));
+    p.on('error', e => {
+      if (VERIFIED_AUTH) { void confirmAccount('CLI could not start'); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
+      else reject(e);
+    });
+    p.on('exit', (code) => {
+      if (VERIFIED_AUTH && code !== 0) { void confirmAccount(`CLI amp -x exited ${code}`); reject(Object.assign(new Error('Account CLI failed; the chat may or may not have started'), { status: 502 })); return; }
+      if (!done) reject(new Error(VERIFIED_AUTH ? 'Account CLI returned no thread ID; outcome unknown' : `amp -x exited ${code}: ${err.trim().slice(0, 500)}`));
+    });
+  });
+}
+
+/** The folders in `amp runner dirs list` output. */
+export const parseDirs = (out: string) =>
+  out
+    .split('\n')
+    .slice(1)
+    .map((l) => l.trim().replace(/\s+\(.*\)$/, ''))
+    .filter(Boolean)
+    .map((d) => d.replace(/^~(?=\/)/, process.env.HOME ?? '~'));
+
+export const runner = {
+  async dirs(id = RUNNER_ID): Promise<string[]> {
+    try {
+      return parseDirs(await amp(['runner', 'dirs', 'list', '--runner-id', id]));
+    } catch {
+      return [];
+    }
+  },
+  add: (dir: string, id = RUNNER_ID) => amp(['runner', 'dirs', 'add', '--runner-id', id, dir]),
+  remove: (dir: string) => amp(['runner', 'dirs', 'remove', '--runner-id', RUNNER_ID, dir]),
+};
+
+/** The verified credential owner in either authenticated mode, otherwise the legacy saved CLI label. */
+export async function currentUserId(): Promise<string | null> {
+  if (VERIFIED_AUTH) return accountUserId();
+  const out = await amp(['account', 'list']).catch(() => '');
+  return /^\*.*\((user_[A-Za-z0-9]+)\)/m.exec(out)?.[1] ?? null;
+}

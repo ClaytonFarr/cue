@@ -1,0 +1,77 @@
+#!/bin/sh
+# Builds the Mac shell with SwiftPM (Command Line Tools are enough) and installs it to ~/Applications.
+#   pnpm shell:mac            build and install "Amp Client.app"
+#   pnpm shell:mac --no-install   build into shell/mac/.build only
+#   sh shell/mac/build.sh --print-dest   print where the app installs, and stop
+# With AMC_INSTANCE (another copy on this Mac, such as a test install): its own app name, bundle ID, job
+# labels, home and page (AMC_LIVE_PORT), installed in its home's Applications folder.
+# The app is signed ad hoc for this Mac only (local, unsigned build).
+set -eu
+cd "$(dirname "$0")"
+NO_INSTALL=""; PRINT_DEST=""
+for A in "$@"; do case "$A" in --no-install) NO_INSTALL=1 ;; --print-dest) PRINT_DEST=1 ;; *) echo "unknown option $A" >&2; exit 64 ;; esac; done
+NAME="Amp Client"
+ID="com.amp-malleable-client.app"
+APPS="$HOME/Applications"
+APP_ENV=""
+INSTANCE="${AMC_INSTANCE:-}"
+if [ -n "$INSTANCE" ]; then
+  case "$INSTANCE" in *[!a-z0-9-]*) echo "AMC_INSTANCE: lowercase letters, digits and dashes only" >&2; exit 64 ;; esac
+  AHOME="${AMC_HOME:-$HOME/.amp-malleable-client-$INSTANCE}"
+  NAME="Amp Client $INSTANCE"; ID="$ID.$INSTANCE"; APPS="$AHOME/Applications"
+  APP_ENV="<key>LSEnvironment</key><dict><key>AMC_INSTANCE</key><string>$INSTANCE</string><key>AMC_HOME</key><string>$AHOME</string><key>AMC_SHELL_URL</key><string>http://127.0.0.1:${AMC_LIVE_PORT:?AMC_LIVE_PORT is required with AMC_INSTANCE}/</string></dict>"
+fi
+if [ -n "$NO_INSTALL" ]; then DEST=".build/$NAME.app"; else DEST="${AMC_SHELL_INSTALL_DIR:-$APPS}/$NAME.app"; fi
+if [ -n "$PRINT_DEST" ]; then echo "$DEST"; exit 0; fi
+STAGE=".build/stage/$NAME.app"
+OUT="$STAGE"
+C="$OUT/Contents"
+
+swift build -c release --product AmpClient
+rm -rf "$OUT"
+mkdir -p "$C/MacOS" "$C/Resources"
+cp .build/release/AmpClient "$C/MacOS/AmpClient"
+
+cat > "$C/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>$ID</string>
+  <key>CFBundleName</key><string>$NAME</string>
+  <key>CFBundleDisplayName</key><string>$NAME</string>
+  <key>CFBundleExecutable</key><string>AmpClient</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleVersion</key><string>$(git rev-list --count HEAD 2>/dev/null || echo 1)</string>
+  <key>LSMinimumSystemVersion</key><string>26.2</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Amp Client uses the microphone when you call Puck.</string>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>$APP_ENV
+</dict></plist>
+EOF
+
+ICONSET=".build/AppIcon.iconset"
+rm -rf "$ICONSET" && mkdir -p "$ICONSET"
+swift make-icon.swift ".build/icon-1024.png"
+for S in 16 32 128 256 512; do
+  sips -z $S $S .build/icon-1024.png --out "$ICONSET/icon_${S}x${S}.png" >/dev/null
+  D=$((S * 2)); sips -z $D $D .build/icon-1024.png --out "$ICONSET/icon_${S}x${S}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$C/Resources/AppIcon.icns"
+
+codesign --force --sign - "$OUT"
+plutil -lint "$C/Info.plist" >/dev/null
+
+# An app built before 2026-11-30 made the helper's jobs its login items (SMAppService with amc-job). Its own
+# --unregister turns them off and runs the jobs from their job files, where this app finds them; it needs the old
+# app's bundle, so it runs before the new one replaces it. Only for the installed app, never a build-only run.
+if [ -z "$NO_INSTALL" ] && [ -d "$DEST/Contents/Library/LaunchAgents" ]; then
+  echo "turning off the old app's login items"
+  "$DEST/Contents/MacOS/AmpClient" --unregister || echo "a job did not start from its job file; the new app starts the helper when it opens" >&2
+fi
+# Update the app in place (rsync into the same folder), so its Login Items and permissions entries stay one app.
+mkdir -p "$DEST"
+rsync -a --delete "$STAGE/" "$DEST/"
+codesign --verify --strict "$DEST"
+echo "installed: $DEST (quit and reopen the app to use this build)"

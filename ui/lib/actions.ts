@@ -1,0 +1,55 @@
+import { api } from './api.ts';
+import { confirmAction, showError } from './dialog.svelte.ts';
+
+/** Chat actions shared by the sidebar menu and the chat header (modeled on the Codex app's chat menu). */
+export type MenuItem = { label: string; run: () => unknown; danger?: boolean; separator?: boolean };
+
+export const ampUrl = (id: string) => `https://ampcode.com/threads/${id}`;
+
+export function chatMenu(c: { id: string; title: string; pinned: boolean; kind?: string }, o: { onrename: () => void; onchange: () => void; onremoved?: () => void }): MenuItem[] {
+  const done = (p: Promise<unknown>) => p.then(o.onchange, (e) => showError(e.message));
+  const what = c.kind === 'space' ? 'Space' : 'Chat';
+  return [
+    { label: c.pinned ? 'Unpin' : 'Pin', run: () => done(api(`chats/${c.id}/pin`, { pinned: !c.pinned })) },
+    // Amp refuses a Space rename through the token (updateThread and updateSpace); ask the Space's agent instead.
+    ...(c.kind === 'space' ? [] : [{ label: 'Rename', run: o.onrename }]),
+    { label: 'Mark as Unread', run: () => done(api(`chats/${c.id}/unread`, {})) },
+    { label: 'Copy Link', run: () => navigator.clipboard.writeText(ampUrl(c.id)), separator: true },
+    { label: 'Open in Amp', run: () => window.open(ampUrl(c.id), '_blank', 'noreferrer') },
+    { label: 'Archive', run: () => done(api(`chats/${c.id}/archive`, {})).then(() => o.onremoved?.()), separator: true },
+    {
+      label: 'Delete',
+      danger: true,
+      run: async () => {
+        const ok = await confirmAction({ title: `Delete ${what}?`, body: `“${c.title}” will be deleted. This cannot be undone.`, action: 'Delete', danger: true });
+        if (ok) await done(api(`chats/${c.id}/delete`, {})).then(() => o.onremoved?.());
+      },
+    },
+  ];
+}
+
+/** Project actions for the sidebar's project rows, in the same order as the chat menu. Deleting stays on Amp's settings page. */
+export const projectUrl = (p: { namespace: string; name: string }) => `https://ampcode.com/@${p.namespace}/${p.name}`;
+
+export function projectMenu(p: { id: string; name: string; namespace: string }, o: { onnew: () => void; onrename: () => void; onchange: () => void }): MenuItem[] {
+  const url = projectUrl(p);
+  return [
+    { label: 'New Chat', run: o.onnew },
+    { label: 'Rename', run: o.onrename },
+    { label: 'Copy Link', run: () => navigator.clipboard.writeText(url), separator: true },
+    { label: 'Open in Amp', run: () => window.open(url, '_blank', 'noreferrer') },
+    { label: 'Project Settings', run: () => window.open(`${url}/settings`, '_blank', 'noreferrer') },
+    {
+      label: 'Archive',
+      separator: true,
+      run: async () => {
+        const ok = await confirmAction({
+          title: 'Archive Project?',
+          body: `“${p.name}” and its chats will be archived. Nobody can start or continue a chat in it until you unarchive it in Settings.`,
+          action: 'Archive',
+        });
+        if (ok) await api(`projects/${p.id}/archive`, {}).then(o.onchange, (e) => showError(e.message));
+      },
+    },
+  ];
+}

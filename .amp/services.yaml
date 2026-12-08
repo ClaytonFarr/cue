@@ -1,0 +1,8 @@
+services:
+  client-preview:
+    command: node scripts/preview.mjs
+    platforms: [linux]
+    health: /healthz
+    portal:
+      title: Amp Client - Fake-Data Linux Preview
+      description: Owner-only preview. No account connection, model calls, microphone or Mac runner.

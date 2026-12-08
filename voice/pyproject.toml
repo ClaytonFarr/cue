@@ -1,0 +1,19 @@
+[project]
+name = "amc-voice"
+version = "0.0.0"
+description = "Puck voice for the Amp Malleable Client: local speech-to-text, turn-taking and voice (docs/voice-input-design.md)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "pipecat-ai[silero,local-smart-turn,webrtc]==1.17.0",
+  "fastapi",  # pipecat's SmallWebRTC request handler imports it
+  "aiohttp",
+  "parakeet-mlx==0.8.0",
+  "claude-agent-sdk==0.2.189",
+  "mlx-audio==0.6.8",
+  "misaki[en]>=0.9.4",
+  # misaki loads this spaCy model and downloads it on first use when it is missing; pinned so a call never waits on pip.
+  "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+]
+
+[tool.uv]
+package = false

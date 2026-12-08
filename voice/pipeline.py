@@ -1,0 +1,280 @@
+"""The voice pipeline for one call (server.py builds one per connection).
+
+transport in -> Parakeet (local STT) -> user turn aggregator (Silero VAD + Smart Turn v3.2)
+  -> FrontBrain (same-chat speech adapter, puck.py) -> Kokoro (local voice) -> transport out
+Turn detection follows the voice spike; routing follows docs/voice-input-design.md.
+"""
+
+import asyncio
+import re
+from dataclasses import dataclass
+
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import (
+    LLMContextAggregatorPair,
+    LLMUserAggregatorParams,
+)
+from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
+
+import time
+
+import numpy as np
+from loguru import logger
+from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
+    InputAudioRawFrame,
+    InterruptionFrame,
+    TranscriptionFrame,
+    TTSAudioRawFrame,
+    VADUserStartedSpeakingFrame,
+    VADUserStoppedSpeakingFrame,
+)
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+
+from stt_parakeet import ParakeetMLXSTTService
+
+KOKORO_VOICE = "af_heart"
+LOW_GATE = 0.4  # VAD loudness gate with headphones (Round 3: 0.6 hears him 1-3 s late)
+
+
+@dataclass
+class Config:
+    smart_stop_secs: float = 3.0  # Smart Turn fallback: when it says "not done", end the turn after this much silence
+    smart_threshold: float = 0.8  # Smart Turn: probability of "done" needed to end the turn (Pipecat: 0.5; round 2)
+    vad_stop_secs: float = 0.2  # silence before Smart Turn judges the turn: the shortest "beat" it waits
+    stt_pre_speech_secs: float = 1.0  # audio Parakeet keeps from before the VAD reports speech (Pipecat: 1.0)
+    # Audio route. "headphones": no echo, so the low loudness gate (LOW_GATE) hears him at once.
+    # "speakers": gate vad_min_volume, which keeps the bot's echo from interrupting it (rounds 3-4).
+    route: str = "speakers"
+    vad_min_volume: float = 0.6  # Silero VAD loudness gate, 0-1 over -110..-10 LUFS (Pipecat: 0.6, about -50 LUFS)
+    first_clause: bool = True  # Kokoro: speak a reply's first clause without waiting for the full sentence (round 5)
+
+
+def make_tts(cfg: Config):
+    from tts_kokoro_mlx import KokoroMLXTTSService
+
+    return KokoroMLXTTSService(voice=KOKORO_VOICE, first_clause=cfg.first_clause)
+
+
+class SmartTurn(LocalSmartTurnAnalyzerV3):
+    """Smart Turn v3.2 with its done/not-done threshold exposed (Pipecat fixes it at 0.5)."""
+
+    def __init__(self, threshold: float = 0.5, **kwargs):
+        super().__init__(**kwargs)
+        self._threshold = threshold
+
+    def _predict_endpoint(self, audio_array):
+        r = super()._predict_endpoint(audio_array)
+        r["prediction"] = 1 if r["probability"] > self._threshold else 0
+        return r
+
+
+class Tap(FrameProcessor):
+    """Passes every frame on. Logs what the turn logic saw (voice start and stop, each transcript,
+    interruptions, bot speech), or records one side of the session audio."""
+
+    LOGGED = {VADUserStartedSpeakingFrame: "vad_started", VADUserStoppedSpeakingFrame: "vad_stopped",
+              InterruptionFrame: "interruption", BotStartedSpeakingFrame: "bot_started",
+              BotStoppedSpeakingFrame: "bot_stopped", TranscriptionFrame: "transcript"}
+
+    def __init__(self, on_event=None, log=(), record=None, **kwargs):
+        super().__init__(**kwargs)
+        self._on_event = on_event
+        self._log = set(log)
+        self._record = record  # a Recorder method: Recorder.mic or Recorder.bot
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if self._record and isinstance(frame, (InputAudioRawFrame, TTSAudioRawFrame, InterruptionFrame)):
+            self._record(frame)
+        name = next((n for t, n in self.LOGGED.items() if isinstance(frame, t)), None)
+        if name in self._log and self._on_event:
+            self._on_event(name, {"text": frame.text} if name == "transcript" else {})
+        await self.push_frame(frame, direction)
+
+
+class Recorder:
+    """A session recording: left = mic audio as the pipeline received it (after the browser's echo
+    cancellation), right = bot audio when it was sent to the browser. 16 kHz stereo WAV."""
+
+    SR = 16000
+
+    def __init__(self):
+        self.t0 = None
+        self._mic: list[np.ndarray] = []
+        self._bot: list[tuple[int, np.ndarray]] = []  # (start sample, audio)
+        self._end = 0  # sample where the queued bot audio ends
+
+    def mic(self, f):
+        if not isinstance(f, InputAudioRawFrame):
+            return
+        if self.t0 is None:
+            self.t0 = time.monotonic()
+        a = np.frombuffer(f.audio, dtype=np.int16)
+        if f.sample_rate != self.SR:
+            a = np.interp(np.arange(0, len(a), f.sample_rate / self.SR), np.arange(len(a)), a).astype(np.int16)
+        self._mic.append(a)
+
+    def bot(self, f):
+        if self.t0 is None:
+            return
+        now = int((time.monotonic() - self.t0) * self.SR)
+        if isinstance(f, InterruptionFrame):
+            # The transport drops audio it has not played yet; drop it here too.
+            self._bot = [(i, a[: max(0, now - i)]) for i, a in self._bot if i < now]
+            self._end = min(self._end, now)
+            return
+        if not isinstance(f, TTSAudioRawFrame):
+            return
+        a = np.frombuffer(f.audio, dtype=np.int16)
+        a = np.interp(np.arange(0, len(a), f.sample_rate / self.SR), np.arange(len(a)), a).astype(np.int16)
+        i = max(now, self._end)  # bot audio plays back to back: from arrival, or when the last frame ends
+        self._bot.append((i, a))
+        self._end = i + len(a)
+
+    def write(self, path):
+        import soundfile as sf
+
+        mic = np.concatenate(self._mic) if self._mic else np.zeros(0, dtype=np.int16)
+        bot = np.zeros(len(mic) + self.SR * 30, dtype=np.int16)
+        for i, a in self._bot:
+            bot[i : i + len(a)] = a[: max(0, len(bot) - i)]
+        n = max(len(mic), min(self._end, len(bot)))
+        out = np.zeros((n, 2), dtype=np.int16)
+        out[: len(mic), 0] = mic
+        out[:, 1] = bot[:n]
+        sf.write(str(path), out, self.SR)
+
+
+# A short utterance that is complete by its words, whatever its sound: greetings, acknowledgements,
+# answers, "never mind", and short questions. Checked on the whole turn's transcript.
+SHORT_COMPLETE = re.compile(
+    r"^(?:(?:uh|um|oh|ah|hey|so|okay|ok|well|yeah)[,.!]?\s+)?"
+    r"(?:hi|hello|hey there|yes|yeah|yep|no|nope|okay|ok|okay okay|sure|right|got it|cool|great|perfect"
+    r"|thanks|thank you|thanks a lot|that makes sense|makes sense|sounds good|good|fine|never ?mind|forget it"
+    r"|cancel that|stop|go ahead|go on|bye|goodbye|good morning|good night|mm-?hm|uh-huh"
+    r"|are you there|are you still there|can you hear me|you there|still there)[.!?]*$",
+    re.I,
+)
+# Words a sentence does not end on: a short question ending on one of these is not complete.
+CONTINUES = set("the a an to and or but so of for with in on at by from about if whether that than my your our "
+                "their his her its this these those is are was were be been can could would should will i we you "
+                "they he she um uh like then because what which who how when where".split())
+
+
+def short_complete(text: str, max_words: int = 6) -> bool:
+    t = " ".join(text.split()).strip()
+    words = re.sub(r"[^a-z' ]+", " ", t.lower()).split()
+    if not words or len(words) > max_words:
+        return False
+    if SHORT_COMPLETE.match(t):
+        return True
+    return t.endswith("?") and words[-1] not in CONTINUES and len(words) >= 2
+
+
+class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
+    """Smart Turn, plus one rule: when Smart Turn says "not done" but the turn's transcript is a short
+    complete phrase (short_complete), end the turn after `short_secs` of silence instead of the
+    `stop_secs` fallback. Any new speech cancels it, as with the fallback."""
+
+    def __init__(self, *, short_secs: float = 0.8, **kwargs):
+        super().__init__(**kwargs)
+        self._short_secs = short_secs
+        self._turn_text: list[str] = []
+        self._short_task = None
+        self._silent_since = None
+        self._text_current = False  # a transcript arrived since he last started speaking
+
+    async def _reset(self):
+        self._turn_text = []
+        await self._cancel_short()
+        await super()._reset()
+
+    async def _cancel_short(self):
+        if self._short_task:
+            await self.task_manager.cancel_task(self._short_task)
+            self._short_task = None
+
+    async def cleanup(self):
+        await self._cancel_short()
+        await super().cleanup()
+
+    async def _handle_vad_user_started_speaking(self, frame):
+        self._text_current = False  # the text so far no longer covers what he is saying
+        await self._cancel_short()
+        await super()._handle_vad_user_started_speaking(frame)
+
+    async def _handle_vad_user_stopped_speaking(self, frame):
+        self._silent_since = frame.timestamp - frame.stop_secs
+        await super()._handle_vad_user_stopped_speaking(frame)
+        await self._maybe_short()
+
+    async def _handle_transcription(self, frame):
+        self._turn_text.append(frame.text)
+        self._text_current = True
+        await super()._handle_transcription(frame)
+        await self._maybe_short()
+
+    async def _maybe_short(self):
+        if (self._turn_complete or self._vad_user_speaking or not self._vad_stopped or self._short_task
+                or not self._text_current):
+            return
+        if not short_complete(" ".join(self._turn_text)):
+            return
+        wait = max(0.0, self._silent_since + self._short_secs - time.time())
+        self._short_task = self.task_manager.create_task(self._short_end(wait), f"{self}::_short_end")
+
+    async def _short_end(self, wait: float):
+        try:
+            await asyncio.sleep(wait)
+        except asyncio.CancelledError:
+            return
+        self._short_task = None
+        if self._vad_user_speaking or self._turn_complete or not self._text_current:
+            return
+        if not short_complete(" ".join(self._turn_text)):
+            return
+        logger.debug(f"short complete phrase: {' '.join(self._turn_text)!r}")
+        self._turn_complete = True
+        self._transcript_finalized = True  # its transcript is in hand
+        await self._maybe_report_user_turn_stopped()
+
+
+def make_turn_strategies(cfg: Config) -> UserTurnStrategies:
+    # Smart Turn plus the short-phrase rule (round 7, "smart-short").
+    stop = ShortPhraseTurnStop(
+        turn_analyzer=SmartTurn(threshold=cfg.smart_threshold, params=SmartTurnParams(stop_secs=cfg.smart_stop_secs))
+    )
+    return UserTurnStrategies(stop=[stop])
+
+
+def build(transport, cfg: Config, brain, on_event=None, recorder=None):
+    """The pipeline for one call. `brain` is a FrontBrain (front.py)."""
+    # Parakeet returns each segment's final text about 0.1 s after the speech ends; Pipecat would
+    # otherwise assume 1 s as its worst case when it waits for a transcript.
+    stt = ParakeetMLXSTTService(ttfs_p99_latency=0.3, pre_speech_secs=cfg.stt_pre_speech_secs)
+    tts = make_tts(cfg)
+    context = LLMContext()
+    gate = LOW_GATE if cfg.route == "headphones" else cfg.vad_min_volume
+    user_agg, assistant_agg = LLMContextAggregatorPair(
+        context,
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=cfg.vad_stop_secs, min_volume=gate)),
+            user_turn_strategies=make_turn_strategies(cfg),
+        ),
+    )
+    mic = Tap(record=recorder.mic if recorder else None)
+    heard = Tap(on_event, log={"transcript"})  # each Parakeet segment, before the turn logic joins them
+    turn = Tap(on_event, log={"vad_started", "vad_stopped", "interruption", "bot_started", "bot_stopped"})
+    out = Tap(record=recorder.bot if recorder else None)
+    pipeline = Pipeline([
+        transport.input(), mic, stt, heard, user_agg, turn, brain, tts, out, transport.output(), assistant_agg,
+    ])
+    return pipeline, user_agg

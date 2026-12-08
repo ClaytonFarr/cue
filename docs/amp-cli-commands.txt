@@ -1,0 +1,219 @@
+# amp --help commands, Amp CLI 0.0.1796068833. Refresh: pnpm check:map --write-cli-commands
+version
+logout
+account
+account list
+account switch
+login
+orb
+orb provider
+orb provider setup-url
+orb provider create
+orb provider set-default
+orb provider ensure
+orb bootstrap
+orb system-metrics
+orb portal
+orb portal access
+orb portal list
+orb service
+orb service ensure
+orb service start
+orb service restart
+orb service stop
+orb service status
+orb service logs
+orb service list
+orb simulator
+orb simulator serve
+orb desktop
+orb desktop ensure
+orb restart-processes
+orb id-token
+orb redact-output
+portal
+portal login-url
+net
+net exit-node
+net route
+net status
+net ping
+net run
+profile
+profile list
+profile create
+profile rename
+profile delete
+profile use
+profile none
+profile status
+runner
+runner list
+runner dirs
+runner dirs add
+runner dirs remove
+runner dirs list
+runner desktop
+runner desktop status
+runner desktop allow
+clone
+git-setup
+files
+files get
+files delete
+top
+last
+report-bug
+threads
+threads new
+threads continue
+threads list
+threads usage
+threads context
+threads search
+threads color
+threads label
+threads share
+threads share multiplayer
+threads share multiplayer on
+threads share multiplayer off
+threads share multiplayer ttl
+threads import
+threads import detect
+threads import codex
+threads import claude
+threads import cursor
+threads import devin
+threads import opencode
+threads import pi
+threads import conductor
+threads rename
+threads archive
+threads delete
+threads markdown
+threads export
+threads raw
+tools
+tools list
+tools show
+plugins
+plugins add
+plugins remove
+plugins update
+plugins list
+plugins import
+plugins repositories
+plugins show-agent-options
+plugins exec
+plugins show-docs
+skill
+skill add
+skill list
+skill remove
+skill info
+skill repositories
+permissions
+permissions list
+permissions test
+permissions edit
+permissions add
+mcp
+mcp add
+mcp list
+mcp remove
+mcp remote
+mcp remote list
+mcp remote add
+mcp remote update
+mcp remote remove
+mcp remote check
+mcp remote tools
+mcp remote login
+mcp remote logout
+mcp oauth
+mcp oauth login
+mcp oauth logout
+mcp oauth status
+mcp doctor
+mcp approve
+config
+config edit
+config keymap
+config model-providers
+config model-providers list
+config model-providers activate
+config model-providers deactivate
+config model-providers set-priority
+config model-providers show
+config model-providers delete
+config model-providers test
+config model-providers check-access
+config model-providers add-router
+config model-providers edit-router
+config model-providers add-key
+config model-providers setup-guide
+config model-providers edit-key
+config model-providers add-chatgpt-subscription
+config model-providers add-github-copilot-subscription
+config vocabulary
+config vocabulary show
+config vocabulary add
+config vocabulary set
+domains
+domains list
+domains add
+domains check
+domains remove
+projects
+projects create
+projects update
+projects list
+projects status
+projects get
+projects snapshots
+projects snapshots list
+projects snapshots delete
+projects gallery-media
+projects gallery-media get
+projects gallery-media set
+projects feedback-widget
+projects feedback-widget get
+projects feedback-widget enable
+projects feedback-widget disable
+projects feedback-widget remove-origin
+projects archive
+projects unarchive
+projects delete
+spaces
+spaces create
+boxes
+boxes deploy
+boxes deployments
+boxes cancel-deploy
+boxes undeploy
+boxes create
+boxes list
+boxes show
+boxes exec
+boxes sign-in
+boxes cp
+boxes delete
+boxes rename
+boxes schedule
+boxes start
+boxes stop
+boxes rotate-credential
+oauth-clients
+oauth-clients list
+oauth-clients create
+oauth-clients edit
+secrets
+secrets list
+secrets history
+secrets get
+secrets set
+secrets delete
+svc
+usage
+update
+completions

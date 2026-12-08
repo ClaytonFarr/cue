@@ -1,0 +1,106 @@
+import http from 'node:http';
+import path from 'node:path';
+import type { ViteDevServer } from 'vite';
+import { handleApi, wss } from './api.ts';
+import { APP_ROOT, BASE, LAST_GOOD, MODE, PORT, PORTAL_CHECK } from './config.ts';
+import { sendJSON, serveStatic } from './http.ts';
+import { previewAccess, previewTarget } from './preview-access.ts';
+import { uiRoot } from './deploy.ts';
+import { voiceUpgradeAllowed, voiceWss } from './voice.ts';
+import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, initializeAccountAuth, stopAccountAuth } from './account-auth.ts';
+import { initializeLocalAuth } from './token.ts';
+
+// The same owner boundary protects verification and the authenticated account app.
+const portalOrigin = process.env.AMC_PORTAL_ORIGIN ?? process.env.PUBLIC_URL;
+const allow = PORTAL_CHECK ? previewAccess(portalOrigin, process.env.AMC_PORTAL_OWNER_ID) : null;
+const portal = PORTAL_CHECK ? new URL(portalOrigin!) : null;
+if (portal && (MODE !== 'dev' || BASE !== '/')) throw new Error('Portal verification requires dev mode and root base');
+if (VERIFIED_AUTH) {
+  if (ACCOUNT_AUTH && !portal) throw new Error('Account authentication requires the protected portal boundary');
+  if (LOCAL_AUTH && portal) throw new Error('Local authentication cannot replace the portal account boundary');
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { stopAccountAuth(); process.exit(0); });
+  if (LOCAL_AUTH) await initializeLocalAuth();
+  else await initializeAccountAuth();
+}
+const server = http.createServer();
+// Vite must not accept upgrades before the portal authorization dispatcher.
+const hmrServer = portal ? http.createServer() : server;
+let vite: ViteDevServer | undefined;
+
+// Preview and dev: Vite in middleware mode, so one port carries the app, its API and hot reload.
+if (MODE !== 'live') {
+  const { createServer } = await import('vite');
+  vite = await createServer({
+    configFile: path.join(APP_ROOT, 'vite.config.ts'),
+    base: BASE,
+    define: { 'import.meta.env.VITE_AMC_BROWSER_SPEECH': Boolean(portal && ACCOUNT_AUTH) },
+    ...(portal ? { envDir: false } : {}),
+    server: { middlewareMode: true, hmr: { server: hmrServer, path: `${BASE}__vite_hmr`, ...(portal ? { clientPort: 443 } : {}) },
+      ...(portal ? { allowedHosts: [portal.hostname], fs: { strict: true, allow: [path.join(APP_ROOT, 'ui'), path.join(APP_ROOT, 'node_modules')], deny: ['**/.git/**', '**/.amp/**', '**/.env*', '**/server/**', '**/voice/**', '**/*.{crt,pem,key}'] } } : {}) },
+    appType: 'spa',
+  });
+}
+
+server.on('request', async (req, res) => {
+  if (allow) {
+    if (!allow(req)) return sendJSON(res, 403, { error: 'Owner identity could not be verified' });
+    const target = previewTarget(req, portal!);
+    if (!target) return sendJSON(res, 400, { error: 'Invalid request target' });
+    const pathname = decodeURIComponent(target.pathname);
+    res.setHeader('Permissions-Policy', ACCOUNT_AUTH
+      ? 'microphone=(self), on-device-speech-recognition=(self), camera=()'
+      : 'microphone=(), camera=()');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (pathname.toLowerCase().startsWith('/__open-in-editor')) return sendJSON(res, 403, { error: 'Editor launch is disabled' });
+    if (ACCOUNT_AUTH && pathname.startsWith('/api/')) {
+      try { accountToken(); } catch { return sendJSON(res, 503, { error: 'Account connection stopped; restart with a valid credential', code: 'ACCOUNT_ACCESS_UNAVAILABLE' }); }
+      // These still depend on the Mac supervisor. Keep the original implementation
+      // for the packaged app; do not silently run a substitute on the orb.
+      if (pathname.startsWith('/api/voice/') || pathname.startsWith('/api/runner/')) {
+        return sendJSON(res, 501, { error: 'This operation needs the macOS helper; orb development support is not connected yet' });
+      }
+      return handleApi(req, res);
+    }
+    // Without explicit account authentication, keep verification credential-free.
+    if (req.method !== 'GET' || pathname.startsWith('/preview/') || pathname.startsWith('/voice/') ||
+        (pathname.startsWith('/api/') && !['/api/health', '/api/settings', '/api/events'].includes(pathname))) {
+      return sendJSON(res, 503, { error: 'Real-account and native operations are disabled during portal verification' });
+    }
+    // Do not enter the local preview/proxy dispatcher, even with persisted drafts.
+    if (pathname.startsWith('/api/')) return handleApi(req, res);
+    return vite!.middlewares(req, res);
+  }
+  const url = req.url ?? '/';
+  if (url.startsWith(`${BASE}api/`)) return handleApi(req, res);
+  if (vite) return vite.middlewares(req, res);
+  serveStatic(uiRoot(), new URL(url, 'http://x').pathname.slice(BASE.length - 1), res);
+});
+
+server.on('upgrade', (req, socket, head) => {
+  if (allow) {
+    const reject = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    if (!allow(req, true)) return reject('403 Forbidden');
+    const target = previewTarget(req, portal!);
+    if (!target) return reject('400 Bad Request');
+    if (target.pathname === '/__vite_hmr') return void hmrServer.emit('upgrade', req, socket, head);
+    if (ACCOUNT_AUTH && target.pathname === '/ws') {
+      try { accountToken(); } catch { return reject('503 Service Unavailable'); }
+      return wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+    }
+    return reject('503 Service Unavailable');
+  }
+  const url = req.url ?? '/';
+  if (url.startsWith(`${BASE}ws?`)) return wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  // The local voice process's Puck bridge (server/voice.ts).
+  if (url.split('?')[0] === '/voice/puck') {
+    if (!voiceUpgradeAllowed(req)) return socket.destroy();
+    return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceWss.emit('connection', ws, req));
+  }
+  // Vite's HMR handler is attached to this server and takes its own path.
+});
+
+server.listen(PORT, '127.0.0.1', () => console.log(`amc ${MODE} on http://127.0.0.1:${PORT}${BASE}`));
+
+if (MODE === 'live' && !LAST_GOOD) (await import('./deploy.ts')).startDeployWatcher();
+// The client's own runner runs while the helper does (server/runner.ts); the Mac app stops both when it quits.
+if (MODE === 'live' && !LAST_GOOD) (await import('./runner.ts')).ensureRunner().catch((e) => console.error('runner:', e.message));

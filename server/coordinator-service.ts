@@ -1,0 +1,219 @@
+import { CoordinatorJournal } from './coordinator-journal.ts';
+import { CoordinatorOperations } from './coordinator-operations.ts';
+import { coordinatorIdentity } from './coordinator-identity.ts';
+import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
+import { BASE, PATHS } from './config.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { puckConversation, sidebar } from './sidebar.ts';
+import { findHistoryMessage, lastReply } from './amp/history.ts';
+import { amp } from './amp/internal.ts';
+import { messageId } from './amp/threadSocket.ts';
+import { cueCatchUp, CUE_READ_CHARS } from './cue-producer.ts';
+import { startPuck } from './amp/internal.ts';
+import { threadSocket } from './amp/threadSocket.ts';
+import { CueStore } from './cue-store.ts';
+import { CueService } from './cue-service.ts';
+import { CueDirections } from './cue-direction.ts';
+import { puckAsker } from './puck-ask.ts';
+
+let root: CoordinatorOperations | undefined;
+let knowledge: CueService | undefined;
+
+const sourceCache = new Map<string, { body: string; at: number }>();
+/**
+ * One source check serves every step of a send for 15 seconds: the evidence check, then each operation's source check
+ * on discover, dispatch and attempt. Amp limits full reads of one thread (O 2026-12-08, the first live send: "Too many
+ * full reads of this thread. Try again in a minute." after about six reads of one source thread). Receipts, which look
+ * for a message just sent, never use it.
+ */
+const checks = new Map<string, { at: number; found: ReturnType<typeof findHistoryMessage> }>();
+const RECHECK_MS = 15_000;
+function sourceMessage(thread: string, message: string) {
+  const key = `${thread}/${message}`, hit = checks.get(key);
+  if (hit && Date.now() - hit.at < RECHECK_MS) return hit.found;
+  const found = findHistoryMessage(thread, message);
+  checks.set(key, { at: Date.now(), found });
+  found.catch(() => checks.delete(key));
+  return found;
+}
+/** A source rechecked within a minute is reused: the page refreshes every 15 seconds and a saved message rarely changes. */
+const SOURCE_FRESH_MS = 60_000;
+
+/** Local knowledge has no dispatch dependency and is available only under a verified helper identity. */
+export function cueKnowledge() {
+  if (!VERIFIED_AUTH) throw Object.assign(new Error('Cue scope is not verified'), { status: 503 });
+  accountToken();
+  if (knowledge) return knowledge;
+  const ownerId = accountUserId();
+  knowledge = new CueService(new CueStore(PATHS.state, { ownerId, kind: 'personal', helperId: coordinatorIdentity(PATHS.state), base: BASE }), {
+    check: () => { accountToken(); if (accountUserId() !== ownerId) throw Object.assign(new Error('Cue scope changed'), { status: 403 }); },
+    source: async (source, fresh) => {
+      // Every Cue read re-checks every saved source. A recent check is reused, and a failed read (Amp sometimes rejects
+      // bursts of page reads) falls back to the last good one, so one bad call cannot fail the whole page (O 2026-12-08:
+      // 16 of 20 reads failed with "request rejected"). Only Amp's answer that the message is gone or refused counts.
+      const key = `${source.thread}/${source.message}`, known = sourceCache.get(key);
+      // A fresh read skips the one-minute cache and its last-good fallback (a failed read refuses the send), but shares
+      // a check up to 15 seconds old (sourceMessage).
+      if (!fresh && known && Date.now() - known.at < SOURCE_FRESH_MS) return known.body;
+      try {
+        const message = await sourceMessage(source.thread, source.message);
+        const body = message ? JSON.stringify(message.content) : undefined;
+        if (body === undefined) sourceCache.delete(key); else sourceCache.set(key, { body, at: Date.now() });
+        return body;
+      } catch (e: any) {
+        if (e.status === 404) { sourceCache.delete(key); return undefined; }
+        if (known && !fresh) return known.body;
+        throw e;
+      }
+    },
+    visit: async thread => Boolean(await puckConversation(thread, ownerId)),
+  });
+  onAccountAuthStop(() => knowledge?.close());
+  process.once('exit', () => knowledge?.close());
+  return knowledge;
+}
+
+/**
+ * Direction to work threads (live sending approved 2026-12-08). On unless AMC_CUE_SENDING=0. Each leg is an
+ * operation in its own journal under the helper's state; it goes only to a work conversation the account owns
+ * (never Puck, a Space or an archived one), as a user message with the journal's message ID, and counts as received
+ * only once that message is in the work's history. Puck plans the split in its own planning conversation.
+ */
+let directions: CueDirections | undefined;
+let sending: CoordinatorOperations | null | undefined;
+export function cueDirections() {
+  return directions ??= new CueDirections(cueKnowledge(), { plan: prompt => askPuck('planner', 'Cue direction planning', prompt), operations: cueSending,
+    open: async (id, fresh) => (await workThread(id, accountUserId(), fresh))?.archived === false });
+}
+/**
+ * A work conversation the account owns, archived or not; never Puck or a Space. Like source checks, one lookup serves
+ * for 15 seconds: discovery checks every journal row, and the checks just before and after a leg's claim then make no
+ * new Amp call, so a failing call cannot strike between the claim and the send (where it would leave the leg
+ * unconfirmed with nothing sent).
+ */
+type Work = { agentMode: string; archived: boolean };
+const works = new Map<string, { at: number; found: Promise<Work | null> }>();
+/** The last lookup that found the work, kept past 15 s: sending takes the agent mode from it instead of a new call. */
+const knownWork = new Map<string, Work>();
+function workThread(id: string, ownerId: string, fresh = false) {
+  const key = `${ownerId}/${id}`, hit = works.get(key);
+  if (!fresh && hit && Date.now() - hit.at < RECHECK_MS) return hit.found;
+  const found = amp.threads({ limit: 1, threadIDs: [id], includeArchived: true }).then(({ threads }) => {
+    const t = threads.find(t => t.id === id);
+    const work = t && t.creatorUserID === ownerId && t.agentMode && !['puck', 'project-puck'].includes(t.agentMode) ? { agentMode: t.agentMode as string, archived: Boolean(t.archived) } : null;
+    if (work) knownWork.set(key, work); else knownWork.delete(key);
+    return work;
+  });
+  works.set(key, { at: Date.now(), found });
+  found.catch(() => works.delete(key));
+  return found;
+}
+function cueSending() {
+  if (sending !== undefined) return sending;
+  if (process.env.AMC_CUE_SENDING === '0') return sending = null;
+  const ownerId = accountUserId();
+  const check = () => { accountToken(); if (accountUserId() !== ownerId) throw Object.assign(new Error('Cue scope changed'), { status: 403 }); };
+  let journal: CoordinatorJournal;
+  try { journal = new CoordinatorJournal(path.join(PATHS.state, 'cue-directions'), { ownerId, kind: 'personal', helperId: coordinatorIdentity(PATHS.state), base: BASE }); }
+  catch { throw Object.assign(new Error('Delivery records are unavailable; sending is blocked. Your draft is kept.'), { status: 409 }); }
+  sending = new CoordinatorOperations(journal, {
+    check,
+    // Archived work stays a known recipient: discovery re-checks every journal entry, and earlier legs to work archived
+    // since must not block all sending (O 2026-12-08, after archiving the test threads). New legs to it are refused.
+    recipient: async id => Boolean(await workThread(id, ownerId)),
+    source: async source => Boolean(await sourceMessage(source.thread, source.message)),
+  }, {
+    create: async () => { throw new Error('Directions never create conversations'); },
+    // No new lookup here: the recipient was authorized just before the claim, and any failure from now on leaves the
+    // leg unconfirmed. The agent mode is the one that lookup found.
+    send: async (id, messageId, text) => {
+      const t = knownWork.get(`${ownerId}/${id}`);
+      if (!t) throw Object.assign(new Error('This work is unavailable'), { status: 404 });
+      await threadSocket(id).call(s => s.sendBlocks([{ type: 'text', text }], threadSocket(id).mode() ?? t.agentMode, { messageId }));
+    },
+    // Amp may not list a message the moment it is accepted (O 2026-12-08: both legs of the first live send read as
+    // missing right after sending, then present). Two looks, not more: each is a full read of the work, which Amp limits.
+    receipt: async (id, messageId) => {
+      for (const wait of [5000, 15000]) {
+        await new Promise(res => setTimeout(res, wait));
+        try { if ((await findHistoryMessage(id, messageId))?.role === 'user') return true; } catch {}
+      }
+      return false;
+    },
+  }, { profile: 'cue-direction' });
+  onAccountAuthStop(() => sending?.close());
+  process.once('exit', () => sending?.close());
+  return sending;
+}
+
+/**
+ * Puck conversations for planning splits and for catch-up reading, one prompt at a time each (server/puck-ask.ts).
+ */
+const askPuck = puckAsker({
+  load: name => loadState(accountUserId(), name),
+  save: (name, state) => saveState(accountUserId(), name, state),
+  usable: async thread => Boolean(await puckConversation(thread, accountUserId())),
+  start: async title => { const thread = await startPuck(); await amp.update(thread, { title }).catch(() => {}); return thread; },
+  last: lastReply,
+  send: (thread, prompt) => threadSocket(thread).call(s => s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() })).then(() => {}),
+  budget: CUE_READ_CHARS,
+});
+const stateFile = (ownerId: string, name: string) => path.join(PATHS.state, `cue-producer-${ownerId}-${name}.json`);
+function loadState(ownerId: string, name: string) { try { return JSON.parse(fs.readFileSync(stateFile(ownerId, name), 'utf8')); } catch { return null; } }
+function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(stateFile(ownerId, name), JSON.stringify(v), { mode: 0o600 }); }
+
+/**
+ * Puck reads newly finished work into Cue asks, automatically (decided 2026-12-07). The page asks for a catch-up when
+ * it opens, when it becomes visible again and every few minutes while open. The check itself is Amp's thread list
+ * (no model call); Puck runs only for threads that finished something new, in one dedicated reading conversation.
+ * It never sends to the work threads it reads.
+ */
+let catching: Promise<unknown> | null = null;
+export function cueCatchUpNow() {
+  const service = cueKnowledge();
+  const ownerId = accountUserId();
+  catching ??= cueCatchUp(service, {
+    work: async () => {
+      const reader = loadState(ownerId, 'reader')?.thread;
+      const { work } = await sidebar();
+      // A finished turn: idle, with the ID of the turn Amp last saw finish; the update time only when that is unknown.
+      return work.filter(w => w.kind === 'chat' && w.model !== 'puck' && w.id !== reader && !w.archived && (w.state === 'idle' || w.state === null))
+        .map(w => ({ thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null, signal: w.finished ?? w.updatedAt, updatedAt: w.updatedAt }));
+    },
+    report: lastReply,
+    interpret: prompt => askPuck('reader', 'Cue catch-up', prompt),
+    // Only legs the work received; a direction view that fails shows Puck none rather than unsent words.
+    delivered: async () => {
+      try { return new Set((await cueSending()?.discover())?.operations.filter(o => o.state === 'received').map(o => o.id)); }
+      catch { return new Set<string>(); }
+    },
+    state: { read: () => loadState(ownerId, 'watch'), write: v => saveState(ownerId, 'watch', v) },
+  }).catch(e => { console.error(`cue catch-up: ${e.status ?? ''} ${e.message}`); throw e; }).finally(() => { catching = null; });
+  return catching;
+}
+
+/** Opt-in local reservations only. No caller exposes dispatch until the remaining acceptance gates close. */
+export function coordinatorOperations() {
+  if (!VERIFIED_AUTH) throw Object.assign(new Error('Coordinator scope is not verified'), {status:503});
+  accountToken();
+  if (process.env.AMC_COORDINATOR_OPERATIONS !== '1') throw Object.assign(new Error('Coordinator operation recovery is not enabled'), {status:501});
+  if (root) return root;
+  const ownerId = accountUserId();
+  let journal: CoordinatorJournal;
+  try { journal = new CoordinatorJournal(PATHS.state, {ownerId, kind:'personal', helperId:coordinatorIdentity(PATHS.state), base:BASE}); }
+  catch { throw Object.assign(new Error('Coordinator recovery storage is unavailable; sending is blocked'), {status:409}); }
+  const check = () => { accountToken(); if (accountUserId() !== ownerId) throw Object.assign(new Error('Coordinator scope changed'), {status:403}); };
+  const recipient = async (id: string) => Boolean(await puckConversation(id, ownerId));
+  root = new CoordinatorOperations(journal, {
+    check, recipient,
+    source: async source => Boolean(await findHistoryMessage(source.thread, source.message)),
+  }, {
+    create: () => startPuck(),
+    send: (id, messageId, text) => threadSocket(id).call(socket => socket.sendBlocks([{type:'text', text}], 'puck', {messageId})).then(() => {}),
+    receipt: async (id, messageId) => (await findHistoryMessage(id, messageId))?.role === 'user',
+  });
+  onAccountAuthStop(() => root?.close());
+  process.once('exit', () => root?.close());
+  return root;
+}

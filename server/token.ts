@@ -1,0 +1,104 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PORTAL_CHECK } from './config.ts';
+import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, accountFetch, initializeAccountAuth, stopAccountAuth } from './account-auth.ts';
+
+export type TokenSource = 'keychain' | 'cli' | 'env' | 'account';
+
+/** The Keychain item and the CLI's saved-key file; both can be pointed elsewhere for tests. */
+const SERVICE = process.env.AMC_KEYCHAIN_SERVICE ?? 'amp-malleable-client';
+const ACCOUNT = 'access-token';
+const SECRETS = process.env.AMC_CLI_SECRETS ?? path.join(os.homedir(), '.local/share/amp/secrets.json');
+if (!/^[\w.-]+$/.test(SERVICE)) throw new Error('AMC_KEYCHAIN_SERVICE: letters, digits, dot, dash and underscore only');
+
+function keychainToken(): string | null {
+  try {
+    const t = execFileSync('security', ['find-generic-password', '-s', SERVICE, '-a', ACCOUNT, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
+    return t || null;
+  } catch {
+    return null;
+  }
+}
+
+function cliToken(): string | null {
+  try {
+    return JSON.parse(fs.readFileSync(SECRETS, 'utf8'))['apiKey@https://ampcode.com/'] || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Replaces the Keychain item's token. The token goes to `security` on stdin, never on its command line or in a log. */
+function writeKeychain(t: string) {
+  if (!/^[\w.-]+$/.test(t)) return console.error('token: the CLI key has unexpected characters; Keychain item not updated');
+  try {
+    execFileSync('security', ['-i'], { input: `add-generic-password -U -s "${SERVICE}" -a "${ACCOUNT}" -w "${t}"\n`, stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000 });
+  } catch {}
+  // `security -i` can exit 0 when its command failed: read the item back before saying it worked.
+  if (keychainToken() === t) console.log('token: the Keychain item was stale; updated it from the Amp CLI key');
+  else console.error('token: could not update the Keychain item (locked, or access denied); using the Amp CLI key');
+}
+
+/**
+ * The Amp access token. Keychain item first (service amp-malleable-client, account access-token); then AMP_API_KEY;
+ * then the key the Amp CLI saved at login. When the Keychain token differs from the CLI's key (after `amp login`),
+ * the CLI key wins and the Keychain item is updated to it.
+ */
+function load(): { token: string; source: TokenSource } {
+  if (PORTAL_CHECK) throw new Error('Account credentials are disabled during portal verification');
+  const kc = keychainToken();
+  const saved = cliToken();
+  if (kc) {
+    if (saved && saved !== kc) writeKeychain(saved);
+    return { token: saved ?? kc, source: 'keychain' };
+  }
+  if (process.env.AMP_API_KEY) return { token: process.env.AMP_API_KEY, source: 'env' };
+  if (!saved) throw new Error('No Amp token: add it to the Keychain or run amp login');
+  return { token: saved, source: 'cli' };
+}
+
+let cached: { token: string; source: TokenSource } | undefined;
+/** Opt-in local helper: select once, verify that exact credential, then require restart for replacement. */
+export async function initializeLocalAuth() {
+  if (!LOCAL_AUTH || ACCOUNT_AUTH) throw new Error('Local authentication requires its own helper mode');
+  try {
+    cached ??= load();
+    await initializeAccountAuth(cached.token);
+  } catch (e) { stopAccountAuth(); throw e; }
+}
+export function token() {
+  if (VERIFIED_AUTH) return accountToken();
+  cached ??= load();
+  return cached.token;
+}
+export function tokenSource() {
+  if (ACCOUNT_AUTH) { accountToken(); return 'account' as const; }
+  if (LOCAL_AUTH) { accountToken(); return cached!.source; }
+  cached ??= load();
+  return cached.source;
+}
+
+/**
+ * The token, after checking the CLI's saved key (a file read, no Keychain call): after `amp login` the new key is
+ * taken, and the Keychain item updated, without a restart. Used before each CLI call and after a 401.
+ */
+export function freshToken(): string {
+  if (VERIFIED_AUTH) return accountToken();
+  const t = token();
+  const saved = cliToken();
+  if (saved && saved !== t) cached = load();
+  return cached!.token;
+}
+
+/** fetch with the token; on 401, check the CLI key and retry once when the token changed since this request. */
+export async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  if (VERIFIED_AUTH) return accountFetch(url, init);
+  const go = (t: string) => fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${t}` } });
+  const used = token();
+  const r = await go(used);
+  if (r.status !== 401) return r;
+  const now = freshToken();
+  return now === used ? r : go(now);
+}

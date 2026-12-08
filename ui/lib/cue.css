@@ -1,0 +1,487 @@
+/* Cue Home, ask page and controls, ported from the approved prototype (ClaytonFarr/ai-personal-coordinator 57761c4,
+   prototype/index.html) and scoped to Cue. Theme parts key on data-cue-* attributes set from ui/lib/cue-themes.ts, never on a
+   theme name. Literal colours are Cue tokens (ui/lib/cue-themes.ts); the prototype's Talk, model picker and dictation are not
+   ported (text-first round). */
+section.cue,section.cue *{box-sizing:border-box}
+section.cue{font:var(--fs,15px)/1.5 var(--font);font-weight:400;--ink:var(--fg);--panel:var(--bg-raised);--line:var(--rule);--soft:var(--bg-subtle);--mute:var(--muted);--r:var(--radius-l);--bw:1px;--sh:none;--serif:var(--cue-display);--display:var(--cue-display);--measure:780px;--on-c:var(--bg);--alert:var(--danger)}
+[data-cue-controls=square] section.cue,[data-cue-controls=hard] section.cue{--bw:2px}
+[data-cue-controls=hard] section.cue{--sh:3px 3px 0 var(--ink)}
+[data-cue-controls=borderless] section.cue{--bw:0px}
+section.cue :is(.tc,.ar,.ur,.talk-big,.play,.work-toggle,.go,.text-btn,.home-link,.btn,.nx-under,.ib,.cmodel,.orow,.mi,.sh-x,.sh-back){height:auto;padding:0;border:0;border-radius:0;background:none;justify-content:normal;text-align:left;font:inherit;color:inherit;gap:0;white-space:normal;min-width:0;align-items:normal;justify-items:normal}
+section.cue .text-btn:where(:not(.chat *)){color:var(--mute);font-size:13px;text-underline-offset:4px;white-space:nowrap}
+section.cue .text-btn:hover:where(:not(.chat *)),section.cue .text-btn[aria-expanded=true]:where(:not(.chat *)){color:var(--ink);text-decoration:underline}
+section.cue .btn:where(:not(.chat *)){display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 15px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-weight:500;white-space:nowrap}
+section.cue .btn:hover:where(:not(.chat *)){border-color:var(--mute)}
+section.cue .btn.primary:where(:not(.chat *)){background:var(--ink);border-color:var(--ink);color:var(--bg)}
+section.cue .btn.quiet:where(:not(.chat *)){border-color:transparent;background:transparent;color:var(--mute);font-weight:400}
+section.cue .btn.quiet:hover:where(:not(.chat *)){border-color:var(--line)}
+section.cue .mk:where(:not(.chat *)){display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);white-space:nowrap;flex:none}
+section.cue .mk:where(:not(.chat *))::before{content:'';width:10px;height:10px;background:var(--c);flex:none}
+section.cue .ord:where(:not(.chat *)){flex:0 0 76px;font-size:13px;color:var(--mute)}
+section.cue .thing:where(:not(.chat *)){background:var(--panel);border:1px solid var(--line);border-top:2px solid var(--c);border-radius:6px;padding:0 26px 20px;margin-top:10px}
+section.cue .th:where(:not(.chat *)){display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap;margin:0 -26px 20px;padding:10px 26px;background:color-mix(in srgb,var(--c) 9%,var(--panel));font-size:13px;color:var(--mute)}
+section.cue .th .eff:where(:not(.chat *)){color:var(--ink)}
+section.cue .th .move:where(:not(.chat *)){color:var(--c)}
+section.cue .thing.ask:where(:not(.chat *)){background:none;border:0;padding:0}
+section.cue .hd:where(:not(.chat *)){--hi:var(--cue-inverse);padding:14px 26px 24px;border-radius:8px 8px 0 0;background:color-mix(in srgb,var(--c) 86%,var(--cue-shade));color:var(--hi);transition:background-color .38s}
+:where([data-cue-appearance=dark]) section.cue .hd:where(:not(.chat *)){background:color-mix(in srgb,var(--c) 40%,var(--cue-shade))}
+section.cue .where:where(:not(.chat *)){display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin:0 0 14px;font-size:13px;color:color-mix(in srgb,var(--hi) 80%,transparent)}
+section.cue .where .proj:where(:not(.chat *)){color:var(--hi);font-weight:500}
+section.cue .where .move:where(:not(.chat *)){color:var(--hi)}
+section.cue .hd h1:where(:not(.chat *)){margin:0;color:var(--hi)}
+section.cue .bd:where(:not(.chat *)){padding:20px 26px;background:var(--panel);border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px}
+section.cue .bd>:first-child:where(:not(.chat *)){margin-top:0}
+section.cue .thing.interrupt .hd:where(:not(.chat *)){--hi:var(--bg);background:var(--ink)}
+section.cue h1:where(:not(.chat *)){font-size:clamp(24px,2.5vw,31px);font-weight:500;line-height:1.16;letter-spacing:-.025em;margin:0 0 12px;text-wrap:balance}
+section.cue .body:where(:not(.chat *)){font-size:16px;color:var(--mute);max-width:66ch;margin:0}
+section.cue .evidence:where(:not(.chat *)){margin:18px 0 0}
+section.cue .lean:where(:not(.chat *)){margin:16px 0 0;max-width:66ch}
+section.cue .lean span:where(:not(.chat *)){color:var(--mute);margin-right:8px}
+section.cue .chips:where(:not(.chat *)){display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:16px}
+section.cue .on-hold:where(:not(.chat *)){margin:12px 0 0;font-size:14px;color:var(--mute)}
+section.cue .on-hold span:where(:not(.chat *)){color:var(--ink);margin-right:8px}
+section.cue .home-link:where(:not(.chat *)){display:inline-block;margin:0 0 10px;font-size:13px;color:var(--mute)}
+section.cue .home-link:hover:where(:not(.chat *)){color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+section.cue .nx-under:where(:not(.chat *)){display:flex;align-items:baseline;gap:7px;margin:12px 0 0 auto;font-size:13px;color:var(--mute);white-space:nowrap;max-width:100%}
+section.cue .nx-under b:where(:not(.chat *)){font-weight:400;color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+section.cue .nx-under:hover b:where(:not(.chat *)){text-decoration:underline;text-underline-offset:4px}
+section.cue .nx-under .sq:where(:not(.chat *)){align-self:center}
+section.cue .was span:where(:not(.chat *)),section.cue .nx b:where(:not(.chat *)){overflow:hidden;text-overflow:ellipsis}
+section.cue .nx b:where(:not(.chat *)){font-weight:400;color:var(--ink)}
+section.cue .was:hover span:where(:not(.chat *)),section.cue .nx:hover b:where(:not(.chat *)){text-decoration:underline;text-underline-offset:4px}
+section.cue .play:where(:not(.chat *)){display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 13px 0 9px;border:1px solid transparent;border-radius:14px;background:var(--bg);font-size:13px;color:var(--mute);white-space:nowrap}
+section.cue .play:hover:where(:not(.chat *)),section.cue .play:focus-visible:where(:not(.chat *)),section.cue .play[aria-expanded=true]:where(:not(.chat *)){color:var(--ink);border-color:var(--line);background:var(--panel)}
+section.cue .play svg:where(:not(.chat *)){width:14px;height:14px;transition:transform .2s}
+section.cue .play[aria-expanded=true] svg:where(:not(.chat *)){transform:rotate(180deg)}
+section.cue .sq:where(:not(.chat *)){width:8px;height:8px;background:var(--c);flex:none;align-self:center}
+section.cue .box:where(:not(.chat *)){display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;grid-template-areas:'f f f f f' 'p d . m g';align-items:center;gap:2px;padding:6px 6px 6px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+section.cue .box:focus-within:where(:not(.chat *)){border-color:var(--ink)}
+section.cue .field:where(:not(.chat *)){grid-area:f;min-width:0;display:flex;align-items:center;gap:8px;padding:4px 2px 2px 4px}
+section.cue .ib.plus:where(:not(.chat *)){grid-area:p}
+section.cue .ib.micb:where(:not(.chat *)){grid-area:m}
+section.cue .ib.go:where(:not(.chat *)){grid-area:g}
+section.cue .cmodel:where(:not(.chat *)){grid-area:d;display:inline-flex;align-items:center;gap:3px;height:30px;padding:0 6px 0 9px;border-radius:8px;font-size:13px;color:var(--mute)}
+section.cue .cmodel svg:where(:not(.chat *)){width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+section.cue .cmodel:hover:where(:not(.chat *)){background:var(--soft);color:var(--ink)}
+section.cue .ib.plus:where(:not(.chat *)),section.cue .ib.micb:where(:not(.chat *)){width:36px;height:36px}
+section.cue .ib.go:where(:not(.chat *)){width:36px;height:36px}
+section.cue .in:where(:not(.chat *)){flex:1;min-width:0;height:40px;padding:0 6px;border:0;outline:0;background:none;font:inherit;color:inherit}
+section.cue .in:where(:not(.chat *))::placeholder{color:var(--faint);opacity:1}
+section.cue .in.sug:where(:not(.chat *))::placeholder{color:var(--mute)}
+section.cue kbd:where(:not(.chat *)){font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:4px 6px;border:1px solid var(--line);border-radius:4px;color:var(--mute);margin-right:6px}
+section.cue .ib:where(:not(.chat *)){display:grid;place-items:center;width:40px;height:40px;border-radius:50%;color:var(--mute);flex:none}
+section.cue .ib:hover:where(:not(.chat *)){background:var(--soft);color:var(--ink)}
+section.cue .ib.on:where(:not(.chat *)){background:var(--alert);color:var(--on-c)}
+section.cue .ib.go:where(:not(.chat *)){background:var(--ink);color:var(--bg)}
+section.cue .ib.go:hover:where(:not(.chat *)){opacity:.85}
+section.cue .ib.go .i-send:where(:not(.chat *)),section.cue .ib.go.send .i-talk:where(:not(.chat *)){display:none}
+section.cue .ib.go.send .i-send:where(:not(.chat *)){display:block}
+section.cue .cols:where(:not(.chat *)){display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 20px;min-width:900px}
+section.cue .map-history:where(:not(.chat *)){margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+section.cue .map-history summary:where(:not(.chat *)){cursor:pointer;width:max-content;color:var(--mute);font-size:13px}
+section.cue .cols h3:where(:not(.chat *)){margin:0;padding-bottom:8px;border-bottom:2px solid var(--c);font-weight:500}
+section.cue .cols h3 .mk:where(:not(.chat *)){font-size:14px;color:var(--ink)}
+section.cue .cell:where(:not(.chat *)){padding:0 0 14px}
+section.cue .band:where(:not(.chat *)){grid-column:1/-1;margin:14px 0 0;padding:12px 0 2px;border-top:1px solid var(--line);font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+section.cue .orow:where(:not(.chat *)){display:block;width:100%;padding:8px 0}
+section.cue .orow+.orow:where(:not(.chat *)){border-top:1px solid var(--line)}
+section.cue .orow em:where(:not(.chat *)){display:block;font-style:normal;font-size:12px;color:var(--c)}
+section.cue .orow b:where(:not(.chat *)){display:block;font-weight:500;font-size:14px;line-height:1.3}
+section.cue .orow small:where(:not(.chat *)){display:block;color:var(--mute);font-size:12.5px;line-height:1.35;margin-top:2px}
+section.cue button.orow:hover b:where(:not(.chat *)){text-decoration:underline;text-underline-offset:4px}
+section.cue .cell.run .orow:where(:not(.chat *)),section.cue .cell.past .orow:where(:not(.chat *)){padding:5px 0;border-top:0}
+section.cue .cell.run b:where(:not(.chat *)),section.cue .cell.past b:where(:not(.chat *)){font-weight:400;font-size:13.5px}
+section.cue .cell.run small:where(:not(.chat *)),section.cue .cell.past small:where(:not(.chat *)){margin-top:0}
+section.cue .sheet-head:where(:not(.chat *)){display:flex;align-items:center;gap:12px;margin-bottom:14px}
+section.cue .sheet-head h2:where(:not(.chat *)){margin:0;font-size:16px;font-weight:500}
+section.cue .none:where(:not(.chat *)){color:var(--mute);font-size:14px;margin:6px 0 0}
+section.cue .matters:where(:not(.chat *)){margin:0 0 24px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+section.cue .matters-head:where(:not(.chat *)){display:flex;align-items:center;gap:12px;margin-bottom:8px}
+section.cue .matters h2:where(:not(.chat *)){margin:0;font-size:13px;font-weight:400;color:var(--mute)}
+section.cue .priority-list:where(:not(.chat *)){display:flex;flex-wrap:wrap;gap:12px 32px}
+section.cue .rule:where(:not(.chat *)){display:flex;align-items:baseline;gap:8px}
+section.cue .rule b:where(:not(.chat *)){font-weight:500}
+section.cue .rule small:where(:not(.chat *)){color:var(--mute);font-size:13px}
+section.cue .rule .text-btn:where(:not(.chat *)){margin-left:4px}
+section.cue .priority-copy small:where(:not(.chat *)){display:block;margin-top:2px}
+section.cue .priority-error:where(:not(.chat *)){color:var(--alert);font-size:13px;margin:8px 0 0}
+section.cue .sheet-head:where(:not(.chat *)){min-height:32px}
+section.cue .sh-x:where(:not(.chat *)){display:grid;place-items:center;width:32px;height:32px;margin-right:-6px;border-radius:50%;color:var(--mute)}
+section.cue .sh-x:hover:where(:not(.chat *)){background:var(--soft);color:var(--ink)}
+section.cue .sh-back:where(:not(.chat *)){font-size:13px;color:var(--mute)}
+section.cue .sh-back:hover:where(:not(.chat *)){color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+section.cue .conv:where(:not(.chat *)){padding:12px 0;border-top:1px solid var(--line)}
+section.cue .conv .source-link:where(:not(.chat *)){margin:0!important;font-size:15px;color:var(--ink);white-space:normal;text-align:left}
+section.cue .conv small:where(:not(.chat *)){display:block;margin-top:2px;font-size:12.5px;color:var(--mute)}
+section.cue .conv p:where(:not(.chat *)){margin:6px 0 0;font-size:14px}
+section.cue .crumb:where(:not(.chat *)){display:flex;align-items:center;gap:10px;margin:18px 0 0;font-size:13px;color:var(--mute)}
+section.cue .work-toggle:where(:not(.chat *)){display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border-radius:50%;background:color-mix(in srgb,var(--ink) 6%,var(--bg));color:var(--mute)}
+section.cue .work-toggle svg:where(:not(.chat *)){width:18px;height:18px;stroke-width:2}
+@media (hover:hover){
+section.cue .work-toggle:hover:where(:not(.chat *)){background:color-mix(in srgb,var(--ink) 12%,var(--bg));color:var(--ink)}
+}
+section.cue .more:where(:not(.chat *)){margin:0;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+section.cue .more:where(:not(.chat *)){position:fixed;inset:auto;padding:6px;min-width:230px}
+section.cue .mi:where(:not(.chat *)){display:block;width:100%;padding:9px 10px;border-radius:5px;font-size:14px}
+section.cue .mi:hover:where(:not(.chat *)){background:var(--soft)}
+section.cue .toast:where(:not(.chat *)){position:fixed;left:50%;bottom:calc(var(--dock-h,150px) + 8px);transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100% - 32px));background:var(--cue-toast);color:var(--cue-inverse);padding:10px 16px;border-radius:8px;font-size:13px;z-index:20}
+section.cue .home:where(:not(.chat *)){padding:clamp(12px,4vh,40px) 0 12px}
+section.cue .hero:where(:not(.chat *)){display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+section.cue .puck:where(:not(.chat *)){height:clamp(150px,24vh,220px);width:auto;display:block}
+section.cue .talk-big:where(:not(.chat *)){display:inline-flex;align-items:center;gap:12px;height:60px;padding:0 34px 0 26px;border-radius:30px;background:var(--ink);color:var(--bg);font-size:18px;font-weight:500}
+section.cue .talk-big:hover:where(:not(.chat *)){opacity:.88}
+section.cue .wv:where(:not(.chat *)){display:inline-flex;align-items:center;gap:3px;height:22px}
+section.cue .wv i:where(:not(.chat *)){width:3px;height:6px;border-radius:2px;background:currentColor}
+section.cue .wv i:nth-child(2):where(:not(.chat *)),section.cue .wv i:nth-child(4):where(:not(.chat *)){height:12px}
+section.cue .wv i:nth-child(3):where(:not(.chat *)){height:18px}
+section.cue .ib .wv:where(:not(.chat *)){height:16px}
+section.cue .ib .wv i:where(:not(.chat *)){width:2px}
+section.cue .quiet-h:where(:not(.chat *)){font-size:22px;margin:4px 0 0}
+section.cue .hs:where(:not(.chat *)){margin-top:28px}
+section.cue .hs h2:where(:not(.chat *)){display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:0 0 8px;font-size:13px;font-weight:400;color:var(--mute)}
+section.cue .hs h2 .pri:where(:not(.chat *)){margin-left:auto;font-size:13px}
+section.cue .hs h2 .pri .text-btn:where(:not(.chat *)){text-decoration:underline;text-underline-offset:3px}
+section.cue .tcards:where(:not(.chat *)){display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+section.cue .tc:where(:not(.chat *)){border-radius:8px;overflow:hidden;background:var(--panel);box-shadow:0 0 0 1px var(--line);text-align:left}
+section.cue .tc:hover:where(:not(.chat *)){box-shadow:0 0 0 1px var(--mute)}
+section.cue .tc-h:where(:not(.chat *)){display:block;padding:11px 16px 14px;background:color-mix(in srgb,var(--c) 86%,var(--cue-shade));color:var(--cue-inverse)}
+:where([data-cue-appearance=dark]) section.cue .tc-h:where(:not(.chat *)){background:color-mix(in srgb,var(--c) 40%,var(--cue-shade))}
+section.cue .tc-q:where(:not(.chat *)){display:block;font-size:16px;line-height:1.3;margin-top:3px;text-wrap:balance}
+section.cue .tc-b:where(:not(.chat *)){display:block;padding:9px 16px;font-size:13px;color:var(--mute)}
+section.cue .ur:hover b:where(:not(.chat *)){text-decoration:underline;text-underline-offset:3px}
+section.cue ul.priority-list:where(:not(.chat *)){list-style:none;margin:0;padding:0;display:grid;gap:8px}
+section.cue .priority-list li b:where(:not(.chat *)){font-weight:500;margin-right:10px}
+section.cue .priority-list li small:where(:not(.chat *)){color:var(--mute);font-size:13px}
+section.cue .priority-list li.off:where(:not(.chat *)){opacity:.6}
+section.cue .space-link:where(:not(.chat *)){display:flex;align-items:baseline;gap:8px;padding-left:30px}
+section.cue .space-link small.none:where(:not(.chat *)){margin:0;font-size:12px}
+section.cue .nd:where(:not(.chat *)){width:7px;height:7px;border-radius:50%;background:var(--ink);margin-left:auto;align-self:center;flex:none}
+section.cue .thread-link:where(:not(.chat *)){display:flex;align-items:baseline;gap:8px}
+section.cue .convo:where(:not(.chat *)){margin-top:22px}
+section.cue .convo summary:where(:not(.chat *)){cursor:pointer;width:max-content;color:var(--mute);font-size:13px}
+section.cue .log:where(:not(.chat *)){font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;color:var(--ink);white-space:normal}
+section.cue .log>div:where(:not(.chat *)){padding:8px 0;border-top:1px solid var(--line)}
+section.cue .log>div:first-child:where(:not(.chat *)){border-top:0}
+section.cue .log time:where(:not(.chat *)){display:block;font-size:12px;color:var(--faint)}
+section.cue .log .hit:where(:not(.chat *)){font-weight:500}
+section.cue .hs h2>span:first-child:where(:not(.chat *)){font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+section.cue .tcards:where(:not(.chat *)){grid-template-columns:repeat(auto-fit,minmax(200px,1fr));grid-template-rows:auto auto}
+section.cue .tc:where(:not(.chat *)){display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0;border-radius:10px}
+section.cue .tc-p:where(:not(.chat *)){display:block;font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+section.cue .tc-t:where(:not(.chat *)){display:block;font-size:12px;opacity:.82;margin-bottom:6px}
+section.cue .tc-q:where(:not(.chat *)){font-size:17px;font-weight:500;letter-spacing:-.01em;margin-top:0}
+section.cue .tc-b:where(:not(.chat *)){align-self:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+section.cue .asks:where(:not(.chat *)){margin-top:12px}
+section.cue .also:where(:not(.chat *)){margin:18px 0 -6px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink)}
+section.cue .ar .w.due:where(:not(.chat *)){color:var(--ink);font-weight:500}
+section.cue .ar:where(:not(.chat *)),section.cue .ur:where(:not(.chat *)){display:flex;align-items:baseline;gap:12px;width:100%;padding:10px 0;border-top:1px solid var(--line);text-align:left;font-size:14px}
+section.cue .lp:where(:not(.chat *)){flex:0 0 104px;font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--c)}
+section.cue .ar .t:where(:not(.chat *)){flex:1;min-width:0;color:var(--mute)}
+section.cue .ar .t b:where(:not(.chat *)){color:var(--ink);font-weight:500}
+section.cue .ar .w:where(:not(.chat *)),section.cue .ur .when:where(:not(.chat *)){flex:none;font-size:13px;color:var(--mute)}
+section.cue .ur .t:where(:not(.chat *)){flex:1;min-width:0;color:var(--mute)}
+section.cue .ur .t b:where(:not(.chat *)){color:var(--ink);font-weight:500}
+section.cue .hs h2+.ur:where(:not(.chat *)){border-top:1px solid var(--line)}
+section.cue .ar:hover b:where(:not(.chat *)),section.cue .ur:hover b:where(:not(.chat *)){text-decoration:underline;text-underline-offset:3px}
+@media (max-width:560px){
+section.cue .hs h2 .pri:where(:not(.chat *)){margin-left:0}
+section.cue .lp:where(:not(.chat *)){display:none}
+section.cue .tcards:where(:not(.chat *)){grid-template-columns:1fr}
+section.cue .tc:where(:not(.chat *)){grid-row:auto;grid-template-rows:auto auto}
+}
+[data-cue-card=filled] section.cue .tc:where(:not(.chat *)){background:color-mix(in srgb,var(--c) 86%,var(--cue-shade));box-shadow:none;border-radius:12px;color:var(--cue-inverse)}
+:where([data-cue-appearance=dark])[data-cue-card=filled] section.cue .tc:where(:not(.chat *)){background:color-mix(in srgb,var(--c) 40%,var(--cue-shade))}
+[data-cue-card=filled] section.cue .tc-h:where(:not(.chat *)){background:none;padding:13px 16px 16px}
+[data-cue-card=filled] section.cue .tc-p:where(:not(.chat *)){opacity:.78}
+[data-cue-card=filled] section.cue .tc-b:where(:not(.chat *)){display:flex;align-items:center;gap:7px;padding:9px 16px;background:color-mix(in srgb,var(--cue-inverse) 13%,transparent);color:color-mix(in srgb,var(--cue-inverse) 92%,transparent)}
+[data-cue-card=filled] section.cue .tc-b:where(:not(.chat *))::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.75}
+[data-cue-heading=label] section.cue .hs>h2:where(:not(.chat *)){margin-bottom:14px}
+[data-cue-row=card] section.cue .asks:where(:not(.chat *)){display:grid;gap:10px;margin-top:16px}
+[data-cue-row=card] section.cue .ar:where(:not(.chat *)){padding:11px 14px;border:0;border-radius:10px;background:var(--panel);box-shadow:0 0 0 1px var(--line),0 1px 2px color-mix(in srgb,var(--cue-shade) 3%,transparent)}
+[data-cue-done=plain] section.cue .ur:where(:not(.chat *)){padding:7px 0;border:0;font-size:13px}
+[data-cue-done=plain] section.cue .ur .lp:where(:not(.chat *)){color:color-mix(in srgb,var(--c) 70%,var(--bg))}
+[data-cue-hero=grid] section.cue .hero:not(.h-greeting):where(:not(.chat *)){display:grid;grid-template-columns:112px minmax(0,1fr);column-gap:16px;align-items:end;justify-items:start;text-align:left;padding-bottom:18px}
+[data-cue-hero=grid] section.cue .home .puck:where(:not(.chat *)){height:120px}
+[data-cue-hero=grid] section.cue .talk-big:where(:not(.chat *)){height:64px;padding:0 30px 0 22px;border-radius:0;background:var(--ink);color:var(--bg);font-size:30px;font-weight:700;letter-spacing:-.03em;gap:14px}
+[data-cue-hero=grid] section.cue .talk-big .wv:where(:not(.chat *)){height:26px;gap:3px}
+[data-cue-hero=grid] section.cue .talk-big .wv i:where(:not(.chat *)){width:4px;border-radius:0;height:8px}
+[data-cue-hero=grid] section.cue .talk-big .wv i:nth-child(2):where(:not(.chat *)),[data-cue-hero=grid] section.cue .talk-big .wv i:nth-child(4):where(:not(.chat *)){height:16px}
+[data-cue-hero=grid] section.cue .talk-big .wv i:nth-child(3):where(:not(.chat *)){height:26px}
+[data-cue-hero=grid] section.cue .talk-big:hover:where(:not(.chat *)){opacity:.85}
+[data-cue-heading=column] section.cue .hs:where(:not(.chat *)){display:grid;grid-template-columns:112px minmax(0,1fr);column-gap:16px;padding-top:12px;margin-top:0}
+[data-cue-heading=column] section.cue .hs>h2:where(:not(.chat *)){border-top:4px solid var(--ink);padding-top:7px}
+[data-cue-done=square] section.cue .hs>h2:has(+.ur):where(:not(.chat *)){padding-top:6px}
+[data-cue-heading=column] section.cue .hs>h2:where(:not(.chat *)){grid-column:1;grid-row:1/span 30;flex-direction:column;align-items:flex-start;gap:6px}
+[data-cue-heading=column] section.cue .hs>h2>span:first-child:where(:not(.chat *)){line-height:21px;font-size:14px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--ink)}
+[data-cue-heading=column] section.cue .hs h2 .pri:where(:not(.chat *)){margin:0;font-size:12.5px;line-height:1.35}
+[data-cue-heading=column] section.cue .hs>:not(h2):where(:not(.chat *)){grid-column:2}
+[data-cue-card=bar] section.cue .tcards:where(:not(.chat *)){gap:0 14px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+[data-cue-card=bar] section.cue .tc:where(:not(.chat *)){background:none;box-shadow:none;border-radius:0;border-top:4px solid var(--c)}
+[data-cue-card=bar] section.cue .tc-h:where(:not(.chat *)){background:none;color:var(--ink);padding:10px 0 0}
+[data-cue-card=bar] section.cue .tc-p:where(:not(.chat *)){color:var(--c)}
+[data-cue-card=bar] section.cue .tc-t:where(:not(.chat *)){font-weight:700;opacity:1;font-size:13px}
+[data-cue-card=bar] section.cue .tc-q:where(:not(.chat *)){font-size:18px;line-height:1.15}
+[data-cue-card=bar] section.cue .tc-b:where(:not(.chat *)){margin-top:10px;padding:0;font-weight:700;font-size:12px;color:var(--ink)}
+[data-cue-row=square] section.cue .asks:where(:not(.chat *)){margin-top:32px}
+[data-cue-row=square] section.cue .ar:where(:not(.chat *)){border-top-color:var(--line)}
+[data-cue-row=square] section.cue .ar:first-child:where(:not(.chat *)),[data-cue-done=square] section.cue .hs h2+.ur:where(:not(.chat *)){border-top:0}
+[data-cue-heading=column] section.cue .hs:where(:not(.chat *)){padding-top:16px}
+[data-cue-heading=column] section.cue .hs+.hs:where(:not(.chat *)){margin-top:32px}
+[data-cue-row=square] section.cue .lp:where(:not(.chat *)){flex-basis:12px;font-size:0;height:10px;background:var(--c);align-self:center}
+[data-cue-done=square] section.cue .ur .lp:where(:not(.chat *)){background:var(--line)}
+[data-cue-row=square] section.cue .ar .t b:where(:not(.chat *)){font-weight:700}
+[data-cue-row=square] section.cue .ar .w:where(:not(.chat *)){font-weight:700;color:var(--ink);font-size:12px}
+[data-cue-controls=square] section.cue .box:where(:not(.chat *)),[data-cue-controls=square] section.cue .play:where(:not(.chat *)),[data-cue-controls=square] section.cue .ib.go:where(:not(.chat *)),[data-cue-controls=square] section.cue .work-toggle:where(:not(.chat *)),[data-cue-controls=square] section.cue .btn:where(:not(.chat *)){border-radius:0}
+[data-cue-controls=square] section.cue .box:where(:not(.chat *)){border:2px solid var(--ink)}
+[data-cue-controls=square] section.cue .work-toggle:where(:not(.chat *)){background:none;box-shadow:inset 0 0 0 2px var(--ink)}
+[data-cue-ask=bar] section.cue .hd:where(:not(.chat *)),[data-cue-ask=bar] section.cue .bd:where(:not(.chat *)){border-radius:0}
+[data-cue-ask=rule] section.cue h1:where(:not(.chat *)),[data-cue-card=columns] section.cue .tc-q:where(:not(.chat *)),[data-cue-row=serif] section.cue .ar .t b:where(:not(.chat *)),[data-cue-done=serif] section.cue .ur .t b:where(:not(.chat *)){font-family:var(--serif);font-weight:400}
+[data-cue-hero=serif] section.cue .talk-big:where(:not(.chat *)){font-family:var(--serif);font-style:italic;font-weight:400}
+[data-cue-heading=serif] section.cue .hs h2:where(:not(.chat *)){border-bottom:1px solid var(--ink);padding-bottom:6px}
+[data-cue-heading=serif] section.cue .hs>h2>span:first-child:where(:not(.chat *)){font-family:var(--serif);font-size:24px;font-weight:400;font-style:italic;letter-spacing:0;text-transform:none;color:var(--ink)}
+[data-cue-heading=serif] section.cue .hs h2 .pri:where(:not(.chat *)){font-family:var(--serif);font-style:italic;font-size:14px}
+[data-cue-card=columns] section.cue .tcards:where(:not(.chat *)){gap:0}
+[data-cue-card=columns] section.cue .tc:where(:not(.chat *)){background:none;box-shadow:none;border-radius:0;border-left:1px solid var(--line);padding-left:16px}
+[data-cue-card=columns] section.cue .tc:first-child:where(:not(.chat *)){border-left:0;padding-left:0}
+[data-cue-card=columns] section.cue .tc-h:where(:not(.chat *)){background:none;color:var(--ink);padding:4px 16px 0 0}
+[data-cue-card=columns] section.cue .tc-p:where(:not(.chat *)){color:var(--c)}
+[data-cue-card=columns] section.cue .tc-t:where(:not(.chat *)){font-family:var(--serif);font-style:italic;font-size:14px;color:var(--mute);opacity:1}
+[data-cue-card=columns] section.cue .tc-q:where(:not(.chat *)){font-size:22px;line-height:1.2}
+[data-cue-card=columns] section.cue .tc-b:where(:not(.chat *)){padding:12px 16px 0 0;font-family:var(--serif);font-style:italic;font-size:14px;color:var(--c);white-space:normal}
+[data-cue-row=serif] section.cue .asks:where(:not(.chat *)){margin-top:22px;border-top:1px solid var(--line)}
+[data-cue-row=serif] section.cue .ar:where(:not(.chat *)),[data-cue-done=serif] section.cue .ur:where(:not(.chat *)){border-top:0;border-bottom:1px solid var(--line)}
+[data-cue-done=serif] section.cue .ur:last-child:where(:not(.chat *)){border-bottom:0}
+[data-cue-done=serif] section.cue .hs h2+.ur:where(:not(.chat *)){border-top:0}
+[data-cue-row=serif] section.cue .ar .t b:where(:not(.chat *)){font-size:17px;margin-right:4px}
+[data-cue-row=serif] section.cue .ar .w:where(:not(.chat *)),[data-cue-done=serif] section.cue .ur .when:where(:not(.chat *)){font-family:var(--serif);font-style:italic}
+[data-cue-done=serif] section.cue .ur:where(:not(.chat *)){border-top:0;font-family:var(--serif);font-style:italic;padding:6px 0}
+[data-cue-done=serif] section.cue .ur .t b:where(:not(.chat *)){font-style:normal}
+[data-cue-hero=inline] section.cue .hero:not(.h-greeting):where(:not(.chat *)){flex-direction:row;justify-content:flex-start;gap:18px;padding-bottom:14px;border-bottom:1px dashed var(--line)}
+[data-cue-hero=inline] section.cue .home .puck:where(:not(.chat *)){height:96px}
+[data-cue-hero=inline] section.cue .talk-big:where(:not(.chat *)){height:44px;padding:0 14px;border-radius:0;background:none;color:var(--ink);border:2px solid var(--ink);font-size:15px}
+[data-cue-hero=inline] section.cue .talk-big:where(:not(.chat *))::after{content:'space';margin-left:4px;padding:1px 6px;border:1px solid var(--mute);color:var(--mute);font-size:11px}
+[data-cue-heading=hash] section.cue .hs>h2>span:first-child:where(:not(.chat *)){letter-spacing:0;color:var(--ink)}
+[data-cue-heading=hash] section.cue .hs>h2>span:first-child:where(:not(.chat *))::before{content:'## ';color:var(--mute)}
+[data-cue-card=outline] section.cue .tcards:where(:not(.chat *)){gap:8px;counter-reset:ask}
+[data-cue-card=outline] section.cue .tc:where(:not(.chat *)){background:none;border-radius:0;box-shadow:inset 0 0 0 2px var(--c);counter-increment:ask}
+[data-cue-card=outline] section.cue .tc-h:where(:not(.chat *)){background:none;color:var(--ink);padding:10px 12px 0}
+[data-cue-card=outline] section.cue .tc-h:where(:not(.chat *))::before{content:'[0' counter(ask) ']';display:block;color:var(--c);font-size:12px}
+[data-cue-card=outline] section.cue .tc-p:where(:not(.chat *)){display:inline;color:var(--c);text-transform:lowercase;letter-spacing:0;font-weight:500}
+[data-cue-card=outline] section.cue .tc-p:where(:not(.chat *))::after{content:' / '}
+[data-cue-card=outline] section.cue .tc-t:where(:not(.chat *)){display:inline;color:var(--mute);opacity:1}
+[data-cue-card=outline] section.cue .tc-q:where(:not(.chat *)){margin-top:6px;font-size:14.5px;font-weight:500;letter-spacing:0}
+[data-cue-card=outline] section.cue .tc-b:where(:not(.chat *)){padding:8px 12px 10px;color:var(--c);font-size:12.5px;white-space:normal}
+[data-cue-card=outline] section.cue .tc-b:where(:not(.chat *))::before{content:'-> '}
+[data-cue-row=mono] section.cue .ar:where(:not(.chat *)),[data-cue-done=check] section.cue .ur:where(:not(.chat *)){border-top:0;padding:4px 0;font-size:13px}
+[data-cue-row=mono] section.cue .lp:where(:not(.chat *)){text-transform:lowercase;letter-spacing:0;font-weight:500;font-size:12.5px}
+[data-cue-done=check] section.cue .ur .lp:where(:not(.chat *))::before{content:'✓ ';color:var(--finance)}
+[data-cue-controls=outline] section.cue .box:where(:not(.chat *)),[data-cue-controls=outline] section.cue .play:where(:not(.chat *)),[data-cue-controls=outline] section.cue .ib:where(:not(.chat *)),[data-cue-controls=outline] section.cue .work-toggle:where(:not(.chat *)),[data-cue-controls=outline] section.cue .btn:where(:not(.chat *)),[data-cue-ask=square] section.cue .hd:where(:not(.chat *)),[data-cue-ask=square] section.cue .bd:where(:not(.chat *)){border-radius:0}
+[data-cue-controls=outline] section.cue .work-toggle:where(:not(.chat *)){background:none;box-shadow:inset 0 0 0 1px var(--ink)}
+[data-cue-hero=sticker] section.cue .talk-big:where(:not(.chat *)){background:var(--cue-sticker);color:var(--cue-pastel-ink);border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink);font-weight:800}
+[data-cue-heading=heavy] section.cue .hs>h2>span:first-child:where(:not(.chat *)){color:var(--ink);font-weight:800}
+[data-cue-card=block] section.cue .tcards:where(:not(.chat *)){gap:14px}
+[data-cue-card=block] section.cue .tc:where(:not(.chat *)){border:2px solid var(--ink);border-radius:12px;background:var(--f);box-shadow:5px 5px 0 var(--ink)}
+[data-cue-card=block] section.cue .tc-h:where(:not(.chat *)){background:none;color:var(--cue-pastel-ink);padding:12px 14px 14px}
+[data-cue-card=block] section.cue .tc-p:where(:not(.chat *)){display:inline-block;padding:1px 7px;border-radius:99px;background:var(--cue-pastel-ink);color:var(--f)}
+[data-cue-card=block] section.cue .tc-t:where(:not(.chat *)){margin-top:6px;font-weight:700;opacity:1}
+[data-cue-card=block] section.cue .tc-q:where(:not(.chat *)){font-weight:800;letter-spacing:-.02em;line-height:1.15}
+[data-cue-card=block] section.cue .tc-b:where(:not(.chat *)){padding:8px 14px;border-top:2px solid var(--ink);background:var(--panel);color:var(--ink);font-weight:700}
+[data-cue-row=block] section.cue .asks:where(:not(.chat *)){display:grid;gap:10px;margin-top:18px}
+[data-cue-row=block] section.cue .ar:where(:not(.chat *)){padding:10px 12px;border:2px solid var(--ink);border-radius:10px;background:var(--panel);transition:box-shadow .15s}
+[data-cue-row=block] section.cue .ar:hover:where(:not(.chat *)),[data-cue-row=block] section.cue .ar:focus-visible:where(:not(.chat *)){box-shadow:3px 3px 0 var(--ink)}
+[data-cue-row=block] section.cue .ar .lp:where(:not(.chat *)){flex:none;padding:1px 7px;border-radius:99px;background:var(--f);border:1.5px solid var(--cue-pastel-ink);color:var(--cue-pastel-ink);font-size:10.5px}
+[data-cue-row=block] section.cue .ar .t b:where(:not(.chat *)){font-weight:800}
+[data-cue-row=block] section.cue .ar .w:where(:not(.chat *)){font-weight:700;color:var(--ink)}
+[data-cue-done=strike] section.cue .ur:where(:not(.chat *)){border-top:0}
+[data-cue-done=strike] section.cue .ur .lp:where(:not(.chat *)){color:var(--ink)}
+[data-cue-done=strike] section.cue .ur .t b:where(:not(.chat *)){font-weight:700;text-decoration:line-through;text-decoration-thickness:1.5px;text-decoration-color:color-mix(in srgb,var(--ink) 45%,transparent)}
+[data-cue-controls=hard] section.cue .box:where(:not(.chat *)){border:2px solid var(--ink);transition:box-shadow .15s}
+[data-cue-controls=hard] section.cue .box:hover:where(:not(.chat *)),[data-cue-controls=hard] section.cue .box:focus-within:where(:not(.chat *)){box-shadow:3px 3px 0 var(--ink)}
+[data-cue-controls=hard] section.cue .play:where(:not(.chat *)),[data-cue-controls=hard] section.cue .work-toggle:where(:not(.chat *)){border:1.5px solid var(--ink);background:var(--bg);box-shadow:none}
+[data-cue-controls=hard] section.cue .play:hover:where(:not(.chat *)),[data-cue-controls=hard] section.cue .work-toggle:hover:where(:not(.chat *)),[data-cue-controls=hard] section.cue .play[aria-expanded=true]:where(:not(.chat *)){box-shadow:2px 2px 0 var(--ink)}
+section.cue .f-board:where(:not(.chat *)){display:grid;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:dense}
+section.cue .f-board .tile:where(:not(.chat *)){border-radius:18px;background:var(--panel);padding:16px;min-width:0}
+section.cue .f-board .b-hero:where(:not(.chat *)){grid-column:span 2;grid-row:span 2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+section.cue .f-board .b-hero .puck:where(:not(.chat *)){height:150px}
+section.cue .f-board .tc:where(:not(.chat *)){grid-column:span 2;grid-row:auto;display:flex;flex-direction:column;border-radius:18px;box-shadow:none;background:color-mix(in srgb,var(--c) 88%,var(--cue-shade));color:var(--cue-inverse)}
+:where([data-cue-appearance=dark]) section.cue .f-board .tc:where(:not(.chat *)){background:color-mix(in srgb,var(--c) 40%,var(--cue-shade))}
+section.cue .f-board .tc~.tc:where(:not(.chat *)){grid-column:span 1}
+section.cue .f-board .tc:nth-of-type(1):last-of-type:where(:not(.chat *)),section.cue .f-board .tc:only-of-type:where(:not(.chat *)){grid-column:span 2;grid-row:span 2}
+section.cue .f-board .tc-h:where(:not(.chat *)){flex:1;background:none;padding:14px 16px}
+section.cue .f-board .tc-b:where(:not(.chat *)){color:color-mix(in srgb,var(--cue-inverse) 85%,transparent);padding:0 16px 14px;font-size:12px;white-space:normal}
+section.cue .f-board .b-asks:where(:not(.chat *)){grid-column:span 3}
+section.cue .f-board .b-done:where(:not(.chat *)){grid-column:span 1}
+section.cue .f-board .b-asks:last-child:where(:not(.chat *)){grid-column:1/-1}
+section.cue .f-board .tile h2:where(:not(.chat *)){margin:0 0 6px;font-size:12px;font-weight:600;color:var(--mute)}
+section.cue .f-board .b-asks .ar:where(:not(.chat *)){font-size:13.5px;padding:8px 0}
+section.cue .f-board .b-asks .lp:where(:not(.chat *)){flex:0 0 8px;font-size:0;height:8px;border-radius:50%;background:var(--c);align-self:center}
+section.cue .f-board .b-done .ur:where(:not(.chat *)){display:block;padding:7px 0;font-size:13px}
+section.cue .f-board .b-done .lp:where(:not(.chat *)){display:none}
+section.cue .f-board .b-done .when:where(:not(.chat *)){display:block;font-size:12px}
+[data-cue-controls=borderless] section.cue .box:where(:not(.chat *)){border:0;border-radius:18px}
+@media (max-width:720px){
+section.cue .f-board:where(:not(.chat *)){grid-template-columns:1fr 1fr}
+section.cue .f-board .b-hero:where(:not(.chat *)),section.cue .f-board .tc:where(:not(.chat *)),section.cue .f-board .b-asks:where(:not(.chat *)),section.cue .f-board .b-done:where(:not(.chat *)){grid-column:1/-1;grid-row:auto}
+}
+section.cue .h-greeting:where(:not(.chat *)){flex-direction:row;justify-content:space-between;align-items:center;text-align:left;padding:8px 0 16px;border-bottom:1px solid var(--line)}
+section.cue .h-greeting .greet:where(:not(.chat *)){font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
+section.cue .h-greeting .greet small:where(:not(.chat *)){display:block;margin-top:4px;font-size:13px;font-weight:400;color:var(--mute);letter-spacing:0}
+section.cue .h-greeting .greet .pri:where(:not(.chat *)){font-size:13px}
+section.cue .h-greeting .greet-side:where(:not(.chat *)){display:flex;align-items:center;gap:14px}
+section.cue .h-greeting .puck:where(:not(.chat *)){height:96px}
+section.cue .f-slots .slot:where(:not(.chat *)){display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+section.cue .f-slots .slot>h3:where(:not(.chat *)){margin:3px 0 0;font-size:12.5px;font-weight:600;color:var(--mute)}
+section.cue .f-slots .slot.now>h3:where(:not(.chat *)){color:var(--ink)}
+section.cue .f-slots .items:where(:not(.chat *)){display:grid;gap:6px}
+section.cue .f-slots .tc:where(:not(.chat *)){grid-row:auto;grid-template-rows:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:0 12px;padding:12px 14px 12px 18px;border-radius:0;background:var(--panel);box-shadow:inset 3px 0 0 var(--c)}
+section.cue .f-slots .tc-h:where(:not(.chat *)){background:none;color:var(--ink);padding:0}
+section.cue .f-slots .tc-p:where(:not(.chat *)){display:inline;color:var(--c)}
+section.cue .f-slots .tc-t:where(:not(.chat *)){display:inline;margin-left:6px;color:var(--mute);opacity:1}
+section.cue .f-slots .tc-q:where(:not(.chat *)){margin-top:4px;font-size:16px}
+section.cue .f-slots .tc-b:where(:not(.chat *)){padding:0;font-size:12.5px}
+section.cue .f-slots .ar:where(:not(.chat *)),section.cue .f-slots .ur:where(:not(.chat *)){border-top:0;padding:5px 0}
+section.cue .f-slots .lp:where(:not(.chat *)){flex:0 0 8px;font-size:0;height:8px;border-radius:50%;background:var(--c);align-self:center}
+section.cue .f-slots .ur .lp:where(:not(.chat *)){background:var(--faint)}
+section.cue .spot:where(:not(.chat *)){display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:10px}
+section.cue .spot:not(:has(.spot-side)):where(:not(.chat *)){grid-template-columns:1fr}
+section.cue .spot .spot-side:where(:not(.chat *)){display:grid;gap:10px}
+section.cue .spot .tc:where(:not(.chat *)){grid-row:auto;display:flex;flex-direction:column;border-radius:14px;box-shadow:none;background:color-mix(in srgb,var(--c) 86%,var(--cue-shade));color:var(--cue-inverse)}
+:where([data-cue-appearance=dark]) section.cue .spot .tc:where(:not(.chat *)){background:color-mix(in srgb,var(--c) 40%,var(--cue-shade))}
+section.cue .spot .tc-h:where(:not(.chat *)){flex:1;background:none}
+section.cue .spot .tc-b:where(:not(.chat *)){background:color-mix(in srgb,var(--cue-inverse) 13%,transparent);color:color-mix(in srgb,var(--cue-inverse) 92%,transparent)}
+section.cue .spot .tc.lead .tc-h:where(:not(.chat *)){padding:20px 22px}
+section.cue .spot .tc.lead .tc-q:where(:not(.chat *)){margin-top:10px;font-size:28px;line-height:1.15;letter-spacing:-.02em}
+section.cue .f-board .spot:where(:not(.chat *)){grid-column:span 2;grid-row:span 2}
+section.cue .f-board .spot .tc:where(:not(.chat *)){grid-column:auto!important;grid-row:auto!important}
+section.cue .spot .tc .tc-h:where(:not(.chat *)),section.cue .spot .tc .tc-p:where(:not(.chat *)),section.cue .spot .tc .tc-t:where(:not(.chat *)),section.cue .spot .tc .tc-q:where(:not(.chat *)){color:var(--cue-inverse)}
+section.cue .spot .tc .tc-b:where(:not(.chat *)){color:color-mix(in srgb,var(--cue-inverse) 92%,transparent)}
+section.cue .f-board .tc-b:where(:not(.chat *)),section.cue .spot .tc-b:where(:not(.chat *)){align-self:stretch;text-align:left}
+section.cue .spot .tc.lead .tc-b:where(:not(.chat *)){padding:10px 22px}
+@media (max-width:640px){
+section.cue .spot:where(:not(.chat *)){grid-template-columns:1fr}
+section.cue .f-slots .slot:where(:not(.chat *)){grid-template-columns:1fr}
+section.cue .h-greeting:where(:not(.chat *)){flex-direction:column;align-items:flex-start;gap:12px}
+[data-cue-hero=grid] section.cue .hero:not(.h-greeting):where(:not(.chat *)),[data-cue-heading=column] section.cue .hs:where(:not(.chat *)){grid-template-columns:1fr}
+[data-cue-heading=column] section.cue .hs>h2:where(:not(.chat *)){grid-row:auto}
+[data-cue-heading=column] section.cue .hs>:not(h2):where(:not(.chat *)){grid-column:1}
+[data-cue-hero=grid] section.cue .talk-big:where(:not(.chat *)){font-size:44px}
+[data-cue-card=columns] section.cue .tc:where(:not(.chat *)){border-left:0;padding-left:0;border-top:1px solid var(--line)}
+}
+section.cue .hd:where(:not(.chat *)){border-radius:var(--r) var(--r) 0 0}
+section.cue .bd:where(:not(.chat *)){border-width:var(--bw);border-radius:0 0 var(--r) var(--r)}
+section.cue .thing.ask:where(:not(.chat *)){border-radius:var(--r);box-shadow:var(--sh)}
+section.cue .btn:where(:not(.chat *)){border-radius:min(var(--r),6px)}
+section.cue .hd h1:where(:not(.chat *)),section.cue .sheet-head h2:where(:not(.chat *)){font-family:var(--display)}
+[data-cue-ask=bar] section.cue .thing.ask:not(.interrupt) .hd:where(:not(.chat *)){background:none;--hi:var(--ink);border-top:4px solid var(--c);padding:12px 0 18px}
+[data-cue-ask=bar] section.cue .thing.ask:not(.interrupt) .where .proj:where(:not(.chat *)){color:var(--c);text-transform:uppercase;letter-spacing:.04em;font-size:12px}
+[data-cue-ask=bar] section.cue .hd h1:where(:not(.chat *)){font-weight:700;letter-spacing:-.02em}
+[data-cue-ask=bar] section.cue .thing.ask:not(.interrupt) .bd:where(:not(.chat *)){background:none;border:0;border-top:1px solid var(--line);padding:18px 0}
+[data-cue-ask=rule] section.cue .thing.ask:not(.interrupt) .hd:where(:not(.chat *)){background:none;--hi:var(--ink);padding:4px 0 14px;border-bottom:1px solid var(--ink)}
+[data-cue-ask=rule] section.cue .thing.ask:not(.interrupt) .where .proj:where(:not(.chat *)){color:var(--c)}
+[data-cue-ask=rule] section.cue .hd h1:where(:not(.chat *)){font-weight:400}
+[data-cue-ask=rule] section.cue .thing.ask:not(.interrupt) .bd:where(:not(.chat *)){background:none;border:0;padding:18px 0}
+[data-cue-ask=block] section.cue .thing.ask:not(.interrupt) .hd:where(:not(.chat *)){background:var(--f);--hi:var(--cue-pastel-ink);border:2px solid var(--ink);border-bottom:0}
+[data-cue-ask=block] section.cue .thing.ask:not(.interrupt) .where .proj:where(:not(.chat *)){padding:1px 7px;border-radius:99px;background:var(--cue-pastel-ink);color:var(--f)}
+[data-cue-ask=block] section.cue .hd h1:where(:not(.chat *)){font-weight:800;letter-spacing:-.02em}
+[data-cue-ask=block] section.cue .bd:where(:not(.chat *)){border-color:var(--ink)}
+[data-cue-controls=hard] section.cue .btn:where(:not(.chat *)){border:2px solid var(--ink)}
+[data-cue-controls=hard] section.cue .btn:hover:where(:not(.chat *)){box-shadow:2px 2px 0 var(--ink)}
+[data-cue-ask=side] section.cue .thing.ask:not(.interrupt) .hd:where(:not(.chat *)){background:var(--panel);--hi:var(--ink);box-shadow:inset 3px 0 0 var(--c);border:1px solid var(--line);border-bottom:0}
+[data-cue-ask=side] section.cue .thing.ask:not(.interrupt) .where .proj:where(:not(.chat *)){color:var(--c)}
+[data-cue-ask=side] section.cue .thing.ask:not(.interrupt) .bd:where(:not(.chat *)){box-shadow:inset 3px 0 0 var(--c)}
+[data-cue-ask=square] section.cue .hd h1:where(:not(.chat *)){font-size:21px;font-weight:500;line-height:1.3;letter-spacing:0}
+[data-cue-ask=square] section.cue .body:where(:not(.chat *)){font-size:14px}
+[data-cue-heading=column] section.cue .band:where(:not(.chat *)){border-top:4px solid var(--ink);color:var(--ink);font-size:14px;font-weight:700;letter-spacing:0;text-transform:none}
+[data-cue-heading=serif] section.cue .band:where(:not(.chat *)){border-top-color:var(--ink);font-family:var(--serif);font-size:21px;font-style:italic;font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
+[data-cue-heading=hash] section.cue .band:where(:not(.chat *)){letter-spacing:0;color:var(--ink)}
+[data-cue-heading=hash] section.cue .band:where(:not(.chat *))::before{content:'## ';color:var(--mute)}
+[data-cue-heading=heavy] section.cue .band:where(:not(.chat *)){border-top:2px solid var(--ink);color:var(--ink);font-weight:800}
+[data-cue-card=bar] section.cue .cols h3:where(:not(.chat *)){padding:7px 0 8px;border-bottom:0;border-top:4px solid var(--c)}
+[data-cue-card=bar] section.cue .cols h3 .mk:where(:not(.chat *)){font-weight:700}
+[data-cue-card=bar] section.cue .cols h3 .mk:where(:not(.chat *))::before{display:none}
+[data-cue-card=columns] section.cue .cols h3:where(:not(.chat *)){border-bottom-width:1px}
+[data-cue-card=columns] section.cue .cols h3 .mk:where(:not(.chat *)){font-family:var(--serif);font-size:18px}
+[data-cue-card=outline] section.cue .cols h3:where(:not(.chat *)){border-bottom-width:1px}
+[data-cue-card=outline] section.cue .cols h3 .mk:where(:not(.chat *)){color:var(--c);text-transform:lowercase}
+[data-cue-card=outline] section.cue .cols h3 .mk:where(:not(.chat *))::before{content:'/';width:auto;height:auto;background:none;color:var(--mute)}
+[data-cue-card=block] section.cue .cols h3:where(:not(.chat *)){padding:5px 10px;border:2px solid var(--ink);border-radius:99px;background:var(--f)}
+[data-cue-card=block] section.cue .cols h3 .mk:where(:not(.chat *)){color:var(--cue-pastel-ink);font-weight:800}
+[data-cue-card=block] section.cue .cols h3 .mk:where(:not(.chat *))::before{display:none}
+[data-cue-card=filled] section.cue .cols h3:where(:not(.chat *)){padding:7px 10px;border:0;border-radius:var(--r);background:color-mix(in srgb,var(--c) 86%,var(--cue-shade))}
+[data-cue-card=filled] section.cue .cols h3 .mk:where(:not(.chat *)){color:var(--cue-inverse)}
+[data-cue-card=filled] section.cue .cols h3 .mk:where(:not(.chat *))::before{background:var(--cue-inverse);border-radius:2px}
+section.cue .cols h3:where(:not(.chat *)){margin-bottom:10px}
+[data-cue-row=card] section.cue .cell:not(.run):not(.past) .orow:where(:not(.chat *)),[data-cue-row=block] section.cue .cell:not(.run):not(.past) .orow:where(:not(.chat *)){padding:8px 10px;margin-bottom:8px;background:var(--panel);border-radius:min(var(--r),10px)}
+[data-cue-row=card] section.cue .cell:not(.run):not(.past) .orow:where(:not(.chat *)){box-shadow:0 0 0 1px var(--line)}
+[data-cue-row=block] section.cue .cell:not(.run):not(.past) .orow:where(:not(.chat *)){border:2px solid var(--ink);transition:box-shadow .15s}
+[data-cue-row=block] section.cue .cell:not(.run):not(.past) .orow:hover:where(:not(.chat *)){box-shadow:3px 3px 0 var(--ink)}
+[data-cue-row=card] section.cue .cell .orow+.orow:where(:not(.chat *)){border-top:0}
+[data-cue-row=block] section.cue .orow b:where(:not(.chat *)){font-weight:800}
+[data-cue-row=serif] section.cue .orow b:where(:not(.chat *)){font-family:var(--serif);font-size:16.5px;font-weight:400}
+[data-cue-row=square] section.cue .orow b:where(:not(.chat *)){font-weight:700}
+[data-cue-row=mono] section.cue .orow em:where(:not(.chat *)){text-transform:lowercase}
+[data-cue-frame=board] section.cue .cols:where(:not(.chat *)){gap:0 12px}
+[data-cue-frame=board] section.cue .cols h3:where(:not(.chat *)){padding:10px 12px;margin-bottom:12px;border:0;border-radius:var(--r);background:var(--panel)}
+[data-cue-frame=board] section.cue .band:where(:not(.chat *)){border-top:0}
+[data-cue-frame=board] section.cue .cell:not(:empty):where(:not(.chat *)){padding:4px 12px;margin-bottom:12px;border-radius:var(--r);background:var(--panel)}
+[data-cue-frame=slots] section.cue .band:where(:not(.chat *)){font-size:12.5px;letter-spacing:0;text-transform:none;color:var(--ink)}
+[data-cue-frame=slots] section.cue .cols h3:where(:not(.chat *)){border-bottom-width:1px}
+[data-cue-frame=slots] section.cue .cols h3 .mk:where(:not(.chat *))::before{border-radius:50%;width:8px;height:8px}
+[data-cue-frame=slots] section.cue .cell:not(.run):not(.past) .orow:where(:not(.chat *)){padding:8px 10px 8px 12px;margin-bottom:6px;background:var(--panel);box-shadow:inset 3px 0 0 var(--c)}
+[data-cue-frame=slots] section.cue .cell:not(.run):not(.past) .orow+.orow:where(:not(.chat *)){border-top:0}
+section.cue .cov:where(:not(.chat *)){margin:28px 0 0;font-size:12.5px;color:var(--faint)}
+section.cue .cov .text-btn:where(:not(.chat *)){font-size:12.5px}
+section.cue .f-board .b-note:where(:not(.chat *)),section.cue .f-board .b-cov:where(:not(.chat *)){grid-column:1/-1}
+section.cue .f-board .b-cov:where(:not(.chat *)){background:none;padding:0}
+/* At phone width one card per line: the theme card parts and Bento's secondary tiles would otherwise squeeze questions under 150px. */
+/* Saved asks carry real wait reasons, longer than the prototype's "Due Thu" labels: let them wrap instead of overflowing. */
+section.cue .ar .w{flex:0 1 auto;max-width:42%}
+section.cue .tc-w{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* A Home row names the ask; its full question is on the ask page. Two lines keep long reports from filling the list. */
+section.cue .ar .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+[data-cue-hero=inline] section.cue .hero:not(.h-greeting){flex-wrap:wrap}
+section.cue .f-slots .tc-b{max-width:40ch}
+@media (max-width:560px){[data-cue-card] section.cue .tcards{grid-template-columns:minmax(0,1fr)}section.cue .f-board .tc~.tc{grid-column:1/-1}section.cue .ar{flex-wrap:wrap;row-gap:2px}section.cue .ar .w{flex-basis:100%;max-width:none}section.cue .f-slots .tc{grid-template-columns:minmax(0,1fr)}section.cue .f-slots .tc-b{max-width:none;margin-top:6px;white-space:normal}}
+/* Prototype glyphs (20-unit grid) and What's in Play, whose overlay is the component's .side.over. */
+section.cue .spacer{flex:1}
+/* Puck's model menu sits where the prototype's #model does and looks like it. */
+section.cue .mslot{grid-area:d;min-width:0}
+section.cue .mslot .trigger{display:inline-flex;align-items:center;gap:3px;height:30px;min-height:0;padding:0 6px 0 9px;border:0;border-radius:8px;background:none;font-size:13px;color:var(--mute)}
+section.cue .mslot .trigger:hover{background:var(--soft);color:var(--ink)}
+section.cue .mslot .pop{border-color:var(--line)}
+section.cue button:focus-visible{outline-offset:2px}
+section.cue :where(svg.pi){width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:var(--icon-stroke,1.6);stroke-linecap:var(--ic,round);stroke-linejoin:var(--ij,round);flex:none}
+section.cue .work-toggle svg{width:18px;height:18px;stroke-width:2}
+section.cue .cols{grid-template-columns:repeat(var(--cols),minmax(150px,1fr));min-width:0}
+section.cue .in{resize:none;height:40px;line-height:24px;padding:8px 6px}
+section.cue .in:focus-visible{box-shadow:none;border-radius:0}
+section.cue .in:placeholder-shown{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:850px){section.cue .cols{display:block}section.cue .cols>h3{display:none}section.cue .cell:empty{display:none}}
+/* Direction: the split before sending and each leg's receipt (prototype hand-off). Delivery words come from the journal. */
+section.cue .handoff:where(:not(.chat *)){margin:22px 0 0;padding-top:16px;border-top:1px solid var(--line)}
+section.cue .handoff h2:where(:not(.chat *)){margin:0 0 4px;font-size:18px;font-weight:500}
+section.cue .ho-you:where(:not(.chat *)){margin:0 0 12px;padding-left:12px;border-left:2px solid var(--line);color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+section.cue .ho-you span:where(:not(.chat *)){color:var(--ink);margin-right:8px}
+section.cue .ho-you small:where(:not(.chat *)){display:block;font-size:12.5px}
+section.cue .ho-why:where(:not(.chat *)){margin:0 0 10px;color:var(--mute);font-size:14px}
+section.cue .legs:where(:not(.chat *)){list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px}
+section.cue .leg:where(:not(.chat *)){padding:10px 14px 12px 16px;border:var(--bw) solid var(--line);border-radius:min(var(--r),10px);background:var(--panel);box-shadow:inset 3px 0 0 var(--c,var(--line));min-width:0}
+section.cue .leg-h:where(:not(.chat *)){display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+section.cue .leg-h b:where(:not(.chat *)){font-weight:500}
+section.cue .leg>p:where(:not(.chat *)){margin:6px 0 0;font-size:15px;overflow-wrap:anywhere}
+section.cue .leg-text:where(:not(.chat *)){display:block;width:100%;margin-top:6px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;resize:vertical}
+section.cue .st:where(:not(.chat *)){font-size:13px;color:var(--mute)}
+section.cue .st-received:where(:not(.chat *)){color:var(--ink)}
+section.cue .st-unconfirmed:where(:not(.chat *)),section.cue .st-missing:where(:not(.chat *)){color:var(--alert)}
+section.cue .st-dispatching:where(:not(.chat *)){animation:cue-pulse 1.2s ease-in-out infinite}
+@keyframes cue-pulse{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){section.cue .st-dispatching{animation:none}}
+section.cue .leg-res:where(:not(.chat *)){display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 0;font-size:14px;color:var(--mute)}
+section.cue .leg-res.quiet:where(:not(.chat *)){font-size:13px}
+section.cue .ho-more:where(:not(.chat *)){margin:8px 0 0}
+section.cue .cue-note:where(:not(.chat *)){margin:0 auto 14px;max-width:var(--measure);font-size:14px;color:var(--mute)}
+section.cue .earlier-q:where(:not(.chat *)){display:block;font-size:12.5px;color:var(--mute)}
+section.cue .leg-h .mk:where(:not(.chat *)){color:var(--c,var(--mute))}
+section.cue .orow em.failed:where(:not(.chat *)){color:var(--alert)}
+/* Headings receive focus only to place keyboard users after navigation; they are not controls, so no focus box. */
+section.cue h1[tabindex="-1"]:focus:where(:not(.chat *)),section.cue h2[tabindex="-1"]:focus:where(:not(.chat *)){outline:none}

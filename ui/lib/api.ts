@@ -1,0 +1,80 @@
+import { acceptScope, accessError, accessScope, accessVersion, refuseAccess } from './access.ts';
+
+/** Base-relative calls, so the same UI works as the live app ("/") and as a preview ("/preview/<draft>/"). */
+export const BASE = import.meta.env.BASE_URL;
+/** Set only by the isolated Linux preview entry point, never by the live helper. */
+export const FAKE_PREVIEW = import.meta.env.VITE_AMC_PREVIEW === true;
+/** Only the authenticated orb development server selects browser speech. */
+export const BROWSER_SPEECH = import.meta.env.VITE_AMC_BROWSER_SPEECH === true;
+
+export async function api<T = any>(path: string, body?: unknown, method?: string): Promise<T> {
+  const version = accessVersion();
+  if (accessError()) throw Object.assign(new Error(accessError()), { status: 403 });
+  const r = await fetch(`${BASE}api/${path}`, {
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const scope = r.headers.get('X-AMC-Recovery-Scope');
+  const j = await r.json().catch(() => ({}));
+  if (scope && (r.ok || accessScope() !== null)) acceptScope(scope);
+  if (j.code === 'ACCOUNT_ACCESS_UNAVAILABLE') refuseAccess('Cue lost its connection to your Amp account.', 'connection');
+  else if (r.status === 401 || r.status === 403) refuseAccess();
+  if (version !== accessVersion()) throw Object.assign(new Error(accessError()), { status: 403 });
+  if (!r.ok) throw Object.assign(new Error(j.error ?? `${r.status}`), { status: r.status });
+  return j as T;
+}
+
+export function wsUrl(path: string) {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}${BASE}${path}`;
+}
+
+const EMBED = new URLSearchParams(location.search).get('embedded') === '1' ? ':embedded' : '';
+const protectedKey = (key: string) => /^(compose:|compose-previous:|puck:new$|shaper:text$|models:list$|sidebar:collapsed$|cue:split:|cue:seen$)/.test(key);
+function storageKey(key: string) {
+  const prefix = `amc:${BASE}${EMBED}:`;
+  if (!protectedKey(key)) return prefix + key;
+  const scope = accessScope();
+  return scope ? `${prefix}scoped:v1:${JSON.stringify([scope, key])}` : null;
+}
+
+/** Authored/private payloads require verified scope. Unscoped legacy values are never imported or deleted. */
+export const store = {
+  get(key: string): string | null {
+    const scoped = storageKey(key);
+    try { return scoped ? localStorage.getItem(scoped) : null; } catch { return null; }
+  },
+  set(key: string, value: string | null) {
+    if (accessError()) return;
+    const scoped = storageKey(key);
+    if (!scoped) return;
+    try {
+      if (value === null || value === '') localStorage.removeItem(scoped);
+      else localStorage.setItem(scoped, value);
+    } catch { /* Browser preferences are optional. Coordinator recovery reports its own storage failure. */ }
+  },
+  clearProtected(scope: string | null) {
+    try {
+      if (!scope) return;
+      const prefix = `amc:${BASE}${EMBED}:`;
+      const [owner, kind, helper] = JSON.parse(scope);
+      const coordinatorKey = `amc:coordinator:v1:${JSON.stringify([BASE, Boolean(EMBED), helper, kind, owner])}`;
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(`${prefix}scoped:v1:`)) continue;
+        try { if (JSON.parse(key.slice(`${prefix}scoped:v1:`.length))[0] === scope) localStorage.removeItem(key); } catch { /* Unattributed data is not ours to delete. */ }
+      }
+      localStorage.removeItem(coordinatorKey);
+      sessionStorage.removeItem('amc:reload-place');
+    } catch { /* Storage can be denied. In-memory/DOM isolation does not depend on it. */ }
+  },
+};
+
+export function ago(iso: string | number | null | undefined) {
+  if (!iso) return '';
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}

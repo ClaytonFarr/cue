@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.amp/in/
+.amp/portals/
+.shaper-tmp/
+shell/mac/.build/

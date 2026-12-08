@@ -1,0 +1,92 @@
+"""A speech adapter, not a front agent. Every complete user turn reaches the chat."""
+import asyncio
+import re
+
+from pipecat.frames.frames import (
+    Frame, InterruptionFrame, LLMContextFrame, LLMFullResponseStartFrame,
+    LLMFullResponseEndFrame, LLMTextFrame,
+    VADUserStartedSpeakingFrame, VADUserStoppedSpeakingFrame,
+)
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from brain import _text
+
+
+class FrontBrain(FrameProcessor):
+    def __init__(self, puck, *, on_event=None, **kwargs):
+        super().__init__(**kwargs)
+        self.puck = puck
+        self._on_event = on_event or (lambda name, data: None)
+        self._upto = -1
+        self._reader = None
+        self._submissions = set()
+        self._quiet = asyncio.Event()
+        self._quiet.set()
+        self._generation = 0
+        self._closed = False
+
+    def warm(self):
+        if self._reader is None:
+            self._reader = self.create_task(self._listen())
+
+    def greeted(self, line):
+        pass
+
+    async def _listen(self):
+        try:
+            async for text in self.puck.responses():
+                generation = self._generation
+                await self._quiet.wait()
+                if generation != self._generation:
+                    continue
+                await self.push_frame(LLMFullResponseStartFrame())
+                await self.push_frame(LLMTextFrame(text))
+                await self.push_frame(LLMFullResponseEndFrame())
+                self._on_event("brain_done", {"text": text})
+                self._on_event("puck_done", {})
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            self._closed = True
+            self._on_event("puck_error", {"error": str(error)})
+
+    async def _submit(self, text):
+        try:
+            # Even an explicit stop is recorded as the user's normal chat turn.
+            if re.fullmatch(r"\s*(stop|cancel|cancel that|stop working)[.!?]?\s*", text, re.I):
+                await self.puck.cancel()
+            await self.puck.submit(text)
+            self._on_event("puck_sent", {"text": text})
+        except Exception as error:
+            self._closed = True
+            self._on_event("puck_error", {"error": str(error)})
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, LLMContextFrame):
+            self.warm()
+            messages = frame.context.get_messages()
+            for i, message in enumerate(messages):
+                if i > self._upto and message.get("role") == "user":
+                    text = _text(message.get("content", "")).strip()
+                    if text and not self._closed:
+                        task = self.create_task(self._submit(text))
+                        self._submissions.add(task)
+                        task.add_done_callback(self._submissions.discard)
+            self._upto = len(messages) - 1
+            return
+        if isinstance(frame, InterruptionFrame):
+            self._generation += 1  # downstream flushes audio, never cancel ordinary work
+        elif isinstance(frame, VADUserStartedSpeakingFrame):
+            self._quiet.clear()
+        elif isinstance(frame, VADUserStoppedSpeakingFrame):
+            self._quiet.set()
+        await self.push_frame(frame, direction)
+
+    async def close(self):
+        self._closed = True
+        # Finish delivering accepted transcripts before closing the bridge.
+        await asyncio.gather(*self._submissions, return_exceptions=True)
+        if self._reader:
+            self._reader.cancel()
+            await asyncio.gather(self._reader, return_exceptions=True)
+        await self.puck.close()

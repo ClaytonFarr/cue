@@ -1,0 +1,65 @@
+// Builds the client into one folder: ui/ (static), server.mjs (bundled server), and its own last-good launcher.
+// Output: $AMC_BUILD_OUT, or dist/.
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build as esbuild } from 'esbuild';
+import { build as viteBuild } from 'vite';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const out = path.resolve(root, process.env.AMC_BUILD_OUT ?? 'dist');
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+
+delete process.env.AMC_BASE;
+await viteBuild({
+  configFile: path.join(root, 'vite.config.ts'),
+  root: path.join(root, 'ui'),
+  base: '/',
+  logLevel: 'warn',
+  build: { outDir: path.join(out, 'ui'), emptyOutDir: true },
+});
+
+await esbuild({
+  entryPoints: [path.join(root, 'server/main.ts')],
+  outfile: path.join(out, 'server.mjs'),
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node20',
+  // Native/platform binaries load from the checkout's node_modules, not the server bundle.
+  external: ['vite', 'bufferutil', 'utf-8-validate', '@anthropic-ai/claude-agent-sdk', 'better-sqlite3'],
+  banner: { js: "import { createRequire as __amcRequire } from 'node:module'; const require = __amcRequire(import.meta.url);" },
+  logLevel: 'warning',
+});
+
+let sha = '';
+try {
+  sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+} catch {}
+// One hash of every file in ui/: open pages reload only when it changes, not on a docs-only or server-only push.
+const uiHash = crypto.createHash('sha256');
+const uiDir = path.join(out, 'ui');
+for (const f of fs.readdirSync(uiDir, { recursive: true }).map(String).sort()) {
+  const p = path.join(uiDir, f);
+  if (fs.statSync(p).isFile()) uiHash.update(f + '\0').update(fs.readFileSync(p)).update('\0');
+}
+fs.writeFileSync(path.join(out, 'build.json'), JSON.stringify({ sha, builtAt: new Date().toISOString(), uiHash: uiHash.digest('hex').slice(0, 16) }, null, 2) + '\n');
+
+// The way back that a later ship cannot change: run this build alone on port 4316.
+fs.writeFileSync(
+  path.join(out, 'launch-last-good.command'),
+  `#!/bin/sh
+# Starts this build on its own port, without the live app's server. Use it when the live app is broken.
+cd "$(dirname "$0")"
+export AMC_MODE=live AMC_LAST_GOOD=1 PORT=4316 PATH="${process.execPath.replace(/\/node$/, '')}:$PATH"
+(sleep 1.5; open http://127.0.0.1:4316/) &
+exec node server.mjs
+`,
+  { mode: 0o755 },
+);
+// External packages resolve from the checkout this build came from (the live checkout in a deploy).
+fs.symlinkSync(path.join(root, 'node_modules'), path.join(out, 'node_modules'));
+console.log(`built ${out}`);

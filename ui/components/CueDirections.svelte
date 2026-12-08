@@ -1,0 +1,51 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import type { CueDirectionView, CueLegView } from '../../server/cue-direction.ts';
+  import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
+
+  /** A split waiting for the person: same ID until sent, so a repeated Send cannot send twice. */
+  export type CueSplit = { id: string; ask: string; text: string; corrects: string | null; why: string | null; legs: { destination: string; text: string }[] };
+  type Work = { title: string; project: { id: string | null; name: string } | null };
+  let { split = $bindable(), directions, question, busy, work, onsend, oncancel, onleg, oncorrect }: {
+    split: CueSplit | null; directions: CueDirectionView[]; question: string; busy: boolean; work: (thread: string) => Work;
+    onsend: () => void; oncancel: () => void; onleg: (operation: string, action: 'check' | 'cancel') => void; oncorrect: (id: string) => void;
+  } = $props();
+  // Words come from the operation journal's state only; no receipt is never shown as lost.
+  const label = (l: CueLegView) => ({ reserved: l.archived ? 'Waiting: work archived or unavailable' : l.review ? 'Waiting for your review' : l.held ? 'Waiting behind your earlier direction' : 'Sending…', dispatching: 'Sending…', received: 'Received',
+    unconfirmed: 'Not confirmed', cancelled: 'Not sent', missing: 'Delivery record unavailable' })[l.state];
+  const when = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const corrected = (id: string) => directions.some(d => d.corrects === id && d.legs.some(l => l.state !== 'cancelled'));
+</script>
+
+{#snippet head(thread: string)}{@const w = work(thread)}{#if w.project}<span class="mk">{w.project.name}</span>{/if}<b>{w.title}</b>{/snippet}
+{#each directions as d (d.id)}
+  <section class="handoff sent" tabindex="-1" data-direction={d.id} aria-label="Your direction at {when(d.createdAt)}">
+    <p class="ho-you"><span>You said</span>“{d.text}”<small>{when(d.createdAt)}{d.corrects ? ' · Corrects your earlier direction' : ''}</small>{#if d.question && d.question !== question}<small class="earlier-q">Answered an earlier version: “{d.question}”</small>{/if}</p>
+    <ol class="legs">
+      {#each d.legs as l (l.operation)}
+        <li class="leg" data-leg={l.operation} data-state={l.state} tabindex="-1" style={cueProjectStyle(work(l.destination).project?.id)}><div class="leg-h">{@render head(l.destination)}<span class="spacer"></span><span class="st st-{l.state}" role="status">{label(l)}</span></div>
+          <p>{l.text}</p>
+          {#if l.state === 'unconfirmed'}<p class="leg-res">It may still have arrived. Checking looks again without sending it twice. <button class="btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'check')}>Check Again</button></p>
+          {:else if l.state === 'reserved'}<p class="leg-res">{l.archived ? 'This work, or the report it answers, is archived or no longer available. If the work is only archived, unarchive it in Amp and this goes by itself; otherwise, don’t send it.' : l.review ? 'The evidence for this work changed. It goes once you review the update.' : l.held ? 'It goes by itself once the earlier one is received.' : ''}<button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'cancel')}>Don’t Send</button></p>
+          {:else if l.state === 'received' && d.legs.some(o => o.state === 'unconfirmed')}<p class="leg-res quiet">Confirmed. Not resent.</p>{/if}
+        </li>
+      {/each}
+    </ol>
+    {#if !corrected(d.id) && d.legs.some(l => l.state !== 'cancelled')}<p class="ho-more"><button class="text-btn" disabled={busy} onclick={() => oncorrect(d.id)}>Correct This</button></p>{/if}
+  </section>
+{/each}
+{#if split}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <section class="handoff" aria-label="Direction before sending" onkeydown={e => { if (e.key === 'Escape' && !busy) { e.preventDefault(); e.stopPropagation(); oncancel(); } }}>
+    <p class="ho-you"><span>You</span>“{split.text}”</p>
+    <h2>{split.corrects ? 'Here’s the correction' : 'Here’s how I’d hand this off'}</h2>
+    {#if split.why}<p class="ho-why">{split.why} So you see it before it goes.</p>{/if}
+    <ol class="legs">
+      {#each split.legs as leg, i (leg.destination)}
+        <li class="leg" style={cueProjectStyle(work(leg.destination).project?.id)}><div class="leg-h">{@render head(leg.destination)}<span class="spacer"></span>{#if split.legs.length > 1}<button class="text-btn" disabled={busy} onclick={async () => { split!.legs.splice(i, 1); await tick(); (document.querySelectorAll('.handoff:not(.sent) .leg-text')[Math.min(i, split!.legs.length - 1)] as HTMLElement | undefined)?.focus(); }}>Leave Out</button>{/if}</div>
+          <textarea class="leg-text" rows="2" aria-label="Direction for {work(leg.destination).title}" disabled={busy} bind:value={leg.text}></textarea></li>
+      {/each}
+    </ol>
+    <div class="chips"><button class="btn primary" disabled={busy || split.legs.some(l => !l.text.trim())} onclick={onsend}>{split.legs.length === 1 ? 'Send' : split.legs.length === 2 ? 'Send Both' : `Send All ${split.legs.length}`}</button><button class="btn quiet" disabled={busy} onclick={oncancel}>Don’t Send</button></div>
+  </section>
+{/if}

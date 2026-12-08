@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Recognition Comparison</title>
+<style>
+  body { margin: 32px auto; padding: 0 20px; max-width: 760px; font: 16px/1.5 system-ui; color: #222; background: #fff; }
+  h1 { font-size: 24px; font-weight: 500; } button { font: inherit; padding: 8px 14px; margin: 0 8px 12px 0; }
+  button:focus-visible { outline: 3px solid #245ac0; outline-offset: 2px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.5 ui-monospace, monospace; }
+</style>
+<h1>Local Recognition Comparison</h1>
+<p>Same origin and recognition settings as the app, without the app, composer or GPU code. This is a diagnostic, not a replacement app.</p>
+<p>Save any unsent drafts before closing other app tabs. Choose Start, say “Testing local recognition, one two three,” then choose Finish. It stops automatically after 20 seconds if you do not finish. Leave this page open for five seconds after it ends, then share the complete Runtime and Events text and Final Text.</p>
+<p>Only Start requests microphone use. No model installation, remote recognition fallback, account calls or uploads. Text and events stay on this page and are lost when you close it.</p>
+<button id="start">Start Local Check</button><button id="finish" disabled>Finish</button><button id="cancel" disabled>Cancel</button>
+<p id="status" role="status">Ready. Microphone is off.</p>
+<h2>Final Text</h2><pre id="text">None</pre>
+<h2>Runtime and Events</h2><pre id="events"></pre>
+<script>
+  const startButton = document.getElementById('start'), finishButton = document.getElementById('finish');
+  const cancelButton = document.getElementById('cancel'), status = document.getElementById('status');
+  const output = document.getElementById('events'), text = document.getElementById('text');
+  let active = null, serial = 0, timer, stopTimer, started = performance.now();
+  const log = (name, value = '') => { output.textContent += `${((performance.now() - started) / 1000).toFixed(2)}s ${name} ${value}\n`; };
+  const policy = document.permissionsPolicy ?? document.featurePolicy;
+  const runtime = () => ({ origin: location.origin, secure: isSecureContext, browser: navigator.userAgent,
+    microphonePolicy: policy?.allowsFeature('microphone') ?? 'unknown',
+    localRecognitionPolicy: policy?.allowsFeature('on-device-speech-recognition') ?? 'unknown' });
+  log('runtime', JSON.stringify(runtime()));
+  function idle(message) {
+    clearTimeout(timer); clearTimeout(stopTimer);
+    finishButton.disabled = cancelButton.disabled = true; startButton.disabled = false; status.textContent = message;
+  }
+  function cancel() {
+    const rec = active; active = null; serial++;
+    try { rec?.abort(); } catch (e) { log('abort error', e.message); }
+    log('cancel'); idle('Cancelled. No text will be accepted from this take.');
+  }
+  function finish(reason = 'Finish') {
+    if (!active || finishButton.disabled) return;
+    finishButton.disabled = true; clearTimeout(timer); log('stop requested', reason);
+    status.textContent = 'Waiting for recognition to end…';
+    stopTimer = setTimeout(() => { log('stop timeout'); cancel(); }, 10000);
+    try { active.stop(); } catch (e) { log('stop error', e.message); cancel(); }
+  }
+  startButton.onclick = async () => {
+    const id = ++serial; started = performance.now(); output.textContent = ''; text.textContent = 'None';
+    startButton.disabled = true; cancelButton.disabled = false; status.textContent = 'Checking local availability…';
+    log('runtime', JSON.stringify(runtime()));
+    try {
+      const Ctor = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+      if (!Ctor?.available) throw new Error('Local recognition API unavailable');
+      const rec = active = new Ctor();
+      if (!('processLocally' in rec)) throw new Error('Local-only recognition unavailable');
+      rec.processLocally = true;
+      if (rec.processLocally !== true) throw new Error('Local-only recognition could not be enabled');
+      timer = setTimeout(() => { if (serial === id) { log('start timeout'); cancel(); } }, 30000);
+      const availability = await Ctor.available({ langs: ['en-US'], processLocally: true, quality: 'command' });
+      if (serial !== id) return;
+      log('availability', availability);
+      if (availability !== 'available') throw new Error('Local model not available; no installation attempted');
+      rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = false;
+      log('settings', JSON.stringify({ processLocally: rec.processLocally, lang: rec.lang, continuous: rec.continuous,
+        interimResults: rec.interimResults, quality: rec.quality ?? 'not exposed', constructor: Ctor.name }));
+      let batches = 0, ended = false;
+      const finals = new Map();
+      // Keep event listeners after end so an unexpected late result is observable.
+      for (const name of ['audiostart', 'audioend', 'soundstart', 'soundend', 'speechstart', 'speechend', 'nomatch']) {
+        rec.addEventListener(name, () => { if (serial === id) log(name, ended ? '(after end)' : ''); });
+      }
+      rec.addEventListener('start', () => {
+        if (serial !== id) return;
+        clearTimeout(timer); finishButton.disabled = false; log('start'); status.textContent = 'Recognition started. Say the test sentence.';
+        timer = setTimeout(() => finish('20-second limit'), 20000);
+      });
+      rec.addEventListener('result', event => {
+        if (serial !== id) return;
+        batches++;
+        log('result', JSON.stringify({ batch: batches, count: event.results.length, index: event.resultIndex, afterEnd: ended,
+          final: Array.from(event.results, r => r.isFinal) }));
+        for (let i = 0; i < event.results.length; i++) if (event.results[i].isFinal) finals.set(i, event.results[i][0].transcript);
+        text.textContent = [...finals.entries()].sort(([a], [b]) => a - b).map(([, s]) => s.trim()).filter(Boolean).join(' ') || 'None';
+      });
+      rec.addEventListener('error', event => { if (serial === id) { log('error', event.error); status.textContent = `Browser error: ${event.error}`; } });
+      rec.addEventListener('end', () => {
+        if (serial !== id) return;
+        ended = true; active = null; log('end', `result batches=${batches}`);
+        idle(`Ended. ${batches} result batch(es). See events for errors. Microphone session ended.`);
+      });
+      log('start requested'); rec.start();
+    } catch (e) {
+      if (serial !== id) return;
+      log('setup error', e.message); cancel();
+    }
+  };
+  finishButton.onclick = () => finish(); cancelButton.onclick = cancel;
+  window.addEventListener('pagehide', () => { const rec = active; active = null; serial++; clearTimeout(timer); clearTimeout(stopTimer); try { rec?.abort(); } catch {} });
+</script>
+</html>

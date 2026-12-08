@@ -1,0 +1,242 @@
+/** Cue's Puck ask producer on the real store and service; reports and Puck's reply are fakes. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CueStore } from '../server/cue-store.ts';
+import { CueService } from '../server/cue-service.ts';
+import { cueCatchUp, cueProduce, cueProducerPrompt, CUE_GAP_MS, CUE_READ_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
+
+const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
+const report = (thread: string, message: string, text: string): CueReport =>
+  ({ thread, title: `Thread ${thread}`, project: { id: 'p1', name: 'Product' }, message, content: [{ type: 'text', text }], text });
+
+function setup(reports: CueReport[]) {
+  const live = new Map(reports.map(r => [`${r.thread}/${r.message}`, JSON.stringify(r.content)]));
+  const service = new CueService(new CueStore(fs.mkdtempSync(path.resolve('.amp/in/orb-backup/cue-producer-test-')), scope), {
+    check: () => {}, source: async s => live.get(`${s.thread}/${s.message}`), visit: async () => false,
+  });
+  let saved: Record<string, string> = {};
+  const prompts: string[] = [];
+  let reply = '';
+  const ports = {
+    reports: async () => reports,
+    interpret: async (p: string) => { prompts.push(p); return reply; },
+    cursor: { read: () => ({ ...saved }), write: (n: Record<string, string>) => { saved = n; } },
+  };
+  return { service, ports, prompts, live, reply: () => reply, cursor: () => saved, answer: (v: unknown) => { reply = typeof v === 'string' ? v : JSON.stringify(v); } };
+}
+const ask = (n: number, extra: Record<string, unknown> = {}) => ({ report: n, subject: 'Annual Pricing', question: 'Change checkout before the launch?', summary: 'Checkout charges $249; the draft says $290.', blocking: 'Launch verification', dueAt: null, ...extra });
+
+test('a grounded ask is saved with its exact source, and a progress report adds nothing', async () => {
+  const t = setup([report('T-a', 'M-a1', 'Price question. Due 2026-12-09.'), report('T-b', 'M-b1', 'Tests pass; done.')]);
+  t.answer({ asks: [ask(1, { dueAt: '2026-12-09' })] });
+  const r = await cueProduce(t.service, t.ports);
+  assert.equal(r.read, 2);
+  const rec = (await t.service.read()).record;
+  assert.equal(rec.asks.length, 1);
+  assert.deepEqual(rec.asks[0].sources.map(s => [s.thread, s.message]), [['T-a', 'M-a1']]);
+  assert.equal(rec.asks[0].dueAt, Date.parse('2026-12-09T23:59:59Z'));
+  assert.equal(rec.subjects[0].project?.name, 'Product');
+  assert.deepEqual(t.cursor(), { 'T-a': 'M-a1', 'T-b': 'M-b1' });
+  assert.match(t.prompts[0], /Do not run tools, change anything, or message any thread/);
+});
+
+test('reports already read are not sent to Puck again', async () => {
+  const t = setup([report('T-a', 'M-a1', 'Question?')]);
+  t.answer({ asks: [] });
+  await cueProduce(t.service, t.ports);
+  const again = await cueProduce(t.service, t.ports);
+  assert.equal(again.read, 0);
+  assert.equal(t.prompts.length, 1);
+});
+
+test('a due date the report does not state is dropped, so age never makes an ask pressing', async () => {
+  const t = setup([report('T-a', 'M-a1', 'Question with no date.')]);
+  t.answer({ asks: [ask(1, { dueAt: '2026-12-08' })] });
+  await cueProduce(t.service, t.ports);
+  assert.equal((await t.service.read()).record.asks[0].dueAt, null);
+});
+
+for (const [name, reply] of [
+  ['an invented report number', { asks: [ask(3)] }],
+  ['a second ask for one report', { asks: [ask(1), ask(1)] }],
+  ['an unexpected field', { asks: [ask(1, { owner: 'user_x' })] }],
+  ['a missing question', { asks: [ask(1, { question: ' ' })] }],
+  ['text that is not JSON', 'I think there is one ask.'],
+] as const) {
+  test(`${name} is refused and nothing is saved or marked read`, async () => {
+    const t = setup([report('T-a', 'M-a1', 'Question?')]);
+    t.answer(reply);
+    await assert.rejects(cueProduce(t.service, t.ports), (e: any) => e.status === 502);
+    const rec = (await t.service.read()).record;
+    assert.equal(rec.revision, 0);
+    assert.deepEqual(t.cursor(), {});
+  });
+}
+
+test('a newer report from the same thread revises the open ask for review, not a second ask', async () => {
+  const reports = [report('T-a', 'M-a1', 'First question?')];
+  const t = setup(reports);
+  t.answer({ asks: [ask(1)] });
+  await cueProduce(t.service, t.ports);
+  reports[0] = report('T-a', 'M-a2', 'Billing found tax is excluded. Verify tax first?');
+  t.live.set('T-a/M-a2', JSON.stringify(reports[0].content));
+  t.answer({ asks: [ask(1, { question: 'Verify tax before changing the price?' })] });
+  const r = await cueProduce(t.service, t.ports);
+  assert.equal(r.asks[0].revision, true);
+  assert.match(t.prompts[1], /<already-open-ask>Change checkout before the launch\?<\/already-open-ask>/);
+  const rec = (await t.service.read()).record;
+  assert.equal(rec.asks.length, 1);
+  assert.equal(rec.asks[0].question, 'Change checkout before the launch?', 'the open question stays until reviewed');
+  assert.equal(rec.asks[0].pending?.question, 'Verify tax before changing the price?');
+});
+
+test('a report that changed after it was read is skipped and read again next time', async () => {
+  const t = setup([report('T-a', 'M-a1', 'Question?')]);
+  t.live.set('T-a/M-a1', 'edited since');
+  t.answer({ asks: [ask(1)] });
+  const r = await cueProduce(t.service, t.ports);
+  assert.equal(r.skipped.length, 1);
+  assert.equal((await t.service.read()).record.asks.length, 0);
+  assert.deepEqual(t.cursor(), {});
+});
+
+const DAY = 86_400_000, NOW = Date.parse('2026-12-07T12:00:00Z');
+function watcher(threads: { id: string; daysAgo: number; text: string }[]) {
+  const t = setup([]);
+  const msg = new Map(threads.map(w => [w.id, `M-${w.id}-1`]));
+  const text = new Map(threads.map(w => [w.id, w.text]));
+  let saved: CueWatch | null = null, clock = NOW, puck = 0, reportCalls = 0;
+  const sync = () => { for (const [id, m] of msg) t.live.set(`${id}/${m}`, JSON.stringify([{ type: 'text', text: text.get(id) }])); };
+  sync();
+  const work = (): CueWork[] => threads.map(w => ({ thread: w.id, title: w.id, project: null, signal: msg.get(w.id)!, updatedAt: new Date(NOW - w.daysAgo * DAY).toISOString() }));
+  const ports = {
+    work: async () => work(),
+    report: async (id: string) => { reportCalls++; return { message: msg.get(id)!, content: [{ type: 'text', text: text.get(id) }], text: text.get(id)! }; },
+    interpret: async (p: string) => { puck++; t.prompts.push(p); return t.reply(); },
+    state: { read: () => saved, write: (s: CueWatch) => { saved = s; } },
+    now: () => clock,
+  };
+  let replyText = '{"asks":[]}';
+  (t as any).reply = () => replyText;
+  return { ...t, ports, run: () => cueCatchUp(t.service, ports), puck: () => puck, reports: () => reportCalls,
+    later: (ms: number) => { clock += ms; }, answer: (v: unknown) => { replyText = typeof v === 'string' ? v : JSON.stringify(v); },
+    finish: (id: string, n: string, body: string) => { msg.set(id, `M-${id}-${n}`); text.set(id, body); sync(); } };
+}
+
+test('first visit reads only the last week, newest first, and marks older work seen without reading it', async () => {
+  const w = watcher([{ id: 'T-old', daysAgo: 20, text: 'Old question?' }, { id: 'T-new', daysAgo: 1, text: 'New question?' }]);
+  const r = await w.run();
+  assert.equal(r.first, true);
+  assert.equal(w.puck(), 1);
+  assert.match(w.prompts[0], /New question\?/);
+  assert.doesNotMatch(w.prompts[0], /Old question\?/);
+  const again = await w.run();
+  assert.equal(again.read, 0);
+  assert.equal(w.puck(), 1, 'nothing changed, so no Puck call');
+});
+
+test('the cheap check makes no Puck call and reads no thread until something finishes', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Q?' }]);
+  await w.run();
+  const before = w.reports();
+  w.later(CUE_GAP_MS * 3);
+  await w.run();
+  assert.equal(w.puck(), 1);
+  assert.equal(w.reports(), before, 'unchanged threads are not even fetched');
+  w.finish('T-a', '2', 'Billing found tax excluded. Show VAT?');
+  w.answer({ asks: [ask(1, { question: 'Show VAT?' })] });
+  const r = await w.run();
+  assert.equal(w.puck(), 2);
+  assert.equal(r.asks.length, 1);
+  assert.doesNotMatch(w.prompts[1], /<report n="2"/, 'only the newly finished thread is sent');
+});
+
+test('newly finished work within the gap waits and is batched into the next reading', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'A' }, { id: 'T-b', daysAgo: 1, text: 'B' }]);
+  await w.run();
+  w.finish('T-a', '2', 'A done'); w.later(60_000);
+  const waiting = await w.run();
+  assert.equal(waiting.waiting, 1);
+  assert.equal(w.puck(), 1);
+  w.finish('T-b', '2', 'B done'); w.later(CUE_GAP_MS);
+  await w.run();
+  assert.equal(w.puck(), 2, 'both finished threads in one reading');
+  assert.match(w.prompts[1], /A done[\s\S]*B done|B done[\s\S]*A done/);
+});
+
+test('a failed reading backs off instead of calling Puck every few minutes, and nothing is marked seen', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Q?' }]);
+  w.answer('not json');
+  await assert.rejects(w.run());
+  w.later(CUE_GAP_MS + 1);
+  await w.run();
+  assert.equal(w.puck(), 1, 'after one failure the gap is doubled');
+  w.later(CUE_GAP_MS);
+  w.answer({ asks: [] });
+  await w.run();
+  assert.equal(w.puck(), 2, 'the same thread is read again once the longer gap passes');
+});
+
+test('a signal change with the same reply (for example a rename) costs no Puck call', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Q?' }]);
+  await w.run();
+  w.later(CUE_GAP_MS * 2);
+  const work = w.ports.work;
+  w.ports.work = async () => (await work()).map(x => ({ ...x, signal: 'renamed' }));
+  await w.run();
+  assert.equal(w.puck(), 1);
+});
+
+test('a catch-up reads every new report, in consecutive calls that each stay within the size budget', async () => {
+  const long = (n: number) => `Report ${n}. ${'x'.repeat(CUE_READ_CHARS / 5)}`;
+  const w = watcher(Array.from({ length: 20 }, (_, i) => ({ id: `T-${i}`, daysAgo: 1, text: long(i) })));
+  const r = await w.run();
+  assert.equal(r.read, 20, 'nothing waits for a later catch-up');
+  assert.equal(r.waiting, 0);
+  assert.ok(w.puck() > 1, 'more than one budget of text needs more than one call');
+  for (const p of w.prompts) assert.ok(p.length < CUE_READ_CHARS + 4000, `prompt of ${p.length} characters is over budget`);
+  for (let i = 0; i < 20; i++) assert.equal(w.prompts.filter(p => p.includes(`Report ${i}. `)).length, 1, `report ${i} is read exactly once`);
+  w.later(CUE_GAP_MS * 2);
+  await w.run();
+  assert.equal(w.puck(), Math.ceil(20 / 4), 'every report was marked read');
+});
+
+test('a very long report keeps its start and the question at its end', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: `Context first. ${'y'.repeat(CUE_READ_CHARS)} Ship it on Friday?` }]);
+  await w.run();
+  assert.match(w.prompts[0], /Context first\./);
+  assert.match(w.prompts[0], /\[middle omitted\]/);
+  assert.match(w.prompts[0], /Ship it on Friday\?/);
+  assert.ok(w.prompts[0].length < CUE_READ_CHARS / 4 + 4000);
+});
+
+test('after a direction, Puck sees what that work was told, so a reply that still asks is an ask again', () => {
+  const asks = [{ id: 'a', subject: 's', state: 'open', question: 'Option 1 or 2?', sources: [{ thread: 'T-a', message: 'M-1', hash: 'h' }] },
+    { id: 'b', subject: 't', state: 'open', question: 'Ship it?', sources: [{ thread: 'T-b', message: 'M-2', hash: 'h' }] }] as any;
+  const directions = [{ id: 'd', ask: 'a', question: 'Option 1 or 2?', text: 'Use 1 here and hold the other.', corrects: null,
+    legs: [{ operation: 'd-1', destination: 'T-a', text: 'Use option 1.' }, { operation: 'd-2', destination: 'T-c', text: 'Hold.' }] }] as any;
+  const report = (thread: string) => ({ thread, title: thread, project: null, message: 'M-9', content: [], text: 'Option 1 or 2?' });
+  const prompt = cueProducerPrompt([report('T-a'), report('T-b')], { asks, directions }, new Set(['d-1', 'd-2']));
+  // A leg the work never received (cancelled or still queued) is never shown as sent.
+  assert.doesNotMatch(cueProducerPrompt([report('T-a')], { asks, directions }, new Set(['d-2'])), /my-direction-to-it/);
+  // Only the leg that work received, never the whole direction or another work's leg.
+  assert.match(prompt, /<report n="1"[\s\S]*<my-direction-to-it>Use option 1\.<\/my-direction-to-it>[\s\S]*<\/report>\n\n<report n="2"/);
+  assert.equal(prompt.match(/<my-direction-to-it>/g)?.length, 1, 'work with no direction gets none');
+  assert.doesNotMatch(prompt, /Hold\.|hold the other/);
+});
+
+test('catch-up passes received legs through, so Puck sees the direction that work got', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Option 1 or 2?' }]);
+  w.answer({ asks: [ask(1, { question: 'Option 1 or 2?' })] });
+  const first = await w.run();
+  let r = await w.service.read();
+  await w.service.change(r.generation, r.record.revision, { kind: 'direction', direction: { id: 'd-producer-000000000001', ask: first.asks[0].id, question: 'Option 1 or 2?', text: 'Use option 1.', corrects: null,
+    legs: [{ operation: 'd-producer-000000000001-1', destination: 'T-a', text: 'Use option 1.' }] } } as any);
+  (w.ports as any).delivered = async () => new Set(['d-producer-000000000001-1']);
+  w.finish('T-a', '2', 'Option 1 or 2?'); w.later(CUE_GAP_MS);
+  w.answer({ asks: [] });
+  await w.run();
+  assert.match(w.prompts[1], /<my-direction-to-it>Use option 1\.<\/my-direction-to-it>/);
+});

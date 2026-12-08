@@ -1,0 +1,48 @@
+{
+  "name": "amp-malleable-client",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "tsx server/main.ts",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings=false",
+    "check:theme": "node scripts/check-theme.mjs",
+    "check:cue-theme": "tsx scripts/check-cue-theme.ts",
+    "check:map": "node scripts/check-capability-map.mjs",
+    "test:preview": "tsx --test scripts/test-preview.ts",
+    "test:auth": "tsx --test scripts/test-account-auth.ts",
+    "build": "node scripts/build.mjs",
+    "smoke": "tsx server/amp/smoke.ts",
+    "install-app": "tsx server/install.ts",
+    "shell:mac": "sh shell/mac/build.sh",
+    "mac:install": "sh scripts/mac.sh install",
+    "mac:update": "sh scripts/mac.sh update",
+    "test:mac-install": "sh scripts/test-mac-install.sh"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "@huggingface/transformers": "3.8.1",
+    "@pipecat-ai/client-js": "1.16.0",
+    "@pipecat-ai/small-webrtc-transport": "1.11.2",
+    "better-sqlite3": "12.11.1",
+    "kokoro-js": "1.2.1",
+    "marked": "18",
+    "ws": "8"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "20",
+    "@types/ws": "^8.18.2",
+    "esbuild": "0.28",
+    "svelte": "5",
+    "svelte-check": "4",
+    "tsx": "4",
+    "typescript": "6",
+    "vite": "8"
+  }
+}

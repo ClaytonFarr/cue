@@ -1,0 +1,198 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { messageId } from './amp/message-id.ts';
+
+/** Internal only: callers must supply helper-verified identity, never browser owner/context fields. */
+export type JournalScope = { ownerId: string; kind: 'personal'; helperId: string; base: string };
+export type Reservation = { id: string; topic: string; recipient: string | null; text: string; source: { thread: string; message: string } | null };
+type State = 'reserved' | 'dispatching' | 'received' | 'unconfirmed' | 'cancelled';
+export type Operation = { id: string; topic: string; recipient: string | null; messageId: string; state: State; payload: string | null; hash: string; created: number; updated: number };
+const retention = 7 * 24 * 60 * 60 * 1000;
+const unavailable = () => new Error('Coordinator recovery storage is unavailable; sending is blocked');
+const conflict = () => Object.assign(new Error('Coordinator operation conflicts with its durable reservation'), {status:409});
+const threadId = (v: unknown): v is string => typeof v === 'string' && /^T-[\w-]+$/.test(v);
+
+/** Text-only wire contract. Unknown fields (including attachments/authority) must not be discarded. */
+export function reservation(value: unknown): Reservation {
+  const input = value as Reservation;
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !['id','topic','recipient','text','source'].includes(k)) ||
+      typeof input.id !== 'string' || !/^[\w-]{16,100}$/.test(input.id) || typeof input.topic !== 'string' || !/^[\w-]{16,100}$/.test(input.topic) ||
+      (input.recipient !== null && !threadId(input.recipient)) || typeof input.text !== 'string' || !input.text.trim() || Buffer.byteLength(input.text) > 131072 ||
+      (input.source !== null && (!input.source || typeof input.source !== 'object' || Array.isArray(input.source) || Object.keys(input.source).some(k => !['thread','message'].includes(k)) || !threadId(input.source.thread) || typeof input.source.message !== 'string' || !/^M-[\w-]+$/.test(input.source.message)))) throw Object.assign(conflict(), {status:400});
+  return {id:input.id, topic:input.topic, recipient:input.recipient, text:input.text, source:input.source ? {...input.source} : null};
+}
+
+// Separate SQLite file: its OS lock lasts for the helper lifecycle, not one operation transaction.
+// Kernel release on exit/SIGKILL needs neither PID guesses nor stale-file deletion.
+type Lease = { db: Database.Database; users: number; recovered: Set<string> };
+const owners = new Map<string, Lease>();
+function own(directory: string): Lease {
+  const existing = owners.get(directory);
+  if (existing) { existing.users++; return existing; }
+  const file = path.join(directory, 'coordinator-lifecycle-v1.sqlite');
+  let db: Database.Database | undefined;
+  try {
+    try { fs.closeSync(fs.openSync(file, 'wx', 0o600)); } catch (e: any) { if (e.code !== 'EEXIST') throw e; }
+    fs.chmodSync(file, 0o600);
+    db = new Database(file, { timeout: 0 });
+    db.pragma('journal_mode = DELETE');
+    db.exec('BEGIN EXCLUSIVE');
+    if (db.pragma('quick_check', { simple: true }) !== 'ok') throw unavailable();
+    const lease = { db, users: 1, recovered: new Set<string>() };
+    owners.set(directory, lease);
+    return lease;
+  } catch { db?.close(); throw unavailable(); }
+}
+function release(directory: string, lease: Lease) {
+  if (--lease.users === 0) { lease.db.close(); owners.delete(directory); }
+}
+
+/** Durable storage only. Network authorization and effect boundaries belong to CoordinatorOperations. */
+export class CoordinatorJournal {
+  private db: Database.Database;
+  private scope: string;
+  private lease: Lease;
+  private directory: string;
+  private closed = false;
+  readonly generation: string;
+  constructor(directory: string, scope: JournalScope) {
+    if (!/^user_[A-Za-z0-9]+$/.test(scope.ownerId) || scope.kind !== 'personal' || !scope.helperId || !/^\/.*\/$|^\/$/.test(scope.base)) throw unavailable();
+    this.scope = JSON.stringify([scope.ownerId, scope.kind, scope.helperId, scope.base]);
+    const file = path.join(directory, 'coordinator-operations-v1.sqlite');
+    const manifest = path.join(directory, 'coordinator-operations-v1.json');
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    fs.chmodSync(directory, 0o700);
+    this.directory = fs.realpathSync(directory);
+    this.lease = own(this.directory);
+    const fresh = !fs.existsSync(file) && !fs.existsSync(manifest);
+    let db: Database.Database | undefined;
+    try {
+      if (fresh) fs.closeSync(fs.openSync(file, 'wx', 0o600));
+      else if (!fs.existsSync(file) || !fs.existsSync(manifest)) throw unavailable();
+      fs.chmodSync(file, 0o600);
+      db = new Database(file, { fileMustExist: true });
+      db.pragma('busy_timeout = 5000');
+      db.pragma('journal_mode = WAL');
+      db.pragma('synchronous = FULL');
+      if (db.pragma('quick_check', { simple: true }) !== 'ok') throw unavailable();
+      if (fresh) {
+        const generation = crypto.randomUUID();
+        db.transaction(() => {
+          db!.exec(`
+            CREATE TABLE identity (schema INTEGER NOT NULL, generation TEXT NOT NULL);
+            CREATE TABLE boundaries (scope TEXT PRIMARY KEY);
+            CREATE TABLE topics (scope TEXT NOT NULL, topic TEXT NOT NULL, recipient TEXT, creator TEXT, PRIMARY KEY(scope, topic));
+            CREATE TABLE operations (
+              scope TEXT NOT NULL, id TEXT NOT NULL, topic TEXT NOT NULL, recipient TEXT,
+              messageId TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('reserved','dispatching','received','unconfirmed','cancelled')),
+              payload TEXT, hash TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL,
+              PRIMARY KEY(scope, id), UNIQUE(scope, messageId)
+            );
+          `);
+          db!.prepare('INSERT INTO identity VALUES (1, ?)').run(generation);
+        }).immediate();
+        const fd = fs.openSync(manifest, 'wx', 0o600);
+        try { fs.writeFileSync(fd, JSON.stringify({ schema: 1, generation })); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+        const dir = fs.openSync(directory, 'r');
+        try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+      }
+      const identity = db.prepare('SELECT schema, generation FROM identity').get() as { schema: number; generation: string } | undefined;
+      const recorded = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      if (!identity || identity.schema !== 1 || recorded.schema !== 1 || identity.generation !== recorded.generation || !/^[0-9a-f-]{36}$/.test(identity.generation)) throw unavailable();
+      this.generation = identity.generation;
+      for (const name of [manifest, `${file}-wal`, `${file}-shm`]) if (fs.existsSync(name)) fs.chmodSync(name, 0o600);
+      this.db = db;
+      // Only the exclusive lifecycle owner's first open of this scope may recover interruption.
+      if (!this.lease.recovered.has(this.scope)) {
+        db.prepare("UPDATE operations SET state = 'unconfirmed', updated = ? WHERE scope = ? AND state = 'dispatching'").run(Date.now(), this.scope);
+        this.lease.recovered.add(this.scope);
+      }
+    } catch { db?.close(); release(this.directory, this.lease); throw unavailable(); }
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    try { this.db.close(); } finally { release(this.directory, this.lease); }
+  }
+  get boundaryAcknowledged() { return Boolean(this.db.prepare('SELECT 1 FROM boundaries WHERE scope = ?').get(this.scope)); }
+  /** Explicit new-store acknowledgment allows unrelated work, never replays or clears an uncertain operation. */
+  acknowledgeBoundary() { this.db.prepare('INSERT OR IGNORE INTO boundaries VALUES (?)').run(this.scope); }
+  get(id: string): Operation | null {
+    return this.db.prepare('SELECT id, topic, recipient, messageId, state, payload, hash, created, updated FROM operations WHERE scope = ? AND id = ?').get(this.scope, id) as Operation | undefined ?? null;
+  }
+  list(): Operation[] {
+    return this.db.prepare('SELECT id, topic, recipient, messageId, state, payload, hash, created, updated FROM operations WHERE scope = ? ORDER BY created, id').all(this.scope) as Operation[];
+  }
+  topicRecipient(topic: string): string | null {
+    return (this.db.prepare('SELECT recipient FROM topics WHERE scope = ? AND topic = ?').get(this.scope, topic) as {recipient:string | null} | undefined)?.recipient ?? null;
+  }
+
+  reserve(input: Reservation, now = Date.now()): Operation {
+    reservation(input);
+    const payload = JSON.stringify({ topic: input.topic, recipient: input.recipient, text: input.text, source: input.source ? { thread: input.source.thread, message: input.source.message } : null });
+    const hash = crypto.createHash('sha256').update(payload).digest('hex');
+    return this.db.transaction(() => {
+      const old = this.get(input.id);
+      if (old) { if (old.hash !== hash) throw conflict(); return old; }
+      const topic = this.db.prepare('SELECT recipient, creator FROM topics WHERE scope = ? AND topic = ?').get(this.scope, input.topic) as { recipient: string | null; creator: string | null } | undefined;
+      if (topic && input.recipient !== null && topic.recipient !== input.recipient) throw conflict();
+      if (!topic) this.db.prepare('INSERT INTO topics VALUES (?, ?, ?, ?)').run(this.scope, input.topic, input.recipient, input.recipient === null ? input.id : null);
+      else if (topic.recipient === null && topic.creator === null) this.db.prepare('UPDATE topics SET creator = ? WHERE scope = ? AND topic = ?').run(input.id, this.scope, input.topic);
+      this.db.prepare("INSERT INTO operations VALUES (?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)").run(this.scope, input.id, input.topic, topic?.recipient ?? input.recipient, messageId(), payload, hash, now, now);
+      return this.get(input.id)!;
+    }).immediate();
+  }
+
+  /** The one winning caller may attempt the effect. All other callers inspect the original row. */
+  claim(id: string, now = Date.now()): Operation | null {
+    return this.db.transaction(() => {
+      if (!this.boundaryAcknowledged) throw unavailable();
+      const op = this.get(id);
+      if (!op || op.state !== 'reserved' || op.payload === null || op.created <= now - retention) return null;
+      const topic = this.db.prepare('SELECT recipient, creator FROM topics WHERE scope = ? AND topic = ?').get(this.scope, op.topic) as { recipient: string | null; creator: string | null };
+      if (topic.recipient === null && topic.creator !== id) return null;
+      const blocked = this.db.prepare(`SELECT 1 FROM operations WHERE scope = ? AND state IN ('dispatching','unconfirmed') AND
+        (topic = ? OR (recipient IS NOT NULL AND recipient = ?) OR (? IS NULL AND recipient IS NULL)) LIMIT 1`).get(this.scope, op.topic, topic.recipient, topic.recipient);
+      if (blocked) return null;
+      const result = this.db.prepare("UPDATE operations SET state = 'dispatching', recipient = ?, updated = ? WHERE scope = ? AND id = ? AND state = 'reserved'").run(topic.recipient, now, this.scope, id);
+      return result.changes === 1 ? this.get(id) : null;
+    }).immediate();
+  }
+
+  /** Persist creation identity before the first actor message. An unknown creation stays blocked if this is lost. */
+  bindRecipient(id: string, recipient: string, now = Date.now()) {
+    if (!threadId(recipient)) throw conflict();
+    this.db.transaction(() => {
+      const op = this.get(id);
+      if (!op || op.state !== 'dispatching' || (op.recipient !== null && op.recipient !== recipient)) throw conflict();
+      const topic = this.db.prepare('SELECT recipient, creator FROM topics WHERE scope = ? AND topic = ?').get(this.scope, op.topic) as { recipient: string | null; creator: string | null };
+      if (topic.recipient !== null ? topic.recipient !== recipient : topic.creator !== id) throw conflict();
+      this.db.prepare('UPDATE topics SET recipient = ?, creator = NULL WHERE scope = ? AND topic = ?').run(recipient, this.scope, op.topic);
+      this.db.prepare('UPDATE operations SET recipient = ?, updated = ? WHERE scope = ? AND id = ?').run(recipient, now, this.scope, id);
+    }).immediate();
+  }
+
+  /** Caller must have an exact verified actor receipt/reconciliation, not a matching title/body or missing row. */
+  recordReceipt(id: string, recipient: string, actorMessageId: string, now = Date.now()) {
+    const op = this.get(id);
+    if (!op || op.recipient !== recipient || op.messageId !== actorMessageId) throw conflict();
+    return this.db.prepare("UPDATE operations SET state = 'received', updated = ? WHERE scope = ? AND id = ? AND state IN ('dispatching','unconfirmed')").run(now, this.scope, id).changes === 1;
+  }
+  cancel(id: string, now = Date.now()) {
+    return this.db.transaction(() => {
+      const result = this.db.prepare("UPDATE operations SET state = 'cancelled', updated = ? WHERE scope = ? AND id = ? AND state = 'reserved'").run(now, this.scope, id);
+      if (result.changes) this.db.prepare(`UPDATE topics SET creator = (SELECT id FROM operations WHERE scope = ? AND topic = topics.topic AND state = 'reserved' ORDER BY created, id LIMIT 1)
+        WHERE scope = ? AND recipient IS NULL AND creator = ?`).run(this.scope, this.scope, id);
+      return result.changes === 1;
+    }).immediate();
+  }
+  unconfirmed(id: string, now = Date.now()) {
+    return this.db.prepare("UPDATE operations SET state = 'unconfirmed', updated = ? WHERE scope = ? AND id = ? AND state = 'dispatching'").run(now, this.scope, id).changes === 1;
+  }
+  expire(now = Date.now()) {
+    return this.db.prepare('UPDATE operations SET payload = NULL WHERE scope = ? AND payload IS NOT NULL AND created <= ?').run(this.scope, now - retention).changes;
+  }
+}

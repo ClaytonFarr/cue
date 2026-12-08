@@ -1,0 +1,257 @@
+import type { PipecatClient } from '@pipecat-ai/client-js';
+import { api, BASE, store } from './api.ts';
+import { confirmAction } from './dialog.svelte.ts';
+import { wire, type Attachment } from './files.ts';
+
+/**
+ * One same-destination call at a time, shared across views (docs/voice-input-design.md).
+ * The audio goes over WebRTC to the local voice process; the signalling goes through the client
+ * server (`/api/voice/offer`). The voice process sends the call state and each spoken line on the data channel.
+ */
+
+export type CallState = 'idle' | 'preparing' | 'connecting' | 'listening' | 'hearing' | 'speaking' | 'working' | 'error';
+export type Line = { who: 'you' | 'puck'; text: string; at: number };
+export type Mode = 'condensed' | 'verbatim';
+export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: string | null; title: string; newChat?: { where: string; dir?: string; project?: string; model?: string; effort?: string; fast?: boolean } };
+export const callLabels: Record<CallState, string> = { idle: '', preparing: 'Getting ready · loading the speech models', connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', speaking: 'Speaking', working: 'Working', error: 'Call failed' };
+
+export const call = $state({
+  state: 'idle' as CallState,
+  error: null as string | null,
+  /** The destination chat (set on first input for a new conversation). */
+  thread: null as string | null,
+  target: null as CallTarget | null,
+  typedDraft: null as { text: string; files: Attachment[] } | null,
+  mode: (store.get('voice:mode') as Mode | null) ?? 'condensed',
+  route: null as string | null,
+  lines: [] as Line[],
+  mics: [] as MediaDeviceInfo[],
+  speakers: [] as MediaDeviceInfo[],
+  mic: store.get('voice:mic') ?? '',
+  speaker: store.get('voice:speaker') ?? '',
+  /** Whether the engine lets the page pick the speaker (WebKit: only with setSinkId). */
+  speakerPick: typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype,
+  muted: false,
+});
+
+let client: PipecatClient | null = null;
+let session: string | null = null;
+let onCallThread: (id: string) => void = () => {};
+/** A returning composer takes ownership of the pending destination's draft handoff. */
+export function followCallThread(target: CallTarget, onthread: (id: string) => void) {
+  if (inCall() && !call.thread && !target.thread && call.target?.kind === target.kind) onCallThread = onthread;
+}
+function bindThread(id: string) {
+  if (id === call.thread) return;
+  call.thread = id;
+  if (call.target) call.target = { ...call.target, thread: id, kind: call.target.kind === 'new' ? 'chat' : call.target.kind };
+  onCallThread(id);
+}
+export async function sendTypedToCall(text: string, files: Attachment[]) {
+  if (!client?.connected || !session) throw new Error('Wait for the call to connect');
+  const currentSession = session;
+  const id = crypto.randomUUID();
+  call.typedDraft = { text, files: [...files] };
+  try {
+    const result = await api<{ requestId: string; thread: string; error?: string }>('voice/typed',
+      { session: currentSession, requestId: id, text, attachments: wire(files) });
+    if (result.error) throw new Error(result.error);
+    if (result.requestId !== id || !result.thread) throw new Error('Invalid voice send acknowledgement');
+    if (session !== currentSession) throw new Error('The call changed before acknowledgement. Check the chat before retrying.');
+    bindThread(result.thread);
+  } finally {
+    call.typedDraft = null;
+  }
+}
+/** Each call start and each hang-up counts up, so a start that was hung up on stops at its next step. */
+let gen = 0;
+/** Puck's voice: the transport hands over the remote track; the page plays it, so the page picks the speaker. */
+let audio: HTMLAudioElement | null = null;
+function play(track: MediaStreamTrack) {
+  audio ??= Object.assign(document.createElement('audio'), { autoplay: true });
+  audio.srcObject = new MediaStream([track]);
+  if (call.speaker && call.speakerPick) (audio as any).setSinkId(call.speaker).catch(() => {});
+  audio.play().catch(() => {});
+}
+let working = false;
+let userTalking = false;
+let botTalking = false;
+
+function show() {
+  if (!client || call.state === 'error' || call.state === 'idle') return;
+  call.state = userTalking ? 'hearing' : botTalking ? 'speaking' : working ? 'working' : 'listening';
+}
+
+/** Lists mics and speakers. Labels need the mic permission, so a list before the first call may be unnamed. */
+export async function loadDevices() {
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    call.mics = all.filter((d) => d.kind === 'audioinput' && d.deviceId);
+    call.speakers = all.filter((d) => d.kind === 'audiooutput' && d.deviceId);
+  } catch {}
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Starts a call at this destination; a new conversation is created only on its first input. */
+export async function startCall(target: CallTarget, onthread: (id: string) => void = () => {}) {
+  if (inCall()) {
+    if (call.thread === target.thread && call.target?.kind === target.kind) return;
+    if (!(await confirmAction({ title: 'Switch Calls?', body: `End the call with ${call.target?.title ?? 'this chat'} and call ${target.title}?`, action: 'End and Call', danger: true }))) return;
+    await endCall();
+  }
+  const thread = target.thread;
+  const my = ++gen;
+  const callSession = crypto.randomUUID();
+  session = callSession;
+  onCallThread = onthread;
+  const gone = () => my !== gen;
+  let c: PipecatClient | null = null;
+  call.error = null;
+  call.lines = [];
+  call.thread = thread;
+  call.target = { ...target };
+  call.state = 'preparing';
+  working = userTalking = botTalking = false;
+  try {
+    // The voice process starts on the first call; its first start loads the models. It exits 5 s after the last
+    // contact when no call runs (voice/server.py), so this runs again just before the offer.
+    const ready = async () => {
+      let s = await api<{ state: string; error?: string }>('voice/warm', {});
+      for (let i = 0; s.state !== 'ready'; i++) {
+        if (s.state === 'error') throw new Error(s.error ?? 'The voice process failed to start');
+        if (i > 3600) throw new Error('The voice process did not start in 15 minutes');
+        await sleep(250); // the models load in about 3.5 s; a 1 s poll added up to 1 s
+        if (gone()) return false;
+        s = await api('voice/warm', {});
+        // The process exited (such as its idle exit) between the start and this check: start it again.
+        if (s.state === 'off') s = await api('voice/start', {});
+      }
+      return !gone();
+    };
+    if (!(await ready())) return;
+    call.state = 'connecting';
+    // Pipecat loads with the first call, not with the page.
+    const [{ PipecatClient }, { SmallWebRTCTransport }] = await Promise.all([import('@pipecat-ai/client-js'), import('@pipecat-ai/small-webrtc-transport')]);
+    if (gone()) return;
+    const transport = new SmallWebRTCTransport({ waitForICEGathering: false });
+    c = new PipecatClient({
+      transport,
+      enableMic: true,
+      enableCam: false,
+      callbacks: {
+        onServerMessage: (m: any) => {
+          if (gone()) return;
+          if (m?.type === 'voice-error') {
+            call.state = 'error';
+            call.error = m.error || 'The call failed';
+            void endCall();
+            return;
+          }
+          if (m?.type === 'voice-state') {
+            call.mode = m.mode;
+            call.route = m.route;
+            working = m.state === 'working';
+            if (m.thread && m.thread !== call.thread) {
+              bindThread(m.thread);
+            }
+            show();
+          } else if (m?.type === 'voice-line') {
+            call.lines = [...call.lines.slice(-49), { who: m.who, text: m.text, at: m.at * 1000 }];
+          }
+        },
+        onUserStartedSpeaking: () => ((userTalking = true), show()),
+        onUserStoppedSpeaking: () => ((userTalking = false), show()),
+        onBotStartedSpeaking: () => ((botTalking = true), show()),
+        onBotStoppedSpeaking: () => ((botTalking = false), show()),
+        onTrackStarted: (track: MediaStreamTrack, p?: { local?: boolean }) => {
+          if (track.kind === 'audio' && !p?.local) play(track);
+        },
+        // While connecting, a failed connect rejects below and shows the reason.
+        onDisconnected: () => {
+          if (client !== c || gone()) return;
+          call.state = 'error';
+          call.error = 'The call disconnected. Call again to reconnect.';
+          void endCall();
+        },
+      },
+    });
+    client = c;
+    await c.initDevices();
+    if (gone()) throw new Error('ended');
+    // A mic prompt can outlast the voice process's 5 s hold: make sure it still runs (a health check holds it again).
+    if (!(await ready())) throw new Error('ended');
+    if (call.mic) c.updateMic(call.mic);
+    await c.connect({
+      webrtcRequestParams: {
+        endpoint: `${BASE}api/voice/offer`,
+        requestData: { ...target, session: callSession, mode: call.mode, route: 'auto', output: speakerLabel() },
+      },
+    } as any);
+    if (gone()) throw new Error('ended');
+    call.state = 'listening';
+    show();
+    await loadDevices();
+    // For the session log: the devices this call really uses.
+    const track = (c.tracks() as any)?.local?.audio as MediaStreamTrack | undefined;
+    c.sendClientMessage('devices', { mic: track?.label ?? null, micState: track?.readyState ?? null, micMuted: track?.muted ?? null, speaker: speakerLabel(), agent: navigator.userAgent });
+  } catch (e: any) {
+    await c?.disconnect().catch(() => {});
+    if (gone()) return; // hung up while starting: endCall already set the state
+    client = null;
+    call.state = 'error';
+    call.error = e?.message ?? String(e);
+  }
+}
+
+function speakerLabel() {
+  return call.speakers.find((d) => d.deviceId === call.speaker)?.label ?? null;
+}
+
+export async function endCall() {
+  gen++;
+  session = null;
+  const c = client;
+  client = null;
+  if (call.state !== 'error') call.state = 'idle';
+  call.muted = false;
+  await c?.disconnect().catch(() => {});
+  if (audio) audio.srcObject = null;
+}
+
+/** A refused account must leave no call destination, transcript or authored payload in shared UI state. */
+export function purgeCall() {
+  void endCall();
+  onCallThread = () => {};
+  call.thread = call.target = call.typedDraft = null;
+  call.lines = [];
+  call.error = null;
+  call.route = null;
+  call.state = 'idle';
+}
+
+export function setMode(mode: Mode) {
+  call.mode = mode;
+  store.set('voice:mode', mode);
+  // Before the call is connected, the mode goes with the offer instead.
+  if (client?.connected) client.sendClientMessage('set-mode', { mode });
+}
+
+export function setMic(id: string) {
+  call.mic = id;
+  store.set('voice:mic', id);
+  client?.updateMic(id);
+}
+
+export function setSpeaker(id: string) {
+  call.speaker = id;
+  store.set('voice:speaker', id);
+  if (call.speakerPick && audio) (audio as any).setSinkId(id).catch(() => {});
+}
+
+export function toggleMute() {
+  call.muted = !call.muted;
+  client?.enableMic(!call.muted);
+}
+
+export const inCall = () => call.state !== 'idle' && call.state !== 'error';

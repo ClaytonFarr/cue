@@ -1,0 +1,82 @@
+#!/bin/sh
+# One command to install the client on this Mac, and one to update it (README).
+#   pnpm mac:install   checks the tools, then sets up the helper, builds the Mac app and opens it. Safe to run again.
+#   pnpm mac:update    pulls main into this checkout, then the same steps.
+# While the app is open, the helper then follows origin/main by itself (Settings > Updates: Automatic or Ask). Run
+# mac:update to get what that does not cover: the launcher, the job files and the Mac app.
+set -eu
+cd "$(dirname "$0")/.."
+CMD="${1:-}"
+case "$CMD" in install | update) ;; *) echo "usage: sh scripts/mac.sh install|update" >&2; exit 64 ;; esac
+die() { echo "mac:$CMD: $*" >&2; exit 1; }
+
+# A test copy (AMC_INSTANCE) must not share the usual copy's port or runner ID (README, Test copies).
+if [ -n "${AMC_INSTANCE:-}" ] && { [ -z "${AMC_LIVE_PORT:-}" ] || [ -z "${AMC_RUNNER_ID:-}" ]; }; then
+  die "AMC_INSTANCE needs its own AMC_LIVE_PORT and AMC_RUNNER_ID"
+fi
+PORT="${AMC_LIVE_PORT:-4317}"
+
+# Before any change: everything the README's "Before you start" lists.
+M=""
+miss() { M="$M
+  - $1"; }
+V=$(sw_vers -productVersion 2>/dev/null || echo 0)
+[ "$(printf '%s\n26.2\n' "$V" | sort -t. -k1,1n -k2,2n | head -1)" = 26.2 ] || miss "macOS 26.2 or later (this Mac has $V)"
+xcode-select -p >/dev/null 2>&1 && xcrun --find swift >/dev/null 2>&1 || miss "the Command Line Tools: xcode-select --install"
+if command -v node >/dev/null 2>&1; then
+  # Vite 8 needs ^20.19.0 || >=22.12.0.
+  node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit((a === 20 && b >= 19) || (a === 22 && b >= 12) || a > 22 ? 0 : 1)' ||
+    miss "node 22.12 or later (this Mac has $(node -v))"
+else miss "node 22.12 or later"; fi
+command -v pnpm >/dev/null 2>&1 || miss "pnpm: npm install -g pnpm@9.15.9"
+if command -v amp >/dev/null 2>&1; then
+  grep -q 'apiKey@' "${AMC_CLI_SECRETS:-$HOME/.local/share/amp/secrets.json}" 2>/dev/null ||
+    miss "an Amp sign-in: amp login"
+else miss "the amp CLI: https://ampcode.com/install"; fi
+ORIGIN=$(git remote get-url origin 2>/dev/null || true)
+if [ -z "$ORIGIN" ]; then miss "a clone of the repo with an origin remote"
+elif ! GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code origin main >/dev/null 2>&1; then
+  miss "Git access to $ORIGIN (for ampcode.com: amp login, and git config --global credential.https://ampcode.com.helper '!amp git-credential-helper')"
+fi
+[ -z "$M" ] || die "install these first, then run it again:$M"
+
+if [ "$CMD" = update ]; then
+  B=$(git rev-parse --abbrev-ref HEAD)
+  [ "$B" = main ] || die "this checkout is on $B, not main; check out main first"
+  echo "== pull main"
+  git pull --ff-only --quiet origin main || die "could not fast-forward main; this checkout has commits that are not on origin/main"
+  # The rest runs from the pulled script, so a changed step applies in this update.
+  exec sh scripts/mac.sh install
+fi
+
+echo "== dependencies"
+pnpm install --frozen-lockfile
+echo "== helper (pnpm install-app)"
+AMC_REPO_URL="$ORIGIN" pnpm install-app
+echo "== Mac app (pnpm shell:mac)"
+sh shell/mac/build.sh
+APP=$(sh shell/mac/build.sh --print-dest)
+BIN="$APP/Contents/MacOS/AmpClient"
+
+# Reopen the app so the new build runs. Quitting it (SIGTERM) stops the helper; opening it starts the helper again,
+# and the helper its runner. Only the app itself is quit: a window-only copy (--no-helper) has other arguments.
+for P in $(pgrep -fx "$BIN" || true); do kill "$P" 2>/dev/null || true; done
+for _ in $(seq 1 40); do pgrep -fx "$BIN" >/dev/null || break; sleep 0.5; done
+# A second app would start the server while the first one still stops it.
+! pgrep -fx "$BIN" >/dev/null || die "the app did not quit within 20 s; quit it, then run this again"
+echo "== open $APP"
+open -n -g "$APP"
+
+S=""
+for _ in $(seq 1 60); do
+  S=$("$BIN" --status 2>/dev/null || true)
+  if echo "$S" | grep -q '\.server: running$' &&
+    [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$PORT/api/health" || true)" = 200 ]; then
+    echo "$S"
+    echo "ready: http://127.0.0.1:$PORT/ in $APP (the helper runs while the app is open)"
+    exit 0
+  fi
+  sleep 1
+done
+echo "$S"
+die "the helper does not answer on port $PORT; see ${AMC_HOME:-$HOME/.amp-malleable-client${AMC_INSTANCE:+-$AMC_INSTANCE}}/logs/server.log"

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# No sign-in, secrets, models, services or Mac tooling belong in the shared snapshot.
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); if (major < 22 || (major === 22 && minor < 12)) throw Error("Node 22.12 or newer is required")'
+test "$(pnpm --version)" = 9.15.9
+pnpm install --frozen-lockfile

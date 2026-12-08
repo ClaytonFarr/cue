@@ -1,0 +1,155 @@
+# Cue - a personal coordinator for AI work
+
+The limit on scaling good AI work isn't the agents. It's us, trying to keep up with them.
+
+An exhausting amount of coordination lands on us - checking threads, rebuilding context, working out what needs our attention.
+
+Agents work in parallel. We don't. Cue isn't a better way to browse the work. Rather, it takes the coordination off you.
+
+It's an opinionated design for a personal coordinator that sits between you and the agents doing your work. It keeps track of the work, and it keeps track of you: what you're in the middle of, and what you've set aside.
+
+Done isn't necessarily ready for you, so finished work waits until you're ready for it. Cue brings you one thing at a time, in the order that matters to you: the decision, and enough evidence to make it.
+
+## Key Elements
+
+### Attention - what it takes off you
+
+An orchestrator can direct and keep track of the work. A coordinator also keeps track of you.
+
+1. **One surface for all your work.** One point of contact for every chat, every project and every orchestrator.
+   - *Why:* no more making the rounds. Work comes to you, so you don't have to go where it lives.
+2. **Structure is secondary.** Agents need projects and threads. You mostly don't. The structure is there when you want it, but you never have to file or maintain it.
+   - *Why:* you file things so you don't lose them. If the coordinator keeps track, you don't need to.
+3. **Done can wait.** Finished work waits, then comes back in the order that matters to you, not the order it finished.
+   - *Why:* agents finish on their time, and you see the work on yours. Every completion that interrupts costs attention.
+4. **One decision at a time.** The decision, the context and evidence to make it, with detail one step away.
+   - *Why:* each call gets your full attention, and you decide instead of dig.
+5. **Always oriented.** At each change of subject, you know what this is about and what it needs from you. After time away, you know what changed.
+   - *Why:* no more "Where was I?" Switching context is where attention is lost.
+6. **Just say it.** You give a direction in your own words. The coordinator carries it to every place it applies, and tells you where it went and whether it arrived.
+   - *Why:* a hand-off you trust frees you for the next thing.
+
+### Familiarity - the form it takes
+
+The bet: you already know how to hand work to a person. Voice and a persona, as the defaults, let you use that.
+
+1. **Real-time voice.** One stream, one thing at a time, in natural conversation. Visuals add support as needed. Text input and dictation work too.
+   - *Why:* focus without breaking flow. You can't skim speech, so the coordinator has to work out what matters and lead with it.
+2. **Someone you know.** The coordinator is a persona: a partner to talk to, not a window to type in.
+   - *Why:* working together comes naturally. The habits you have with people apply: you talk naturally, expect it to remember, and hold it to what it took on.
+
+### Trust - why you can let go
+
+None of this works if you keep checking. The coordinator shows its work and keeps its word, so you can stop.
+
+1. **Not now, not never.** What you set aside comes back when it matters.
+   - *Why:* you can set it down without losing it.
+2. **No false all-clears.** If it couldn't check something, it says so. "Nothing needs you" is not "I couldn't check".
+   - *Why:* you can trust the quiet. Silence means something only if you know what it covers.
+3. **Ask why, correct once.** You can see the source behind a summary and the reason behind the order. Correct either, and it sticks.
+   - *Why:* you trust what you can test, and you don't have to fix the same thing twice.
+
+## An Amp Client
+
+The current version of Cue is built on [Amp](https://ampcode.com/). Amp offers great primitives, allows you to connect multiple LLMs/subs, has a free plan, and has a stellar team.
+
+The elements above don't require a particular LLM or harness - but primitives like orchestrators with workers and cloud-based dev environments are hard to give up once you begin using them.
+
+### Cue via Amp
+
+- *Coordinator* = Amp's personal agent, Puck
+- *Workers* = Amp Threads
+- *Orchestrators* = Amp Spaces
+- *Additional Structure* = Amp Projects
+- *Helpful Infrastructure* = Cloud-based dev (Orbs, Mac Satellites)
+
+### Amp Functionality
+
+What Amp offers, as it appears in Cue.
+
+✅ *In the client*
+
+- **Puck** - your coordinator. You talk in one place and Cue keeps the context by subject. Puck shows the avatar you chose in Amp.
+- **Chats** - start a chat and follow it live. Steer or interrupt a running turn, queue and edit messages, attach files, answer an agent's questions and use suggested replies. Pin, rename, archive and delete.
+- **Spaces** - open a Space, post to it and follow its threads. Create, pin, archive and delete.
+- **Projects** - Spaces and chats by project. Add, rename and archive.
+- **Orbs** - start a chat in an Amp cloud sandbox, with or without a project.
+- **Mac Runner** - start a chat on your Mac, in a folder you choose.
+- **Model Switcher** - pick the model for a chat, and see who pays for it.
+- **Boxes** - a view of your boxes, their apps and deploys.
+
+↗️ *Through Amp*
+
+- **Amp pages** - one click opens the right page in Amp: a chat's Files, Terminal, Desktop and artifacts, Huddle, and sharing.
+- **Settings** - account, billing, Space and project settings open in Amp. You can also ask an agent to change a setting.
+- **Ask in chat** - Ship and Review need no screen. You ask an agent.
+
+🤔 *Not yet*
+
+- **Scheduled** - still thinking on best way to likely surface these per 'structure is secondary' approach.
+- **Multiplayer** - other people in your chats, mentions, notifications, Activity and Live Now.
+- **Smaller gaps** - thread search, labels and snooze, cost and context use, and reactions and comments on Space posts.
+
+Detail: the [Capability Map](docs/capability-map.md) lists every capability and its status. [Amp Routes](docs/amp-routes.md) shows how Cue calls Amp.
+
+### Custom Functionality
+
+What Cue adds on top.
+
+✅ *In the client*
+
+- **Coordinator-first UX** - the screens and behavior behind the key elements above: what needs you, what's in play, hand-offs, and evidence beside each ask. The design source is the archived [ai-personal-coordinator](https://github.com/ClaytonFarr/ai-personal-coordinator/tree/57761c43f52c3151ba422e63e2eb8a080d72185b) repository at `57761c4`: its brief, decisions, readout writing and prototype.
+- **Local real-time voice** - calls and dictation run on speech models on your Mac. A hosted real-time model such as GPT-Live bills by the minute. Here the voice layer costs nothing per minute, so you can use it freely.
+- **Custom themes** - themes that can vary color, type and layout, in light and dark.
+- **Mac app** - a thin native shell that installs with one command and keeps itself up to date.
+
+🤔 *On deck*
+
+- **Malleable software** - Cue edits itself. You ask inside the app and an agent makes the change: a new theme, a new feature, or anything else.
+
+## Getting Started
+
+Cue is not published as a downloadable app yet. You can build it from source as a desktop Mac app. You will need an [Amp](https://ampcode.com/) account (a free account should work too).
+
+### Run the Mac App
+
+You need:
+
+- macOS 26.2 or later (the app's web view needs it)
+- Xcode Command Line Tools, to build the app: `xcode-select --install`
+- Node 22.12 or later
+- pnpm 9.15.9: `npm install -g pnpm@9.15.9`
+- The [Amp CLI](https://ampcode.com/install), signed in: `amp login`
+- For voice: an Apple Silicon Mac and `uv` (`brew install uv`). First use downloads about 1.5 GB of speech models.
+
+```sh copy Copy Commands
+git clone https://github.com/ClaytonFarr/cue cue
+cd cue
+pnpm mac:install
+```
+
+The installer checks your tools first and tells you what is missing. Then it builds `~/Applications/Amp Client.app` and opens it. Run it again at any time to repair the install.
+
+To update, use Apply when the app shows "Update ready", or run `pnpm mac:update`.
+
+### Develop
+
+On your own machine:
+
+```sh copy Copy Commands
+pnpm install
+pnpm dev
+```
+
+This runs the client against your Amp account at http://127.0.0.1:4318/.
+
+In an Amp orb, with no Mac:
+
+```sh copy Copy Commands
+bash .agents/setup
+amp orb services ensure
+```
+
+This starts a preview with fake data and prints its URL. The preview opens for one Amp user only, so set your user ID in `.amp/services.yaml` first.
+
+Before you change code, read [AGENTS.md](AGENTS.md) and the [docs](docs/README.md).
