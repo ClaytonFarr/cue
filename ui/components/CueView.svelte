@@ -215,6 +215,8 @@
   // Coming back (prototype "Come Back Tomorrow"): one line, written once per arrival from what changed since the page was
   // last visible, so it never shifts while the person reads. Nothing changed and the same day: no line at all.
   let awayNote = $state('');
+  // Return note height; above 46px (Home's 52px top padding less the note's 6px gap) it can't fit above Home and joins the flow.
+  let noteH = $state(0);
   // Read at arrival, not at load: the stored time is scoped to the verified account, known only after the first reply.
   let seenAt: number | null = null;
   function arrive() {
@@ -367,6 +369,7 @@
 <!-- What the last check covered. Quiet when it worked; plain and persistent when it did not. -->
 {#snippet syncLine()}{#if reading && sync?.ok !== false}<p class="sync">{@render pulse()}Checking for updates…</p>
   {:else if sync && !sync.ok}<p class="sync failed" role="status">Couldn't check for updates. Trying again soon. <button class="text-btn" onclick={retryCatchUp}>Try Now</button></p>{/if}{/snippet}
+{#snippet loadingLine()}<p class="sync" role="status">{@render pulse()}Getting your work…</p>{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
 <svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); void (composer ? composer.talk() : talkNow(false)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
@@ -374,8 +377,12 @@
   <div class="primary" inert={narrow && pane === 'evidence'}>
     {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
     {#if !snapshot}{#if error}<div class="boot now" role="alert"><h1>Couldn't open your saved work</h1><p>Your asks and drafts are still saved. Try again in a moment.</p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
-      <!-- Home's frame shows at once; only the asks wait for the saved record. -->
-      {:else}<div class="home-scroll"><div class="stage"><section class="home"><div class="hero">{@render puckImage()}{@render talk()}<p class="sync" role="status">{@render pulse()}Getting your work…</p></div></section></div></div>{/if}
+      <!-- Home's frame shows at once, in the theme's own layout, so nothing moves when the asks arrive; only they wait for the saved record. -->
+      {:else}<div class="home-scroll"><div class="stage">
+        {#if look.frame === 'board'}<section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render loadingLine()}</div></section>
+        {:else if look.frame === 'slots'}<section class="home f-slots"><div class="hero h-greeting"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })}</small></p><div class="greet-side">{@render talk()}{@render puckImage()}</div></div><div class="needs">{@render loadingLine()}</div></section>
+        {:else}<section class="home"><div class="hero">{@render puckImage()}{@render talk()}{@render loadingLine()}</div></section>{/if}
+      </div></div>{/if}
     {:else if selected}
       {#if work && current}<div class="work-view" inert={pane === 'overview'}><div class="work-heading"><button id="cue-work-back" onclick={async () => { work = null; await tick(); field?.focus({ preventScroll: true }); }}>← Back to {subject(current.subject)?.title ?? 'Cue'}</button><span>Replying in {titles[work.thread] ?? 'this conversation'} · Separate Draft</span></div>
         {#key work.thread}{#await views.chat() then { default: ChatView }}<ChatView id={work.thread} sourceMessage={work.message} active={active && !pane} onopenthread={(thread, _title, message) => openPane('evidence', { thread, message: message ?? '', hash: '' })} />{:catch}{@render unopened()}{/await}{/key}
@@ -409,7 +416,7 @@
       </div>
     {:else}
       <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
-      {#if awayNote}<p class="cue-note away" role="status">{awayNote} <button class="text-btn" onclick={async () => { awayNote = ''; await tick(); homeHeading?.focus({ preventScroll: true }); }}>Got It</button></p>{/if}
+      {#if awayNote}<p class="cue-note away" class:flow={noteH > 46} bind:offsetHeight={noteH} role="status">{awayNote} <button class="text-btn" onclick={async () => { awayNote = ''; noteH = 0; await tick(); homeHeading?.focus({ preventScroll: true }); }}>Got It</button></p>{/if}
       {#if look.frame === 'board'}
         <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{#if open.length}{@render pri()}{@render syncLine()}{:else}{@render quietText()}{/if}</div>
           {#each cards as a (a.id)}{@render tc(a)}{/each}
@@ -585,6 +592,11 @@
   /* 52px above the stage is the prototype's space for its project flag (#main padding-top). */
   .home-scroll,.subject-scroll { flex:1; min-height:0; overflow:auto; padding:52px 20px calc(var(--dock-h) + 8px); scroll-padding-bottom:calc(var(--dock-h) + 8px); }
   .stage,.subject { max-width:var(--measure); margin:0 auto; overflow-wrap:anywhere; }
+  /* The return note sits in the 52px above Home, so Home doesn't move when it arrives with the asks or when Got It clears it. A note too tall for that space, or any note on a narrow screen, stays in the flow so none of it is cut off. */
+  .stage { position:relative; }
+  .stage > :global(.cue-note.away) { position:absolute; left:0; right:0; bottom:calc(100% + 6px); margin:0; line-height:1.4; }
+  .stage > :global(.cue-note.away.flow) { position:static; margin-bottom:14px; }
+  @media (max-width:560px) { .stage > :global(.cue-note.away) { position:static; margin-bottom:14px; } }
   .h-greeting .greet { margin:0; }
   .greet-side { display:flex; align-items:center; gap:14px; }
   .hold { margin:16px 0 0; }

@@ -299,7 +299,7 @@ section.cue .tc:where(:not(.chat *)){grid-row:auto;grid-template-rows:auto auto}
 [data-cue-controls=hard] section.cue .play:hover:where(:not(.chat *)),[data-cue-controls=hard] section.cue .work-toggle:hover:where(:not(.chat *)),[data-cue-controls=hard] section.cue .play[aria-expanded=true]:where(:not(.chat *)){box-shadow:2px 2px 0 var(--ink)}
 section.cue .f-board:where(:not(.chat *)){display:grid;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:dense}
 section.cue .f-board .tile:where(:not(.chat *)){border-radius:18px;background:var(--panel);padding:16px;min-width:0}
-section.cue .f-board .b-hero:where(:not(.chat *)){grid-column:span 2;grid-row:span 2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+section.cue .f-board .b-hero:where(:not(.chat *)){grid-column:span 2;grid-row:span 2;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:14px;text-align:center}
 section.cue .f-board .b-hero .puck:where(:not(.chat *)){height:150px}
 section.cue .f-board .tc:where(:not(.chat *)){grid-column:span 2;grid-row:auto;display:flex;flex-direction:column;border-radius:18px;box-shadow:none;background:color-mix(in srgb,var(--c) 88%,var(--cue-shade));color:var(--cue-inverse)}
 :where([data-cue-appearance=dark]) section.cue .f-board .tc:where(:not(.chat *)){background:color-mix(in srgb,var(--c) 40%,var(--cue-shade))}
