@@ -402,3 +402,24 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); margi
 .md .inline-img img { display: block; max-width: 100%; height: auto; border-radius: var(--radius-m); border: 1px solid var(--rule); }
 .md hr { border: 0; border-top: 1px solid var(--rule); margin: var(--sp-4) 0; }
 .md img { max-width: 100%; }
+
+/* Startup and recovery states (opening, reconnecting, signing in again): one centered column on the page color, with
+   the Talk button's waveform as a quiet progress mark. It fades in late, so a fast start never flashes it. */
+.boot { box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--sp-3); min-height: 100%; height: 100%; padding: var(--sp-6) var(--sp-5); text-align: center; background: var(--bg); color: var(--fg); animation: boot-in 0.3s ease-out 0.35s both; }
+.boot.now { animation-delay: 0s; }
+.boot.soon { animation-delay: 0.12s; }
+.boot h1 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-medium); letter-spacing: -0.01em; }
+.boot p { margin: 0; max-width: 420px; color: var(--muted); }
+.boot .actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); }
+.boot .note { font-size: var(--text-s); color: var(--faint); }
+.pulse { display: inline-flex; align-items: center; gap: 3px; height: 22px; color: var(--muted); }
+.pulse i { width: 3px; height: 6px; border-radius: 2px; background: currentColor; animation: pulse 1.1s ease-in-out infinite; }
+.pulse i:nth-child(2) { animation-delay: 0.12s; }
+.pulse i:nth-child(3) { animation-delay: 0.24s; }
+.pulse i:nth-child(4) { animation-delay: 0.36s; }
+.pulse i:nth-child(5) { animation-delay: 0.48s; }
+.pulse.small { height: 12px; gap: 2px; }
+.pulse.small i { width: 2px; height: 4px; }
+@keyframes pulse { 0%, 100% { transform: scaleY(1); opacity: 0.5; } 50% { transform: scaleY(3); opacity: 1; } }
+@keyframes boot-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pulse i { animation: none; } .boot { animation: none; } }

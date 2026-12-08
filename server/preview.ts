@@ -82,6 +82,11 @@ const cue = new CueService(new CueStore(path.join(process.env.HOME!, 'cue-fixtur
   },
   visit: async thread => [puckConversation.id, olderPuckConversation.id, unlistedPuckConversation.id].includes(thread),
 });
+// A new account's empty Cue record, for ?scenario=first (nothing is ever written to it).
+const firstCue = new CueService(new CueStore(path.join(process.env.HOME!, 'cue-fixture-first'), {
+  ownerId: process.env.AMC_PREVIEW_OWNER_ID!, kind: 'personal', helperId: `fake:${publicURL.origin}`, base: '/',
+}), { check: () => {}, source: async () => undefined, visit: async () => false });
+let outage = { from: 0, until: 0 };
 const cueFixtures = [
   { id: 'pricing', project: 'Product', title: 'Annual Pricing', question: 'Change checkout before the launch?', summary: 'Checkout charges $249. The launch draft says $290. Billing needs to verify tax before the price changes; copy can proceed separately.', blocking: 'Launch checkout verification', thread: 'T-preview-client' },
   { id: 'copy', project: 'Marketing', title: 'Launch Copy', question: 'Keep the launch copy ready but unpublished?', summary: 'The copy can be prepared while Billing checks the tax. Publishing is a separate decision.', blocking: null, thread: 'T-preview-field' },
@@ -182,7 +187,7 @@ const fixturePlanner = async (prompt: string) => {
   return JSON.stringify({ legs, review, why: review ? (legs.length > 1 ? 'It goes to more than one piece of work.' : 'It changes something hard to undo.') : null });
 };
 const directions = new CueDirections(cue, { plan: fixturePlanner, operations: openOperations, open: async thread => !archivedWork.has(thread) });
-process.once('exit', () => { fixtureOperations?.close(); cue.close(); });
+process.once('exit', () => { fixtureOperations?.close(); cue.close(); firstCue.close(); });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const subscriptions = new Map<import('ws').WebSocket, string>();
 const events = new Set<http.ServerResponse>();
@@ -225,6 +230,19 @@ server.on('request', async (req, res) => {
   if (decodeURIComponent(url.pathname).toLowerCase().startsWith('/__open-in-editor')) return json(res, 403, { error: 'Editor launch is disabled' });
   if (!url.pathname.startsWith('/api/')) return vite.middlewares(req, res);
   const p = url.pathname.slice(4);
+  // Startup states to try (?scenario= on the page). The API call's Referer carries it, so the shared client has no
+  // preview code: first (a new account, no work yet), slow (opening and catch-up take a while), failed (catch-up
+  // fails), signin (Amp no longer confirms the owner) and lost (the account connection drops a few seconds after
+  // opening, then comes back).
+  const scenario = (() => { try { return new URL(req.headers.referer ?? '').searchParams.get('scenario'); } catch { return null; } })();
+  const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+  if (scenario === 'signin') return json(res, 403, { error: 'Owner identity could not be verified (fixture)' });
+  if (scenario === 'lost') {
+    const now = Date.now();
+    if (now > outage.until + 30_000) outage = { from: now + 4000, until: now + 24_000 };
+    if (now >= outage.from && now < outage.until) return json(res, 503, { error: 'Account connection stopped (fixture)', code: 'ACCOUNT_ACCESS_UNAVAILABLE' });
+  }
+  if ((scenario === 'slow' || scenario === 'first') && (p === '/settings' || p === '/cue')) await wait(p === '/cue' ? 1500 : 900);
   try {
     let body: any = {};
     if (req.method !== 'GET') {
@@ -241,7 +259,8 @@ server.on('request', async (req, res) => {
     }
     if (req.method === 'GET') {
       if (p === '/health') return json(res, 200, { ok: true, fake: true });
-      if (p === '/cue') return json(res, 200, await cue.read());
+      if (p === '/cue') return json(res, 200, scenario === 'first' ? await firstCue.read() : await cue.read());
+      if (scenario === 'first' && (p === '/coordinator' || p === '/sidebar')) return json(res, 200, p === '/sidebar' ? { pinned: [], projects: [], spaces: [], recent: [] } : { scope: { kind: 'personal', ownerId: process.env.AMC_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: [], conversations: [], coverage: { loaded: 0, limit: 200, complete: true }, observedAt: new Date().toISOString() });
       if (p === '/coordinator') return json(res, 200, { scope: { kind: 'personal', ownerId: process.env.AMC_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: coordinatorWork, conversations: [puckConversation, olderPuckConversation], coverage: { loaded: coordinatorWork.length, limit: 200, complete: false }, observedAt: new Date().toISOString() });
       if (p === '/cue/directions') return json(res, 200, await directions.view());
       if (p === '/coordinator/operations') return json(res, 200, {generation:operationGeneration, boundaryAcknowledged:false, dispatchEnabled:false, operations:[...operationFixtures.values()]});
@@ -291,6 +310,9 @@ server.on('request', async (req, res) => {
         return json(res, 200, a);
       }
       if (p === '/cue') return json(res, 200, await cue.update(body));
+      if (p === '/cue/catch-up' && scenario === 'first') { await wait(4000); return json(res, 200, { read: 0, asks: [], skipped: [], checked: 0, waiting: 0, first: true, fixture: true }); }
+      if (p === '/cue/catch-up' && scenario === 'failed') { await wait(2500); return json(res, 502, { error: "Puck's reading was not valid JSON; nothing was saved" }); }
+      if (p === '/cue/catch-up' && scenario === 'slow') await wait(5000);
       if (p === '/cue/catch-up') return json(res, 200, { ...(await cueCatchUp(cue, { work: async () => fixtureWork(), gapMs: 0,
         report: async thread => { const m = lastMessage(thread); return { message: m.messageId, content: m.content, text: m.content.map((b: any) => b.text ?? '').join('\n') }; },
         interpret: fixtureReader, state: { read: () => watch, write: v => { watch = v; } } })), fixture: true });

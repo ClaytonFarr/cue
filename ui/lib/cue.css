@@ -485,3 +485,10 @@ section.cue .leg-h .mk:where(:not(.chat *)){color:var(--c,var(--mute))}
 section.cue .orow em.failed:where(:not(.chat *)){color:var(--alert)}
 /* Headings receive focus only to place keyboard users after navigation; they are not controls, so no focus box. */
 section.cue h1[tabindex="-1"]:focus:where(:not(.chat *)),section.cue h2[tabindex="-1"]:focus:where(:not(.chat *)){outline:none}
+section.cue .quiet-state:where(:not(.chat *)){display:flex;flex-direction:column;align-items:center;gap:6px}
+section.cue .quiet-sub:where(:not(.chat *)){margin:0;max-width:42ch;font-size:14px;color:var(--mute);text-align:center}
+section.cue .sync:where(:not(.chat *)){display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 8px;margin:2px 0 0;font-size:13px;color:var(--mute)}
+section.cue .sync.failed:where(:not(.chat *)){color:var(--alert)}
+section.cue .sync.failed .text-btn:where(:not(.chat *)){color:var(--ink);text-decoration:underline}
+section.cue .boot:where(:not(.chat *)){flex:1;height:auto;background:none}
+section.cue .boot h1:where(:not(.chat *)){font-size:22px;margin:0}

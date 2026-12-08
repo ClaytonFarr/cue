@@ -267,21 +267,31 @@
     const t = setInterval(() => void loadDirections(), 1500);
     return () => clearInterval(t);
   });
-  // Puck catches up automatically (docs/amp-routes.md, Cue catch-up): the helper checks Amp's thread list without a
-  // model call and asks Puck only about work that finished since its last look. "Catching up" shows only while
-  // Puck is actually reading, which a cheap check never takes long enough to show.
+  // Catch-up runs automatically (docs/amp-routes.md, Cue catch-up): the helper checks Amp's thread list without a
+  // model call and reads only work that finished since its last look. "Catching up" shows only while a check takes
+  // long enough to notice. Home says when it last checked, and when a check fails it says so and keeps saying it
+  // until one succeeds: an all-clear counts only after a successful check (README, No false all-clears).
   let reading = $state(false);
   let checking = false;
+  let sync = $state<{ ok: boolean; at: number; empty: boolean } | null>(null);
+  const clock = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   async function catchUp() {
     if (checking) return;
     checking = true;
     const slow = setTimeout(() => (reading = true), 1500);
     try {
-      const r = await api<{ asks: { revision: boolean }[] }>('cue/catch-up', {});
+      const r = await api<{ asks: { revision: boolean }[]; checked: number; first: boolean }>('cue/catch-up', {});
+      sync = { ok: true, at: Date.now(), empty: r.checked === 0 };
       const added = r.asks.filter(a => !a.revision).length, revised = r.asks.length - added;
-      if (r.asks.length) { await refresh(); say(added ? `Puck found ${added} new ask${added === 1 ? '' : 's'}.` : `Puck updated ${revised} ask${revised === 1 ? '' : 's'}.`); }
-    } catch (e: any) { if (reading) say("Puck couldn't catch up just now. It will try again."); }
+      if (r.asks.length) { await refresh(); say(added ? `${added} new ask${added === 1 ? '' : 's'} from your work.` : `Updated ${revised} ask${revised === 1 ? '' : 's'} from your work.`); }
+    } catch (e: any) { if (e.status !== 403) sync = { ok: false, at: Date.now(), empty: sync?.empty ?? false }; }
     finally { clearTimeout(slow); reading = false; checking = false; }
+  }
+  // Try Now disappears once a check works; focus goes back to Home instead of the page body.
+  async function retryCatchUp() {
+    await catchUp();
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) homeHeading?.focus({ preventScroll: true });
   }
   onMount(() => {
     void catchUp();
@@ -352,19 +362,30 @@
 {#snippet tc(a: CueAsk, lead = false)}{@const s = subject(a.subject)}<button class="tc ask-card" data-ask={a.id} class:lead style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="tc-h"><span class="tc-p">{s?.project?.name ?? 'Personal'}</span><span class="tc-t">{s?.title ?? 'Unavailable Subject'}</span><span class="tc-q">{a.question}</span></span><span class="tc-b"><span class="tc-w">{waitText(a)}</span></span></button>{/snippet}
 {#snippet ar(a: CueAsk)}{@const s = subject(a.subject)}<button class="ar ask-row" data-ask={a.id} style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b> · {a.question}</span><span class="w" class:due={pressing(a)}>{waitText(a)}</span></button>{/snippet}
 {#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b> · {a.outcome}</span><span class="when">{new Date(a.updatedAt).toLocaleDateString()}</span></button>{/snippet}
-{#snippet puckImage()}<img class="puck" src={puck.settings?.avatar.image || puckArt} alt="Puck" onerror={e => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith(puckArt)) img.src = puckArt; }} />{/snippet}
+{#snippet puckImage()}<img class="puck" src={puck.settings?.avatar.image || puckArt} alt="" onerror={e => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith(puckArt)) img.src = puckArt; }} />{/snippet}
 {#snippet wv()}<span class="wv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 {#snippet talk()}<button class="talk-big" onclick={() => talkNow(false)}>{@render wv()}Talk</button>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
-{#snippet quietText()}<p class="quiet-h">{reading ? 'Puck is catching up on your work.' : 'Nothing needs you right now.'}</p>{/snippet}
+{#snippet pulse()}<span class="pulse small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
+<!-- Home's headline when nothing is open. "Nothing needs you" only after a check succeeded; before the first one it is
+     catching up; a new account with no work yet gets the zero state. -->
+{#snippet quietText()}<div class="quiet-state">{#if !sync}<p class="quiet-h">Catching up on your work…</p>
+  {:else if sync.ok && sync.empty && !asks.length}<p class="quiet-h">You're all set.</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p>
+  {:else if sync.ok}<p class="quiet-h">Nothing needs you right now.</p>
+  {:else}<p class="quiet-h">Nothing saved needs you.</p>{/if}{#if sync}{@render syncLine()}{/if}</div>{/snippet}
+<!-- What the last check covered. Quiet when it worked; plain and persistent when it did not. -->
+{#snippet syncLine()}{#if reading}<p class="sync">{@render pulse()}Catching up on your work…</p>
+  {:else if sync && !sync.ok}<p class="sync failed" role="status">Couldn't check for new work at {clock(sync.at)}. Trying again in a few minutes. <button class="text-btn" onclick={retryCatchUp}>Try Now</button></p>
+  {:else if sync && !(sync.empty && !asks.length)}<p class="sync">Checked your work at {clock(sync.at)}</p>{/if}{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
 <svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); void talkNow(false); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
-    {#if error}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
-    {#if !snapshot}<div class="home"><h1>{error ? 'Saved work is unavailable' : 'Opening Cue…'}</h1></div>
+    {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
+    {#if !snapshot}{#if error}<div class="boot now" role="alert"><h1>Couldn't open your saved work</h1><p>Your asks and drafts are still saved. Try again in a moment.</p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
+      {:else}<div class="boot soon" role="status"><span class="pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><h1>Opening Cue</h1></div>{/if}
     {:else if selected}
       {#if work && current}<div class="work-view" inert={pane === 'overview'}><div class="work-heading"><button id="cue-work-back" onclick={async () => { work = null; await tick(); field?.focus({ preventScroll: true }); }}>← Back to {subject(current.subject)?.title ?? 'Cue'}</button><span>Replying in {titles[work.thread] ?? 'this conversation'} · Separate Draft</span></div>
         {#key work.thread}<ChatView id={work.thread} sourceMessage={work.message} active={active && !pane} onopenthread={(thread, _title, message) => openPane('evidence', { thread, message: message ?? '', hash: '' })} />{/key}
@@ -400,7 +421,7 @@
       <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
       {#if awayNote}<p class="cue-note away" role="status">{awayNote} <button class="text-btn" onclick={async () => { awayNote = ''; await tick(); homeHeading?.focus({ preventScroll: true }); }}>Got It</button></p>{/if}
       {#if look.frame === 'board'}
-        <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{#if open.length}{@render pri()}{:else}{@render quietText()}{/if}</div>
+        <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{#if open.length}{@render pri()}{@render syncLine()}{:else}{@render quietText()}{/if}</div>
           {#each cards as a (a.id)}{@render tc(a)}{/each}
           {#if rows.length}<div class="tile b-asks needs"><h2>{cards.length ? 'Any Time' : 'Needs You'}</h2>{#if extra.length}<p class="also">{extra.length} more blocking or due soon</p>{/if}<div class="ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if done.length}<div class="tile b-done done"><h2>Done</h2>{@render doneRows()}</div>{/if}
@@ -408,14 +429,14 @@
       {:else if look.frame === 'slots'}
         <section class="home f-slots">
           <div class="hero h-greeting"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })} · {@render pri()}</small></p><div class="greet-side">{@render talk()}{@render puckImage()}</div></div>
-          {#if !open.length}<div class="needs">{@render quietText()}</div>{/if}
+          {#if !open.length}<div class="needs">{@render quietText()}</div>{:else}{@render syncLine()}{/if}
           {#if open.some(pressing)}<div class="slot now needs"><h3>Now</h3><div class="items pressing">{#each ordered.filter(pressing) as a (a.id)}{#if cards.includes(a)}{@render tc(a)}{:else}{@render ar(a)}{/if}{/each}</div></div>{/if}
           {#if open.some(a => !pressing(a))}<div class="slot"><h3>Any Time</h3><div class="items ask-rows">{#each ordered.filter(a => !pressing(a)) as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if done.length}<div class="slot done"><h3>Done</h3><div class="items">{@render doneRows()}</div></div>{/if}
         </section>
       {:else}
         <section class="home">
-          <div class="hero">{@render puckImage()}{@render talk()}{#if !open.length}{@render quietText()}{/if}</div>
+          <div class="hero">{@render puckImage()}{@render talk()}{#if !open.length}{@render quietText()}{:else}{@render syncLine()}{/if}</div>
           {#if open.length}<section class="hs needs"><h2><span>Needs You</span>{@render pri()}</h2>
             {#if look.pressing === 'spotlight' && cards.length}<div class="spot pressing">{@render tc(cards[0], true)}{#if cards.length > 1}<div class="spot-side">{#each cards.slice(1) as a (a.id)}{@render tc(a)}{/each}</div>{/if}</div>
             {:else if cards.length}<div class="tcards pressing">{#each cards as a (a.id)}{@render tc(a)}{/each}</div>{/if}

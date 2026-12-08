@@ -49,8 +49,10 @@
   // A helper that lost its account session exits and is restarted, verifying the same key and owner again
   // (docs/intent-and-direction.md). The page waits for it and reloads; it never reuses data from before.
   let reconnectFailed = $state(false);
+  /** Back within a minute of the last automatic reload: the page waits for a click instead of reloading in a loop. */
+  let reconnectBack = $state(false);
   async function reconnect(auto = true) {
-    reconnectFailed = false;
+    reconnectFailed = reconnectBack = false;
     if (!auto) sessionStorage.removeItem('amc:reconnected');
     for (const end = Date.now() + 60_000; Date.now() < end; ) {
       await new Promise(r => setTimeout(r, 2000));
@@ -60,7 +62,7 @@
         if (r.ok || r.status === 401 || r.status === 403 || (j.code !== 'ACCOUNT_ACCESS_UNAVAILABLE' && r.status < 500)) {
           // One automatic reload per outage: a refusal within a minute of the last one is the same outage, so stop and
           // offer Try Again instead of reloading in a loop. A later outage gets its own automatic reload.
-          if (auto && Date.now() - Number(sessionStorage.getItem('amc:reconnected') ?? 0) < 60_000) break;
+          if (auto && Date.now() - Number(sessionStorage.getItem('amc:reconnected') ?? 0) < 60_000) { reconnectBack = true; return; }
           sessionStorage.setItem('amc:reconnected', String(Date.now()));
           return location.reload();
         }
@@ -327,21 +329,27 @@
   });
 </script>
 
+{#snippet pulse()}<span class="pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 {#if accessBlocked}
-  <div class="access-refused" role="alert">
-    {#if accessKind() === 'connection' && !reconnectFailed}
-      <h1>Reconnecting to Amp</h1><p>{accessBlocked} It is restarting and checking your account again. This page reloads by itself when it is back.</p>
+  <!-- The words name Amp and the person's account, never the helper, keys or the coordinator's internals. -->
+  <div class="boot now" role="alert">
+    {#if accessKind() === 'connection' && reconnectBack}
+      <h1>Connected again</h1><p>Cue can reach your Amp account again. Reload to pick up where you left off.</p>
+      <div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div>
+    {:else if accessKind() === 'connection' && !reconnectFailed}
+      {@render pulse()}<h1>Reconnecting to Amp</h1><p>Cue lost its connection to your Amp account and is reconnecting. This page comes back by itself, where you left off.</p>
     {:else if accessKind() === 'connection'}
-      <h1>Cue could not reconnect</h1><p>Your Amp account could not be confirmed again. Try again in a moment. If it keeps failing, the Amp key this app uses may have been revoked and needs replacing.</p>
-      <button onclick={() => reconnect(false)}>Try Again</button>
+      <h1>Couldn't reconnect</h1><p>Cue still can't confirm your Amp account. Check your internet connection, then try again.</p>
+      <div class="actions"><button class="primary" onclick={() => reconnect(false)}>Try Again</button></div>
+      <p class="note">If this keeps happening, sign in to Amp again on this computer.</p>
     {:else}
-      <h1>Sign in again</h1><p>Amp could not confirm that this browser is signed in as the owner of this page. Nothing more is shown or sent until it does.</p>
-      <p><button onclick={() => location.reload()}>Reload</button> <a href="https://ampcode.com/auth/sign-out" target="_blank" rel="noopener noreferrer">Sign Out of Amp</a></p>
-      <p class="muted">If Reload does not help, sign out of Amp, sign in again as yourself, then reopen this page.</p>
+      <h1>Sign in to continue</h1><p>Amp couldn't confirm that you're signed in as the owner of this page. Cue shows nothing until it can.</p>
+      <div class="actions"><button class="primary" onclick={() => location.reload()}>Try Again</button><a href="https://ampcode.com/auth/sign-out" target="_blank" rel="noopener noreferrer">Sign Out of Amp</a></div>
+      <p class="note">Still stuck? Sign out of Amp, sign in again as yourself, then reopen this page.</p>
     {/if}
   </div>
 {:else if !recoveryReady}
-  <p role="status">Verifying access…</p>
+  <div class="boot" role="status">{@render pulse()}<h1>Opening Cue</h1></div>
 {:else}
   <div class="app" class:cue-on={view === 'cue'}>
     <nav class="rail" class:tips-off={tipsOff} aria-label="Sections">
@@ -447,7 +455,6 @@
   .main-content { flex: 1; min-height: 0; }
   .coordinator-entry { height: 100%; min-height: 0; }
   .coordinator-entry[hidden] { display: none; }
-  .access-refused { max-width: var(--content-w); margin: var(--sp-6) auto; padding: var(--sp-5); }
   /* The rail: icons with a tooltip on hover and focus, and a selected state (docs/design-system.md, Shell). */
   .rail { position: relative; z-index: 21; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: var(--sp-3) 0 var(--sp-2); }
   .rail .icon { position: relative; width: 32px; height: 32px; color: var(--muted); }

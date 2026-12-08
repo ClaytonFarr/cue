@@ -164,7 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   func waitForHelper(_ v: WKWebView) {
     guard v === mainView else { return }
     v.loadHTMLString(
-      "<html><body style=\"font:13px -apple-system;color:#888;display:grid;place-items:center;height:90vh\">Starting the local helper…</body></html>",
+      "<html><body style=\"font:13px -apple-system;color:#888;display:grid;place-items:center;height:90vh\">Starting Cue…</body></html>",
       baseURL: nil)
     retry?.invalidate()
     retry = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
