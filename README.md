@@ -1,6 +1,6 @@
 # Cue - a personal coordinator for AI work
 
-> **A work in progress.** Cue is how I work with Amp every day, and I build it as I go. It explores how far a personal coordinator can take you. It brings in Amp's features, but it isn't a one-to-one copy of Amp's app, and the experience is still taking shape. Expect rough edges; features get polished as I reach them.
+> **A work in progress.** Cue is how I'm currently working with Amp - to build it as I go and explore the right UX shape for an AI tool that works first as a personal coordinator and second as a work browser. It brings in Amp's features, but it isn't currently a one-to-one copy of Amp's client app. The experience is still taking shape. Expect rough edges; features get more polished and opinionated as I reach them.
 
 The limit on scaling good AI work isn't the agents. It's us, trying to keep up with them.
 
