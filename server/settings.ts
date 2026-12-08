@@ -16,8 +16,10 @@ export type AppSettings = {
   checkEverySecs: number;
   /** Automatic updates: how long a ready build waits before it goes live, in seconds. */
   applyAfterSecs: number;
+  /** Shows Demo States (ui/lib/demo-states.ts) in this Cue. Set by hand in settings.json; no switch in the UI. */
+  developer: boolean;
 };
-const DEFAULTS: AppSettings = { theme: null, runner: null, updates: 'ask', checkEverySecs: 3600, applyAfterSecs: 60 };
+const DEFAULTS: AppSettings = { theme: null, runner: null, updates: 'ask', checkEverySecs: 3600, applyAfterSecs: 60, developer: false };
 const file = () => path.join(PATHS.state, 'settings.json');
 
 export function appSettings(): AppSettings {
@@ -35,6 +37,7 @@ const VALID: { [K in keyof AppSettings]: (v: unknown) => boolean } = {
   // At most 7 days: Node runs a longer timer at once, which would fetch in a loop.
   checkEverySecs: (v) => Number.isInteger(v) && (v as number) >= 30 && (v as number) <= 604_800,
   applyAfterSecs: (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 604_800,
+  developer: (v) => typeof v === 'boolean',
 };
 
 export function setAppSettings(patch: Partial<AppSettings>) {

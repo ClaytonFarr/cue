@@ -1,4 +1,5 @@
 import { BASE } from './api.ts';
+import { demoState } from './demo-states.ts';
 import type { CoordinatorRead } from './coordinator.ts';
 import type { spot } from './keep.ts';
 
@@ -53,7 +54,8 @@ export class CoordinatorRecovery {
     this.onerror('Browser recovery is unavailable. Drafts and saved sources stay in this tab only.');
   }
   private save() {
-    if (!this.writable || this.stopped) return;
+    // A demo state (developer only) never changes the person's saved coordinator drafts.
+    if (!this.writable || this.stopped || demoState()) return;
     try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch { this.unavailable(); }
   }
   get lastTopic() { return this.data.lastTopic; }

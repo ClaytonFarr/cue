@@ -3,6 +3,8 @@
   import { fly } from 'svelte/transition';
   import { cubicIn, cubicOut } from 'svelte/easing';
   import { api, BASE, preload, store, FAKE_PREVIEW } from './lib/api.ts';
+  import { demoState, demoAllowedHere } from './lib/demo-states.ts';
+  import DemoStates from './components/DemoStates.svelte';
   import { reloadKeepingPlace } from './lib/keep.ts';
   import { accessError, accessKind, onAccessRefused, refuseAccess } from './lib/access.ts';
   import { purgeThreadCaches } from './lib/thread.svelte.ts';
@@ -66,18 +68,28 @@
     }
     reconnectFailed = true;
   }
-  $effect(() => { if (accessBlocked && accessKind() === 'connection') void reconnect(); });
+  // A connection demo state shows its screen and never polls or reloads.
+  const demo = demoState();
+  if (demo?.connection) {
+    refuseAccess('Demo state', 'connection');
+    accessBlocked = accessError();
+    reconnectFailed = demo.connection === 'failed';
+    reconnectBack = demo.connection === 'back';
+  }
+  $effect(() => { if (accessBlocked && accessKind() === 'connection' && !demo?.connection) void reconnect(); });
+  /** Demo States show in the developer preview, or with "developer": true in this Cue's settings.json. */
+  let developer = $state(FAKE_PREVIEW || demoAllowedHere());
   let recoveryReady = $state(false);
   // Mount storage consumers only after a current helper reply, never under a previous page's identity.
   // A first run that is not signed in to Amp goes straight to the sign-in screen.
   // Home's own reads start now too, alongside these checks, rather than one round trip later when Home mounts.
   onMount(() => {
     if (view === 'cue') preload('cue', 'coordinator', 'puck/settings');
-    Promise.allSettled([api('settings'), api('signed-in')]).finally(() => { recoveryReady = true; preloadViews(); });
+    Promise.allSettled([api('settings').then((s) => { if (s?.developer === true) developer = true; }), api('signed-in')]).finally(() => { recoveryReady = true; preloadViews(); });
   });
   // Signed out: check every few seconds and continue by itself once `amp login` has run.
   $effect(() => {
-    if (!accessBlocked || accessKind() !== 'signedout') return;
+    if (!accessBlocked || accessKind() !== 'signedout' || demo?.id === 'signedout') return;
     let asking = false;
     const t = setInterval(async () => {
       if (asking) return;
@@ -469,8 +481,8 @@
 {/if}
 
 {#if !accessBlocked}<Dialogs /><VoiceSetup />{/if}
-<!-- The developer preview's data is made up: say so on every screen, so it is never mistaken for a real account. -->
-{#if FAKE_PREVIEW}<div class="preview-badge" title="Developer preview with made-up data. No Amp account is connected.">Developer Preview · Sample Data</div>{/if}
+<!-- The developer preview's data is made up: say so on every screen. Demo States are for developers only. -->
+{#if developer || demo}<DemoStates preview={FAKE_PREVIEW} />{/if}
 {#if !accessBlocked && status?.runner?.ask && !runnerAsked}
   <Modal title="Where Should Chats on This Mac Run?" onclose={() => (runnerAsked = true)}>
     <p class="ask">Amp's app can also run chats on this Mac. Cue works while Cue is open; Amp's app works only while that app is open. You can change this in Settings.</p>
@@ -503,7 +515,6 @@
   .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: var(--sp-2); bottom: var(--sp-2); left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-raised); border: 1px solid var(--rule); border-radius: var(--radius-shell); box-shadow: var(--shadow-pop); }
   .drawer:focus { outline: none; }
   .grow { flex: 1; }
-  .preview-badge { position: fixed; z-index: 70; top: var(--sp-4); right: var(--sp-4); padding: 2px var(--sp-2); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); background: var(--bg-raised); color: var(--muted); font-size: var(--text-xs); pointer-events: none; }
   .command { padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-m); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-m); user-select: all; }
   .ask { margin: 0 0 var(--sp-4); }
   .choices { display: flex; justify-content: flex-end; gap: var(--sp-2); }

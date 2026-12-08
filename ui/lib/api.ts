@@ -1,4 +1,5 @@
 import { acceptScope, accessError, accessScope, accessVersion, refuseAccess } from './access.ts';
+import { demoAnswer, demoState } from './demo-states.ts';
 
 /** Base-relative calls, so the same UI works as the live app ("/") and as a preview ("/preview/<draft>/"). */
 export const BASE = import.meta.env.BASE_URL;
@@ -20,6 +21,17 @@ export function preload(...paths: string[]) {
 export async function api<T = any>(path: string, body?: unknown, method?: string): Promise<T> {
   const version = accessVersion();
   if (accessError()) throw Object.assign(new Error(accessError()), { status: 403 });
+  // A demo state (developer only) answers here; the helper never sees its writes.
+  const demo = demoAnswer(path, method ?? (body === undefined ? 'GET' : 'POST'));
+  if (demo === 'hang') return new Promise<T>(() => {});
+  if (demo) {
+    if (demo.delay) await new Promise(r => setTimeout(r, demo.delay));
+    const j = demo.body as any;
+    if (j?.code === 'AMP_SIGNED_OUT') refuseAccess('This computer is not signed in to Amp.', 'signedout');
+    else if (demo.status === 401 || demo.status === 403) refuseAccess();
+    if (demo.status >= 400) throw Object.assign(new Error(j?.error ?? `${demo.status}`), { status: demo.status });
+    return j as T;
+  }
   const started = body === undefined && !method ? early.get(path) : undefined;
   if (started) {
     early.delete(path);
@@ -62,7 +74,8 @@ export const store = {
     try { return scoped ? localStorage.getItem(scoped) : null; } catch { return null; }
   },
   set(key: string, value: string | null) {
-    if (accessError()) return;
+    // A demo state never changes the person's drafts, last visit or preferences.
+    if (accessError() || demoState()) return;
     const scoped = storageKey(key);
     if (!scoped) return;
     try {
