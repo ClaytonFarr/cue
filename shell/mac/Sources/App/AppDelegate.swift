@@ -6,7 +6,7 @@ import WebKit
 /// The page the shell shows. The helper serves it; the shell bundles no UI (docs: the shell boundary).
 let appURL = URL(string: ProcessInfo.processInfo.environment["AMC_SHELL_URL"] ?? "http://127.0.0.1:4317/")!
 
-/// The shell's log, beside the helper's logs: ~/.amp-malleable-client/logs/shell.log
+/// The shell's log, beside the helper's logs: ~/.cue/logs/shell.log
 private let logQueue = DispatchQueue(label: "amc-shell.log")
 func shellLog(_ s: String) { logQueue.sync { writeLog(s) } } // one writer: callers run on several threads
 private func writeLog(_ s: String) {
@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     config.websiteDataStore = .default()
     config.preferences.setValue(true, forKey: "developerExtrasEnabled")
 
-    main = makeWindow(title: "Amp", autosave: "AmpClientMain")
+    main = makeWindow(title: "Amp", autosave: "CueMain")
     mainView = makeWebView(config, in: main)
     main.delegate = self
     load()
@@ -206,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   func webView(_ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
     guard let u = a.request.url else { return nil }
     if !sameOrigin(u) { openOutside(u); return nil }
-    let w = makeWindow(title: "Amp", autosave: u.query?.contains("edit=1") == true ? "AmpClientEditor" : nil)
+    let w = makeWindow(title: "Amp", autosave: u.query?.contains("edit=1") == true ? "CueEditor" : nil)
     w.delegate = self
     let nv = makeWebView(c, in: w)
     extra.append(w)
@@ -347,7 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
       i.keyEquivalentModifierMask = mods
       return i
     }
-    let name = "Amp Client"
+    let name = "Cue"
     menu(name, [
       item("About \(name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
       .separator(),

@@ -8,14 +8,16 @@ import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, accountFetch, in
 export type TokenSource = 'keychain' | 'cli' | 'env' | 'account';
 
 /** The Keychain item and the CLI's saved-key file; both can be pointed elsewhere for tests. */
-const SERVICE = process.env.AMC_KEYCHAIN_SERVICE ?? 'amp-malleable-client';
+const SERVICE = process.env.AMC_KEYCHAIN_SERVICE ?? 'cue';
+/** The item's name before the client was renamed Cue (2026-12-08). Read when the new item is missing, then copied. */
+const LEGACY_SERVICE = process.env.AMC_KEYCHAIN_SERVICE ? null : 'amp-malleable-client';
 const ACCOUNT = 'access-token';
 const SECRETS = process.env.AMC_CLI_SECRETS ?? path.join(os.homedir(), '.local/share/amp/secrets.json');
 if (!/^[\w.-]+$/.test(SERVICE)) throw new Error('AMC_KEYCHAIN_SERVICE: letters, digits, dot, dash and underscore only');
 
-function keychainToken(): string | null {
+function keychainToken(service = SERVICE): string | null {
   try {
-    const t = execFileSync('security', ['find-generic-password', '-s', SERVICE, '-a', ACCOUNT, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
+    const t = execFileSync('security', ['find-generic-password', '-s', service, '-a', ACCOUNT, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
     return t || null;
   } catch {
     return null;
@@ -31,25 +33,30 @@ function cliToken(): string | null {
 }
 
 /** Replaces the Keychain item's token. The token goes to `security` on stdin, never on its command line or in a log. */
-function writeKeychain(t: string) {
+function writeKeychain(t: string, done = 'token: the Keychain item was stale; updated it from the Amp CLI key') {
   if (!/^[\w.-]+$/.test(t)) return console.error('token: the CLI key has unexpected characters; Keychain item not updated');
   try {
     execFileSync('security', ['-i'], { input: `add-generic-password -U -s "${SERVICE}" -a "${ACCOUNT}" -w "${t}"\n`, stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000 });
   } catch {}
   // `security -i` can exit 0 when its command failed: read the item back before saying it worked.
-  if (keychainToken() === t) console.log('token: the Keychain item was stale; updated it from the Amp CLI key');
+  if (keychainToken() === t) console.log(done);
   else console.error('token: could not update the Keychain item (locked, or access denied); using the Amp CLI key');
 }
 
 /**
- * The Amp access token. Keychain item first (service amp-malleable-client, account access-token); then AMP_API_KEY;
+ * The Amp access token. Keychain item first (service cue, account access-token; before the rename,
+ * amp-malleable-client); then AMP_API_KEY;
  * then the key the Amp CLI saved at login. When the Keychain token differs from the CLI's key (after `amp login`),
  * the CLI key wins and the Keychain item is updated to it.
  */
 function load(): { token: string; source: TokenSource } {
   if (PORTAL_CHECK) throw new Error('Account credentials are disabled during portal verification');
-  const kc = keychainToken();
+  let kc = keychainToken();
   const saved = cliToken();
+  if (!kc && LEGACY_SERVICE) {
+    kc = keychainToken(LEGACY_SERVICE);
+    if (kc && (!saved || saved === kc)) writeKeychain(kc, 'token: copied the Keychain item to its new name, cue');
+  }
   if (kc) {
     if (saved && saved !== kc) writeKeychain(saved);
     return { token: saved ?? kc, source: 'keychain' };

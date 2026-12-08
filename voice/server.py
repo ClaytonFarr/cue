@@ -69,7 +69,7 @@ from front import FrontBrain
 from pipeline import Config, Recorder, build
 from puck import PuckBackend
 
-HOME = Path(os.environ.get("AMC_HOME", Path.home() / ".amp-malleable-client"))
+HOME = Path(os.environ.get("AMC_HOME", Path.home() / ".cue"))
 LOG_DIR = HOME / "logs" / "voice"
 STATE = HOME / "state" / "voice-greetings.json"
 HOLD_SECS = max(1.0, float(os.environ.get("AMC_VOICE_HOLD_SECS", 5)))

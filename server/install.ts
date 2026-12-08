@@ -2,20 +2,26 @@
  * Installs the live app on this Mac: clones the live checkout, deploys origin/main into a build folder, writes the
  * job files of the runner and the server, and starts both as launchd jobs. Safe to run again. The Mac app then owns
  * them: it starts the server when it opens, the server starts the runner, and the app stops every job when it quits
- * (shell/mac, docs/intent-and-direction.md, Swift Mac shell). The job files are in ~/.amp-malleable-client/launchd/,
+ * (shell/mac, docs/intent-and-direction.md, Swift Mac shell). The job files are in ~/.cue/launchd/,
  * which launchd does not load at login.
  *   pnpm install-app
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { installedRunnerId, INSTANCE, LIVE_PORT, newRunnerId, PATHS, REPO_URL } from './config.ts';
 import { amp, parseDirs, runner } from './amp/cli.ts';
 import { deploy, deployNow } from './deploy.ts';
 import { run } from './run.ts';
 import { appSettings } from './settings.ts';
-import { jobPath, LABEL_PREFIX, restartJob, startJob, unloadJob } from './supervisor.ts';
+import { jobPath, LABEL_PREFIX, loadJob, restartJob, startJob, unloadJob } from './supervisor.ts';
 
+// Renamed from amp-malleable-client on 2026-12-08: scripts/mac.sh stops the old install and moves it first.
+// Without that, this would start a second server and runner beside the old ones.
+if (!process.env.AMC_HOME && !INSTANCE && fs.existsSync(path.join(os.homedir(), '.amp-malleable-client', 'live', '.git'))) {
+  throw new Error('~/.amp-malleable-client holds an install from before the rename to Cue. pnpm mac:install moves it to ~/.cue; when ~/.cue holds an install too, remove one of them first.');
+}
 for (const [k, p] of Object.entries(PATHS)) if (k !== 'live') fs.mkdirSync(p, { recursive: true });
 // An explicit install may start without an app after a force-quit. Retire the dead session under the same
 // ownership lock as the app and watcher, before starting any jobs. A live app's identity stays untouched.
@@ -60,6 +66,8 @@ async function oldDirs(id: string): Promise<string[]> {
     return await read();
   } catch {
     console.log(`runner ${id} did not answer; restarting its job`);
+    // A job file moved by the rename to Cue (scripts/mac.sh) is not loaded yet.
+    await loadJob(`${LABEL_PREFIX}.runner`).catch(() => {});
     await restartJob(`${LABEL_PREFIX}.runner`).catch(() => {});
     for (let i = 0; i < 20; i++) {
       await new Promise((r) => setTimeout(r, 1000));

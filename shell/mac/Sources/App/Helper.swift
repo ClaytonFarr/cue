@@ -9,7 +9,7 @@ private let instanceSuffix = amcInstance.isEmpty ? "" : ".\(amcInstance)"
 
 /// The client's home outside Git (server/config.ts, PATHS.home).
 let amcHome = ProcessInfo.processInfo.environment["AMC_HOME"]
-  ?? NSHomeDirectory() + "/.amp-malleable-client" + (amcInstance.isEmpty ? "" : "-\(amcInstance)")
+  ?? NSHomeDirectory() + "/.cue" + (amcInstance.isEmpty ? "" : "-\(amcInstance)")
 
 /// The job file the helper's install writes (server/supervisor.ts, `startJob`). It says what the job runs.
 func jobSpecPath(_ label: String) -> String { "\(amcHome)/launchd/\(label).plist" }
@@ -17,10 +17,10 @@ func jobSpecPath(_ label: String) -> String { "\(amcHome)/launchd/\(label).plist
 /// The local helper lives with the app (docs: intent, Swift Mac shell). When the app opens, it starts the server
 /// job from its job file; the server starts the runner (server/runner.ts) and, on a call, the voice job. launchd
 /// restarts a job that crashes while it is loaded. When the app quits, it stops every job of this copy: server,
-/// runner, voice and previews. The job files are in ~/.amp-malleable-client/launchd/, which launchd does not load at
+/// runner, voice and previews. The job files are in ~/.cue/launchd/, which launchd does not load at
 /// login, so nothing runs until the app opens.
 enum Helper {
-  static let prefix = "com.amp-malleable-client\(instanceSuffix)"
+  static let prefix = "com.cue\(instanceSuffix)"
   static let server = "\(prefix).server"
   static let uid = getuid()
 
@@ -93,7 +93,7 @@ enum Helper {
   }
 
   /// This copy's loaded jobs: the server, runner, voice and preview jobs under its label prefix. Another copy's
-  /// labels have one more part (`com.amp-malleable-client.<instance>.server`), so they never match.
+  /// labels have one more part (`com.cue.<instance>.server`), so they never match.
   static func jobs() -> [String] {
     launchctl(["list"]).out.split(separator: "\n").compactMap { line in
       guard let label = line.split(separator: "\t").last.map(String.init), label.hasPrefix(prefix + ".") else { return nil }

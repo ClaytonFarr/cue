@@ -304,7 +304,7 @@ test('dedicated launcher removes fresh HOME after credential-free startup reject
   child.stdout.on('data', d => logs += d);
   child.stderr.on('data', d => logs += d);
   t.after(() => { if (child.exitCode === null) child.kill(); });
-  const state = path.join(parentHome, '.local/state/amp-malleable-client');
+  const state = path.join(parentHome, '.local/state/cue');
   for (let i = 0; !fs.existsSync(state); i++) {
     assert(i < 150 && child.exitCode === null, 'launcher did not create state');
     await new Promise(r => setTimeout(r, 50));

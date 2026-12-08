@@ -3,10 +3,10 @@
 import PackageDescription
 
 let package = Package(
-  name: "AmpClient",
+  name: "Cue",
   platforms: [.macOS(.v14)],
   targets: [
     // The app: window, menus, shortcut, notifications; it starts and stops the local helper.
-    .executableTarget(name: "AmpClient", path: "Sources/App"),
+    .executableTarget(name: "Cue", path: "Sources/App"),
   ]
 )

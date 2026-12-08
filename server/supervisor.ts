@@ -7,7 +7,7 @@ import { LABEL_PREFIX, PATHS } from './config.ts';
 /**
  * Process supervisor: launchd user agents. The server, the runner, the voice process and each preview are separate
  * jobs, so restarting the server leaves previews and the runner running (build plan, "Process supervisor"). The job
- * files are in ~/.amp-malleable-client/launchd/, which launchd does not load at login: the Mac app starts the server
+ * files are in ~/.cue/launchd/, which launchd does not load at login: the Mac app starts the server
  * when it opens and unloads every job when it quits (shell/mac, Helper.swift).
  */
 

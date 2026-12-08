@@ -49,6 +49,43 @@ if [ "$CMD" = update ]; then
   exec sh scripts/mac.sh install
 fi
 
+# Renamed from amp-malleable-client on 2026-12-08: move an existing install of the usual copy to ~/.cue once.
+# The old app is quit and its jobs stopped first, so nothing writes to the old home while it moves.
+OLD="$HOME/.amp-malleable-client"; NEW="$HOME/.cue"
+if [ -z "${AMC_INSTANCE:-}" ] && [ -z "${AMC_HOME:-}" ] && [ -d "$OLD" ]; then
+  [ ! -d "$NEW/live/.git" ] || die "$OLD and $NEW both hold an install; remove one of them, then run this again"
+  OLDAPP="$HOME/Applications/Amp Client.app"
+  OLDBIN="$OLDAPP/Contents/MacOS/AmpClient"
+  for P in $(pgrep -fx "$OLDBIN" || true); do kill "$P" 2>/dev/null || true; done
+  for _ in $(seq 1 40); do pgrep -fx "$OLDBIN" >/dev/null || break; sleep 0.5; done
+  ! pgrep -fx "$OLDBIN" >/dev/null || die "Amp Client did not quit within 20 s; quit it, then run this again"
+  # An app built before 2026-11-30 also has login items; its own --unregister turns them off (shell/mac/build.sh).
+  # It starts the jobs from their job files, so it runs before they stop.
+  if [ -d "$OLDAPP/Contents/Library/LaunchAgents" ]; then "$OLDBIN" --unregister || true; fi
+  DOM="gui/$(id -u)"
+  OLDJOBS=$(launchctl list | awk '{ print $3 }' | grep -E '^com\.amp-malleable-client\.(server|runner|voice|preview\.d-[^.]+)$' || true)
+  for L in $OLDJOBS; do launchctl bootout "$DOM/$L" 2>/dev/null || true; done
+  for L in $OLDJOBS; do
+    for _ in $(seq 1 50); do launchctl print "$DOM/$L" >/dev/null 2>&1 || break; sleep 0.2; done
+  done
+  # A ~/.cue without a live checkout holds only what a dev run wrote; keep it aside.
+  [ ! -e "$NEW" ] || mv "$NEW" "$NEW.before-move-$(date +%Y%m%d%H%M%S)"
+  echo "== move $OLD to $NEW"
+  mv "$OLD" "$NEW"
+  # The job files move to the new labels, so install-app finds the runner ID and its folders.
+  for F in "$NEW"/launchd/com.amp-malleable-client.*.plist; do
+    [ -e "$F" ] || continue
+    sed -e "s#$OLD#$NEW#g" -e 's/com\.amp-malleable-client\./com.cue./g' "$F" > "$NEW/launchd/com.cue.${F##*/com.amp-malleable-client.}"
+    rm "$F"
+  done
+  # A build links to the live checkout's node_modules by its full path.
+  find "$NEW/builds" -maxdepth 2 -type l 2>/dev/null | while read -r F; do
+    T=$(readlink "$F")
+    case "$T" in "$OLD"/*) ln -sfn "$NEW${T#"$OLD"}" "$F" ;; esac
+  done
+  rm -rf "$OLDAPP"
+fi
+
 echo "== dependencies"
 pnpm install --frozen-lockfile
 echo "== helper (pnpm install-app)"
@@ -56,7 +93,7 @@ AMC_REPO_URL="$ORIGIN" pnpm install-app
 echo "== Mac app (pnpm shell:mac)"
 sh shell/mac/build.sh
 APP=$(sh shell/mac/build.sh --print-dest)
-BIN="$APP/Contents/MacOS/AmpClient"
+BIN="$APP/Contents/MacOS/Cue"
 
 # Reopen the app so the new build runs. Quitting it (SIGTERM) stops the helper; opening it starts the helper again,
 # and the helper its runner. Only the app itself is quit: a window-only copy (--no-helper) has other arguments.
@@ -79,4 +116,4 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 echo "$S"
-die "the helper does not answer on port $PORT; see ${AMC_HOME:-$HOME/.amp-malleable-client${AMC_INSTANCE:+-$AMC_INSTANCE}}/logs/server.log"
+die "the helper does not answer on port $PORT; see ${AMC_HOME:-$HOME/.cue${AMC_INSTANCE:+-$AMC_INSTANCE}}/logs/server.log"

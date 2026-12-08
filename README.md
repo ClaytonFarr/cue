@@ -127,7 +127,7 @@ cd cue
 pnpm mac:install
 ```
 
-The installer checks your tools first and tells you what is missing. Then it builds `~/Applications/Amp Client.app` and opens it. Run it again at any time to repair the install.
+The installer checks your tools first and tells you what is missing. Then it builds `~/Applications/Cue.app` and opens it. Run it again at any time to repair the install.
 
 To update, use Apply when the app shows "Update ready", or run `pnpm mac:update`.
 

@@ -39,7 +39,7 @@ const first: Chat = {
 chats.set(first.id, first);
 // Isolated multi-project acceptance data for the actual coordinator components.
 const coordinatorWork = [
-  { id: 'T-preview-client', projectName: 'Amp Client', title: 'Reading layout evidence', updatedAt: '2026-12-02T16:20:00Z', waitingOnInput: false, state: 'idle', status: null },
+  { id: 'T-preview-client', projectName: 'Cue', title: 'Reading layout evidence', updatedAt: '2026-12-02T16:20:00Z', waitingOnInput: false, state: 'idle', status: null },
   { id: 'T-preview-field', projectName: 'Field Notes', title: 'Comment export boundaries', updatedAt: '2026-12-02T16:18:00Z', waitingOnInput: null, state: 'idle', status: null },
   { id: 'T-preview-studio', projectName: 'Studio', title: 'Buyer research', updatedAt: '2026-12-02T16:16:00Z', waitingOnInput: null, state: 'idle', status: null },
   { id: 'T-preview-wait', projectName: 'Field Notes', title: 'Older scope question', updatedAt: '2026-11-20T18:30:00Z', waitingOnInput: true, state: 'idle', status: 'Include private reviewer comments?' },

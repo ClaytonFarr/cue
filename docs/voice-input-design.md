@@ -278,7 +278,7 @@ The control is one component, `VoiceControls.svelte`, that `Composer.svelte` ren
 | Muted | Strip: "Muted · the agent can't hear you"; Mute pressed | Unmute |
 | Call elsewhere | The floating call bar; mic disabled | Return, or End |
 | Transcription failed | Red line: "Couldn't transcribe: <reason>. The recording is kept." Retry, Discard | Retry sends the same take again; Discard drops it |
-| Mic blocked | Red line. Mac app: "Amp Client can't use the mic. Allow it in System Settings › Privacy & Security › Microphone." Browser: "Allow the mic for this site." | Try again after allowing |
+| Mic blocked | Red line. Mac app: "Cue can't use the mic. Allow it in System Settings › Privacy & Security › Microphone." Browser: "Allow the mic for this site." | Try again after allowing |
 | Call failed | Red line with the reason (the voice process failed, another copy of the client holds it, `uv` missing) | Call again |
 | Reconnecting | Strip: "Reconnecting" while WebRTC or the chat's socket comes back (I: today a dropped call goes idle) | Back to the call, or Call failed |
 

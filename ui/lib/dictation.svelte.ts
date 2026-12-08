@@ -336,7 +336,7 @@ export function createDictation(ontext: (text: string) => void) {
       if (current(id)) {
         stopMedia();
         failed(error instanceof DOMException && error.name === 'NotAllowedError'
-          ? new Error('amcShell' in window ? "Amp Client can't use the mic. Allow it in System Settings › Privacy & Security › Microphone." : 'Allow the mic for this site.')
+          ? new Error('amcShell' in window ? "Cue can't use the mic. Allow it in System Settings › Privacy & Security › Microphone." : 'Allow the mic for this site.')
           : error);
       }
     }

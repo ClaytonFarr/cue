@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the Mac shell with SwiftPM (Command Line Tools are enough) and installs it to ~/Applications.
-#   pnpm shell:mac            build and install "Amp Client.app"
+#   pnpm shell:mac            build and install "Cue.app"
 #   pnpm shell:mac --no-install   build into shell/mac/.build only
 #   sh shell/mac/build.sh --print-dest   print where the app installs, and stop
 # With AMC_INSTANCE (another copy on this Mac, such as a test install): its own app name, bundle ID, job
@@ -10,15 +10,17 @@ set -eu
 cd "$(dirname "$0")"
 NO_INSTALL=""; PRINT_DEST=""
 for A in "$@"; do case "$A" in --no-install) NO_INSTALL=1 ;; --print-dest) PRINT_DEST=1 ;; *) echo "unknown option $A" >&2; exit 64 ;; esac; done
-NAME="Amp Client"
+NAME="Cue"
+# The bundle ID keeps the name from before the rename to Cue: macOS keeps the app's web data (unsent drafts,
+# layout) and its microphone permission by bundle ID.
 ID="com.amp-malleable-client.app"
 APPS="$HOME/Applications"
 APP_ENV=""
 INSTANCE="${AMC_INSTANCE:-}"
 if [ -n "$INSTANCE" ]; then
   case "$INSTANCE" in *[!a-z0-9-]*) echo "AMC_INSTANCE: lowercase letters, digits and dashes only" >&2; exit 64 ;; esac
-  AHOME="${AMC_HOME:-$HOME/.amp-malleable-client-$INSTANCE}"
-  NAME="Amp Client $INSTANCE"; ID="$ID.$INSTANCE"; APPS="$AHOME/Applications"
+  AHOME="${AMC_HOME:-$HOME/.cue-$INSTANCE}"
+  NAME="Cue $INSTANCE"; ID="$ID.$INSTANCE"; APPS="$AHOME/Applications"
   APP_ENV="<key>LSEnvironment</key><dict><key>AMC_INSTANCE</key><string>$INSTANCE</string><key>AMC_HOME</key><string>$AHOME</string><key>AMC_SHELL_URL</key><string>http://127.0.0.1:${AMC_LIVE_PORT:?AMC_LIVE_PORT is required with AMC_INSTANCE}/</string></dict>"
 fi
 if [ -n "$NO_INSTALL" ]; then DEST=".build/$NAME.app"; else DEST="${AMC_SHELL_INSTALL_DIR:-$APPS}/$NAME.app"; fi
@@ -27,10 +29,10 @@ STAGE=".build/stage/$NAME.app"
 OUT="$STAGE"
 C="$OUT/Contents"
 
-swift build -c release --product AmpClient
+swift build -c release --product Cue
 rm -rf "$OUT"
 mkdir -p "$C/MacOS" "$C/Resources"
-cp .build/release/AmpClient "$C/MacOS/AmpClient"
+cp .build/release/Cue "$C/MacOS/Cue"
 
 cat > "$C/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -39,14 +41,14 @@ cat > "$C/Info.plist" <<EOF
   <key>CFBundleIdentifier</key><string>$ID</string>
   <key>CFBundleName</key><string>$NAME</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
-  <key>CFBundleExecutable</key><string>AmpClient</string>
+  <key>CFBundleExecutable</key><string>Cue</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>CFBundleVersion</key><string>$(git rev-list --count HEAD 2>/dev/null || echo 1)</string>
   <key>LSMinimumSystemVersion</key><string>26.2</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Amp Client uses the microphone when you call Puck.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Cue uses the microphone when you call Puck.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>$APP_ENV
 </dict></plist>
 EOF
@@ -68,7 +70,7 @@ plutil -lint "$C/Info.plist" >/dev/null
 # app's bundle, so it runs before the new one replaces it. Only for the installed app, never a build-only run.
 if [ -z "$NO_INSTALL" ] && [ -d "$DEST/Contents/Library/LaunchAgents" ]; then
   echo "turning off the old app's login items"
-  "$DEST/Contents/MacOS/AmpClient" --unregister || echo "a job did not start from its job file; the new app starts the helper when it opens" >&2
+  "$DEST/Contents/MacOS/Cue" --unregister || echo "a job did not start from its job file; the new app starts the helper when it opens" >&2
 fi
 # Update the app in place (rsync into the same folder), so its Login Items and permissions entries stay one app.
 mkdir -p "$DEST"

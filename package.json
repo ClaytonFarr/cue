@@ -1,5 +1,5 @@
 {
-  "name": "amp-malleable-client",
+  "name": "cue",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.9",

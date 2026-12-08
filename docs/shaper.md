@@ -20,7 +20,7 @@ Decisions are in the [build plan](build-plan.md), and terms in its [Terms](build
 - **Built into the client,** not Amp's widget (reasons below). Amp's widget baseline is optional, not in v1.
 - **Where drafts run depends on who shapes** (direction 2026-11-28). For the maker, a default from context: a local app like this client drafts and previews locally; a web app used by non-developers drafts and previews in the cloud for them. For a maker's customers, drafts always run in an isolated cloud sandbox with test data and no production secrets or data; even the maker's model key stays out, in the workbench service ([where things live](build-plan.md#agent-design-decided-2026-11-28)). Don't predispose the pattern either way.
 - **Shaper shapes itself** (direction 2026-11-27). The live app's agent edits the draft, including the draft's own Shaper. Leave that door open; constrain later if needed. The last-good build is the way back.
-- **Shaper is tied to its app's project.** For this client, amp-malleable-client. Draft chats live in the editor, not the chat list.
+- **Shaper is tied to its app's project.** For this client, cue. Draft chats live in the editor, not the chat list.
 - **Why not stop at Amp's widget:**
   - Its UX is fixed and sits apart from the product.
   - In our test the box thread showed only the comment text and page URL (O, may be incomplete); the docs say the agent also gets the selected element (D). Ours can send the element, a screenshot, app state, and source hints when available.

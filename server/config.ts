@@ -30,11 +30,15 @@ export const FALLBACK_FROM = process.env.AMC_FALLBACK_FROM || null;
  */
 export const INSTANCE = process.env.AMC_INSTANCE ?? '';
 if (!/^[a-z0-9-]*$/.test(INSTANCE)) throw new Error('AMC_INSTANCE: lowercase letters, digits and dashes only');
-/** The launchd label prefix of the server, runner and preview jobs (server/supervisor.ts). */
-export const LABEL_PREFIX = `com.amp-malleable-client${INSTANCE ? `.${INSTANCE}` : ''}`;
-
 /** All client state outside Git: draft folders, live checkout, builds, records, logs. */
-export const HOME = process.env.AMC_HOME ?? path.join(os.homedir(), `.amp-malleable-client${INSTANCE ? `-${INSTANCE}` : ''}`);
+export const HOME = process.env.AMC_HOME ?? path.join(os.homedir(), `.cue${INSTANCE ? `-${INSTANCE}` : ''}`);
+/**
+ * The launchd label prefix of the server, runner and preview jobs (server/supervisor.ts). Renamed from
+ * com.amp-malleable-client on 2026-12-08. An install from before then can update itself to this code before
+ * `pnpm mac:update` migrates it (scripts/mac.sh); its jobs still run from the old home, so they keep the old labels.
+ */
+const LEGACY = path.basename(HOME).startsWith('.amp-malleable-client');
+export const LABEL_PREFIX = `com.${LEGACY ? 'amp-malleable-client' : 'cue'}${INSTANCE ? `.${INSTANCE}` : ''}`;
 export const PATHS = {
   home: HOME,
   live: path.join(HOME, 'live'),

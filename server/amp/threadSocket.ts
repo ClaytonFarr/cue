@@ -100,7 +100,7 @@ export class ThreadSocket {
     const conn = encodeURIComponent(
       JSON.stringify({
         wsToken: tok,
-        clientApplication: { type: 'cli', name: 'amp-malleable-client', version: '0.1' },
+        clientApplication: { type: 'cli', name: 'cue', version: '0.1' },
         interactiveClient: true,
         transport: 'json-rpc',
       }),

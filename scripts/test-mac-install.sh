@@ -24,29 +24,29 @@ health() { curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$1/api/
 # The usual copy, before and after: its health, runner process, job owners, job files, launcher and Mac app.
 # Not its server process: a push to main from another thread can deploy and restart it meanwhile.
 usual() {
-  H="$HOME/.amp-malleable-client"
+  H="$HOME/.cue"
   echo "health $(health 4317)"
-  echo "runner $(launchctl print "$DOM/com.amp-malleable-client.runner" 2>/dev/null | sed -n 's/^\tpid = //p')"
-  for L in server runner; do echo "$L $(launchctl print "$DOM/com.amp-malleable-client.$L" 2>/dev/null | grep -c 'managed_by = com.apple.xpc.ServiceManagement')"; done
-  shasum -a 256 "$H/launcher.mjs" "$H"/launchd/com.amp-malleable-client.*.plist "$HOME/Applications/Amp Client.app/Contents/MacOS/"* 2>/dev/null || true
+  echo "runner $(launchctl print "$DOM/com.cue.runner" 2>/dev/null | sed -n 's/^\tpid = //p')"
+  for L in server runner; do echo "$L $(launchctl print "$DOM/com.cue.$L" 2>/dev/null | grep -c 'managed_by = com.apple.xpc.ServiceManagement')"; done
+  shasum -a 256 "$H/launcher.mjs" "$H"/launchd/com.cue.*.plist "$HOME/Applications/Cue.app/Contents/MacOS/"* 2>/dev/null || true
   ls "$H/state/shell-login-items-off" 2>/dev/null || true
-  echo "apps $(pgrep -f 'Amp Client.app/Contents/MacOS/AmpClient' | sort | tr '\n' ' ')"
+  echo "apps $(pgrep -f 'Cue.app/Contents/MacOS/Cue' | sort | tr '\n' ' ')"
 }
 usual > "$T/usual-before"
-spid() { launchctl print "$DOM/com.amp-malleable-client.server" 2>/dev/null | sed -n 's/^\tpid = //p'; }
-SP0=$(spid); CUR0=$(readlink "$HOME/.amp-malleable-client/builds/current" || true)
+spid() { launchctl print "$DOM/com.cue.server" 2>/dev/null | sed -n 's/^\tpid = //p'; }
+SP0=$(spid); CUR0=$(readlink "$HOME/.cue/builds/current" || true)
 
 # Copy settings: AMC_INSTANCE gives the copy its own labels, home default and Mac app (README, Test copies).
 envof() { echo "AMC_INSTANCE=test$1$R AMC_HOME=$T/home-$1 AMC_LIVE_PORT=$2 AMC_RUNNER_ID=amc-test$1$R"; }
 PA=$(port); PB=$(port)
 EA=$(envof a "$PA"); EB=$(envof b "$PB")
-app() { echo "$T/home-$1/Applications/Amp Client test$1$R.app"; }
-apppids() { pgrep -fx "$(app "$1")/Contents/MacOS/AmpClient" | tr '\n' ' '; }
-lbl() { echo "com.amp-malleable-client.test$1$R.$2"; }
+app() { echo "$T/home-$1/Applications/Cue test$1$R.app"; }
+apppids() { pgrep -fx "$(app "$1")/Contents/MacOS/Cue" | tr '\n' ' '; }
+lbl() { echo "com.cue.test$1$R.$2"; }
 jpid() { launchctl print "$DOM/$(lbl "$1" "$2")" 2>/dev/null | sed -n 's/^	pid = //p'; }
 # Both jobs run from their job files (the app owns them), and neither is a login item.
 jobsok() {
-  S=$(env $(envof "$1" 0) "$(app "$1")/Contents/MacOS/AmpClient" --status)
+  S=$(env $(envof "$1" 0) "$(app "$1")/Contents/MacOS/Cue" --status)
   echo "$S" | grep -q '\.server: running$' && echo "$S" | grep -q '\.runner: running$' &&
     ! launchctl print "$DOM/$(lbl "$1" server)" | grep -q ServiceManagement &&
     ! launchctl print "$DOM/$(lbl "$1" runner)" | grep -q ServiceManagement
@@ -56,7 +56,7 @@ until_ok() { _n=$1; shift; for _ in $(seq 1 "$_n"); do "$@" && return 0; sleep 1
 up() { test "$(health "$1")" = 200; }
 gone() { ! launchctl print "$DOM/$(lbl "$1" server)" >/dev/null 2>&1 && ! launchctl print "$DOM/$(lbl "$1" runner)" >/dev/null 2>&1 && test -z "$(apppids "$1")"; }
 newpid() { P=$(jpid "$1" "$2"); test -n "$P" && test "$P" != "$3"; }
-runs() { env $(envof "$1" 0) "$(app "$1")/Contents/MacOS/AmpClient" --status | grep -q "\\.$2: running\$"; }
+runs() { env $(envof "$1" 0) "$(app "$1")/Contents/MacOS/Cue" --status | grep -q "\\.$2: running\$"; }
 # Real launchd jobs stand in for an active voice call and draft preview, without loading models or agents.
 extra_jobs() {
   for J in voice preview.d-force-quit; do
@@ -97,11 +97,11 @@ cleanup() {
   set +e
   for C in a b; do
     I="test$C$R"; A=$(app "$C")
-    pkill -f "$A/Contents/MacOS/AmpClient"
-    for L in $(launchctl list | awk -v p="com.amp-malleable-client.$I." 'index($3, p) == 1 { print $3 }'); do launchctl bootout "$DOM/$L"; done
+    pkill -f "$A/Contents/MacOS/Cue"
+    for L in $(launchctl list | awk -v p="com.cue.$I." 'index($3, p) == 1 { print $3 }'); do launchctl bootout "$DOM/$L"; done
   done
   sleep 2
-  LEFT=$(launchctl list | grep -c "amp-malleable-client.test[ab]$R\." || true)
+  LEFT=$(launchctl list | grep -c "cue.test[ab]$R\." || true)
   rm -rf "$T"
   echo "cleanup: $LEFT test jobs left, $T removed"
 }
@@ -159,7 +159,7 @@ tail -12 "$T/b-install.log"
 check "B: install exits 0" test "$ST" = 0
 check "B: the helper runs origin/main" sh -c "readlink '$T/home-b/builds/current' | grep -q '^$(echo "$Y" | cut -c1-8)'"
 check "B: the helper answers" test "$(health "$PB")" = 200
-check "B: the app is installed" test -x "$(app b)/Contents/MacOS/AmpClient"
+check "B: the app is installed" test -x "$(app b)/Contents/MacOS/Cue"
 check "B: the app runs the server and the runner, not as login items" until_ok 20 jobsok b
 check "B: the page loads" sh -c "curl -s -m 5 http://127.0.0.1:$PB/ | grep -qi '<html'"
 
@@ -183,12 +183,12 @@ check "B: the helper no longer answers" sh -c "! curl -s -o /dev/null -m 2 http:
 open -g "$(app b)"
 check "B: opening the app starts the helper" until_ok 60 up "$PB"
 check "B: and the helper starts the runner" until_ok 20 runs b runner
-pkill -TERM -fx "$(app b)/Contents/MacOS/AmpClient"
+pkill -TERM -fx "$(app b)/Contents/MacOS/Cue"
 check "B: SIGTERM quits the app the same way" until_ok 20 gone b
 open -g "$(app b)"
 until_ok 60 up "$PB" || true
 extra_jobs
-pkill -KILL -fx "$(app b)/Contents/MacOS/AmpClient"
+pkill -KILL -fx "$(app b)/Contents/MacOS/Cue"
 check "B: force-quit stops ALL jobs and closes the port within 3 s" stopped_within_three_seconds
 # Explicit repair must also work with the retained dead identity, before an app has reopened.
 (cd "$T/b" && env $EB pnpm mac:install) > "$T/b-after-force-quit.log" 2>&1 && ST=0 || ST=$?
@@ -205,14 +205,14 @@ extra_jobs
 node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({pid:Number(process.argv[2]),start:"a different process start"}))' "$T/home-b/state/app.pid" "$$"
 check "B: a reused pid stops ALL jobs and closes the port within 3 s" stopped_within_three_seconds
 check "B: the unrelated process is still alive" kill -0 "$$"
-pkill -TERM -fx "$(app b)/Contents/MacOS/AmpClient"
+pkill -TERM -fx "$(app b)/Contents/MacOS/Cue"
 check "B: the app quits after identity mismatch" until_ok 20 gone b
 open -g "$(app b)"
 check "B: the app reopens after identity mismatch" until_ok 60 up "$PB"
 # A dead identity must survive a watcher crash and be checked before the replacement starts a server.
 L0=$(jpid b server)
 kill -STOP "$L0"
-pkill -KILL -fx "$(app b)/Contents/MacOS/AmpClient"
+pkill -KILL -fx "$(app b)/Contents/MacOS/Cue"
 kill -KILL "$L0"
 check "B: watcher crash with a dead app still unloads the jobs" until_ok 15 gone b
 check "B: crash recovery closes the port" sh -c "! curl -s -o /dev/null -m 2 http://127.0.0.1:$PB/api/health"
@@ -220,7 +220,7 @@ open -g "$(app b)"
 check "B: opening after watcher recovery starts the helper" until_ok 60 up "$PB"
 # Race a replacement owner against cleanup, rather than reopening only after jobs are gone.
 for ROUND in 1 2 3; do
-  pkill -KILL -fx "$(app b)/Contents/MacOS/AmpClient"
+  pkill -KILL -fx "$(app b)/Contents/MacOS/Cue"
   open -n -g "$(app b)"
   sleep 2
   check "B: immediate reopen keeps the helper and runner running (round $ROUND)" jobsok b
@@ -240,7 +240,7 @@ check "a test copy without its own port and runner ID stops" sh -c "test $ST != 
 usual > "$T/usual-after"
 check "the usual copy is unchanged" cmp -s "$T/usual-before" "$T/usual-after"
 # The server may restart only for a deploy, which changes builds/current.
-SP1=$(spid); CUR1=$(readlink "$HOME/.amp-malleable-client/builds/current" || true)
+SP1=$(spid); CUR1=$(readlink "$HOME/.cue/builds/current" || true)
 check "the usual server did not restart (or a push deployed: $CUR0 -> $CUR1)" sh -c "test '$SP0' = '$SP1' || test '$CUR0' != '$CUR1'"
 diff "$T/usual-before" "$T/usual-after" || true
 echo "$FAILS failed"

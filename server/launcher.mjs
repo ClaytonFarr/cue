@@ -1,5 +1,5 @@
 // The live server's launcher, run by the launchd server job. `pnpm install-app` copies it to
-// ~/.amp-malleable-client/launcher.mjs, outside the build folders, so a bad push cannot change it.
+// ~/.cue/launcher.mjs, outside the build folders, so a bad push cannot change it.
 //
 // It runs builds/current/server.mjs. A build "started cleanly" when its server answered /api/health and was still
 // running STABLE_MS after the start; the launcher then marks the build folder with .start-ok. When the current build
@@ -12,7 +12,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const HOME = process.env.AMC_HOME ?? path.join(os.homedir(), '.amp-malleable-client');
+const HOME = process.env.AMC_HOME ?? path.join(os.homedir(), '.cue');
 const BUILDS = path.join(HOME, 'builds');
 const STATE = path.join(HOME, 'state', 'launcher.json');
 const PORT = Number(process.env.PORT ?? 4317);
@@ -88,7 +88,7 @@ let stopping = false;
 const APP_PID = path.join(HOME, 'state', 'app.pid');
 const instance = process.env.AMC_INSTANCE ?? '';
 if (!/^[a-z0-9-]*$/.test(instance)) throw new Error('invalid AMC_INSTANCE');
-const prefix = `com.amp-malleable-client${instance ? `.${instance}` : ''}`;
+const prefix = `com.cue${instance ? `.${instance}` : ''}`;
 const domain = `gui/${os.userInfo().uid}`;
 const launchctl = (args) => execFileSync('/bin/launchctl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 

@@ -17,7 +17,7 @@ export function startShaper() {
     preview: localPreview,
     host: localHost,
     draftsDir: PATHS.drafts,
-    appName: 'the Amp Malleable Client',
+    appName: 'Cue',
     protectedDirs,
     checkCommand: 'pnpm check',
     ledgerDir: 'shaper/ledger',
