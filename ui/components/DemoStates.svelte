@@ -41,7 +41,7 @@
         <button aria-pressed={!sample} class:on={!sample} onclick={() => sample && setSample(false)}>Live Data</button>
         <button aria-pressed={sample} class:on={sample} onclick={() => !sample && setSample(true)}>Sample Data</button>
       </div>{/if}
-      <p class="note">{preview ? 'Developer preview with made-up data. ' : sample ? 'Made-up work everywhere in this tab, until Live Data. ' : ''}A state shows one moment on top of this data. Nothing is sent.</p>
+      {#if preview}<p class="note">Developer preview with made-up data.</p>{/if}
       {#each groups as g}
         <h2>{g}</h2>
         <ul>{#each DEMO_STATES.filter(s => s.group === g) as s (s.id)}<li><button class="row" class:current={s.id === active?.id} onclick={() => enterDemo(s.id)}>{s.label}</button></li>{/each}</ul>

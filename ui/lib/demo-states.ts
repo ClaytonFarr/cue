@@ -6,7 +6,7 @@
  * Shown in the developer preview, and in the live Cue only with `"developer": true` in the helper's settings.json.
  * Other areas add their states to DEMO_STATES: a group, a label, and the answers they need.
  */
-import { sampleAnswer, sampleOn } from './sample-data.ts';
+import { sampleAnswer, sampleCue, sampleOn, type SampleLevel } from './sample-data.ts';
 
 export type DemoAnswer = 'hang' | { status: number; body: unknown; delay?: number };
 export type DemoState = {
@@ -17,32 +17,21 @@ export type DemoState = {
   answer?: (path: string, method: string) => DemoAnswer | undefined;
   /** The page's own connection screens: shown without asking the helper. */
   connection?: 'reconnecting' | 'failed';
+  /** With Sample Data on, the sample world this state's asks come from (the default: a normal day). */
+  level?: SampleLevel;
 };
 
 const KEY = 'amc:demo', DEV = 'amc:demo-dev';
 const ok = (body: unknown, delay?: number) => ({ status: 200, body, delay });
 const fail = (status: number, body: unknown, delay?: number) => ({ status, body, delay });
 
-const PROJECTS = ['Product', 'Marketing', 'Studio', 'Field Notes', 'Finance'];
-const QUESTIONS = [
-  'Change checkout before the launch?', 'Keep the launch copy ready but unpublished?', 'Which buyer group should the next interviews cover?',
-  'Include private reviewer comments in the export?', 'Approve the Q1 budget split?', 'Ship the onboarding redesign this week?',
-  'Drop the legacy import path?', 'Which pricing page variant goes live?',
-];
-/** A Cue snapshot with n sample asks; the first few block work, as real ones often do. */
-function snapshot(n: number) {
-  const now = Date.now();
-  const subjects = Array.from({ length: n }, (_, i) => ({ id: `demo-s${i}`, title: `Sample Subject ${i + 1}`, project: { id: null, name: PROJECTS[i % PROJECTS.length] } }));
-  const asks = subjects.map((s, i) => ({
-    id: `demo-a${i}`, subject: s.id, state: 'open', returnAt: null, openedAt: now - i * 3_600_000, updatedAt: now - i * 3_600_000, outcome: null, pending: null,
-    question: QUESTIONS[i % QUESTIONS.length], summary: 'Sample data for a demo state. Nothing here comes from your work, and nothing you do here is sent.',
-    blocking: i < 3 ? 'Sample work waiting on this answer' : null, dueAt: null, sources: [{ thread: `T-demo-${i}`, message: `M-demo-${i}`, hash: 'demo' }],
-  }));
-  return { generation: 'demo', record: { revision: 1, subjects, asks, priorities: [], visits: [], directions: [] }, staleSources: [], unavailable: { asks: [], visits: [], subjects: [] } };
-}
-/** Saved asks and a check that finds nothing new; `checked` 0 is a new account. */
-const data = (n: number, checked = 3) => (path: string) =>
-  path === 'cue' ? ok(snapshot(n)) : path === 'cue/catch-up' ? ok({ read: 0, asks: [], skipped: [], checked, waiting: 0, first: false })
+/**
+ * Saved asks from the sample world at this level, and a check that finds nothing new; `checked` 0 is a new account,
+ * whose record is empty. With Live Data, No Asks keeps no sample history either, so it never mixes with real work.
+ */
+const EMPTY = { generation: 'demo', record: { revision: 0, subjects: [], asks: [], priorities: [], visits: [], directions: [] }, staleSources: [], unavailable: { asks: [], visits: [], subjects: [] } };
+const data = (level: SampleLevel, checked = 3) => (path: string) =>
+  path === 'cue' ? ok(checked === 0 || (level === 'none' && !sampleOn()) ? EMPTY : sampleCue(level)) : path === 'cue/catch-up' ? ok({ read: 0, asks: [], skipped: [], checked, waiting: 0, first: false })
     : path === 'cue/directions' ? ok({ enabled: false, directions: [] }) : undefined;
 
 /** The latest Work list the helper sent, so Show Schedules can put sample schedules on work the person can see. */
@@ -57,13 +46,14 @@ async function sampleSchedules() {
   const items: any[] = w ? [...(w.pinned ?? []), ...(w.projects ?? []).flatMap((p: any) => [...(p.chats ?? []), ...(p.spaces ?? [])]), ...(w.spaces ?? []), ...(w.recent ?? [])] : [];
   const chats = items.filter(i => i.kind === 'chat'), space = items.find(i => i.kind === 'space');
   const at = (days: number, hour: number) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
-  const make = (i: number, t: any, space: boolean, s: Partial<Record<string, unknown>>) => ({ id: `demo-schedule-${i}`, title: `Sample schedule ${i}`, schedule: 'Weekdays, 8:00 AM', enabled: true, disabledReason: null,
-    nextRunAt: at(1, 8), lastRunAt: at(0, 8), lastRunError: null, threadId: space ? null : t.id, threadTitle: space ? null : t.title, spaceId: space ? t.id : null,
+  // Amp's shape: every schedule wakes one thread; a Space's own thread has no `spaceId` (that is for threads inside one).
+  const make = (i: number, t: any, s: Partial<Record<string, unknown>>) => ({ id: `00000000-0000-4000-8000-00000000000${i}`, title: `Sample schedule ${i}`, schedule: 'Weekdays, 8:00 AM', enabled: true, disabledReason: null,
+    nextRunAt: at(1, 8), lastRunAt: at(0, 8), lastRunError: null, threadId: t.id, threadTitle: t.title, spaceId: null,
     prompt: 'Sample data for a demo state. Nothing here is a real schedule.', ...s });
   return [
-    ...(chats[0] ? [make(1, chats[0], false, {})] : []),
-    ...(chats[1] ? [make(2, chats[1], false, { schedule: 'Mondays, 9:00 AM', enabled: false, disabledReason: 'user-pause', nextRunAt: null })] : []),
-    ...(space ? [make(3, space, true, { schedule: 'Fridays, 3:00 PM', lastRunError: 'Sample failure' })] : []),
+    ...(chats[0] ? [make(1, chats[0], {})] : []),
+    ...(chats[1] ? [make(2, chats[1], { schedule: 'Mondays, 9:00 AM', enabled: false, disabledReason: 'user-paused', nextRunAt: null })] : []),
+    ...(space ? [make(3, space, { schedule: 'Fridays, 3:00 PM', lastRunError: 'The run stopped before it finished.' })] : []),
   ];
 }
 
@@ -79,26 +69,26 @@ const SIGN_IN = ok({ url: 'https://ampcode.com/auth/cli/device?user_code=K7P-4QX
 
 export const DEMO_STATES: DemoState[] = [
   { id: 'opening', group: 'Startup and Sign-In', label: 'Opening', answer: p => p === 'settings' || p === 'signed-in' ? 'hang' : undefined },
-  { id: 'slow', group: 'Startup and Sign-In', label: 'Slow Open', answer: p => p === 'settings' ? ok({}, 3000) : p === 'cue' ? ok(snapshot(3), 2500) : p === 'cue/catch-up' ? ok({ read: 0, asks: [], skipped: [], checked: 3, waiting: 0, first: false }, 6000) : data(3)(p) },
+  { id: 'slow', group: 'Startup and Sign-In', label: 'Slow Open', level: 'few', answer: p => p === 'settings' ? ok({}, 3000) : p === 'cue' ? ok(sampleCue('few'), 2500) : p === 'cue/catch-up' ? ok({ read: 0, asks: [], skipped: [], checked: 3, waiting: 0, first: false }, 6000) : data('few')(p) },
   { id: 'signedout', group: 'Startup and Sign-In', label: 'Signed Out', answer: p => p === 'sign-in' ? SIGN_IN : fail(503, { error: 'Not signed in (demo)', code: 'AMP_SIGNED_OUT' }) },
   { id: 'signin-terminal', group: 'Startup and Sign-In', label: "Sign-In Didn't Open", answer: p => p === 'sign-in' ? fail(502, { error: 'No sign-in link (demo)' }) : fail(503, { error: 'Not signed in (demo)', code: 'AMP_SIGNED_OUT' }) },
   { id: 'signin', group: 'Startup and Sign-In', label: 'Sign-In Refused', answer: () => fail(403, { error: 'Owner not confirmed (demo)' }) },
   { id: 'unavailable', group: 'Startup and Sign-In', label: "Asks Didn't Open", answer: p => p === 'cue' ? fail(500, { error: 'Saved work unavailable (demo)' }) : undefined },
-  { id: 'checking', group: 'Home and Catch-Up', label: 'Checking', answer: p => p === 'cue/catch-up' ? 'hang' : data(3)(p) },
-  { id: 'check-failed', group: 'Home and Catch-Up', label: 'Check Failed', answer: p => p === 'cue/catch-up' ? fail(502, { error: 'Check failed (demo)' }, 800) : data(3)(p) },
-  { id: 'check-failed-empty', group: 'Home and Catch-Up', label: 'Check Failed, No Asks', answer: p => p === 'cue/catch-up' ? fail(502, { error: 'Check failed (demo)' }, 800) : data(0)(p) },
-  { id: 'quiet', group: 'Home and Catch-Up', label: "You're All Set", answer: data(0) },
+  { id: 'checking', group: 'Home and Catch-Up', label: 'Checking', level: 'few', answer: p => p === 'cue/catch-up' ? 'hang' : data('few')(p) },
+  { id: 'check-failed', group: 'Home and Catch-Up', label: 'Check Failed', level: 'few', answer: p => p === 'cue/catch-up' ? fail(502, { error: 'Check failed (demo)' }, 800) : data('few')(p) },
+  { id: 'check-failed-empty', group: 'Home and Catch-Up', label: 'Check Failed, No Asks', level: 'none', answer: p => p === 'cue/catch-up' ? fail(502, { error: 'Check failed (demo)' }, 800) : data('none')(p) },
+  { id: 'quiet', group: 'Home and Catch-Up', label: "You're All Set", level: 'none', answer: data('none') },
   // The first look at a new account's work: it takes a while, then finds nothing.
-  { id: 'first', group: 'Home and Catch-Up', label: 'First Run', answer: (p, m) => p === 'cue/catch-up' ? (m === 'GET' ? ok({ first: true }) : ok({ read: 0, asks: [], skipped: [], checked: 0, waiting: 0, first: true, failures: 0 }, 8000)) : data(0, 0)(p) },
+  { id: 'first', group: 'Home and Catch-Up', label: 'First Run', level: 'none', answer: (p, m) => p === 'cue/catch-up' ? (m === 'GET' ? ok({ first: true }) : ok({ read: 0, asks: [], skipped: [], checked: 0, waiting: 0, first: true, failures: 0 }, 8000)) : data('none', 0)(p) },
   { id: 'reconnecting', group: 'Connection', label: 'Reconnecting', connection: 'reconnecting' },
   { id: 'reconnect-failed', group: 'Connection', label: "Couldn't Reconnect", connection: 'failed', answer: p => p === 'sign-in' ? SIGN_IN : undefined },
   { id: 'work-empty', group: 'Work Drawer', label: 'No Work Yet', answer: p => p === 'sidebar' ? ok({ work: [], coverage: { loaded: 0, limit: 200, complete: true }, pinned: [], projects: [], spaces: [], recent: [] }) : p === 'coordinator' ? fail(503, { error: 'No work (demo)' }) : undefined },
   { id: 'work-failed', group: 'Work Drawer', label: "Work Didn't Load", answer: p => p === 'sidebar' || p === 'coordinator' ? fail(502, { error: "Work didn't load (demo)" }) : undefined },
-  { id: 'schedules-show', group: 'Schedules', label: 'Show Schedules', answer: (p, m) => m === 'GET' ? scheduleAnswer(p) : undefined },
+  { id: 'schedules-show', group: 'Schedules', label: 'Show Schedules', answer: (p, m) => m === 'GET' && !sampleOn() ? scheduleAnswer(p) : undefined },
   { id: 'schedules-failed', group: 'Schedules', label: "Schedules Didn't Load", answer: p => p === 'automations' ? fail(502, { error: "Schedules didn't load (demo)" }) : undefined },
-  { id: 'none', group: 'Amount of Data', label: 'No Asks', answer: data(0) },
-  { id: 'few', group: 'Amount of Data', label: 'A Few Asks', answer: data(3) },
-  { id: 'many', group: 'Amount of Data', label: 'Many Asks', answer: data(25) },
+  { id: 'none', group: 'Amount of Data', label: 'No Asks', level: 'none', answer: data('none') },
+  { id: 'few', group: 'Amount of Data', label: 'A Few Asks', level: 'few', answer: data('few') },
+  { id: 'many', group: 'Amount of Data', label: 'Many Asks', level: 'many', answer: data('many') },
 ];
 
 const read = (k: string) => { try { return sessionStorage.getItem(k); } catch { return null; } };
@@ -120,7 +110,7 @@ export function demoAnswer(path: string, method: string): DemoAnswer | undefined
   const s = demoState(), sample = sampleOn();
   if (!s && !sample) return undefined;
   // A demo state answers first; Sample Data fills in the person's work under it.
-  const a = s?.answer?.(path, method) ?? (sample && (method === 'GET' || path === 'titles') ? (scheduleAnswer(path) ?? sampleAnswer(path)) : undefined);
+  const a = s?.answer?.(path, method) ?? (sample && (method === 'GET' || path === 'titles') ? sampleAnswer(path, s?.level) : undefined);
   if (a) return a;
   // A catch-up reads only; states that don't set it get a quiet success, not the write refusal below.
   if (path === 'cue/catch-up') return ok({ read: 0, asks: [], skipped: [], checked: 3, waiting: 0, first: false });
