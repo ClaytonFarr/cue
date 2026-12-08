@@ -114,7 +114,8 @@ section.cue .conv small:where(:not(.chat *)){display:block;margin-top:2px;font-s
 section.cue .conv p:where(:not(.chat *)){margin:6px 0 0;font-size:14px}
 section.cue .crumb:where(:not(.chat *)){display:flex;align-items:center;gap:10px;margin:18px 0 0;font-size:13px;color:var(--mute)}
 section.cue .work-toggle:where(:not(.chat *)){display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border-radius:50%;background:color-mix(in srgb,var(--ink) 6%,var(--bg));color:var(--mute)}
-section.cue .work-toggle svg:where(:not(.chat *)){width:18px;height:18px;stroke-width:2}
+section.cue .work-toggle svg:where(:not(.chat *)){width:18px;height:18px;stroke-width:var(--icon-stroke,1.6)}
+section.cue .work-toggle svg path:where(:not(.chat *)){vector-effect:non-scaling-stroke}
 @media (hover:hover){
 section.cue .work-toggle:hover:where(:not(.chat *)){background:color-mix(in srgb,var(--ink) 12%,var(--bg));color:var(--ink)}
 }
@@ -444,7 +445,8 @@ section.cue .f-slots .tc-b{max-width:40ch}
 section.cue .spacer{flex:1}
 section.cue button:focus-visible{outline-offset:2px}
 section.cue :where(svg.pi){width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:var(--icon-stroke,1.6);stroke-linecap:var(--ic,round);stroke-linejoin:var(--ij,round);flex:none}
-section.cue .work-toggle svg{width:18px;height:18px;stroke-width:2}
+/* Every glyph keeps the theme's line weight in screen pixels at any size, as Icon.svelte's icons do. */
+section.cue :where(svg.pi path){vector-effect:non-scaling-stroke}
 /* What's in Play: one column per project when each gets 160px (CueView sets .stack otherwise). Stacked, each band wraps
    its projects in named groups, as many to a row as fit. */
 section.cue .cols{grid-template-columns:repeat(var(--cols),minmax(0,1fr));min-width:0}

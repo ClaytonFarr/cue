@@ -411,7 +411,7 @@
       <!-- Work, secondary to the sections: a smaller, quieter icon that opens the drawer, as Home's Work button and ⌘B do. -->
       <button class="icon work" aria-label="Work" aria-keyshortcuts="Meta+B Control+B" aria-controls="work" aria-expanded={workOpen} onclick={(e) => toggleWork(e.detail === 0)} onpointerleave={() => (tipsOff = false)} onfocus={() => (tipsOff = false)}>
         <Icon name="work" size={18} />
-        {#if !workOpen}<span class="tip" aria-hidden="true">Work <kbd>⌘B</kbd></span>{/if}
+        {#if !workOpen}<span class="tip" aria-hidden="true">Work</span>{/if}
       </button>
       <span class="grow"></span>
       {#if developer || demo}<DemoStates preview={FAKE_PREVIEW} />{/if}
@@ -509,7 +509,6 @@
   .rail .icon[aria-current='page'] { background: var(--bg); color: var(--fg); }
   .rail .work { color: var(--faint); }
   .rail .work[aria-expanded='true'], .rail .work:hover:not(:disabled) { color: var(--fg); }
-  .rail .tip kbd { margin-left: var(--sp-1); font: inherit; color: var(--muted); }
   .rail .tip { display: none; position: absolute; left: 40px; top: 50%; transform: translateY(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-s); white-space: nowrap; background: var(--bg-raised); color: var(--fg); font-size: var(--text-s); line-height: 1.2; box-shadow: var(--shadow-pop); pointer-events: none; }
   .rail:not(.tips-off) .icon:hover .tip, .rail:not(.tips-off) .icon:focus-visible .tip { display: block; }
   /* The Work drawer: a temporary card beside the rail that slides in and out (docs/design-system.md, Shell). It moves

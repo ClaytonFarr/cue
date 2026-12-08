@@ -311,7 +311,9 @@
   .cb.cgo { padding: 0 12px 0 9px; margin-left: var(--sp-1); background: var(--fg); color: var(--bg); }
   .cb.cgo:hover:not(:disabled) { background: var(--fg); color: var(--bg); opacity: 0.85; }
   .cb.cgo:disabled { background: var(--bg-subtle); color: var(--faint); }
-  .pi { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  /* The theme's line weight in screen pixels, as every other icon. */
+  .pi { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke, 1.6); stroke-linecap: var(--ic, round); stroke-linejoin: var(--ij, round); }
+  .pi path { vector-effect: non-scaling-stroke; }
   .cmenu { margin: 0; position: fixed; inset: auto; min-width: 230px; padding: 6px; background: var(--bg-raised); color: var(--fg); border: 1px solid var(--rule-strong); border-radius: var(--radius-m); box-shadow: var(--shadow-pop); }
   .cmenu :global(.citem) { display: block; width: 100%; height: auto; padding: 6px var(--sp-2); border: 0; border-radius: 4px; background: none; text-align: left; }
   .cmenu :global(.citem:hover), .cmenu :global(.citem:focus-visible) { background: var(--hover); }
