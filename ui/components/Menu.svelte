@@ -29,7 +29,7 @@
 <div class="menu" role="menu" tabindex="-1" bind:this={el} style:left="{left}px" style:top="{top}px" onkeydown={arrows}>
   {#each items as it}
     {#if it.separator}<hr />{/if}
-    <button role="menuitem" class:destructive={it.danger} onclick={() => (onclose(), it.run())}>{it.label}</button>
+    <button role="menuitem" class:destructive={it.danger} class:hinted={it.hint} onclick={() => (onclose(), it.run())}>{it.label}{#if it.hint}<span class="hint">{it.hint}</span>{/if}</button>
   {/each}
 </div>
 
@@ -39,5 +39,7 @@
   button { display: flex; justify-content: flex-start; width: 100%; height: 28px; border: 0; background: none; padding: 0 var(--sp-2); border-radius: 4px; }
   button:hover:not(:disabled), button:focus-visible { background: var(--hover); outline: none; }
   .destructive { color: var(--danger); }
+  .hinted { flex-direction: column; align-items: flex-start; height: auto; padding-top: var(--sp-1); padding-bottom: var(--sp-1); max-width: 280px; text-align: left; }
+  .hint { color: var(--muted); font-size: var(--text-xs); line-height: 1.35; white-space: normal; }
   hr { border: 0; border-top: 1px solid var(--rule-strong); margin: var(--sp-1) var(--sp-1); }
 </style>

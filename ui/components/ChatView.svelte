@@ -60,9 +60,11 @@
       x: r.right - 188,
       y: r.bottom + 4,
       items: [
-        // The Space's agent transcript (its notes, tool calls and thinking) stays reachable for checking its work, but
-        // is not a view of its own: the Space reads as the conversation with its coordinator.
-        ...(isSpace && t?.spaceChat ? [{ label: showAgent ? 'Show Conversation' : 'Show Agent Transcript', run: () => ((showAgent = !showAgent), (stick = true), jumpRun++) }] : []),
+        // The coordinator's full transcript stays reachable for checking its work, but is not a view of its own:
+        // the Space reads as the conversation with its coordinator.
+        ...(isSpace && t?.spaceChat ? [showAgent
+          ? { label: 'Back to Conversation', run: () => ((showAgent = false), (stick = true), jumpRun++) }
+          : { label: 'Activity Log', hint: 'Everything the coordinator did behind the conversation: reports from threads, tools it used, notes.', run: () => ((showAgent = true), (stick = true), jumpRun++) }] : []),
         ...chatMenu({ id, title, pinned, kind: isSpace ? 'space' : 'chat' }, { onrename: () => ((renaming = true), (renameText = title)), onchange: () => onchange?.(), onremoved }),
       ],
     };
@@ -690,7 +692,7 @@
         <!-- svelte-ignore a11y_autofocus -->
         <input class="rename" bind:value={renameText} autofocus onblur={rename} onkeydown={(e) => (e.key === 'Enter' ? rename() : e.key === 'Escape' && (renaming = false))} />
       {:else}
-        <h1 ondblclick={() => !readOnly && !isSpace && ((renaming = true), (renameText = title))} title={readOnly || isSpace ? undefined : 'Double-click to rename'}>{#if isSpace && !heading}<span class="kind"><span class="diamond" aria-label="Space"></span></span>{/if}{isSpace && showAgent ? 'Agent Transcript' : (heading ?? title)}</h1>
+        <h1 ondblclick={() => !readOnly && !isSpace && ((renaming = true), (renameText = title))} title={readOnly || isSpace ? undefined : 'Double-click to rename'}>{#if isSpace && !heading}<span class="kind"><span class="diamond" aria-label="Space"></span></span>{/if}{isSpace && showAgent ? 'Activity Log' : (heading ?? title)}</h1>
       {/if}
       {#if !t.connected}<span class="state"><span class="spinner"></span>Connecting</span>
       {:else if t.working}<span class="state working" title={t.state ?? ''}><span class="spinner"></span>Working</span>{/if}

@@ -2,7 +2,8 @@ import { api } from './api.ts';
 import { confirmAction, showError } from './dialog.svelte.ts';
 
 /** Chat actions shared by the sidebar menu and the chat header (modeled on the Codex app's chat menu). */
-export type MenuItem = { label: string; run: () => unknown; danger?: boolean; separator?: boolean };
+/** `hint` is one quiet line under the label that says what the item opens. */
+export type MenuItem = { label: string; run: () => unknown; danger?: boolean; separator?: boolean; hint?: string };
 
 export const ampUrl = (id: string) => `https://ampcode.com/threads/${id}`;
 

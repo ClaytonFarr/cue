@@ -89,9 +89,9 @@
   <div class="narrow-bar"><button bind:this={navigationToggle} class="ghost navigation-toggle" aria-expanded={navigationOpen} aria-controls="space-chats" onclick={() => (navigationOpen = !navigationOpen)}>{title} <Icon name="chevron" size={12} /></button>{@render workButton()}</div>
   <aside id="space-chats">
     <!-- The Space names the list; the main header names what is open in it (docs/intent-and-direction.md, Navigation). -->
-    <div class="head"><h2><span class="diamond" aria-label="Space"></span>{title}</h2>{@render workButton()}</div>
+    <!-- The Space's name is also its conversation: picking it returns from a thread. -->
+    <div class="head"><h2><button class="row main" class:selected={!child} aria-current={!child ? 'page' : undefined} onclick={() => selectChild(null)}><span class="lead"><span class="diamond" aria-label="Space"></span></span><span class="label">{title}</span></button></h2>{@render workButton()}</div>
     <ul>
-      <li><button class="row main" class:selected={!child} onclick={() => selectChild(null)}><span class="lead"><span class="diamond" aria-label="Space"></span></span><span class="label">Main Conversation</span></button></li>
       {#each families as f (f.t.id)}
         {@const shown = showsKids(f)}
         {@render thread(f.t, false, f.kids, shown)}
@@ -112,7 +112,7 @@
       {#if child}
         <ChatView id={child} {sourceMessage} fallbackTitle={current?.title} pinned={current?.pinned} onchange={() => (load(), onchange())} onremoved={() => (onchild(null, true), load())} />
       {:else}
-        <ChatView id={space} {sourceMessage} fallbackTitle={title} heading="Main Conversation" kind="space" {pinned} {onchange} {onremoved} />
+        <ChatView id={space} {sourceMessage} fallbackTitle={title} kind="space" {pinned} {onchange} {onremoved} />
       {/if}
     {/key}
   </section>
@@ -124,7 +124,8 @@
   aside { border-right: 1px solid var(--rule); overflow-y: auto; padding: 0 var(--sp-2) var(--sp-2); }
   .head { display: flex; align-items: center; height: var(--header-h); margin: 0 calc(-1 * var(--sp-2)); padding: 0 var(--sp-2); border-bottom: 1px solid var(--rule); box-sizing: border-box; margin-bottom: var(--sp-2); }
   .head { justify-content: space-between; gap: var(--sp-2); }
-  .head h2 { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; font-size: var(--text-m); font-weight: var(--weight-medium); padding: 0 var(--sp-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--text-m); font-weight: var(--weight-medium); }
+  .head h2 .row { width: 100%; height: 28px; font-weight: inherit; }
   .icon.small { flex: none; width: 22px; height: 22px; border-radius: 4px; color: var(--muted); }
   .icon.small:hover { background: var(--hover); color: var(--fg); }
   section { min-width: 0; min-height: 0; }
@@ -134,7 +135,7 @@
   .archived .label { color: var(--muted); }
   .sched { display: flex; flex: none; color: var(--muted); }
   .sched.off { color: var(--faint); }
-  /* A thread under the thread that started it, on the Main Conversation label's column. */
+  /* A thread under the thread that started it, one step in from the threads above it. */
   .nested { padding-left: calc(var(--sp-2) * 2 + 16px); }
   /* A row with threads folded under it: the fold's chevron sits after the row, as in Amp's Space panel. */
   .fold { display: flex; align-items: center; }
