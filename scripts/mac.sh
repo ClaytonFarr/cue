@@ -10,13 +10,13 @@ CMD="${1:-}"
 case "$CMD" in install | update) ;; *) echo "usage: sh scripts/mac.sh install|update" >&2; exit 64 ;; esac
 die() { echo "mac:$CMD: $*" >&2; exit 1; }
 
-# A test copy (AMC_INSTANCE) must not share the usual copy's port or runner ID (README, Test copies).
+# A test copy (AMC_INSTANCE) must not share the usual copy's port or runner ID (docs/build-plan.md, Test copies).
 if [ -n "${AMC_INSTANCE:-}" ] && { [ -z "${AMC_LIVE_PORT:-}" ] || [ -z "${AMC_RUNNER_ID:-}" ]; }; then
   die "AMC_INSTANCE needs its own AMC_LIVE_PORT and AMC_RUNNER_ID"
 fi
 PORT="${AMC_LIVE_PORT:-4317}"
 
-# Before any change: everything the README's "Before you start" lists.
+# Before any change: everything the README's "Run the Mac App" lists.
 M=""
 miss() { M="$M
   - $1"; }

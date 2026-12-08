@@ -8,7 +8,7 @@
 #      opening it starts them again
 # The install opens each test app, as it opens the usual one. Everything is removed at the end.
 # Fixed instance names (testa, testb), so a run adds no new entries to System Settings.
-#   sh scripts/test-mac-install.sh        (about 4 min; needs what the README's "Before you start" lists)
+#   sh scripts/test-mac-install.sh        (about 4 min; needs what the README's "Run the Mac App" lists)
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 unset AMC_SHELL_INSTALL_DIR AMC_SHELL_URL AMC_INSTANCE AMC_HOME AMC_LIVE_PORT AMC_RUNNER_ID AMC_REPO_URL
@@ -36,7 +36,7 @@ usual > "$T/usual-before"
 spid() { launchctl print "$DOM/com.cue.server" 2>/dev/null | sed -n 's/^\tpid = //p'; }
 SP0=$(spid); CUR0=$(readlink "$HOME/.cue/builds/current" || true)
 
-# Copy settings: AMC_INSTANCE gives the copy its own labels, home default and Mac app (README, Test copies).
+# Copy settings: AMC_INSTANCE gives the copy its own labels, home default and Mac app (docs/build-plan.md, Test copies).
 envof() { echo "AMC_INSTANCE=test$1$R AMC_HOME=$T/home-$1 AMC_LIVE_PORT=$2 AMC_RUNNER_ID=amc-test$1$R"; }
 PA=$(port); PB=$(port)
 EA=$(envof a "$PA"); EB=$(envof b "$PB")

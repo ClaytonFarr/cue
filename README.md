@@ -148,7 +148,7 @@ pnpm install
 pnpm dev
 ```
 
-This runs the client against your Amp account at http://127.0.0.1:4318/.
+This runs the client against your Amp account at http://127.0.0.1:4318/. Sign in with `amp login` first: here, the page's Sign In with Amp button only shows that command, because the in-page sign-in is the Mac app's.
 
 In an Amp orb, with no Mac:
 
@@ -161,12 +161,15 @@ This starts the developer preview and prints its URL. Only the orb's owner can o
 
 ### Sample Data and Demo States
 
-Two developer switches show made-up data. Both are off in a normal install. Neither changes anything in Amp: the preview has no account, and Demo States still read your real work but refuse every write.
+Three developer switches show made-up data. All are off in a normal install, and none changes anything in Amp.
 
 | Switch | What it shows | Turn on | Turn off |
 | --- | --- | --- | --- |
-| Developer preview | All of Cue on sample data, with no Amp account. The Demo States button in the rail, above Settings, carries a ring and is named "Demo States · Sample Data", and Demo States are always on. The Mac app and `pnpm dev` never load it. | In an orb: `bash .agents/setup`, then `amp orb services ensure` | `amp orb service stop client-preview` |
-| Demo States | A Demo States button (a flask) in the rail of a real Cue, above Settings; its panel opens beside the rail. Each state shows one startup, Home, connection, Work, schedule or amount-of-data case in that tab, with sample asks where it needs them. While one is on, the button carries a filled dot, its name reads, for example, "Demo State: Many Asks · Sample Data", and the panel names it with Exit. Screens without the rail show the button at the bottom left. Exit goes back to your own work. At the top of the panel, Live Data \| Sample Data switches the whole tab to made-up work until you switch back. Nothing on the screen marks it, so it suits screencasts; the rail button's dot and the switch show it is on, and states apply on top of it. | Add `"developer": true` to `settings.json` (below), or create the file as `{"developer": true}`, then reload | Exit any state, remove the line or set it to `false`, then reload |
+| Developer preview | All of Cue on sample data, with no Amp account | In an orb: `bash .agents/setup`, then `amp orb services ensure` | `amp orb service stop client-preview` |
+| Demo States | A flask button in the rail, above Settings, that opens a panel of startup, sign-in, Home, connection, Work, schedule and data-size cases | Add `"developer": true` to `settings.json` (or create it as `{"developer": true}`), then reload | Exit any state and choose Live Data, then remove the line and reload |
+| Live Data \| Sample Data | At the top of the Demo States panel: the whole tab on made-up work, with no banner on the page | Choose Sample Data | Choose Live Data |
+
+Exit in the panel leaves a state. While a state or Sample Data is on, the flask shows a dot. Sample Data also adds "· Sample Data" to its name. Demo States read your real work but refuse every write. The Mac app and `pnpm dev` never load the developer preview.
 
 Where `settings.json` is:
 
