@@ -81,6 +81,8 @@
   --radius-s: 6px;
   --radius-m: 8px;
   --radius-l: 12px;
+  /* The content card and the Work drawer: rounded in every theme, also where a Cue theme squares --radius-l. */
+  --radius-shell: 12px;
 }
 
 /* Amp's other themes: the color tokens above, per theme. data-theme on <html> picks one (ui/lib/theme.ts). */

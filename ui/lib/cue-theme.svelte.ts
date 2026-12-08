@@ -1,5 +1,5 @@
 import { BASE } from './api.ts';
-import { CUE_COLORS, CUE_PROJECT_COLORS, CUE_THEMES, cueRoles } from './cue-themes.ts';
+import { CUE_COLORS, CUE_PROJECT_COLORS, CUE_THEMES, cueGround, cueRoles } from './cue-themes.ts';
 export { CUE_THEMES } from './cue-themes.ts';
 const key = `amc-cue-appearance:${BASE}`;
 const saved = (() => { try { const v = JSON.parse(localStorage.getItem(key) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } })();
@@ -9,11 +9,12 @@ export function applyCueTheme() {
   const dark = cueTheme.appearance === 'dark' || (cueTheme.appearance === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   const [bg, panel, ink, mute, line, soft] = dark ? t.dark : t.light;
   const roles = cueRoles(dark ? t.dark : t.light, dark ? 'dark' : 'light');
+  const ground = cueGround(dark ? t.dark : t.light, dark ? 'dark' : 'light');
   const root = document.documentElement;
   root.style.colorScheme = dark ? 'dark' : 'light';
   const vars = { '--cue-shade': CUE_COLORS.shade, '--cue-inverse': CUE_COLORS.inverse, '--cue-pastel-ink': CUE_COLORS.pastelInk, '--cue-sticker': CUE_COLORS.sticker, '--cue-toast': CUE_COLORS.toast, '--fs': t.fs ?? '15px',
     ...Object.fromEntries(Object.entries(CUE_COLORS.bar[dark ? 'dark' : 'light']).map(([k, v]) => [`--tb-${k}`, v])),
-    '--bg': bg, '--bg-side': bg, '--bg-raised': panel, '--bg-subtle': soft, '--bg-user': roles.user, '--code-bg': soft,
+    '--bg': bg, '--bg-side': ground, '--bg-raised': panel, '--bg-subtle': soft, '--bg-user': roles.user, '--code-bg': soft,
     '--fg': ink, '--muted': mute, '--faint': mute, '--rule': line, '--rule-strong': mute, '--accent': ink, '--accent-fill': ink, '--accent-fill-hover': mute,
     '--on-accent': bg, '--link-line': 'underline', '--accent-soft': soft, '--puck-bg': roles.puck, '--attention': t.attention[dark ? 1 : 0], '--danger': roles.danger, '--hover': soft, '--selected': soft,
     '--radius-s': t.radius, '--radius-m': t.radius, '--radius-l': t.radius, '--icon-stroke': t.stroke ?? '1.6', '--cue-display': t.heading === 'serif' ? '"Iowan Old Style","Palatino Linotype",Palatino,Charter,Georgia,serif' : 'var(--font)',

@@ -406,7 +406,7 @@
   .conversation :global(.chat > header) { display: none; }
   .meta, .stale { font-size: var(--text-s); color: var(--muted); overflow-wrap: anywhere; }
   .stale { margin: 0; padding: var(--sp-2) var(--sp-4); }
-  dialog { position: static; margin: 0; padding: 0; width: auto; height: 100%; box-sizing: border-box; overflow: hidden; max-width: none; max-height: none; min-width: 0; min-height: 0; border: 0; border-left: 1px solid var(--rule); color: var(--fg); background: var(--bg-side); }
+  dialog { position: static; margin: 0; padding: 0; width: auto; height: 100%; box-sizing: border-box; overflow: hidden; max-width: none; max-height: none; min-width: 0; min-height: 0; border: 0; border-left: 1px solid var(--rule); color: var(--fg); background: var(--bg); }
   dialog[open] { display: flex; flex-direction: column; }
   .source { flex: 1; min-height: 0; }
   .source-meta, .work-list { padding: var(--sp-3) var(--sp-4); overflow-wrap: anywhere; }

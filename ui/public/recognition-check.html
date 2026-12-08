@@ -4,9 +4,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Local Recognition Comparison</title>
 <style>
-  body { margin: 32px auto; padding: 0 20px; max-width: 760px; font: 16px/1.5 system-ui; color: #222; background: #fff; }
+  body { margin: 32px auto; padding: 0 20px; max-width: 760px; font: 16px/1.5 system-ui; }
+  /* The system's own page and text colors, light or dark; the focus ring takes the text color. */
+  :root { color-scheme: light dark; }
   h1 { font-size: 24px; font-weight: 500; } button { font: inherit; padding: 8px 14px; margin: 0 8px 12px 0; }
-  button:focus-visible { outline: 3px solid #245ac0; outline-offset: 2px; }
+  button:focus-visible { outline: 3px solid; outline-offset: 2px; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.5 ui-monospace, monospace; }
 </style>
 <h1>Local Recognition Comparison</h1>

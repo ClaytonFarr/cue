@@ -387,7 +387,7 @@
 {:else if !recoveryReady}
   <div class="boot" role="status">{@render pulse()}<h1>Opening Cue</h1></div>
 {:else}
-  <div class="app" class:cue-on={view === 'cue'}>
+  <div class="app">
     <nav class="rail" class:tips-off={tipsOff} aria-label="Sections">
       {#snippet item(id: RailId, label: string, icon: 'home' | 'boxes' | 'settings')}
         <button
@@ -485,27 +485,27 @@
 <svelte:window onkeydown={onkey} {onpointerdown} />
 
 <style>
-  /* The content area is a card on the rail's grey, as in Codex: rounded, with a light border. */
+  /* The content area is a card on the rail's ground, as in Codex: rounded, set apart only by its lighter color
+     (docs/design-system.md, Shell). Home, Boxes and Settings all sit on it. */
   .app { display: grid; grid-template-columns: var(--rail-w) 1fr; height: 100%; background: var(--bg-side); }
-  /* Cue is the prototype's full-bleed page: no card around it, the rail on the same ground. */
-  .app.cue-on { background: var(--bg); }
-  .app.cue-on main { margin: 0; border: 0; border-radius: 0; }
-  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: var(--sp-2) var(--sp-2) var(--sp-2) 0; border: 1px solid var(--rule); border-radius: var(--radius-l); background: var(--bg); overflow: hidden; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: var(--sp-2) var(--sp-2) var(--sp-2) 0; border-radius: var(--radius-shell); background: var(--bg); overflow: hidden; }
   .main-content { flex: 1; min-height: 0; }
   .coordinator-entry { height: 100%; min-height: 0; }
   .coordinator-entry[hidden] { display: none; }
   /* The rail: icons with a tooltip on hover and focus, and a selected state (docs/design-system.md, Shell). */
   .rail { position: relative; z-index: 21; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: var(--sp-3) 0 var(--sp-2); }
   .rail .icon { position: relative; width: 32px; height: 32px; color: var(--muted); }
-  .rail .icon[aria-current='page'] { background: var(--selected); color: var(--fg); }
+  /* On the ground, the current item and a hovered one step forward to the card's color, as in Codex. */
+  .rail .icon:hover:not(:disabled) { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+  .rail .icon[aria-current='page'] { background: var(--bg); color: var(--fg); }
   .rail .tip { display: none; position: absolute; left: 40px; top: 50%; transform: translateY(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-s); white-space: nowrap; background: var(--bg-raised); color: var(--fg); font-size: var(--text-s); line-height: 1.2; box-shadow: var(--shadow-pop); pointer-events: none; }
   .rail:not(.tips-off) .icon:hover .tip, .rail:not(.tips-off) .icon:focus-visible .tip { display: block; }
   /* The Work drawer: a temporary card beside the rail that slides in and out (docs/design-system.md, Shell). It moves
      only while it slides, so the menus and hover cards inside it stay fixed to the window once it rests. */
-  .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: var(--sp-2); bottom: var(--sp-2); left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-side); border: 1px solid var(--rule); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); }
+  .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: var(--sp-2); bottom: var(--sp-2); left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-raised); border: 1px solid var(--rule); border-radius: var(--radius-shell); box-shadow: var(--shadow-pop); }
   .drawer:focus { outline: none; }
   .grow { flex: 1; }
-  .preview-badge { position: fixed; z-index: 70; top: var(--sp-2); right: var(--sp-2); padding: 2px var(--sp-2); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); background: var(--bg-raised); color: var(--muted); font-size: var(--text-xs); pointer-events: none; }
+  .preview-badge { position: fixed; z-index: 70; top: var(--sp-4); right: var(--sp-4); padding: 2px var(--sp-2); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); background: var(--bg-raised); color: var(--muted); font-size: var(--text-xs); pointer-events: none; }
   .command { padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-m); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-m); user-select: all; }
   .ask { margin: 0 0 var(--sp-4); }
   .choices { display: flex; justify-content: flex-end; gap: var(--sp-2); }
