@@ -2,11 +2,15 @@ import { CueStore, cueChange, cueSourceHash, type CueAsk, type CueRecord, type C
 
 type Access = {
   check: () => void;
-  /** Exact currently authorized source text; undefined means unavailable, never empty evidence. */
-  source: (source: CueSource, fresh?: boolean) => Promise<string | undefined>;
+  /**
+   * Exact currently authorized source text; undefined means unavailable, never empty evidence. A plain (not fresh) read
+   * may answer with only the hash of that text from the helper's last good check of it.
+   */
+  source: (source: CueSource, fresh?: boolean) => Promise<string | { hash: string } | undefined>;
   /** Exact personal Puck ownership, independent of the bounded recent listing. */
   visit: (thread: string) => Promise<boolean>;
 };
+const hashOf = (body: string | { hash: string }) => typeof body === 'string' ? cueSourceHash(body) : body.hash;
 const refused = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 
 /** Shared by the authenticated helper and isolated fixtures. Storage alone never grants current source access. */
@@ -26,7 +30,7 @@ export class CueService {
       const body = await this.access.source(s, now.has(JSON.stringify(s)));
       this.access.check();
       if (body === undefined) missing.add(JSON.stringify(s));
-      else if (cueSourceHash(body) !== s.hash) staleSources.push(s);
+      else if (hashOf(body) !== s.hash) staleSources.push(s);
     }
     const unavailable = { asks: [] as string[], visits: [] as string[], subjects: [] as string[] };
     const hiddenSubjects = new Set<string>();
@@ -91,7 +95,7 @@ export class CueService {
       for (const s of change.content.sources) {
         const body = await this.access.source(s, true);
         this.access.check();
-        if (body === undefined || cueSourceHash(body) !== s.hash) refused(409, 'The proposed ask source changed or is unavailable');
+        if (body === undefined || hashOf(body) !== s.hash) refused(409, 'The proposed ask source changed or is unavailable');
       }
     }
     if (change.kind === 'bind-visit') {
