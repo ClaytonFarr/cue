@@ -135,18 +135,12 @@ try{
   ck(/Evidence changed/.test(ev('return document.querySelector(".hold")?.innerText??""'))&&ev('return document.querySelector("#cue-draft").value')==='Change it now.','the new evidence is held for review and the draft is kept');
   const n=get('cue/directions').directions.length;enter('#cue-draft');ev('await new Promise(r=>setTimeout(r,800))');
   ck(get('cue/directions').directions.length===n&&/evidence changed/i.test(ev('return document.querySelector(".error")?.innerText??""')),'sending is refused until the update is reviewed; nothing was sent');
-  // 8. Coming back: one parked ask returns as asked; older asks are still open.
+  // 8. Coming back: a parked ask returns as asked, back in Needs You.
   const c=get('cue');const until=Date.now()+1500;
   ck((await post('api/cue',{generation:c.generation,revision:c.record.revision,change:{kind:'park',id:'ask-research',until}})).status===200,'Buyer Research is parked until a moment from now');
   ev('await new Promise(r=>setTimeout(r,2000))');
-  ab('open',base+'api/status');ev(`for(const k of Object.keys(localStorage))if(k.endsWith("cue:seen")||k.endsWith('"cue:seen"]'))localStorage.setItem(k,String(${until-60000}-86400000))`);
-  ab('open',base);wait('!!document.querySelector(".cue-note.away")');
-  const note=ev('return document.querySelector(".cue-note.away").innerText');
-  ck(/^Buyer Research came back as you asked\. 3 new asks since you were last here\. Annual Pricing and Launch Copy received your direction\./.test(note),'coming back names what returned as asked, what is new since the last visit, and which work received your direction');
+  ab('open',base);wait('!!document.querySelector(".needs [data-ask]")');
   ck(ev('return [...document.querySelectorAll(".needs [data-ask]")].some(b=>b.dataset.ask==="ask-research")'),'the returned ask is back in Needs You');
   shot('coming-back');
-  click('Got It');wait('!document.querySelector(".cue-note.away")');
-  ab('open',base);wait('!!document.querySelector(".hero")');ev('await new Promise(r=>setTimeout(r,1500))');
-  ck(!ev('return !!document.querySelector(".cue-note.away")'),'an immediate reload on the same day shows no note');
   console.log('ALL PASS');
 }finally{try{ab('close')}catch{}}

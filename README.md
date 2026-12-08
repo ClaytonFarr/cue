@@ -133,7 +133,7 @@ pnpm mac:install
 
 The installer checks your tools first and tells you what is missing. Then it builds `~/Applications/Cue.app` and opens it. Run it again at any time to repair the install.
 
-Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)). If this computer is not signed in to Amp when Cue starts, Cue asks you to run `amp login` and continues by itself once you have.
+Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)). If this computer is not signed in to Amp when Cue starts, Sign In with Amp opens Amp's sign-in in your browser and Cue continues by itself once you confirm. It is the same sign-in as `amp login` in Terminal, so either one works.
 
 To update, use Apply when the foot of Work shows "Update ready", or run `pnpm mac:update`. Cue checks your Amp account once when it starts: after you sign in to Amp as someone else, quit and reopen Cue.
 

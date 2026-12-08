@@ -59,7 +59,7 @@ export function wsUrl(path: string) {
 }
 
 const EMBED = new URLSearchParams(location.search).get('embedded') === '1' ? ':embedded' : '';
-const protectedKey = (key: string) => /^(compose:|compose-previous:|puck:new$|shaper:text$|models:list$|sidebar:collapsed$|cue:split:|cue:seen$)/.test(key);
+const protectedKey = (key: string) => /^(compose:|compose-previous:|puck:new$|shaper:text$|models:list$|sidebar:collapsed$|cue:split:)/.test(key);
 function storageKey(key: string) {
   const prefix = `amc:${BASE}${EMBED}:`;
   if (!protectedKey(key)) return prefix + key;

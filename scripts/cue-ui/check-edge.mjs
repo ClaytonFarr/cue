@@ -25,7 +25,7 @@ try {
   await change({kind:'park',id:'ask-research',until:null});home();
   ck(ev('const a=document.querySelector(".ask-card"),p=document.querySelector(".pressing");return document.querySelectorAll(".ask-card").length===1 && Math.abs(a.getBoundingClientRect().width-p.clientWidth)<2'),'one pressing ask spans the available card surface');capture('one-pressing');
   for(const a of (await get()).record.asks)await change({kind:'park',id:a.id,until:null});home();
-  ck(ev('return document.querySelectorAll(".ask-card,.ask-row").length===0 && document.querySelector(".stage").textContent.includes("Nothing needs you right now")'),'empty Needs You does not claim there is no unresolved work');capture('empty');
+  ck(ev('return document.querySelectorAll(".ask-card,.ask-row").length===0 && document.querySelector(".stage").textContent.includes("You\'re all set")'),'with every ask parked, Home is all set and What\'s in Play keeps them');capture('empty');
   role("What's in Play");ck(ev('return document.querySelectorAll(".overview-row").length===4 && document.querySelector(".overview").textContent.includes("Parked · Unresolved")'),'all four parked asks remain recoverable');
   ck(ev('const e=document.querySelector(".overview");e.scrollTop=e.scrollHeight;const c=[...e.querySelectorAll(".detail")].find(d=>d.textContent.includes("Partial account view"));if(!c)return false;const r=c.getBoundingClientRect(),b=e.getBoundingClientRect();return r.top>=b.top-1 && r.bottom<=b.bottom+1'),'overview reaches its bounded coverage label');capture('overview-bottom');
   for(const a of (await get()).record.asks)await change({kind:'resume',id:a.id});
@@ -61,7 +61,7 @@ try {
   ck(ev('return !document.querySelector("#work") && (document.activeElement===document.body || !document.activeElement) && !document.querySelector(":focus-visible")'),'Escape closes Work after the rename and leaves no focus ring after a pointer open');
   home();
   ab('network','route',base+'api/cue','--abort');ab('open',base);wait('!!document.querySelector(".boot.now[role=alert]")');
-  ck(ev('const b=document.querySelector(".boot.now");return b.textContent.includes("Couldn\'t open your saved work") && [...b.querySelectorAll("button")].some(x=>x.textContent==="Try Again") && !document.querySelector(".quiet-h") && !document.querySelector(".ask-card")'),'network failure is visible, not an empty-success arrival');capture('network-error');ab('network','unroute');home();
+  ck(ev('const b=document.querySelector(".boot.now");return b.textContent.includes("Couldn\'t Open Your Saved Work") && [...b.querySelectorAll("button")].some(x=>x.textContent==="Try Again") && !document.querySelector(".quiet-h") && !document.querySelector(".ask-card")'),'network failure is visible, not an empty-success arrival');capture('network-error');ab('network','unroute');home();
   ck(ev('return !!document.querySelector(".home") && !document.querySelector(".error")'),'fresh read recovers from the transport failure');
   fs.writeFileSync(dir+'/results.json',JSON.stringify(results,null,2));console.log(results.length+' edge assertions passed');
 } finally {ab('close');}

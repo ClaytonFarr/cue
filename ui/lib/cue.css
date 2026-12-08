@@ -319,7 +319,7 @@ section.cue .f-board .b-done .when:where(:not(.chat *)){display:block;font-size:
 [data-cue-controls=borderless] section.cue .box:where(:not(.chat *)){border:0;border-radius:18px}
 @media (max-width:720px){
 section.cue .f-board:where(:not(.chat *)){grid-template-columns:1fr 1fr}
-section.cue .f-board .b-hero:where(:not(.chat *)),section.cue .f-board .tc:where(:not(.chat *)),section.cue .f-board .b-asks:where(:not(.chat *)),section.cue .f-board .b-done:where(:not(.chat *)){grid-column:1/-1;grid-row:auto}
+section.cue .f-board .b-hero:where(:not(.chat *)),section.cue .f-board .tc:where(:not(.chat *)),section.cue .f-board .b-asks:where(:not(.chat *)),section.cue .f-board .b-done:where(:not(.chat *)),section.cue .f-board .b-quiet:where(:not(.chat *)){grid-column:1/-1;grid-row:auto}
 }
 section.cue .h-greeting:where(:not(.chat *)){flex-direction:row;justify-content:space-between;align-items:center;text-align:left;padding:8px 0 16px;border-bottom:1px solid var(--line)}
 section.cue .h-greeting .greet:where(:not(.chat *)){font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
@@ -483,7 +483,6 @@ section.cue .st-dispatching:where(:not(.chat *)){animation:cue-pulse 1.2s ease-i
 section.cue .leg-res:where(:not(.chat *)){display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 0;font-size:14px;color:var(--mute)}
 section.cue .leg-res.quiet:where(:not(.chat *)){font-size:13px}
 section.cue .ho-more:where(:not(.chat *)){margin:8px 0 0}
-section.cue .cue-note:where(:not(.chat *)){margin:0 auto 14px;max-width:var(--measure);font-size:14px;color:var(--mute)}
 section.cue .earlier-q:where(:not(.chat *)){display:block;font-size:12.5px;color:var(--mute)}
 section.cue .leg-h .mk:where(:not(.chat *)){color:var(--c,var(--mute))}
 section.cue .orow em.failed:where(:not(.chat *)){color:var(--alert)}
@@ -491,7 +490,16 @@ section.cue .orow em.failed:where(:not(.chat *)){color:var(--alert)}
 section.cue h1[tabindex="-1"]:focus:where(:not(.chat *)),section.cue h2[tabindex="-1"]:focus:where(:not(.chat *)){outline:none}
 section.cue .quiet-state:where(:not(.chat *)){display:flex;flex-direction:column;align-items:center;gap:6px}
 section.cue .quiet-sub:where(:not(.chat *)){margin:0;max-width:42ch;font-size:14px;color:var(--mute);text-align:center}
-section.cue .sync:where(:not(.chat *)){display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 8px;margin:2px 0 0;font-size:13px;color:var(--mute)}
+/* Home's status line: one reserved line under Talk, so the line and everything below it stay put as it changes. */
+section.cue .status:where(:not(.chat *)){min-height:18px;line-height:18px}
+section.cue .sync:where(:not(.chat *)){display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 8px;margin:0;font-size:12px;line-height:18px;color:var(--mute);text-wrap:balance}
+/* No asks: "You're all set" sits where the asks would, below the hero. */
+section.cue .quiet-home:where(:not(.chat *)){margin-top:48px}
+section.cue .f-slots>.status:where(:not(.chat *)){margin:10px 0 4px}
+section.cue .f-slots .needs .quiet-state:where(:not(.chat *)){padding:40px 0 8px}
+section.cue .quiet-state .text-btn:where(:not(.chat *)){margin-top:6px;text-decoration:underline}
+section.cue .quiet-h:where(:not(.chat *)),section.cue .quiet-sub:where(:not(.chat *)){text-wrap:balance}
+section.cue .f-board .b-quiet:where(:not(.chat *)){grid-column:span 2;grid-row:span 2;display:flex;align-items:center;justify-content:center;background:none}
 section.cue .sync.failed:where(:not(.chat *)){color:var(--alert)}
 section.cue .sync.failed .text-btn:where(:not(.chat *)){color:var(--ink);text-decoration:underline}
 section.cue .boot:where(:not(.chat *)){flex:1;height:auto;background:none}

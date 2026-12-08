@@ -131,7 +131,7 @@
       const next = await api<Snapshot>('cue');
       if (snapshot && next.generation !== snapshot.generation) { error = 'This page is out of date. Reload to see the latest; this draft has not been sent.'; return; }
       if (!snapshot || next.record.revision >= snapshot.record.revision) snapshot = next;
-      if (!arrived) { await loadDirections(); arrived = true; arrive(); } else void loadDirections();
+      void loadDirections();
       error = '';
     }
     catch (e: any) { error = failure(e); }
@@ -212,41 +212,6 @@
     correcting = id;
     await tick(); field?.focus({ preventScroll: true });
   }
-  // Coming back (prototype "Come Back Tomorrow"): one line, written once per arrival from what changed since the page was
-  // last visible, so it never shifts while the person reads. Nothing changed and the same day: no line at all.
-  let awayNote = $state('');
-  // Return note height; above 46px (Home's 52px top padding less the note's 6px gap) it can't fit above Home and joins the flow.
-  let noteH = $state(0);
-  // Read at arrival, not at load: the stored time is scoped to the verified account, known only after the first reply.
-  let seenAt: number | null = null;
-  function arrive() {
-    const prior = seenAt ?? (Number(store.get('cue:seen')) || null);
-    seenAt = Date.now();
-    store.set('cue:seen', String(seenAt));
-    if (!prior || !snapshot) return;
-    const name = (a: CueAsk) => subject(a.subject)?.title ?? 'An ask';
-    const back = asks.filter(a => a.state === 'parked' && a.returnAt !== null && a.returnAt > prior && a.returnAt <= seenAt!);
-    const fresh = open.filter(a => a.openedAt > prior && !back.includes(a));
-    const otherDay = new Date(prior).toDateString() !== new Date(seenAt).toDateString();
-    const older = otherDay ? open.filter(a => a.openedAt <= prior && !back.includes(a)) : [];
-    const landed = [...new Set((dirView?.directions ?? []).flatMap(d => d.legs.filter(l => l.state === 'received' && (l.updated ?? 0) > prior).map(l => workName(l.destination))))];
-    const list = (xs: string[]) => xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
-    const parts = [
-      back.length > 3 ? `${back.length} parked asks came back as you asked.` : back.length ? `${list(back.map(name))} came back as you asked.` : '',
-      fresh.length ? `${fresh.length === 1 ? `${name(fresh[0])} is new` : `${fresh.length} new asks`} since you were last here.` : '',
-      older.length ? `${older.length} still open from ${new Date(prior).toDateString() === new Date(seenAt - 86400000).toDateString() ? 'yesterday' : 'before'}.` : '',
-      landed.length ? `${list(landed)} received your direction.` : '',
-    ].filter(Boolean);
-    if (parts.length) awayNote = parts.join(' ');
-  }
-  let arrived = false;
-  onMount(() => {
-    const mark = () => { if (document.visibilityState === 'visible') { seenAt = Date.now(); store.set('cue:seen', String(seenAt)); } };
-    const tick15 = setInterval(mark, 15000);
-    const vis = () => { if (document.visibilityState === 'visible' && arrived) arrive(); else if (document.visibilityState === 'hidden') store.set('cue:seen', String(Date.now())); };
-    document.addEventListener('visibilitychange', vis);
-    return () => { clearInterval(tick15); document.removeEventListener('visibilitychange', vis); };
-  });
   // While a leg is sending, follow it closely; otherwise the 15-second refresh is enough.
   $effect(() => {
     if (!dirView?.directions.some(d => d.legs.some(l => l.state === 'dispatching' || (l.state === 'reserved' && !l.held && !l.review && !l.archived)))) return;
@@ -261,7 +226,7 @@
   let reading = $state(false);
   let checking = false;
   /** waiting: finished work not read yet (the next reading comes after a gap), so the quiet headline is not an all-clear. */
-  let sync = $state<{ ok: boolean; at: number; empty: boolean; waiting?: boolean } | null>(null);
+  let sync = $state<{ ok: boolean; at: number; waiting?: boolean } | null>(null);
   async function catchUp() {
     if (checking) return;
     checking = true;
@@ -269,10 +234,10 @@
     try {
       const r = await api<{ asks: { revision: boolean }[]; checked: number; first: boolean; waiting?: number; failures?: number }>('cue/catch-up', {});
       // A reading that failed is retried after a longer gap; until one works, the quiet answers between are not success.
-      sync = r.failures ? { ok: false, at: Date.now(), empty: sync?.empty ?? false } : { ok: true, at: Date.now(), empty: r.checked === 0, waiting: Boolean(r.waiting) };
+      sync = r.failures ? { ok: false, at: Date.now() } : { ok: true, at: Date.now(), waiting: Boolean(r.waiting) };
       const added = r.asks.filter(a => !a.revision).length, revised = r.asks.length - added;
       if (r.asks.length) { await refresh(); say(added ? `${added} new ask${added === 1 ? '' : 's'} from your work.` : `Updated ${revised} ask${revised === 1 ? '' : 's'} from your work.`); }
-    } catch (e: any) { if (e.status !== 403) sync = { ok: false, at: Date.now(), empty: sync?.empty ?? false }; }
+    } catch (e: any) { if (e.status !== 403) sync = { ok: false, at: Date.now() }; }
     finally { clearTimeout(slow); reading = false; checking = false; }
   }
   // Try Now disappears once a check works; focus goes back to Home instead of the page body.
@@ -358,30 +323,29 @@
 {#snippet talk()}<button class="talk-big" onclick={() => (composer ? composer.talk() : talkNow(false))}>{@render wv()}Talk</button>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
-{#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't open this</h1><p>Cue couldn't load this part of the page.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
+{#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
 {#snippet pulse()}<span class="pulse small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
-<!-- Home's headline when nothing is open. "Nothing needs you" only after a check succeeded; before the first one it is
-     catching up; a new account with no work yet gets the zero state. -->
-{#snippet quietText()}<div class="quiet-state">{#if !sync}<p class="quiet-h">Checking for updates…</p>
-  {:else if sync.ok && sync.empty && !asks.length}<p class="quiet-h">You're all set.</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p>
-  {:else if sync.ok && !sync.waiting}<p class="quiet-h">Nothing needs you right now.</p>
-  {:else}<p class="quiet-h">Nothing saved needs you.</p>{/if}{#if sync}{@render syncLine()}{/if}</div>{/snippet}
-<!-- What the last check covered. Quiet when it worked; plain and persistent when it did not. -->
-{#snippet syncLine()}{#if reading && sync?.ok !== false}<p class="sync">{@render pulse()}Checking for updates…</p>
-  {:else if sync && !sync.ok}<p class="sync failed" role="status">Couldn't check for updates. Trying again soon. <button class="text-btn" onclick={retryCatchUp}>Try Now</button></p>{/if}{/snippet}
-{#snippet loadingLine()}<p class="sync" role="status">{@render pulse()}Getting your work…</p>{/snippet}
+<!-- Home's status line, in one place under Talk whatever it says, so nothing moves when it changes: getting the saved
+     record, a check for updates while one runs (after a check that worked, nothing), or a failed check, until one works. -->
+{#snippet status()}<div class="status" role="status">{#if !snapshot}<p class="sync">{@render pulse()}Getting your work…</p>
+  {:else if sync?.ok === false}<p class="sync failed">Couldn't check for updates. Trying again soon. <button class="text-btn" onclick={retryCatchUp}>Try Now</button></p>
+  {:else if !sync || reading}<p class="sync">{@render pulse()}Checking for updates…</p>{/if}</div>{/snippet}
+<!-- Where the asks would be, when none is open. "You're all set" only after a check worked and found nothing waiting
+     (README, No false all-clears); after a failed check, only that nothing saved needs the person. -->
+{#snippet quiet()}{#if sync?.ok && !sync.waiting}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>
+  {:else if sync}<div class="quiet-state"><p class="quiet-h">Nothing saved needs you</p></div>{/if}{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
 <svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); void (composer ? composer.talk() : talkNow(false)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
     {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
-    {#if !snapshot}{#if error}<div class="boot now" role="alert"><h1>Couldn't open your saved work</h1><p>Your asks and drafts are still saved. Try again in a moment.</p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
+    {#if !snapshot}{#if error}<div class="boot now" role="alert"><h1>Couldn't Open Your Saved Work</h1><p>Your asks and drafts are still saved. Try again in a moment.</p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
       <!-- Home's frame shows at once, in the theme's own layout, so nothing moves when the asks arrive; only they wait for the saved record. -->
       {:else}<div class="home-scroll"><div class="stage">
-        {#if look.frame === 'board'}<section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render loadingLine()}</div></section>
-        {:else if look.frame === 'slots'}<section class="home f-slots"><div class="hero h-greeting"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })}</small></p><div class="greet-side">{@render talk()}{@render puckImage()}</div></div><div class="needs">{@render loadingLine()}</div></section>
-        {:else}<section class="home"><div class="hero">{@render puckImage()}{@render talk()}{@render loadingLine()}</div></section>{/if}
+        {#if look.frame === 'board'}<section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}</div></section>
+        {:else if look.frame === 'slots'}<section class="home f-slots"><div class="hero h-greeting"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })}</small></p><div class="greet-side">{@render talk()}{@render puckImage()}</div></div>{@render status()}</section>
+        {:else}<section class="home"><div class="hero">{@render puckImage()}{@render talk()}{@render status()}</div></section>{/if}
       </div></div>{/if}
     {:else if selected}
       {#if work && current}<div class="work-view" inert={pane === 'overview'}><div class="work-heading"><button id="cue-work-back" onclick={async () => { work = null; await tick(); field?.focus({ preventScroll: true }); }}>← Back to {subject(current.subject)?.title ?? 'Cue'}</button><span>Replying in {titles[work.thread] ?? 'this conversation'} · Separate Draft</span></div>
@@ -416,9 +380,9 @@
       </div>
     {:else}
       <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
-      {#if awayNote}<p class="cue-note away" class:flow={noteH > 46} bind:offsetHeight={noteH} role="status">{awayNote} <button class="text-btn" onclick={async () => { awayNote = ''; noteH = 0; await tick(); homeHeading?.focus({ preventScroll: true }); }}>Got It</button></p>{/if}
       {#if look.frame === 'board'}
-        <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{#if open.length}{@render pri()}{@render syncLine()}{:else}{@render quietText()}{/if}</div>
+        <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if open.length}{@render pri()}{/if}</div>
+          {#if !open.length && sync}<div class="tile b-quiet">{@render quiet()}</div>{/if}
           {#each cards as a (a.id)}{@render tc(a)}{/each}
           {#if rows.length}<div class="tile b-asks needs"><h2>{cards.length ? 'Any Time' : 'Needs You'}</h2>{#if extra.length}<p class="also">{extra.length} more blocking or due soon</p>{/if}<div class="ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if done.length}<div class="tile b-done done"><h2>Done</h2>{@render doneRows()}</div>{/if}
@@ -426,14 +390,15 @@
       {:else if look.frame === 'slots'}
         <section class="home f-slots">
           <div class="hero h-greeting"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })} · {@render pri()}</small></p><div class="greet-side">{@render talk()}{@render puckImage()}</div></div>
-          {#if !open.length}<div class="needs">{@render quietText()}</div>{:else}{@render syncLine()}{/if}
+          {@render status()}{#if !open.length}<div class="needs">{@render quiet()}</div>{/if}
           {#if open.some(pressing)}<div class="slot now needs"><h3>Now</h3><div class="items pressing">{#each ordered.filter(pressing) as a (a.id)}{#if cards.includes(a)}{@render tc(a)}{:else}{@render ar(a)}{/if}{/each}</div></div>{/if}
           {#if open.some(a => !pressing(a))}<div class="slot"><h3>Any Time</h3><div class="items ask-rows">{#each ordered.filter(a => !pressing(a)) as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if done.length}<div class="slot done"><h3>Done</h3><div class="items">{@render doneRows()}</div></div>{/if}
         </section>
       {:else}
         <section class="home">
-          <div class="hero">{@render puckImage()}{@render talk()}{#if !open.length}{@render quietText()}{:else}{@render syncLine()}{/if}</div>
+          <div class="hero">{@render puckImage()}{@render talk()}{@render status()}</div>
+          {#if !open.length}<section class="quiet-home">{@render quiet()}</section>{/if}
           {#if open.length}<section class="hs needs"><h2><span>Needs You</span>{@render pri()}</h2>
             {#if look.pressing === 'spotlight' && cards.length}<div class="spot pressing">{@render tc(cards[0], true)}{#if cards.length > 1}<div class="spot-side">{#each cards.slice(1) as a (a.id)}{@render tc(a)}{/each}</div>{/if}</div>
             {:else if cards.length}<div class="tcards pressing">{#each cards as a (a.id)}{@render tc(a)}{/each}</div>{/if}
@@ -592,11 +557,6 @@
   /* 52px above the stage is the prototype's space for its project flag (#main padding-top). */
   .home-scroll,.subject-scroll { flex:1; min-height:0; overflow:auto; padding:52px 20px calc(var(--dock-h) + 8px); scroll-padding-bottom:calc(var(--dock-h) + 8px); }
   .stage,.subject { max-width:var(--measure); margin:0 auto; overflow-wrap:anywhere; }
-  /* The return note sits in the 52px above Home, so Home doesn't move when it arrives with the asks or when Got It clears it. A note too tall for that space, or any note on a narrow screen, stays in the flow so none of it is cut off. */
-  .stage { position:relative; }
-  .stage > :global(.cue-note.away) { position:absolute; left:0; right:0; bottom:calc(100% + 6px); margin:0; line-height:1.4; }
-  .stage > :global(.cue-note.away.flow) { position:static; margin-bottom:14px; }
-  @media (max-width:560px) { .stage > :global(.cue-note.away) { position:static; margin-bottom:14px; } }
   .h-greeting .greet { margin:0; }
   .greet-side { display:flex; align-items:center; gap:14px; }
   .hold { margin:16px 0 0; }

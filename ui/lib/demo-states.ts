@@ -14,7 +14,7 @@ export type DemoState = {
   /** Answer for one call, or undefined to let the real helper answer a read. */
   answer?: (path: string, method: string) => DemoAnswer | undefined;
   /** The page's own connection screens: shown without asking the helper. */
-  connection?: 'reconnecting' | 'failed' | 'back';
+  connection?: 'reconnecting' | 'failed';
 };
 
 const KEY = 'amc:demo', DEV = 'amc:demo-dev';
@@ -43,10 +43,14 @@ const data = (n: number, checked = 3) => (path: string) =>
   path === 'cue' ? ok(snapshot(n)) : path === 'cue/catch-up' ? ok({ read: 0, asks: [], skipped: [], checked, waiting: 0, first: false })
     : path === 'cue/directions' ? ok({ enabled: false, directions: [] }) : undefined;
 
+/** Amp's device sign-in, as the helper returns it (server/sign-in.ts); the link opens Amp's real page with a made-up code. */
+const SIGN_IN = ok({ url: 'https://ampcode.com/auth/cli/device?user_code=K7P-4QX-2MD', code: 'K7P-4QX-2MD' });
+
 export const DEMO_STATES: DemoState[] = [
   { id: 'opening', group: 'Startup and Sign-In', label: 'Opening', answer: p => p === 'settings' || p === 'signed-in' ? 'hang' : undefined },
   { id: 'slow', group: 'Startup and Sign-In', label: 'Slow Open', answer: p => p === 'settings' ? ok({}, 3000) : p === 'cue' ? ok(snapshot(3), 2500) : p === 'cue/catch-up' ? ok({ read: 0, asks: [], skipped: [], checked: 3, waiting: 0, first: false }, 6000) : data(3)(p) },
-  { id: 'signedout', group: 'Startup and Sign-In', label: 'Signed Out', answer: () => fail(503, { error: 'Not signed in (demo)', code: 'AMP_SIGNED_OUT' }) },
+  { id: 'signedout', group: 'Startup and Sign-In', label: 'Signed Out', answer: p => p === 'sign-in' ? SIGN_IN : fail(503, { error: 'Not signed in (demo)', code: 'AMP_SIGNED_OUT' }) },
+  { id: 'signin-terminal', group: 'Startup and Sign-In', label: "Sign-In Didn't Open", answer: p => p === 'sign-in' ? fail(502, { error: 'No sign-in link (demo)' }) : fail(503, { error: 'Not signed in (demo)', code: 'AMP_SIGNED_OUT' }) },
   { id: 'signin', group: 'Startup and Sign-In', label: 'Sign-In Refused', answer: () => fail(403, { error: 'Owner not confirmed (demo)' }) },
   { id: 'unavailable', group: 'Startup and Sign-In', label: 'Saved Work Unavailable', answer: p => p === 'cue' ? fail(500, { error: 'Saved work unavailable (demo)' }) : undefined },
   { id: 'checking', group: 'Home and Catch-Up', label: 'Checking', answer: p => p === 'cue/catch-up' ? 'hang' : data(3)(p) },
@@ -55,8 +59,7 @@ export const DEMO_STATES: DemoState[] = [
   { id: 'quiet', group: 'Home and Catch-Up', label: 'Nothing Needs You', answer: data(0) },
   { id: 'first', group: 'Home and Catch-Up', label: 'First Run', answer: data(0, 0) },
   { id: 'reconnecting', group: 'Connection', label: 'Reconnecting', connection: 'reconnecting' },
-  { id: 'reconnect-failed', group: 'Connection', label: "Couldn't Reconnect", connection: 'failed' },
-  { id: 'connected-again', group: 'Connection', label: 'Connected Again', connection: 'back' },
+  { id: 'reconnect-failed', group: 'Connection', label: "Couldn't Reconnect", connection: 'failed', answer: p => p === 'sign-in' ? SIGN_IN : undefined },
   { id: 'work-empty', group: 'Work Drawer', label: 'No Work Yet', answer: p => p === 'sidebar' ? ok({ work: [], coverage: { loaded: 0, limit: 200, complete: true }, pinned: [], projects: [], spaces: [], recent: [] }) : p === 'coordinator' ? fail(503, { error: 'No work (demo)' }) : undefined },
   { id: 'work-failed', group: 'Work Drawer', label: "Work Didn't Load", answer: p => p === 'sidebar' || p === 'coordinator' ? fail(502, { error: "Work didn't load (demo)" }) : undefined },
   { id: 'schedules-empty', group: 'Schedules', label: 'No Schedules', answer: p => p === 'automations' ? ok([]) : undefined },

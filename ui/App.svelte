@@ -23,6 +23,7 @@
   import FloatingCall from './components/FloatingCall.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { preloadViews, views } from './lib/views.ts';
+  import SignIn from './components/SignIn.svelte';
 
   const params = new URLSearchParams(location.search);
   /** Inside another page's frame: the app keeps its own drafts and history apart. */
@@ -47,25 +48,36 @@
   // A helper that lost its account session restarts (the orb's supervisor or the Mac launcher) and verifies the key
   // again (docs/intent-and-direction.md, Verified-account mode). The page waits for it and reloads; it never reuses data from before.
   let reconnectFailed = $state(false);
-  /** Back within a minute of the last automatic reload: the page waits for a click instead of reloading in a loop. */
-  let reconnectBack = $state(false);
+  /** Couldn't Reconnect's Sign In Again: Amp's sign-in, for an account Amp no longer accepts. */
+  let signingIn = $state(false);
+  let canSignIn = $state(false);
+  /** Sign In Again and Cancel replace the button that had focus; focus moves to the new screen's title. */
+  async function showSignIn(on: boolean) { signingIn = on; await nextTick(); document.querySelector<HTMLElement>('.boot h1')?.focus(); }
   async function reconnect(auto = true) {
-    reconnectFailed = reconnectBack = false;
-    if (!auto) sessionStorage.removeItem('amc:reconnected');
+    reconnectFailed = signingIn = false;
+    // Try Again starts over: no reloads counted yet, and no sign-in left running that would hold the helper back.
+    if (!auto) { sessionStorage.removeItem('amc:reconnected'); void fetch(`${BASE}api/sign-in`, { method: 'DELETE' }).catch(() => {}); }
     for (const end = Date.now() + 60_000; Date.now() < end; ) {
       await new Promise(r => setTimeout(r, 2000));
       try {
         const r = await fetch(`${BASE}api/status`, { cache: 'no-store' });
         const j = await r.json().catch(() => ({}));
         if (r.ok || r.status === 401 || r.status === 403 || (j.code !== 'ACCOUNT_ACCESS_UNAVAILABLE' && r.status < 500)) {
-          // One automatic reload per outage: a refusal within a minute of the last one is the same outage, so stop and
-          // offer Try Again instead of reloading in a loop. A later outage gets its own automatic reload.
-          if (auto && Date.now() - Number(sessionStorage.getItem('amc:reconnected') ?? 0) < 60_000) { reconnectBack = true; return; }
-          sessionStorage.setItem('amc:reconnected', String(Date.now()));
+          // A refusal soon after the last reload is the same outage: the page stays on Reconnecting until a minute has
+          // passed, so it reloads at most once a minute, and after three reloads in five minutes it stops on Couldn't
+          // Reconnect rather than reload in a loop.
+          let recent: number[] = [];
+          try { const saved = JSON.parse(sessionStorage.getItem('amc:reconnected') ?? '[]'); if (Array.isArray(saved)) recent = saved.filter(t => Date.now() - t < 300_000); } catch { /* Start counting again. */ }
+          if (auto && recent.length >= 3) break;
+          const wait = auto && recent.length ? recent[recent.length - 1] + 60_000 - Date.now() : 0;
+          if (wait > 0) await new Promise(r => setTimeout(r, wait));
+          sessionStorage.setItem('amc:reconnected', JSON.stringify([...recent, Date.now()]));
           return location.reload();
         }
       } catch { /* The helper is restarting. */ }
     }
+    // Sign In Again only where it can help: a helper waiting for an account it can confirm.
+    canSignIn = await fetch(`${BASE}api/health`, { cache: 'no-store' }).then(r => r.json()).then(j => Boolean(j.held), () => false);
     reconnectFailed = true;
   }
   // A connection demo state shows its screen and never polls or reloads.
@@ -73,8 +85,7 @@
   if (demo?.connection) {
     refuseAccess('Demo state', 'connection');
     accessBlocked = accessError();
-    reconnectFailed = demo.connection === 'failed';
-    reconnectBack = demo.connection === 'back';
+    reconnectFailed = canSignIn = demo.connection === 'failed';
   }
   $effect(() => { if (accessBlocked && accessKind() === 'connection' && !demo?.connection) void reconnect(); });
   /** Demo States show in the developer preview, or with "developer": true in this Cue's settings.json. */
@@ -86,22 +97,6 @@
   onMount(() => {
     if (view === 'cue') preload('cue', 'coordinator', 'puck/settings');
     Promise.allSettled([api('settings').then((s) => { if (s?.developer === true) developer = true; }), api('signed-in')]).finally(() => { recoveryReady = true; preloadViews(); });
-  });
-  // Signed out: check every few seconds and continue by itself once `amp login` has run.
-  $effect(() => {
-    if (!accessBlocked || accessKind() !== 'signedout' || demo?.id === 'signedout') return;
-    let asking = false;
-    const t = setInterval(async () => {
-      if (asking) return;
-      asking = true;
-      const r = await fetch(`${BASE}api/signed-in`, { cache: 'no-store' }).catch(() => null);
-      const j = r ? await r.json().catch(() => ({})) : null;
-      asking = false;
-      // Signed in, or the account check now gives another answer (such as a key it can't confirm yet): reload, so the
-      // page shows that state instead of still waiting for a sign-in that already happened.
-      if (r && (r.ok || j?.code !== 'AMP_SIGNED_OUT')) location.reload();
-    }, 3000);
-    return () => clearInterval(t);
   });
   let chatId = $state<string | null>(params.get('chat'));
   let spaceId = $state<string | null>(params.get('space'));
@@ -370,34 +365,30 @@
   });
 </script>
 
-{#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't open this</h1><p>Cue couldn't load this part of the page.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
+{#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
 {#snippet pulse()}<span class="pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 {#if accessBlocked}
   <!-- The words name Amp and the person's account, never the helper, keys or the coordinator's internals. -->
   <div class="boot now" role="alert">
-    {#if accessKind() === 'connection' && reconnectBack}
-      <h1>Connected again</h1><p>Cue can reach your Amp account again. Reload to pick up where you left off.</p>
-      <div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div>
-    {:else if accessKind() === 'connection' && !reconnectFailed}
-      {@render pulse()}<h1>Reconnecting to Amp</h1><p>Cue lost its connection to your Amp account and is reconnecting. This page comes back by itself, where you left off.</p>
+    {#if accessKind() === 'connection' && !reconnectFailed}
+      {@render pulse()}<h1>Reconnecting to Amp</h1><p>This page comes back by itself, where you left off.</p>
+    {:else if accessKind() === 'connection' && signingIn}
+      <h1 tabindex="-1">Sign In to Amp</h1>
+      <SignIn again oncancel={() => showSignIn(false)} />
     {:else if accessKind() === 'connection'}
-      <h1>Couldn't reconnect</h1><p>Cue still can't confirm your Amp account. Check your internet connection, then try again.</p>
-      <div class="actions"><button class="primary" onclick={() => reconnect(false)}>Try Again</button></div>
-      <p class="note">If this keeps happening, run <code>amp login</code> in Terminal, then quit and reopen Cue. Cue checks your Amp account once when it starts.</p>
+      <h1 tabindex="-1">Couldn't Reconnect</h1><p>Check your internet connection, then try again.</p>
+      <div class="actions"><button class="primary" onclick={() => reconnect(false)}>Try Again</button>{#if canSignIn}<button class="link" onclick={() => showSignIn(true)}>Sign In Again</button>{/if}</div>
     {:else if accessKind() === 'signedout'}
-      <h1>Sign in to Amp</h1><p>Cue works with your Amp account. Open Terminal, run the command below and sign in. Cue continues by itself.</p>
-      <code class="command">amp login</code>
-      <div class="actions">{@render pulse()}<span class="note">Waiting for you to sign in</span></div>
-      <p class="note">No Amp account yet? <a href="https://ampcode.com/" target="_blank" rel="noopener noreferrer">Create one free</a>.</p>
+      <h1>Sign In to Amp</h1>
+      <SignIn />
     {:else}
-      <h1>Sign in to continue</h1><p>Amp couldn't confirm that you're signed in as the owner of this page. Cue shows nothing until it can.</p>
+      <h1>Sign In to Continue</h1><p>Amp couldn't confirm you own this page. If you're signed in to Amp as someone else, sign out first.</p>
       <div class="actions"><button class="primary" onclick={() => location.reload()}>Try Again</button><a href="https://ampcode.com/auth/sign-out" target="_blank" rel="noopener noreferrer">Sign Out of Amp</a></div>
-      <p class="note">Still stuck? Sign out of Amp, sign in again as yourself, then reopen this page.</p>
     {/if}
   </div>
 {:else if !recoveryReady}
-  <!-- The moment before Home appears: only the pulse; Home names what it is waiting for. -->
-  <div class="boot" role="status" aria-label="Loading">{@render pulse()}</div>
+  <!-- The moment before Home appears: Cue's name and the pulse, as in ui/index.html; Home names what it is waiting for. -->
+  <div class="boot" role="status" aria-label="Opening Cue"><span class="mark" aria-hidden="true">Cue</span>{@render pulse()}</div>
 {:else}
   <div class="app">
     <nav class="rail" class:tips-off={tipsOff} aria-label="Sections">
@@ -526,7 +517,6 @@
   .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: var(--sp-2); bottom: var(--sp-2); left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-raised); border: 1px solid var(--rule); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); }
   .drawer:focus { outline: none; }
   .grow { flex: 1; }
-  .command { padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-m); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-m); user-select: all; }
   .ask { margin: 0 0 var(--sp-4); }
   .choices { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 </style>

@@ -73,7 +73,7 @@
 
 <div class="sv" bind:this={root}>
   <div class="col">
-    {#if !schedules.list}<p class="summary">{schedules.error ? `Couldn't load schedules: ${schedules.error}` : 'Loading…'}</p>
+    {#if !schedules.list}<p class="summary">{#if schedules.error}Couldn't load schedules. <button class="link" onclick={() => { schedules.error = null; void loadSchedules(); }}>Try Again</button>{:else}Loading…{/if}</p>
     {:else}<p class="summary">{summary}</p>{/if}
     <ul>
       {#each list as a (a.id)}
