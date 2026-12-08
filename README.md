@@ -129,6 +129,8 @@ pnpm mac:install
 
 The installer checks your tools first and tells you what is missing. Then it builds `~/Applications/Cue.app` and opens it. Run it again at any time to repair the install.
 
+Cue always shows your own Amp account, never sample data. If this computer is not signed in to Amp when Cue starts, Cue asks you to run `amp login` and continues by itself once you have.
+
 To update, use Apply when the app shows "Update ready", or run `pnpm mac:update`.
 
 ### Develop
@@ -149,6 +151,6 @@ bash .agents/setup
 amp orb services ensure
 ```
 
-This starts a preview with fake data and prints its URL. Only the orb's owner can open it, signed in to Amp, from the thread's Portal tab or in a browser tab. `scripts/check-portal.sh` checks both.
+This starts the developer preview and prints its URL. The preview is for working on Cue only: it uses made-up sample data, connects no Amp account and is labeled "Developer Preview · Sample Data" on every screen. It runs only when you start it this way; the Mac app and `pnpm dev` never load it. Only the orb's owner can open it, signed in to Amp, from the thread's Portal tab or in a browser tab. `scripts/check-portal.sh` checks both.
 
 Before you change code, read [AGENTS.md](AGENTS.md) and the [docs](docs/README.md).

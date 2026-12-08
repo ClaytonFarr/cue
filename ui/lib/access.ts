@@ -1,8 +1,12 @@
 /** Terminal per-page access boundary. Reload must obtain fresh authorization before showing anything again. */
 let version = 0;
 let refusal = '';
-/** connection: the helper lost its Amp account session and restarts itself; signin: Amp did not confirm this browser's owner. */
-let kind: 'connection' | 'signin' = 'signin';
+/**
+ * connection: the helper lost its Amp account session and restarts itself; signin: Amp did not confirm this browser's
+ * owner; signedout: this computer is not signed in to Amp yet (a first run, or after `amp logout`).
+ */
+export type AccessKind = 'connection' | 'signin' | 'signedout';
+let kind: AccessKind = 'signin';
 export const accessKind = () => kind;
 let scope: string | null = null;
 const listeners = new Set<(message: string, scope: string | null) => void>();
@@ -14,7 +18,7 @@ export function onAccessRefused(listener: (message: string, scope: string | null
   if (refusal) listener(refusal, scope);
   return () => { listeners.delete(listener); };
 }
-export function refuseAccess(message = 'Access could not be verified. Protected work was removed.', why: 'connection' | 'signin' = 'signin') {
+export function refuseAccess(message = 'Access could not be verified. Protected work was removed.', why: AccessKind = 'signin') {
   if (refusal) return;
   refusal = message;
   kind = why;

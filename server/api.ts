@@ -36,7 +36,7 @@ export async function handleApi(req: http.IncomingMessage, res: http.ServerRespo
         if (VERIFIED_AUTH) accountToken();
         if (!res.headersSent) sendJSON(res, 200, out ?? { ok: true });
       } catch (e: any) {
-        if (!res.headersSent) sendJSON(res, e.status ?? 500, { error: e.message ?? String(e), ...(VERIFIED_AUTH && e.status === 503 && accountLost() ? { code: 'ACCOUNT_ACCESS_UNAVAILABLE' } : {}) });
+        if (!res.headersSent) sendJSON(res, e.status ?? 500, { error: e.message ?? String(e), ...(VERIFIED_AUTH && e.status === 503 && accountLost() ? { code: 'ACCOUNT_ACCESS_UNAVAILABLE' } : e.code === 'AMP_SIGNED_OUT' ? { code: e.code } : {}) });
       }
       return;
     }
@@ -84,6 +84,8 @@ function liveState() {
   };
 }
 route('GET', '/settings', () => appSettings());
+// Cheap check for the page's sign-in screen: throws AMP_SIGNED_OUT until this computer is signed in to Amp.
+route('GET', '/signed-in', () => ({ ok: Boolean(tokenSource()) }));
 route('POST', '/settings', async (req) => {
   const patch = await readJSON<Record<string, unknown>>(req);
   const next = setAppSettings(patch);

@@ -19,6 +19,7 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
   const j = await r.json().catch(() => ({}));
   if (scope && (r.ok || accessScope() !== null)) acceptScope(scope);
   if (j.code === 'ACCOUNT_ACCESS_UNAVAILABLE') refuseAccess('Cue lost its connection to your Amp account.', 'connection');
+  else if (j.code === 'AMP_SIGNED_OUT') refuseAccess('This computer is not signed in to Amp.', 'signedout');
   else if (r.status === 401 || r.status === 403) refuseAccess();
   if (version !== accessVersion()) throw Object.assign(new Error(accessError()), { status: 403 });
   if (!r.ok) throw Object.assign(new Error(j.error ?? `${r.status}`), { status: r.status });

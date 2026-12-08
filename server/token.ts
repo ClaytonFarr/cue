@@ -62,7 +62,8 @@ function load(): { token: string; source: TokenSource } {
     return { token: saved ?? kc, source: 'keychain' };
   }
   if (process.env.AMP_API_KEY) return { token: process.env.AMP_API_KEY, source: 'env' };
-  if (!saved) throw new Error('No Amp token: add it to the Keychain or run amp login');
+  // Not signed in yet (a first run, or after `amp logout`): the page shows its sign-in screen and retries by itself.
+  if (!saved) throw Object.assign(new Error('Not signed in to Amp. Run amp login, then come back.'), { status: 503, code: 'AMP_SIGNED_OUT' });
   return { token: saved, source: 'cli' };
 }
 

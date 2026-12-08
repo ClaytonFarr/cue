@@ -4,5 +4,5 @@ services:
     platforms: [linux]
     health: /healthz
     portal:
-      title: Amp Client - Fake-Data Linux Preview
-      description: Owner-only preview. No account connection, model calls, microphone or Mac runner.
+      title: Cue Developer Preview (Sample Data)
+      description: For developing Cue. Made-up data, owner-only. No Amp account, model calls, microphone or Mac runner.

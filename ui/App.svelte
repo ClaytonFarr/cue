@@ -73,7 +73,21 @@
   $effect(() => { if (accessBlocked && accessKind() === 'connection') void reconnect(); });
   let recoveryReady = $state(false);
   // Mount storage consumers only after a current helper reply, never under a previous page's identity.
-  onMount(() => { api('settings').catch(() => {}).finally(() => { recoveryReady = true; }); });
+  // A first run that is not signed in to Amp goes straight to the sign-in screen.
+  onMount(() => { api('settings').then(() => api('signed-in')).catch(() => {}).finally(() => { recoveryReady = true; }); });
+  // Signed out: check every few seconds and continue by itself once `amp login` has run.
+  $effect(() => {
+    if (!accessBlocked || accessKind() !== 'signedout') return;
+    let asking = false;
+    const t = setInterval(async () => {
+      if (asking) return;
+      asking = true;
+      const r = await fetch(`${BASE}api/signed-in`, { cache: 'no-store' }).catch(() => null);
+      asking = false;
+      if (r?.ok) location.reload();
+    }, 3000);
+    return () => clearInterval(t);
+  });
   let chatId = $state<string | null>(params.get('chat'));
   let spaceId = $state<string | null>(params.get('space'));
   let childId = $state<string | null>(params.get('child'));
@@ -342,6 +356,11 @@
       <h1>Couldn't reconnect</h1><p>Cue still can't confirm your Amp account. Check your internet connection, then try again.</p>
       <div class="actions"><button class="primary" onclick={() => reconnect(false)}>Try Again</button></div>
       <p class="note">If this keeps happening, sign in to Amp again on this computer.</p>
+    {:else if accessKind() === 'signedout'}
+      <h1>Sign in to Amp</h1><p>Cue works with your Amp account. Open Terminal, run the command below and sign in. Cue continues by itself.</p>
+      <code class="command">amp login</code>
+      <div class="actions">{@render pulse()}<span class="note">Waiting for you to sign in</span></div>
+      <p class="note">No Amp account yet? <a href="https://ampcode.com/" target="_blank" rel="noopener noreferrer">Create one free</a>.</p>
     {:else}
       <h1>Sign in to continue</h1><p>Amp couldn't confirm that you're signed in as the owner of this page. Cue shows nothing until it can.</p>
       <div class="actions"><button class="primary" onclick={() => location.reload()}>Try Again</button><a href="https://ampcode.com/auth/sign-out" target="_blank" rel="noopener noreferrer">Sign Out of Amp</a></div>
@@ -434,6 +453,8 @@
 {/if}
 
 {#if !accessBlocked}<Dialogs />{/if}
+<!-- The developer preview's data is made up: say so on every screen, so it is never mistaken for a real account. -->
+{#if FAKE_PREVIEW}<div class="preview-badge" title="Developer preview with made-up data. No Amp account is connected.">Developer Preview · Sample Data</div>{/if}
 {#if !accessBlocked && status?.runner?.ask && !runnerAsked}
   <Modal title="Where Should Chats on This Mac Run?" onclose={() => (runnerAsked = true)}>
     <p class="ask">Amp's app can also run chats on this Mac. Cue works while Cue is open; Amp's app works only while that app is open. You can change this in Settings.</p>
@@ -468,6 +489,8 @@
   .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: 0; bottom: 0; left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; background: var(--bg-side); border-right: 1px solid var(--rule); box-shadow: var(--shadow-pop); animation: fly-in 0.12s ease-out; }
   @keyframes fly-in { from { opacity: 0; } }
   .grow { flex: 1; }
+  .preview-badge { position: fixed; z-index: 70; top: var(--sp-2); right: var(--sp-2); padding: 2px var(--sp-2); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); background: var(--bg-raised); color: var(--muted); font-size: var(--text-xs); pointer-events: none; }
+  .command { padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-m); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-m); user-select: all; }
   .ask { margin: 0 0 var(--sp-4); }
   .choices { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 </style>

@@ -221,11 +221,12 @@ server.on('request', async (req, res) => {
   const p = url.pathname.slice(4);
   // Startup states to try (?scenario= on the page). The API call's Referer carries it, so the shared client has no
   // preview code: first (a new account, no work yet), slow (opening and catch-up take a while), failed (catch-up
-  // fails), signin (Amp no longer confirms the owner) and lost (the account connection drops a few seconds after
+  // fails), signin (Amp no longer confirms the owner), signedout (this computer is not signed in to Amp) and lost (the account connection drops a few seconds after
   // opening, then comes back).
   const scenario = (() => { try { return new URL(req.headers.referer ?? '').searchParams.get('scenario'); } catch { return null; } })();
   const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
   if (scenario === 'signin') return json(res, 403, { error: 'Owner identity could not be verified (fixture)' });
+  if (scenario === 'signedout' && p !== '/settings') return json(res, 503, { error: 'Not signed in to Amp (fixture)', code: 'AMP_SIGNED_OUT' });
   if (scenario === 'lost') {
     const now = Date.now();
     if (now > outage.until + 30_000) outage = { from: now + 4000, until: now + 24_000 };
@@ -259,6 +260,7 @@ server.on('request', async (req, res) => {
       }
       if (p === '/status') return json(res, 200, { mode: 'preview', fake: true, live: null, buildId: 'fake-preview' });
       if (p === '/settings') return json(res, 200, settings);
+      if (p === '/signed-in') return json(res, 200, { ok: true });
       if (p === '/account') return json(res, 200, { name: 'Preview Owner', email: 'owner@example.com', picture: null });
       if (p === '/amp-theme') return json(res, 200, { theme: 'theme-0' });
       if (p === '/composer-settings') return json(res, 200, { sendBehavior: 'steer', enterKey: 'send', suggestedReplies: false });
