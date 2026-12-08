@@ -65,7 +65,10 @@ export async function sendTypedToCall(text: string, files: Attachment[]) {
   }
 }
 /** The browser's local call (browser-call.svelte.ts), loaded with the first call. */
-const browserCall = () => import('./browser-call.svelte.ts');
+const browserCall = () => import('./browser-call.svelte.ts').catch(() => {
+  // A failed module fetch (such as a 502 during a helper restart) stays failed until the page reloads.
+  throw new Error('Cue could not load the call. Reload the page, then try again.');
+});
 /** Each call start and each hang-up counts up, so a start that was hung up on stops at its next step. */
 let gen = 0;
 /** Puck's voice: the transport hands over the remote track; the page plays it, so the page picks the speaker. */
@@ -228,7 +231,7 @@ export async function endCall() {
   client = null;
   if (call.state !== 'error') call.state = 'idle';
   call.muted = false;
-  if (BROWSER_SPEECH) (await browserCall()).endBrowserCall();
+  if (BROWSER_SPEECH) await browserCall().then((b) => b.endBrowserCall(), () => {});
   await c?.disconnect().catch(() => {});
   if (audio) audio.srcObject = null;
 }
@@ -266,7 +269,7 @@ export function setSpeaker(id: string) {
 export function toggleMute() {
   call.muted = !call.muted;
   client?.enableMic(!call.muted);
-  if (BROWSER_SPEECH) void browserCall().then((b) => b.muteBrowserCall(call.muted));
+  if (BROWSER_SPEECH) void browserCall().then((b) => b.muteBrowserCall(call.muted), () => {});
 }
 
 export const inCall = () => call.state !== 'idle' && call.state !== 'error';

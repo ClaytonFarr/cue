@@ -85,7 +85,11 @@ export function acceptVoiceSetup() {
     try {
       if (words === 'pack') {
         voiceSetup.progress = 'Turning on Built-In dictation…';
-        await installBrowserSpeech();
+        // Chrome can hang here (headless, or an install that never finishes): stop waiting after 2 minutes.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(
+          'Chrome did not finish turning on English in 2 minutes. Try again, or choose More Accurate in Voice Settings.')), 120_000); });
+        try { await Promise.race([installBrowserSpeech(), limit]); } finally { clearTimeout(timer); }
         if (browserSpeechPack.status !== 'available') throw new Error('Chrome could not turn on English recognition.');
       } else if (words === 'parakeet') {
         voiceSetup.progress = parakeet.status === 'downloaded' ? 'Turning on More Accurate dictation…' : 'Downloading More Accurate dictation…';
