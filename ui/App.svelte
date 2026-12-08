@@ -499,7 +499,7 @@
   /* The content area is a card on the rail's ground, as in Codex: rounded, set apart only by its lighter color
      (docs/design-system.md, Shell). Home, Boxes and Settings all sit on it. */
   .app { display: grid; grid-template-columns: var(--rail-w) 1fr; height: 100%; background: var(--bg-side); }
-  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: var(--sp-2) var(--sp-2) var(--sp-2) 0; border-radius: var(--radius-shell); background: var(--bg); overflow: hidden; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: var(--sp-2) var(--sp-2) var(--sp-2) 0; border-radius: var(--radius-l); background: var(--bg); overflow: hidden; }
   .main-content { flex: 1; min-height: 0; }
   .coordinator-entry { height: 100%; min-height: 0; }
   .coordinator-entry[hidden] { display: none; }
@@ -513,7 +513,7 @@
   .rail:not(.tips-off) .icon:hover .tip, .rail:not(.tips-off) .icon:focus-visible .tip { display: block; }
   /* The Work drawer: a temporary card beside the rail that slides in and out (docs/design-system.md, Shell). It moves
      only while it slides, so the menus and hover cards inside it stay fixed to the window once it rests. */
-  .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: var(--sp-2); bottom: var(--sp-2); left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-raised); border: 1px solid var(--rule); border-radius: var(--radius-shell); box-shadow: var(--shadow-pop); }
+  .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: var(--sp-2); bottom: var(--sp-2); left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-raised); border: 1px solid var(--rule); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); }
   .drawer:focus { outline: none; }
   .grow { flex: 1; }
   .command { padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-m); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-m); user-select: all; }
