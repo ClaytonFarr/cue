@@ -167,7 +167,7 @@ route('GET', '/cue', () => cueKnowledge().read());
 route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131072)));
 // Cheap check first; Puck (the person's Amp usage) runs only for newly finished work, at most once per gap.
 route('POST', '/cue/catch-up', () => cueCatchUpNow());
-// Direction on an ask. On the real account sending stays off (planning and sending return 501); reading is harmless.
+// Direction on an ask. Sending is on unless AMC_CUE_SENDING=0 (then planning and sending return 501).
 route('GET', '/cue/directions', () => cueDirections().view());
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));

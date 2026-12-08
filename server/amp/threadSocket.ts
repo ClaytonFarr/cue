@@ -7,7 +7,7 @@ import { VERIFIED_AUTH, accountToken, confirmAccount, onAccountAuthStop } from '
 
 /**
  * Private route: one WebSocket per thread to Amp's thread actor (JSON-RPC 2.0).
- * See docs/amp-routes.md, Appendix A. Keeps the socket open with client_reauthorize
+ * See docs/amp-routes.md. Keeps the socket open with client_reauthorize
  * every 4 minutes and reconnects on close while anyone holds it.
  * History comes over HTTP, latest messages first; the socket resumes from the thread's version, as Amp's app does,
  * so a long chat does not wait for a full replay.

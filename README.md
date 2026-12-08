@@ -1,6 +1,6 @@
 # Cue - a personal coordinator for AI work
 
-> **Work in progress.** I use Cue every day while I build it, so expect rough edges and changes without notice.
+> **A work in progress.** Cue is how I work with Amp every day, and I build it as I go. It explores how far a personal coordinator can take you. It brings in Amp's features, but it isn't a one-to-one copy of Amp's app, and the experience is still taking shape. Expect rough edges; features get polished as I reach them.
 
 The limit on scaling good AI work isn't the agents. It's us, trying to keep up with them.
 
@@ -93,7 +93,7 @@ What Amp offers, as it appears in Cue.
 - **Multiplayer** - other people in your chats, mentions, notifications, Activity and Live Now.
 - **Smaller gaps** - thread search, labels and snooze, cost and context use, and reactions and comments on Space posts.
 
-Cue relies on some parts of Amp that Amp hasn't officially published, so an Amp update could break it. The [Capability Map](docs/capability-map.md) lists every capability, how Amp exposes it and whether Cue has it. [Amp Routes](docs/amp-routes.md) lists every call Cue makes to Amp, each marked CLI or unpublished, and how to make it. `pnpm check:map` keeps both in step with the code.
+Cue relies on some parts of Amp that Amp hasn't officially published, so an Amp update could break it. The [Capability Map](docs/capability-map.md) lists every capability, how Amp exposes it and whether Cue has it. [Amp Routes](docs/amp-routes.md) lists every call Cue makes to Amp, each marked CLI or unpublished, and why Cue needs the unpublished ones. `pnpm check:map` keeps both in step with the code.
 
 ### Custom Functionality
 
@@ -172,3 +172,7 @@ Where `settings.json` is:
 - Cue in an orb, run by `scripts/account-helper.mjs`: `~/.local/state/cue/app/state/settings.json`
 
 Before you change code, read [AGENTS.md](AGENTS.md) and the [docs](docs/README.md).
+
+## License
+
+[MIT](LICENSE)

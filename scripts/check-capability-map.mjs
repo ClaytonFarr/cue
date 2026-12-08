@@ -28,7 +28,7 @@ const CALL_ROUTES = ['SDK', 'API', 'CLI', 'Unpublished'];
 const PRIVATE_LINK = /(?:https?:\/\/)?(?:ampcode\.com\/(?:threads|artifacts)\/|[\w-]+\.onamp\.dev)/i;
 const APP = ['Yes', 'No', '?'];
 const CLIENT_ROUTE = new Set(['Built', 'Ask in chat', 'Open in Amp']); // rows whose first route the client uses (bold)
-// Transport calls that keep a connection working; no row names them (docs/amp-routes.md, Appendix A).
+// Transport calls that keep a connection working; no row names them (docs/amp-routes.md).
 const TRANSPORT = new Set(['client_reauthorize']);
 // Calls whose subcommand or URL is not a literal, read by hand. Key: file and the call's text.
 // Change the code and this list together; a new unreadable call fails until a person adds it here.
