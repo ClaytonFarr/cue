@@ -11,7 +11,7 @@ const settled=()=>ev('await new Promise(r=>requestAnimationFrame(()=>requestAnim
 const screenshot=name=>{settled();ab('screenshot',`${dir}/${name}.png`);};
 // Settings > Appearance owns theme and mode (b2d97bb); Home then reloads with them.
 const setTheme=(id,mode)=>{ab('open',base+'?settings=1');wait('!!document.querySelector("select#theme")');ab('select','select#theme',id);ab('click',`.seg label:has(input[value="${mode}"])`);
-  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .box")');const t=ev('return JSON.parse(localStorage.getItem("amc-cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
+  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .composer")');const t=ev('return JSON.parse(localStorage.getItem("amc-cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
 const checks=[];
 const check=(value,name)=>{assert.ok(value,name);checks.push(name);console.log('PASS '+name);};
 const draft=()=>ev(`const e=document.querySelector('#cue-draft'),s=document.querySelector('.subject-scroll');return {text:e.value,start:e.selectionStart,end:e.selectionEnd,direction:e.selectionDirection,scroll:s.scrollTop,focus:document.activeElement===e};`);

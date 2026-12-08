@@ -15,7 +15,7 @@ const type=(sel,v)=>ev(`const t=document.querySelector(${JSON.stringify(sel)});t
 const enter=sel=>ev(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))`);
 const click=(text,scope='section.cue')=>ev(`const b=[...document.querySelectorAll(${JSON.stringify(scope+' button')})].find(b=>b.innerText.trim()===${JSON.stringify(text)}&&!b.disabled);if(!b)throw Error("no button "+${JSON.stringify(text)});b.click()`);
 // The More menu's Send to More Work: the draft, as written, to every piece of work with an open ask, shown first.
-const moreWork=()=>{ab('click','.dock .plus');wait('document.querySelector("#cue-more").matches(":popover-open")');click('Send to More Work','#cue-more');wait('!!document.querySelector(".handoff:not(.sent)")');};
+const moreWork=()=>{ab('click','.dock .cplus');wait('document.querySelector(".dock .cmenu").matches(":popover-open")');click('Send to More Work','.dock .cmenu');wait('!!document.querySelector(".handoff:not(.sent)")');};
 const legHeads=()=>ev('return [...document.querySelectorAll(".handoff:not(.sent) .leg .leg-h")].map(h=>h.innerText.trim())');
 const keepOnly=(...names)=>ev(`for(;;){const l=[...document.querySelectorAll(".handoff:not(.sent) .leg")].find(l=>!${JSON.stringify(names)}.some(n=>l.querySelector(".leg-h").innerText.includes(n)));if(!l)break;[...l.querySelectorAll("button")].find(b=>b.innerText.trim()==="Leave Out").click();await new Promise(r=>setTimeout(r,80));}`);
 const split2=()=>{moreWork();keepOnly('Annual Pricing','Launch Copy');wait('document.querySelectorAll(".handoff:not(.sent) .leg").length===2');};

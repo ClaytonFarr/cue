@@ -2,9 +2,7 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH } from '../lib/api.ts';
-  import { createDictation, dictation } from '../lib/dictation.svelte.ts';
-  import { createBrowserDictation, browserDictation } from '../lib/browser-speech.svelte.ts';
-  import { inCall, startCall } from '../lib/voice.svelte.ts';
+  import { startCall } from '../lib/voice.svelte.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import puckArt from '../assets/puck.webp';
@@ -16,7 +14,9 @@
   import CueDirections, { type CueSplit } from './CueDirections.svelte';
   import type { CueDirectionView } from '../../server/cue-direction.ts';
   import Icon from './Icon.svelte';
-  import PuckModelPicker from './PuckModelPicker.svelte';
+  import AgentModelPicker from './AgentModelPicker.svelte';
+  import Composer, { voiceDraftFiles } from './Composer.svelte';
+  import type { Attachment } from '../lib/files.ts';
 
   let { active = true, version = 0, workOpen = false, projectNames = {}, titles = {}, onwork, onpuck }: { active?: boolean; version?: number; workOpen?: boolean; projectNames?: Record<string, string>; titles?: Record<string, string>; onwork: (keyboard: boolean) => void; onpuck: () => void } = $props();
   type Snapshot = Awaited<ReturnType<CueService['read']>>;
@@ -39,17 +39,20 @@
   let dockH = $state(150);
   let colsW = $state(0);
   let homeDraft = $state(store.get('compose:cue:home') ?? '');
+  let homeFiles = $state<Attachment[]>([]);
+  let composer = $state<ReturnType<typeof Composer>>();
   $effect(() => store.set('compose:cue:home', homeDraft));
   loadPuck();
-  function continueWithPuck(e: SubmitEvent) {
-    e.preventDefault();
+  function continueWithPuck() {
     const text = homeDraft.trim();
     if (!text) return;
-    if (recording.busy || recording.canRetry) return say('Finish or discard the dictation first.');
-    if (suggestion && text === suggestion) { homeDraft = ''; void choose(ordered[0]); return; }
+    if (suggestion && text === suggestion && !homeFiles.length) { homeDraft = ''; void choose(ordered[0]); return; }
     const before = store.get('puck:new')?.trim();
     store.set('puck:new', before ? `${before}\n\n${text}` : text);
+    // Puck's own composer picks up files left for a new Puck conversation (Composer, voiceDraftFiles).
+    if (homeFiles.length) voiceDraftFiles.set('puck:', [...(voiceDraftFiles.get('puck:') ?? []), ...homeFiles]);
     homeDraft = '';
+    homeFiles = [];
     onpuck();
   }
   // The prototype's glyphs, with the current theme's replacements.
@@ -57,36 +60,13 @@
   // Controls shown for parity whose function comes later say so, as the prototype's toast does.
   let toast = $state(''); let toastTimer = 0;
   function say(text: string) { toast = text; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => (toast = ''), 7000); }
-  // Voice uses the same services as Puck's composer: Mac dictation and calls in the app, local browser dictation and calls
-  // on the orb's development server (docs/voice-input-design.md), and none in the fixture preview.
-  let dictating: string | null = null;
-  const recording = (BROWSER_SPEECH ? createBrowserDictation : createDictation)((words) => {
-    const add = (t: string) => t + (t && !/\s$/.test(t) ? ' ' : '') + words;
-    if (dictating) { drafts[dictating] = add(drafts[dictating] ?? ''); store.set(`compose:cue:${dictating}`, drafts[dictating]); }
-    else homeDraft = add(homeDraft);
-    void tick().then(() => field?.focus({ preventScroll: true }));
-  });
-  onDestroy(() => recording.destroy());
-  $effect(() => { const m = recording.error || recording.message; if (m) say(m); });
-  async function dictate() {
-    if (FAKE_PREVIEW) return say('Voice is off in this preview. In the app, the mic adds your words to this draft.');
-    if (inCall()) return say('The call is using the microphone.');
-    if (recording.recording) return recording.stop();
-    if (recording.canRetry) return recording.retry();
-    if (recording.busy) return;
-    if (dictation.active || browserDictation.active) return say('Another dictation is using the microphone.');
-    dictating = selected && current && pane !== 'overview' ? current.id : null;
-    await requestVoice('dictate', () => recording.start());
-  }
+  // Voice is the shared composer's (docs/voice-input-design.md): its mic, and Talk, which calls Puck from Home.
   async function talkNow(onAsk: boolean) {
     if (onAsk) return say('Talking about one ask comes with direction. Talk on Home calls Puck.');
     if (FAKE_PREVIEW) return say('Voice is off in this preview. In the app, Talk starts a call with Puck.');
-    if (recording.busy) await recording.stop();
-    if (recording.error || dictation.active || browserDictation.active) return;
     // The call shows in the floating call bar, which opens its Puck conversation; Cue stays where it is.
     await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck' }));
   }
-  let more = $state<HTMLElement>();
   const themeIds = Object.keys(CUE_THEMES);
   let strip = $state<HTMLElement>();
   // The bar opens on the current theme: focus its radio and centre it within the strip only, so the page never scrolls sideways.
@@ -181,7 +161,7 @@
     const text = (drafts[current.id] ?? '').trim();
     if (!text) return several ? say('Write the direction first, then choose Send to More Work.') : undefined;
     if (!dirView?.enabled) return say('Sending direction is not enabled here yet. Your draft is kept.');
-    if (recording.busy || recording.canRetry) return say('Finish or discard the dictation first.');
+    if (composer?.busy()) return say('Finish or discard the dictation first.');
     if (split) return say('Send or discard the split above first. Your draft is kept.');
     sending = true;
     try {
@@ -366,7 +346,7 @@
 {#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b> · {a.outcome}</span><span class="when">{new Date(a.updatedAt).toLocaleDateString()}</span></button>{/snippet}
 {#snippet puckImage()}<img class="puck" src={puck.settings?.avatar.image || puckArt} alt="" onerror={e => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith(puckArt)) img.src = puckArt; }} />{/snippet}
 {#snippet wv()}<span class="wv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
-{#snippet talk()}<button class="talk-big" onclick={() => talkNow(false)}>{@render wv()}Talk</button>{/snippet}
+{#snippet talk()}<button class="talk-big" onclick={() => (composer ? composer.talk() : talkNow(false))}>{@render wv()}Talk</button>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
 {#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't open this</h1><p>Cue couldn't load this part of the page.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
@@ -383,7 +363,7 @@
   {:else if sync && !(sync.empty && !asks.length)}<p class="sync">Checked your work at {clock(sync.at)}</p>{/if}{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
-<svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); void talkNow(false); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
+<svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); void (composer ? composer.talk() : talkNow(false)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
     {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
@@ -457,30 +437,26 @@
         <!-- While What's in Play is open the box is a Puck draft, as on Home: what changed there goes to Puck, never to a work thread. -->
         {@const onAsk = Boolean(selected && current) && pane !== 'overview'}
         {@const value = onAsk ? drafts[current!.id] ?? '' : homeDraft}
-        <form class="box" onsubmit={e => { e.preventDefault(); if (onAsk) void direct(); else continueWithPuck(e); }}>
-          <button type="button" class="ib plus" aria-label="More actions" popovertarget="cue-more">{@render pi('plus')}</button>
-          <!-- Text from this form goes to Puck, so this is Puck's model menu (Amp's setting; changing it opens Amp's settings page). -->
-          <div class="mslot">{#if puck.settings?.model}<PuckModelPicker />{:else}<button type="button" class="cmodel" aria-label="Model: Auto" onclick={() => say("Puck's model is loading.")}>Auto{@render pi('down')}</button>{/if}</div>
-          <label class="field"><span class="visually-hidden">{onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}</span><textarea id={onAsk ? 'cue-draft' : 'cue-home'} class="in" wrap="off" class:sug={!value && !onAsk && suggestion && pane !== 'overview'} rows="1" bind:this={field} {value}
-            placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : `Reply about ${subject(current!.subject)?.title}`) : suggestion || 'Ask or give direction'}
-            oninput={e => { const v = e.currentTarget.value; if (onAsk) { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); } else homeDraft = v; }}
-            onkeydown={e => {
-              if (e.key === 'Tab' && !e.shiftKey && !onAsk && pane !== 'overview' && !e.currentTarget.value && suggestion) { e.preventDefault(); homeDraft = suggestion; return; }
-              if (e.key === 'Escape' && (recording.busy || recording.canRetry)) { e.preventDefault(); e.stopPropagation(); recording.cancel(); return; }
-              if (e.key === 'Escape' && onAsk && correcting) { e.preventDefault(); e.stopPropagation(); correcting = null; return; }
-              if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
-            }}></textarea>{#if !value && !onAsk && suggestion && pane !== 'overview'}<kbd aria-hidden="true">Tab</kbd>{/if}</label>
-          <button type="button" class="ib micb" class:on={recording.recording} aria-label={recording.recording ? 'Stop dictating' : recording.canRetry ? 'Retry dictation' : 'Dictate'} title={recording.recording ? 'Stop dictating' : recording.showTranscribing ? 'Transcribing…' : recording.readiness === 'starting' ? 'Getting ready · loading the speech models' : 'Dictate'} aria-pressed={recording.recording} aria-busy={recording.busy && !recording.recording} disabled={inCall()} onclick={dictate}>{@render pi('mic')}</button>
-          {#if value.trim()}<button type="submit" class="ib go send" disabled={sending} aria-label={onAsk ? (dirView?.enabled ? 'Send direction' : 'Send (not enabled here yet)') : 'Send to Puck'} title={onAsk ? (dirView?.enabled ? 'Send direction' : 'Sending direction is not enabled here yet') : 'Send to Puck'}>{@render pi('send', 'i-send')}</button>
-          {:else}<button type="button" class="ib go" aria-label={onAsk ? 'Talk about this' : 'Talk'} title={onAsk ? 'Talk about this' : 'Talk'} onclick={() => talkNow(onAsk)}><svg class="pi i-talk" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph('talk')} /></svg></button>{/if}
-        </form>
-        <div id="cue-more" class="more" popover bind:this={more} onbeforetoggle={e => { if (e.newState !== 'open' || !more) return; const b = more.parentElement?.querySelector('.plus')?.getBoundingClientRect(); if (b) { more.style.left = `${b.left}px`; more.style.bottom = `${innerHeight - b.top + 10}px`; } }}>
-          {#if onAsk}<button class="mi" onclick={() => { more?.hidePopover(); change({ kind: 'park', id: current!.id, until: null }); }}>Park Until You Bring It Back</button>
-            <button class="mi" onclick={() => { more?.hidePopover(); const t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); change({ kind: 'park', id: current!.id, until: t.getTime() }); }}>Park Until Tomorrow Morning</button>
-            {#if current!.sources[0]}<button class="mi" onclick={() => { more?.hidePopover(); openPane('evidence', current!.sources[0]); }}>Open Source Conversation</button>{/if}
-            <button class="mi" onclick={() => { more?.hidePopover(); void direct(true); }}>Send to More Work</button>{/if}
-          <button class="mi" onclick={() => { more?.hidePopover(); say('Attaching files is not connected yet.'); }}>Attach a File</button>
-        </div>
+        {@const sug = !onAsk && pane !== 'overview' ? suggestion ?? '' : ''}
+        <Composer bind:this={composer} bind:field
+          bind:text={() => value, (v) => { if (onAsk) { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); } else homeDraft = v; }}
+          bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
+          attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
+          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : `Reply about ${subject(current!.subject)?.title}`) : 'Ask or give direction'}
+          suggestion={sug} label="Send" title={onAsk ? (dirView?.enabled ? 'Send direction' : 'Sending direction is not enabled here yet') : 'Send to Puck'}
+          disabled={sending || !value.trim()} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
+          ontalk={() => talkNow(onAsk)}
+          onkey={(e) => { if (e.key === 'Escape' && onAsk && correcting) { e.preventDefault(); e.stopPropagation(); correcting = null; } }}
+          menu={onAsk ? askMenu : undefined}>
+          <!-- Text from Home goes to Puck, so its model menu is Puck's. A reply to an ask goes to that ask's work, which keeps its own model. -->
+          {#snippet tools()}{#if !onAsk}<AgentModelPicker kind="puck" />{/if}{/snippet}
+        </Composer>
+        {#snippet askMenu(close: () => void)}
+          <button class="citem" onclick={() => { close(); change({ kind: 'park', id: current!.id, until: null }); }}>Park Until You Bring It Back</button>
+          <button class="citem" onclick={() => { close(); const t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); change({ kind: 'park', id: current!.id, until: t.getTime() }); }}>Park Until Tomorrow Morning</button>
+          {#if current!.sources[0]}<button class="citem" onclick={() => { close(); openPane('evidence', current!.sources[0]); }}>Open Source Conversation</button>{/if}
+          <button class="citem" onclick={() => { close(); void direct(true); }}>Send to More Work</button>
+        {/snippet}
       {/if}
       {#if cueBar.open}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -604,7 +580,7 @@
   .error { position:relative; z-index:5; }
   .dock { position:absolute; left:0; right:0; bottom:0; z-index:4; padding:44px 20px 14px; background:linear-gradient(transparent,color-mix(in srgb,var(--bg) 80%,transparent) 45%,var(--bg) 78%); pointer-events:none; }
   .dock[hidden] { display:none; }
-  .dock > * { pointer-events:auto; max-width:var(--measure); margin-inline:auto; }
+  .dock > :global(*) { pointer-events:auto; max-width:var(--measure); margin-inline:auto; }
   .deck { display:flex; justify-content:center; align-items:center; gap:6px; margin-bottom:8px; font-size:13px; color:var(--mute); }
   /* The theme bar stays neutral whatever theme it shows, so it reads as a tool laid over the page. */
   .themebar { display:flex; align-items:center; gap:6px; margin-top:10px; padding:6px; border-radius:12px; background:var(--tb-bg); color:var(--tb-ink); font:13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; letter-spacing:0; text-transform:none; box-shadow:0 8px 24px color-mix(in srgb,var(--cue-shade) 20%,transparent); animation:tb-in .18s ease-out; }

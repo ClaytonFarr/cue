@@ -17,7 +17,7 @@ const capture=name=>{ev('await new Promise(r=>requestAnimationFrame(()=>requestA
 const fits=()=>ev('return document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll("main")].every(m=>m.scrollLeft===0) && [...document.querySelectorAll(".home,.subject-scroll,.side")].filter(e=>e.getClientRects().length).every(e=>e.scrollWidth<=e.clientWidth+1);');
 // Settings > Appearance owns theme and mode (b2d97bb); Home then reloads with them.
 const setTheme=(id,mode)=>{ab('open',base+'?settings=1');wait('!!document.querySelector("select#theme")');ab('select','select#theme',id);ab('click',`.seg label:has(input[value="${mode}"])`);
-  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .box")');const t=ev('return JSON.parse(localStorage.getItem("amc-cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
+  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .composer")');const t=ev('return JSON.parse(localStorage.getItem("amc-cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
 const results=[];const ck=(x,name)=>{assert.ok(x,name);results.push(name);console.log('PASS '+name);};
 try {
   for(const a of (await get()).record.asks)if(a.state==='parked')await change({kind:'resume',id:a.id});
@@ -40,7 +40,7 @@ try {
     ck(fits(),theme+'/'+appearance+' long overflow Home fits at 390px');ck(ev('return [...document.querySelectorAll(".tc-q,.ar .t")].every(e=>e.getBoundingClientRect().width>=150)'),theme+'/'+appearance+' card questions and row titles keep a readable width at 390px');capture(theme+'-'+appearance+'-narrow');
   }
   ab('set','viewport','1280','900','2');setTheme('spotlight','light');
-  ev('document.querySelector(".ask-row:first-of-type").focus();');ck(ev('const r=document.querySelector(".ask-row:first-of-type").getBoundingClientRect(),d=document.querySelector(".dock .box").getBoundingClientRect();return r.top<d.top && r.top>=0'),'keyboard focus scrolls a covered ask row above the dock');
+  ev('document.querySelector(".ask-row:first-of-type").focus();');ck(ev('const r=document.querySelector(".ask-row:first-of-type").getBoundingClientRect(),d=document.querySelector(".dock .composer").getBoundingClientRect();return r.top<d.top && r.top>=0'),'keyboard focus scrolls a covered ask row above the dock');
   ck(ev('return [...document.querySelectorAll(".tc-w")].every(e=>e.scrollWidth<=e.clientWidth||getComputedStyle(e).textOverflow==="ellipsis"&&e.clientWidth>0&&e.getBoundingClientRect().right<=e.closest(".tc").getBoundingClientRect().right+1)'),'long card wait reasons end with an ellipsis inside the card');
   ev('document.querySelector(".ask-row:first-of-type").scrollIntoView({block:"center"});');ab('click','.ask-row:first-of-type');wait('!!document.querySelector("#cue-draft")');
   ck(ev('return document.querySelector(".summary").textContent.length>8000'),'the long source-grounded fixture readout is rendered, not truncated');

@@ -24,6 +24,8 @@ export class ThreadState {
   agentMode = $state<string | null>(null);
   /** The chat's model and reasoning effort, from agent_state. */
   threadModel = $state<{ model: string; reasoningEffort?: string } | null>(null);
+  /** The model that wrote the latest reply (its `usage.model`, without the provider), such as `claude-opus-5-5`. */
+  ranOn = $state<string | null>(null);
   /** Thread features such as `fast` (speed), from thread_features. */
   features = $state<string[]>([]);
   title = $state('');
@@ -97,7 +99,7 @@ export class ThreadState {
     this.close();
     this.reset();
     this.title = '';
-    this.state = this.agentMode = this.threadModel = null;
+    this.state = this.agentMode = this.threadModel = this.ranOn = null;
     this.features = [];
     this.loaded = false;
   }
@@ -127,6 +129,7 @@ export class ThreadState {
         return;
       case 'message_added': {
         const m = p.message;
+        if (m.role === 'assistant' && m.usage?.model) this.ranOn = m.usage.model;
         const toolResults = (m.content ?? []).filter((b: Block) => b.type === 'tool_result');
         for (const b of toolResults) this.results[b.toolUseID] = b.run ?? { status: 'done' };
         const rest = (m.content ?? []).filter((b: Block) => b.type !== 'tool_result');

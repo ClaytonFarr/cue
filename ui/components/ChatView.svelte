@@ -13,7 +13,7 @@
   import SchedulesView from './SchedulesView.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import UsageBanner from './UsageBanner.svelte';
-  import PuckModelPicker from './PuckModelPicker.svelte';
+  import AgentModelPicker from './AgentModelPicker.svelte';
   import { threadState, type Block, type Message, ThreadState, type Dialog } from '../lib/thread.svelte.ts';
   import ToolLine from './ToolLine.svelte';
   import Outline, { type OutlineEntry } from './Outline.svelte';
@@ -931,7 +931,7 @@
         onsubmit={send}
       >
         {#snippet tools()}
-          {#if t?.agentMode === 'puck'}<PuckModelPicker />
+          {#if isSpace || t?.agentMode === 'puck'}<AgentModelPicker kind={isSpace ? 'space' : 'puck'} thread={id} ranOn={t?.ranOn} />
           {:else if !isSpace && (t?.complete || t?.threadModel)}<ModelPicker current={t?.threadModel} fast={t?.features.includes('fast')} bind:value={model} />{/if}
         {/snippet}
         {#snippet extra()}

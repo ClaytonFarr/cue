@@ -3,7 +3,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import crypto from 'node:crypto';
-import { amp as cli, newOrbChat, newRunnerChat, runner } from './amp/cli.ts';
+import { amp as cli, currentUserId, newOrbChat, newRunnerChat, runner } from './amp/cli.ts';
 import { amp, internal, startPuck } from './amp/internal.ts';
 import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
@@ -409,9 +409,31 @@ route('GET', '/puck', () => puckConversations());
  * Puck's look and model from Amp's settings (docs/capability-map.md, Puck): the avatar picked in Amp, and the model
  * and speed every Puck conversation runs on. Amp lets only its settings page change the model, so the URL comes along.
  */
-let puckSettings: { at: number; v: unknown } | null = null;
-route('GET', '/puck/settings', async () => {
+let puckSettings: { at: number; v: Promise<unknown> } | null = null;
+/**
+ * The model (`usage.model`, such as `claude-opus-5-5`) of the latest Puck reply. `listThreads` leaves Puck
+ * conversations out, so they come from the CLI's search, as Puck's list does (sidebar.ts, puckConversations).
+ */
+async function latestPuckModel(): Promise<string | null> {
+  const found: { id: string; updatedAt: string }[] = JSON.parse(await cli(['threads', 'search', 'puck:true', '--json', '--limit', '10']));
+  const ids = found.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((f) => f.id);
+  if (!ids.length) return null;
+  const owner = await currentUserId();
+  const { threads } = await amp.threads({ limit: ids.length, threadIDs: ids, includeArchived: true });
+  const t = ids.map((id) => threads.find((x) => x.id === id)).find((x) => x?.agentMode === 'puck' && x.messageCount > 0 && (!owner || x.creatorUserID === owner));
+  if (!t) return null;
+  const { messages } = await amp.messagesPage(t.id, Math.max(0, t.messageCount - 6), 6);
+  return [...messages].reverse().find((x) => x.role === 'assistant' && x.usage?.model)?.usage.model ?? null;
+}
+route('GET', '/puck/settings', () => {
+  // One read at a time: several pickers ask at once when the window comes back into focus.
   if (puckSettings && Date.now() - puckSettings.at < 30_000) return puckSettings.v;
+  const v = readPuckSettings();
+  puckSettings = { at: Date.now(), v };
+  v.catch(() => (puckSettings = null));
+  return v;
+});
+async function readPuckSettings() {
   const { settings } = await internal<{ settings: { key: string; value: any; settingsURL?: string }[] }>('getAgentSettings', {
     keys: ['puck_avatar', 'puck_speed', 'mode_model_overrides', 'workspace_mode_model_overrides'],
   });
@@ -428,15 +450,19 @@ route('GET', '/puck/settings', async () => {
   const picked = get('puck_avatar')?.value || 'classic';
   const avatar = encodeURIComponent(picked.startsWith('texture-') ? 'classic' : picked);
   const m = pin('mode_model_overrides') ?? pin('workspace_mode_model_overrides');
+  // Without a pin, Amp picks Puck's model itself (its docs: Opus 5.5 while a Claude subscription is linked) and no token
+  // route says which. The model that wrote the latest reply in your latest Puck conversation is what it really runs.
+  const ran = m?.model ? null : await latestPuckModel().catch(() => null);
   const v = {
     avatar: { image: `https://ampcode.com/puck/avatars/${avatar}/image`, thumbnail: `https://ampcode.com/puck/avatars/${avatar}/thumbnail` },
-    model: m?.model ? { model: m.model, reasoningEffort: m.effort ?? undefined } : null,
+    model: m?.model ? { model: m.model, reasoningEffort: m.effort ?? undefined } : ran ? { model: ran } : null,
+    /** True when the model is pinned in Amp's settings; false when it is read from the latest reply. */
+    pinned: Boolean(m?.model),
     fast: get('puck_speed')?.value === 'fast',
     settingsURL: get('mode_model_overrides')?.settingsURL ?? 'https://ampcode.com/settings',
   };
-  puckSettings = { at: Date.now(), v };
   return v;
-});
+}
 route('POST', '/puck', async (req) => {
   const { text, attachments } = await readJSON<{ text: string; attachments?: Attachment[] }>(req);
   if (!text?.trim()) throw httpError(400, 'Empty message');

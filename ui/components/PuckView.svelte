@@ -7,7 +7,7 @@
   import ChatView from './ChatView.svelte';
   import Composer from './Composer.svelte';
   import Icon from './Icon.svelte';
-  import PuckModelPicker from './PuckModelPicker.svelte';
+  import AgentModelPicker from './AgentModelPicker.svelte';
 
   /**
    * Puck, the orchestrator of orchestrators: its own look, with the avatar picked in Amp. Opening it starts a new,
@@ -116,7 +116,7 @@
         <div class="start">
           <div class="avatar">{#if puck.settings}<img src={puck.settings.avatar.image} alt="Puck" />{/if}</div>
           <Composer bind:text bind:files tall autofocus placeholder="Ask Puck" label={busy ? 'Starting…' : 'Start'} disabled={!text.trim() || busy} onsubmit={start} voiceTarget={{ kind: 'puck', thread: null, title: 'Puck' }} onvoicethread={(id) => onopen(id, true)}>
-            {#snippet tools()}<PuckModelPicker />{/snippet}
+            {#snippet tools()}<AgentModelPicker kind="puck" />{/snippet}
           </Composer>
           {#if error}<p class="notice">{error}</p>{/if}
           {#if pinned.length}

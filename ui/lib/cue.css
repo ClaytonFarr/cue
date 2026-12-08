@@ -7,7 +7,7 @@ section.cue{font:var(--fs,15px)/1.5 var(--font);font-weight:400;--ink:var(--fg);
 [data-cue-controls=square] section.cue,[data-cue-controls=hard] section.cue{--bw:2px}
 [data-cue-controls=hard] section.cue{--sh:3px 3px 0 var(--ink)}
 [data-cue-controls=borderless] section.cue{--bw:0px}
-section.cue :is(.tc,.ar,.ur,.talk-big,.play,.work-toggle,.go,.text-btn,.home-link,.btn,.nx-under,.ib,.cmodel,.orow,.mi,.sh-x,.sh-back){height:auto;padding:0;border:0;border-radius:0;background:none;justify-content:normal;text-align:left;font:inherit;color:inherit;gap:0;white-space:normal;min-width:0;align-items:normal;justify-items:normal}
+section.cue :is(.tc,.ar,.ur,.talk-big,.play,.work-toggle,.go,.text-btn,.home-link,.btn,.nx-under,.ib,.orow,.mi,.sh-x,.sh-back){height:auto;padding:0;border:0;border-radius:0;background:none;justify-content:normal;text-align:left;font:inherit;color:inherit;gap:0;white-space:normal;min-width:0;align-items:normal;justify-items:normal}
 section.cue .text-btn:where(:not(.chat *)){color:var(--mute);font-size:13px;text-underline-offset:4px;white-space:nowrap}
 section.cue .text-btn:hover:where(:not(.chat *)),section.cue .text-btn[aria-expanded=true]:where(:not(.chat *)){color:var(--ink);text-decoration:underline}
 section.cue .btn:where(:not(.chat *)){display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 15px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-weight:500;white-space:nowrap}
@@ -60,15 +60,11 @@ section.cue .field:where(:not(.chat *)){grid-area:f;min-width:0;display:flex;ali
 section.cue .ib.plus:where(:not(.chat *)){grid-area:p}
 section.cue .ib.micb:where(:not(.chat *)){grid-area:m}
 section.cue .ib.go:where(:not(.chat *)){grid-area:g}
-section.cue .cmodel:where(:not(.chat *)){grid-area:d;display:inline-flex;align-items:center;gap:3px;height:30px;padding:0 6px 0 9px;border-radius:8px;font-size:13px;color:var(--mute)}
-section.cue .cmodel svg:where(:not(.chat *)){width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-section.cue .cmodel:hover:where(:not(.chat *)){background:var(--soft);color:var(--ink)}
 section.cue .ib.plus:where(:not(.chat *)),section.cue .ib.micb:where(:not(.chat *)){width:36px;height:36px}
 section.cue .ib.go:where(:not(.chat *)){width:36px;height:36px}
 section.cue .in:where(:not(.chat *)){flex:1;min-width:0;height:40px;padding:0 6px;border:0;outline:0;background:none;font:inherit;color:inherit}
 section.cue .in:where(:not(.chat *))::placeholder{color:var(--faint);opacity:1}
 section.cue .in.sug:where(:not(.chat *))::placeholder{color:var(--mute)}
-section.cue kbd:where(:not(.chat *)){font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:4px 6px;border:1px solid var(--line);border-radius:4px;color:var(--mute);margin-right:6px}
 section.cue .ib:where(:not(.chat *)){display:grid;place-items:center;width:40px;height:40px;border-radius:50%;color:var(--mute);flex:none}
 section.cue .ib:hover:where(:not(.chat *)){background:var(--soft);color:var(--ink)}
 section.cue .ib.on:where(:not(.chat *)){background:var(--alert);color:var(--on-c)}
@@ -444,11 +440,6 @@ section.cue .f-slots .tc-b{max-width:40ch}
 @media (max-width:560px){[data-cue-card] section.cue .tcards{grid-template-columns:minmax(0,1fr)}section.cue .f-board .tc~.tc{grid-column:1/-1}section.cue .ar{flex-wrap:wrap;row-gap:2px}section.cue .ar .w{flex-basis:100%;max-width:none}section.cue .f-slots .tc{grid-template-columns:minmax(0,1fr)}section.cue .f-slots .tc-b{max-width:none;margin-top:6px;white-space:normal}}
 /* Prototype glyphs (20-unit grid) and What's in Play, whose overlay is the component's .side.over. */
 section.cue .spacer{flex:1}
-/* Puck's model menu sits where the prototype's #model does and looks like it. */
-section.cue .mslot{grid-area:d;min-width:0}
-section.cue .mslot .trigger{display:inline-flex;align-items:center;gap:3px;height:30px;min-height:0;padding:0 6px 0 9px;border:0;border-radius:8px;background:none;font-size:13px;color:var(--mute)}
-section.cue .mslot .trigger:hover{background:var(--soft);color:var(--ink)}
-section.cue .mslot .pop{border-color:var(--line)}
 section.cue button:focus-visible{outline-offset:2px}
 section.cue :where(svg.pi){width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:var(--icon-stroke,1.6);stroke-linecap:var(--ic,round);stroke-linejoin:var(--ij,round);flex:none}
 section.cue .work-toggle svg{width:18px;height:18px;stroke-width:2}

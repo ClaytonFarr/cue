@@ -280,7 +280,7 @@ server.on('request', async (req, res) => {
       if (sched) return fixtureSchedules.has(sched[1]) ? json(res, 200, fixtureSchedules.get(sched[1])) : json(res, 404, { error: 'Automation not found' });
       if (['/projects', '/projects/archived', '/archived', '/boxes', '/runner/dirs'].includes(p)) return json(res, 200, []);
       if (p === '/puck') return json(res, 200, [puckConversation, olderPuckConversation]);
-      if (p === '/puck/settings') return json(res, 200, { avatar: { image: '', thumbnail: '' }, model: { model: 'preview' }, fast: false, settingsURL: 'https://ampcode.com/settings' });
+      if (p === '/puck/settings') return json(res, 200, { avatar: { image: '', thumbnail: '' }, model: { model: 'preview' }, pinned: true, fast: false, settingsURL: 'https://ampcode.com/settings' });
       if (p === '/voice/status') return json(res, 200, { state: 'off' });
       if (p === '/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });

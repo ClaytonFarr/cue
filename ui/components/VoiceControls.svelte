@@ -2,7 +2,8 @@
   import { BROWSER_SPEECH } from '../lib/api.ts';
   import { call, callLabels, endCall, inCall, setMode, toggleMute, type CallTarget } from '../lib/voice.svelte.ts';
   import Icon from './Icon.svelte';
-  let { target, strip = false, disabled = '', oncall }: { target: CallTarget; strip?: boolean; disabled?: string; oncall: () => void } = $props();
+  /** The live call's strip (state and captions) above the field, or its Mute and End beside Talk. Talk itself is the composer's main button. */
+  let { target, strip = false }: { target: CallTarget; strip?: boolean } = $props();
   const here = $derived(call.thread === target.thread && call.target?.kind === target.kind);
   const live = $derived(here && inCall());
 </script>
@@ -23,8 +24,6 @@
     <button class="ghost" aria-pressed={call.muted} onclick={toggleMute}><Icon name="mic-off" />{call.muted ? 'Unmute' : 'Mute'}</button>
   {/if}
   <button class="end" onclick={() => endCall()}><Icon name="hangup" />End</button>
-{:else}
-  <button onclick={oncall} disabled={Boolean(disabled)} title={disabled || (target.kind === 'space' ? 'Call the Space · members see your words (⌃⇧/)' : 'Call (⌃⇧/)')}><Icon name="call" />Call</button>
 {/if}
 
 <style>

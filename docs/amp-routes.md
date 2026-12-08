@@ -48,9 +48,9 @@ Every call to Amp in `server/`, with its route. The page itself loads only Puck'
 | `amp boxes list` | CLI | The Boxes page | `server/api.ts` |
 | `amp config model-providers list` | CLI | Who pays for each model | `server/amp/billing.ts` |
 | `listSidebarRecentThreads` | Unpublished | Work: unread, agent state, waiting flag, origin; Cue catch-up's cheap check | `server/amp/internal.ts` |
-| `listThreads` | Unpublished | Work, Spaces, Puck, archived lists; who owns a work thread before Cue sends to it | `server/amp/internal.ts` |
+| `listThreads` | Unpublished | Work, Spaces, Puck, archived lists; who owns a work thread before Cue sends to it; with the CLI's `puck:true` search, your latest Puck conversation, for Puck's model when none is pinned | `server/amp/internal.ts` |
 | `getThreadMetadata` | Unpublished | One thread, with the threads it started | `server/amp/internal.ts` |
-| `getThreadMessagesPage` | Unpublished | Chat history, latest first; source checks, receipts and catch-up reports | `server/amp/internal.ts` |
+| `getThreadMessagesPage` | Unpublished | Chat history, latest first; source checks, receipts and catch-up reports; the model of the latest Puck reply (`usage.model`) | `server/amp/internal.ts` |
 | `updateThread` | Unpublished | Rename, pin, title a Puck conversation; add a label (smoke test) | `server/amp/internal.ts` |
 | `archiveThread` | Unpublished | Archive and unarchive; archive each Cue background reading | `server/amp/internal.ts` |
 | `deleteThread` | Unpublished | Delete a chat or Space | `server/amp/internal.ts` |

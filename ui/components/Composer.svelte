@@ -24,15 +24,20 @@
   import { readFiles, type Attachment } from '../lib/files.ts';
   import { createDictation, dictation } from '../lib/dictation.svelte.ts';
   import { createBrowserDictation, browserDictation } from '../lib/browser-speech.svelte.ts';
+  import { parakeet } from '../lib/browser-stt.svelte.ts';
   import { call, followCallThread, inCall, sendTypedToCall, startCall, type CallTarget } from '../lib/voice.svelte.ts';
+  import { CUE_THEMES, cueTheme } from '../lib/cue-theme.svelte.ts';
+  import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import Icon from './Icon.svelte';
   import VoiceControls from './VoiceControls.svelte';
 
   /**
-   * The one composer (docs/design-system.md, Composer): files, the text field, then a toolbar with attach, the
-   * caller's tools (model menu, folder chip), the caller's extras and the primary button. Used by a chat, New Chat
-   * and Puck. Enter follows Amp's setting: "send" sends on Enter (Shift+Enter adds a line, Cmd+Enter does the other
-   * action); "newline" adds a line on Enter and sends on Cmd+Enter. `onsubmit(other)` gets true for the other action.
+   * The one composer (docs/design-system.md, Composer), voice first, on Home, in chats, Spaces, Puck and New Chat:
+   * files, the text field, then a toolbar with + (attach, or the caller's `menu` with attach), the caller's tools (the
+   * model menu, folder chip), the caller's extras, the mic, and one main button: Talk while the draft is empty, the
+   * send label (Send, Post, Queue, Steer) once it has text. Enter follows Amp's setting: "send" sends on Enter
+   * (Shift+Enter adds a line, Cmd+Enter does the other action); "newline" adds a line on Enter and sends on Cmd+Enter.
+   * `onsubmit(other)` gets true for the other action. `ontalk` replaces the call for Talk; `suggestion` fills on Tab.
    */
   let {
     text = $bindable(''),
@@ -51,6 +56,13 @@
     callDisabled = '',
     onvoicethread,
     onedit,
+    menu,
+    suggestion = '',
+    onkey,
+    ontalk,
+    fieldId,
+    fieldLabel,
+    field = $bindable(),
   }: {
     text?: string;
     files?: Attachment[];
@@ -68,11 +80,17 @@
     callDisabled?: string;
     onvoicethread?: (id: string) => void;
     onedit?: () => void;
+    menu?: Snippet<[() => void]>;
+    suggestion?: string;
+    onkey?: (e: KeyboardEvent) => void;
+    ontalk?: () => void;
+    fieldId?: string;
+    fieldLabel?: string;
+    field?: HTMLTextAreaElement;
   } = $props();
 
   loadSettings();
   let picker: HTMLInputElement | undefined = $state();
-  let field: HTMLTextAreaElement | undefined = $state();
   const recording = (BROWSER_SPEECH ? createBrowserDictation : createDictation)((words) => {
     // Keep text typed while transcription ran; dictation appends rather than replacing a selection.
     text += (text && !/\s$/.test(text) ? ' ' : '') + words;
@@ -135,8 +153,24 @@
     if (recording.recording) await recording.stop();
     else if (!recording.busy && !recording.canRetry) await requestVoice('dictate', () => (!disposed ? recording.start() : undefined));
   }
+  // Talk: why it cannot start here, or ''.
+  const talkOff = $derived(FAKE_PREVIEW ? 'Voice is off in this preview' : BROWSER_SPEECH && voiceTarget?.kind === 'space' ? 'Talk in a Space from the Mac app' : callDisabled);
+  const live = $derived(Boolean(voiceTarget && call.thread === voiceTarget.thread && call.target?.kind === voiceTarget.kind && inCall()));
+  const talkFirst = $derived(!text.trim() && !files.length && !live && !recording.busy && !recording.canRetry && Boolean(ontalk || voiceTarget));
+  /** Talk, as the main button does (Home's Space key uses it too). */
+  export async function talk() {
+    if (!ontalk) return phone();
+    if (recording.busy) await recording.stop();
+    if (!disposed && !recording.error) ontalk();
+  }
+  /** True while a dictation is recording, transcribing or waiting for Retry; a caller's own send should wait. */
+  export function busy() { return recording.busy || recording.canRetry; }
+  const glyph = (n: string) => CUE_THEMES[cueTheme.id]?.glyphs?.[n] ?? CUE_GLYPHS[n];
+  const menuId = `composer-menu-${Math.random().toString(36).slice(2)}`;
+  let menuEl: HTMLElement | undefined = $state();
+  const closeMenu = () => menuEl?.hidePopover();
   async function phone() {
-    if (FAKE_PREVIEW || !voiceTarget || callDisabled) return;
+    if (!voiceTarget || talkOff) return;
     const request = ++command;
     const target = { ...voiceTarget };
     if (recording.busy) await recording.stop();
@@ -166,9 +200,11 @@
     }
   }
   function shortcut(e: KeyboardEvent) {
+    // A composer kept mounted on a hidden view (Home, a coordinator draft) leaves the shortcuts to the one on screen.
+    if (!field?.getClientRects().length) return;
     if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
     if (e.metaKey && e.shiftKey && !e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); void dictate(); }
-    else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === 'Slash') { e.preventDefault(); void phone(); }
+    else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === 'Slash') { e.preventDefault(); void talk(); }
     else if (e.key === 'Escape' && (recording.busy || recording.canRetry)) { e.preventDefault(); discard(); }
   }
 
@@ -180,6 +216,9 @@
     if (attach && f.length) (e.preventDefault(), addFiles(f));
   }
   function keydown(e: KeyboardEvent) {
+    onkey?.(e);
+    if (e.defaultPrevented) return;
+    if (e.key === 'Tab' && !e.shiftKey && !text && suggestion) { e.preventDefault(); text = suggestion; onedit?.(); return; }
     if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
     const mod = e.metaKey || e.ctrlKey;
     if (composerSettings.enterKey === 'newline' && !mod) return;
@@ -189,8 +228,9 @@
 </script>
 
 <svelte:window onkeydown={shortcut} />
+{#snippet g(n: string)}<svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 <div class="composer" role="group" ondragover={(e) => e.preventDefault()} ondrop={(e) => (e.preventDefault(), addFiles(e.dataTransfer?.files ?? []))}>
-  {#if voiceTarget}<VoiceControls target={voiceTarget} strip oncall={phone} />{/if}
+  {#if voiceTarget}<VoiceControls target={voiceTarget} strip />{/if}
   {#if files.length}
     <ul class="files">
       {#each files as f, i}
@@ -198,8 +238,12 @@
       {/each}
     </ul>
   {/if}
-  <!-- svelte-ignore a11y_autofocus -->
-  <textarea class:tall bind:this={field} bind:value={text} oninput={() => onedit?.()} onselect={() => { if (field?.selectionStart || field?.selectionEnd) onedit?.(); }} onkeydown={keydown} onpaste={paste} rows="2" {placeholder} {autofocus}></textarea>
+  <label class="cfield">
+    <span class="visually-hidden">{fieldLabel ?? placeholder}</span>
+    <!-- svelte-ignore a11y_autofocus -->
+    <textarea id={fieldId} class="cin" class:tall class:sug={!text && Boolean(suggestion)} bind:this={field} bind:value={text} oninput={() => onedit?.()} onselect={() => { if (field?.selectionStart || field?.selectionEnd) onedit?.(); }} onkeydown={keydown} onpaste={paste} rows="2" placeholder={suggestion || placeholder} {autofocus}></textarea>
+    {#if !text && suggestion}<kbd aria-hidden="true">Tab</kbd>{/if}
+  </label>
   <div class="actions">
     {#if recording.busy || recording.canRetry}
       {#if BROWSER_SPEECH}
@@ -218,37 +262,64 @@
       {#if BROWSER_SPEECH}
         <button disabled={!recording.recording} onclick={() => recording.stop()} title="Stop recording and add the words to your draft; does not send">Finish Dictation</button>
       {:else}
-        <button class="icon" disabled={!recording.recording} aria-label="Stop dictation" aria-pressed={recording.recording} onclick={() => recording.stop()}><Icon name="mic" /></button>
+        <button class="cb cmic rec" disabled={!recording.recording} aria-label="Stop dictation" aria-pressed={recording.recording} onclick={() => recording.stop()}>{@render g('mic')}</button>
       {/if}
     {:else}
-    {#if attach && !FAKE_PREVIEW}
-      <button class="icon" onclick={() => picker?.click()} aria-label="Attach files" title="Attach files"><Icon name="attach" /></button>
-      <input type="file" multiple hidden bind:this={picker} onchange={(e) => (addFiles(e.currentTarget.files ?? []), (e.currentTarget.value = ''))} />
+      {#if menu}
+        <button type="button" class="cb cplus" aria-label="More actions" title="More actions" popovertarget={menuId}>{@render g('plus')}</button>
+      {:else if attach && !FAKE_PREVIEW}
+        <button type="button" class="cb cplus" onclick={() => picker?.click()} aria-label="Attach files" title="Attach files">{@render g('plus')}</button>
+      {/if}
+      {#if tools}<span class="ctools">{@render tools()}</span>{/if}
+      <span class="grow"></span>
+      {@render extra?.()}
+      {#if voiceTarget && live}<VoiceControls target={voiceTarget} />{/if}
+      <button type="button" class="cb cmic" onclick={dictate} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is off in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? `Dictate · Dictation Type: ${parakeet.enabled ? 'More Accurate' : 'Browser'} (⇧⌘D)` : 'Dictate (⇧⌘D)'}>{@render g('mic')}</button>
     {/if}
-    {@render tools?.()}
-    <span class="grow"></span>
-    {@render extra?.()}
-    <button class="icon" onclick={dictate} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is disabled in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? 'Browser Dictation · Local English (⇧⌘D)' : 'Dictate (⇧⌘D)'}><Icon name="mic" /></button>
-    {#if voiceTarget}<VoiceControls target={voiceTarget} disabled={FAKE_PREVIEW ? 'Voice is disabled in this preview' : BROWSER_SPEECH && voiceTarget.kind === 'space' ? 'Call a Space from the Mac app' : callDisabled} oncall={phone} />{/if}
+    {#if talkFirst}
+      <button type="button" class="cb cgo talk" onclick={talk} disabled={!ontalk && Boolean(talkOff)} aria-label="Talk" title={(!ontalk && talkOff) || (voiceTarget?.kind === 'space' ? 'Talk in the Space · members see your words (⌃⇧/)' : 'Talk (⌃⇧/)')}>{@render g('talk')}<span class="lbl">Talk</span></button>
+    {:else}
+      <button type="button" class="cb cgo send" onclick={(e) => submit(e.metaKey || e.ctrlKey)} disabled={sendDisabled} aria-label={voiceSending ? 'Sending…' : label} {title}>{@render g('send')}<span class="lbl">{voiceSending ? 'Sending…' : label}</span></button>
     {/if}
-    <button class="primary" onclick={(e) => submit(e.metaKey || e.ctrlKey)} disabled={sendDisabled} {title}>{voiceSending ? 'Sending…' : label}</button>
   </div>
+  {#if attach && !FAKE_PREVIEW}<input type="file" multiple hidden bind:this={picker} onchange={(e) => (addFiles(e.currentTarget.files ?? []), (e.currentTarget.value = ''))} />{/if}
+  {#if menu}
+    <div id={menuId} class="cmenu" popover bind:this={menuEl} onbeforetoggle={(e) => { if (e.newState !== 'open' || !menuEl) return; const b = menuEl.parentElement?.querySelector('.cplus')?.getBoundingClientRect(); if (b) { menuEl.style.left = `${b.left}px`; menuEl.style.bottom = `${innerHeight - b.top + 10}px`; } }}>
+      {#if attach && !FAKE_PREVIEW}<button class="citem" onclick={() => { closeMenu(); picker?.click(); }}>Attach Files</button>{/if}
+      {@render menu(closeMenu)}
+    </div>
+  {/if}
   {#if recording.error}<p class="voice-error" role="alert">{recording.error}</p>{/if}
   {#if sendError}<p class="voice-error" role="alert">{sendError}</p>{/if}
   {#if recording.message}<p class="record-state" role="status">{recording.message}</p>{/if}
 </div>
 
 <style>
-  .composer { border: 1px solid var(--rule-strong); border-radius: var(--radius-l); background: var(--bg-raised); padding: var(--sp-2); transition: border-color 0.12s, box-shadow 0.12s; }
+  .composer { border: 1px solid var(--rule-strong); border-radius: var(--radius-l); background: var(--bg-raised); padding: var(--sp-1) var(--sp-2); transition: border-color 0.12s, box-shadow 0.12s; }
   .composer:focus-within { border-color: var(--accent); }
-  textarea { display: block; width: 100%; border: 0; background: none; resize: none; padding: var(--sp-1) var(--sp-2); min-height: 44px; max-height: 40vh; field-sizing: content; line-height: 1.5; }
+  .cfield { display: flex; align-items: center; gap: var(--sp-2); }
+  textarea { display: block; flex: 1; min-width: 0; border: 0; background: none; resize: none; padding: var(--sp-1); min-height: 44px; max-height: 40vh; field-sizing: content; line-height: 1.5; }
   textarea.tall { min-height: 96px; max-height: 50vh; }
   textarea:focus-visible { box-shadow: none; }
-  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
+  textarea.sug::placeholder { color: var(--muted); }
+  kbd { font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 4px 6px; border: 1px solid var(--rule); border-radius: 4px; color: var(--muted); }
+  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-top: 2px; }
+  .ctools { display: flex; }
+  .cb { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 32px; min-width: 32px; padding: 0; border-color: transparent; border-radius: 16px; background: none; color: var(--muted); }
+  .cb:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+  .cb.rec { background: var(--danger); color: var(--bg); }
+  .cb.cgo { padding: 0 12px 0 9px; margin-left: var(--sp-1); background: var(--fg); color: var(--bg); }
+  .cb.cgo:hover:not(:disabled) { background: var(--fg); color: var(--bg); opacity: 0.85; }
+  .cb.cgo:disabled { background: var(--bg-subtle); color: var(--faint); }
+  .pi { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .cmenu { margin: 0; position: fixed; inset: auto; min-width: 230px; padding: 6px; background: var(--bg-raised); color: var(--fg); border: 1px solid var(--rule-strong); border-radius: var(--radius-m); box-shadow: var(--shadow-pop); }
+  .cmenu :global(.citem) { display: block; width: 100%; height: auto; padding: 6px var(--sp-2); border: 0; border-radius: 4px; background: none; text-align: left; }
+  .cmenu :global(.citem:hover), .cmenu :global(.citem:focus-visible) { background: var(--hover); }
   .record-state { color: var(--muted); font-size: var(--text-s); }
   .voice-error { color: var(--danger); font-size: var(--text-s); margin: var(--sp-2); }
   meter { width: 64px; height: 10px; }
   .grow { flex: 1; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .files { list-style: none; margin: 0 0 var(--sp-1); padding: 0 var(--sp-1); display: flex; flex-wrap: wrap; gap: var(--sp-1); }
   .files li { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 2px 0 var(--sp-2); border-radius: var(--radius-s); background: var(--bg-subtle); font-size: var(--text-s); }
   .files img { height: 20px; border-radius: 3px; }

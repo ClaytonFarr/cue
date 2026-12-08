@@ -74,7 +74,8 @@
     fresh = false,
     value = $bindable(null),
     why = $bindable(null),
-  }: { current?: { model: string; reasoningEffort?: string } | null; fast?: boolean; fresh?: boolean; value?: Value | null; why?: string | null } = $props();
+    hint = 'Model, effort and speed for the next message',
+  }: { hint?: string; current?: { model: string; reasoningEffort?: string } | null; fast?: boolean; fresh?: boolean; value?: Value | null; why?: string | null } = $props();
 
   // Names show at once from the last list this browser saw; the fresh list replaces it.
   let list = $state<M[] | null>(saved());
@@ -94,8 +95,10 @@
   // Amp shows the badge only when it knows who pays.
   const billed = $derived(Boolean(list?.some((m) => m.billing)));
 
-  const byId = (id: string) => list?.find((m) => m.id === id);
-  const modelId = $derived(value?.model ?? current?.model ?? '');
+  // A reply's `usage.model` has no provider (`claude-opus-5-5`); match it to Amp's ID.
+  const byId = (id: string) => list?.find((m) => m.id === id) ?? list?.find((m) => m.id.split('/').pop() === id);
+  const rawId = $derived(value?.model ?? current?.model ?? '');
+  const modelId = $derived(byId(rawId)?.id ?? rawId);
   const sel = $derived(byId(modelId));
   const effort = $derived(value?.effort || (value ? sel?.effort : current?.reasoningEffort) || sel?.effort || '');
   const fast = $derived(value?.fast ?? currentFast);
@@ -184,7 +187,7 @@
 {/snippet}
 
 <div class="picker" bind:this={root}>
-  <button class="trigger" onclick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label="Model" title="Model, effort and speed for the next message">
+  <button class="trigger" onclick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label="Model" title={hint}>
     {label}
     <span class="down"><Icon name="chevron" size={12} /></span>
   </button>
