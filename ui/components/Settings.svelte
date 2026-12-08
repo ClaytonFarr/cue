@@ -125,7 +125,7 @@
           </span>
           <a class="btn" href="https://ampcode.com/settings" target="_blank" rel="noreferrer">Amp Settings<Icon name="external" size={14} /></a>
         </div>
-        <p class="note">Change models, Puck and connections in Amp Settings.</p>
+        <p class="note account-note">Change models, Puck and connections in Amp Settings.</p>
       </div>
     </section>
 
@@ -147,10 +147,10 @@
       </div>
       <div class="item">
         <div class="set">
-          <span>Compare Themes</span>
-          <button onclick={ontrythemes}>Open on Home</button>
+          <span>Theme Picker</span>
+          <button onclick={ontrythemes}>Try Themes on Home</button>
         </div>
-        <p class="note">Shows a theme bar on Home, so you can switch themes on your own work. Done closes it.</p>
+        <p class="note">Switch themes and modes while you look at your own work. Done closes the picker.</p>
       </div>
     </section>
 
@@ -231,10 +231,10 @@
 
 <style>
   .settings { display: flex; flex-direction: column; height: 100%; }
-  header { display: flex; align-items: center; gap: var(--sp-5); height: var(--header-h); padding: 0 max(var(--sp-5), calc((100% - var(--content-w)) / 2)); border-bottom: 1px solid var(--rule); box-sizing: border-box; flex: none; }
-  h1 { font-size: var(--text-m); font-weight: var(--weight-medium); }
-  .tabs { display: flex; gap: var(--sp-1); align-self: stretch; }
-  .tabs button { height: 100%; padding: 0 var(--sp-2); border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); }
+  header { display: flex; align-items: flex-end; gap: var(--sp-5); height: var(--header-h); padding: 0 max(var(--sp-5), calc((100% - var(--content-w)) / 2)); border-bottom: 1px solid var(--rule); box-sizing: border-box; flex: none; }
+  h1 { font-size: var(--text-l); font-weight: var(--weight-strong); line-height: 1; padding-bottom: 15px; }
+  .tabs { display: flex; align-items: flex-end; gap: var(--sp-1); }
+  .tabs button { height: auto; line-height: 1; padding: 0 var(--sp-2) 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); font-size: var(--text-s); }
   .tabs button:hover:not(:disabled) { background: none; color: var(--fg); }
   .tabs button[aria-selected='true'] { color: var(--fg); border-bottom-color: var(--fg); }
   .page { flex: 1; overflow-y: auto; padding: var(--sp-2) var(--sp-5) var(--sp-6); }
@@ -244,7 +244,7 @@
   .page :global(.group:last-child) { border-bottom: 0; }
   .page :global(.group h2) { font-size: var(--text-m); font-weight: var(--weight-medium); margin: 0 0 var(--sp-3); }
   /* A subgroup inside a section, such as Voice > Dictation: small, muted, with room above it. */
-  .page :global(.group h3) { font-size: var(--text-s); font-weight: var(--weight-regular); color: var(--muted); margin: var(--sp-5) 0 var(--sp-2); }
+  .page :global(.group h3) { font-size: var(--text-xs); font-weight: var(--weight-medium); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: var(--sp-5) 0 var(--sp-3); padding-bottom: var(--sp-1); border-bottom: 1px solid var(--rule); }
   .page :global(.group h2 + h3) { margin-top: 0; }
   /* One setting: its row and its note. The note sits close to its row; settings sit apart from each other. */
   .page :global(.item + .item) { margin-top: var(--sp-4); }
@@ -252,8 +252,15 @@
   .page :global(.set select) { max-width: 260px; }
   .page :global(.controls) { display: inline-flex; align-items: center; gap: var(--sp-2); }
   .page :global(.value) { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--muted); }
-  .page :global(.note) { margin: 2px 0 0; max-width: 60ch; color: var(--muted); font-size: var(--text-s); }
+  .page :global(.note) { margin: 2px 0 0; max-width: 60ch; text-wrap: balance; color: var(--muted); font-size: var(--text-s); }
   .page :global(.note.error) { color: var(--danger); }
+  /* A choice's state line: what the choice means on the left, Ready or its Download button on the right. */
+  .page :global(.set.state) { flex-wrap: nowrap; align-items: flex-start; margin-top: 2px; }
+  .page :global(.set.state .note) { margin: 0; flex: 1; }
+  .page :global(.set.state > :last-child:not(.note)) { flex: none; }
+  .page :global(.set.sample) { justify-content: flex-end; margin-top: var(--sp-2); }
+  .page :global(.note.lead) { margin: 0 0 var(--sp-3); }
+  .page .account-note { margin-top: var(--sp-3); }
   .page :global(.switch) { position: relative; display: inline-flex; cursor: pointer; flex: none; }
   .page :global(.switch input) { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
   .page :global(.switch input:disabled) { cursor: default; }
@@ -262,11 +269,13 @@
   .page :global(.switch input:checked + .track) { background: var(--accent-fill); }
   .page :global(.switch input:checked + .track::after) { transform: translateX(14px); background: var(--on-accent); }
   .page :global(.switch input:focus-visible + .track) { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .seg { display: inline-flex; padding: 2px; border: 1px solid var(--rule-strong); border-radius: var(--radius-s); }
-  .seg label { position: relative; display: inline-flex; align-items: center; height: 22px; padding: 0 var(--sp-2); border-radius: calc(var(--radius-s) - 2px); cursor: pointer; color: var(--muted); font-size: var(--text-s); }
-  .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-  .seg label:has(input:checked) { background: var(--selected); color: var(--fg); }
-  .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .page :global(.seg) { display: inline-flex; padding: 2px; border: 1px solid var(--rule-strong); border-radius: var(--radius-s); }
+  .page :global(.seg label) { position: relative; display: inline-flex; align-items: center; height: 22px; padding: 0 var(--sp-2); border-radius: calc(var(--radius-s) - 2px); cursor: pointer; color: var(--muted); font-size: var(--text-s); }
+  .page :global(.seg input) { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .page :global(.seg input:disabled) { cursor: default; }
+  .page :global(.seg label:has(input:disabled):not(:has(input:checked))) { opacity: 0.45; cursor: default; }
+  .page :global(.seg label:has(input:checked)) { background: var(--selected); color: var(--fg); }
+  .page :global(.seg label:has(input:focus-visible)) { outline: 2px solid var(--accent); outline-offset: 1px; }
   .who { display: flex; flex: 1 1 200px; align-items: center; gap: var(--sp-3); min-width: 0; }
   .who img, .initial { width: 36px; height: 36px; border-radius: 50%; flex: none; }
   .initial { display: grid; place-items: center; background: var(--bg-subtle); color: var(--muted); }
@@ -286,5 +295,5 @@
   .more { margin-top: var(--sp-1); padding: 0; }
   .empty { color: var(--muted); font-size: var(--text-s); }
   .notice { margin: var(--sp-3) auto 0; color: var(--danger); }
-  @media (max-width: 560px) { .meta { display: none; } }
+  @media (max-width: 560px) { .meta { display: none; } .page :global(.set.state) { flex-wrap: wrap; } .page :global(.set.state .note) { flex-basis: 100%; } }
 </style>

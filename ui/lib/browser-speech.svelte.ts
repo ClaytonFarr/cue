@@ -293,7 +293,7 @@ function release() {
   tts?.dispose(); tts = null;
   neuralSpeech.status = 'off'; neuralSpeech.progress = ''; neuralSpeech.backend = null;
 }
-/** The Settings switch (which shows the size), or a later speak() once it is on: then it loads from the browser's cache. */
+/** Settings › Voice: Lifelike's Download (which shows the size), or a later speak() once it is on: then it loads from the browser's cache. */
 export async function loadNeuralSpeech() {
   stopSpeech();
   await loadModel();
@@ -326,7 +326,7 @@ async function loadModelNow() {
     release(); neuralSpeech.status = 'error'; neuralSpeech.error = error instanceof Error ? error.message : String(error);
   }
 }
-/** The Settings switch off: unloads the natural voice and deletes its download. */
+/** Settings › Voice: choosing Built-In unloads the natural voice and deletes its download. */
 export function useSystemSpeech() {
   stopSpeech(); release(); speechChoice.engine = 'system'; neuralSpeech.error = '';
   store.set('voice:natural', null);
@@ -354,7 +354,7 @@ async function speakNeural(text: string, id: number) {
     if ((neuralSpeech.status as string) !== 'ready') throw new Error(neuralSpeech.error || 'The natural voice did not load');
   }
   const model = tts;
-  if (neuralSpeech.status !== 'ready' || !model) throw new Error('Natural voice is not loaded. Turn it on again in Settings > Voice, or turn it off to use the read-aloud voice.');
+  if (neuralSpeech.status !== 'ready' || !model) throw new Error('The lifelike voice is not loaded. Download it in Settings › Voice, or choose Built-In.');
   const voice = NEURAL_VOICES.find(v => v.id === speechChoice.neuralVoice) ?? NEURAL_VOICES[0];
   if (voice.url && !model.voices.includes(voice.id)) await model.addVoice(voice.id, voice.url);
   if (id !== speechGeneration) return;

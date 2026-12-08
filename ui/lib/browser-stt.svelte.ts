@@ -96,7 +96,7 @@ export function unloadParakeet() {
   if (parakeet.status === 'ready' || parakeet.status === 'loading') parakeet.status = 'downloaded';
 }
 
-/** The Settings switch: on downloads and loads it; off unloads it and deletes the download. */
+/** Settings › Voice: More Accurate's Download (on) downloads and loads it; choosing Browser (off) unloads it and deletes the download. */
 export async function setParakeet(on: boolean) {
   parakeet.enabled = on;
   store.set('voice:parakeet', on ? 'on' : null);
