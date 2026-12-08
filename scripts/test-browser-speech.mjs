@@ -192,7 +192,7 @@ test('cap at ten minutes; missing end times out without inserting partial final 
 test('missing pack never installs implicitly; explicit install never starts recognition', async t => {
   const h = setup(t); h.availability(async () => 'downloadable');
   await checkBrowserSpeech(); await h.d.start();
-  assert.equal(browserSpeechPack.status, 'downloadable'); assert.match(h.d.error, /explicitly/);
+  assert.equal(browserSpeechPack.status, 'downloadable'); assert.match(h.d.error, /not turned on/);
   assert.equal(h.requests.filter(([kind]) => kind === 'install').length, 0);
   const pending = deferred(); h.install(() => pending.promise);
   const installing = installBrowserSpeech(); assert.equal(installBrowserSpeech(), installing);

@@ -176,7 +176,8 @@ export function createBrowserDictation(ontext: (text: string) => void) {
       recognition = local.recognition;
       const status = await availability(local.Ctor);
       if (!current(id)) return;
-      if (status !== 'available') throw new Error(`Local English language pack: ${status}. Check or install it explicitly in Settings.`);
+      if (status !== 'available') throw new Error(status === 'unavailable' ? 'This browser has no built-in dictation. Choose More Accurate in Settings › Voice › Dictation.'
+        : 'Built-In dictation is not turned on. Turn it on in Settings › Voice › Dictation.');
       if (inCall() || dictation.active) throw new Error('The mic is now in use');
       const rec = recognition!;
       rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = false;

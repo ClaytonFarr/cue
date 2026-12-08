@@ -10,7 +10,7 @@
   const downloading = $derived(voiceSetup.phase === 'downloading');
   const percent = $derived(Number.parseFloat(parakeet.progress));
   const progress = $derived(voiceSetup.words === 'parakeet' && parakeet.progress
-    ? `Downloading More Accurate dictation · ${parakeet.progress}` : voiceSetup.progress);
+    ? `${voiceSetup.progress.replace(/…$/, '')} · ${parakeet.progress}` : voiceSetup.progress);
   const fraction = $derived(voiceSetup.words === 'parakeet' && parakeet.progress ? (Number.isFinite(percent) ? percent / 100 : null) : voiceSetup.fraction);
   // Above the button when there is room (the composer sits at the bottom), else below; kept inside the window.
   const place = $derived.by(() => {

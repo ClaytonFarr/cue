@@ -16,7 +16,7 @@ export const voiceSetup = $state({
   purpose: null as Purpose | null,
   anchor: null as { top: number; bottom: number; left: number; width: number } | null,
   phase: 'offer' as Phase,
-  /** What gives the words: Chrome's speech pack, or Parakeet where Chrome cannot. Null when it is ready. */
+  /** What gives the words: Built-In (Chrome adds English), or More Accurate (Parakeet) where Chrome cannot. Null when it is ready. */
   words: null as 'pack' | 'parakeet' | null,
   /** Talk also needs the turn-taking models. */
   turn: false,
@@ -84,11 +84,11 @@ export function acceptVoiceSetup() {
   const done = (async () => {
     try {
       if (words === 'pack') {
-        voiceSetup.progress = 'Downloading English for Browser dictation…';
+        voiceSetup.progress = 'Turning on Built-In dictation…';
         await installBrowserSpeech();
-        if (browserSpeechPack.status !== 'available') throw new Error(browserSpeechPack.error ?? 'English for Browser dictation did not download.');
+        if (browserSpeechPack.status !== 'available') throw new Error('Chrome could not turn on English recognition.');
       } else if (words === 'parakeet') {
-        voiceSetup.progress = 'Downloading More Accurate dictation…';
+        voiceSetup.progress = parakeet.status === 'downloaded' ? 'Turning on More Accurate dictation…' : 'Downloading More Accurate dictation…';
         await setParakeet(true);
         if (parakeet.status !== 'ready') throw new Error(parakeet.error || 'More Accurate dictation did not load.');
       }
@@ -143,14 +143,18 @@ export function setupText(s: typeof voiceSetup) {
   const talk = s.purpose === 'talk';
   if (s.phase === 'unsupported') return { title: talk ? 'Talk Needs Chrome' : 'Dictation Needs Chrome',
     body: "This browser can't turn speech into text on this device. Open Cue in desktop Chrome." };
-  const parts = [
-    s.words === 'pack' ? 'English for Browser dictation' : s.words === 'parakeet' && parakeet.status !== 'downloaded' ? `More Accurate dictation (${mb(parakeet.bytes)})` : '',
+  // Settings' words: Built-In is turned on (Chrome adds English once); More Accurate and the turn models download.
+  const what = talk ? 'Talk' : 'Dictation';
+  const turnOn = s.words === 'pack' ? 'turns on Built-In dictation, which adds English to Chrome'
+    : s.words === 'parakeet' && parakeet.status === 'downloaded' ? 'turns on More Accurate dictation, which is already downloaded' : '';
+  const downloads = [
+    s.words === 'parakeet' && parakeet.status !== 'downloaded' ? `More Accurate dictation (${mb(parakeet.bytes)})` : '',
     s.turn ? `${mb(TURN_BYTES)} to hear when you finish speaking` : '',
   ].filter(Boolean);
-  const what = talk ? 'Talk' : 'Dictation';
+  const does = [turnOn, downloads.length ? `downloads ${downloads.join(' and ')}` : ''].filter(Boolean).join(', and ');
   return {
     title: talk ? 'Set Up Talk' : 'Set Up Dictation',
-    body: !parts.length ? `${what} runs on this device. It uses More Accurate dictation, which is already downloaded.` : `${talk ? 'Talk' : 'Dictation'} runs on this device. The first time, it downloads ${parts.join(' and ')}.`,
-    action: parts.length ? (talk ? 'Download and Talk' : 'Download and Dictate') : (talk ? 'Turn On and Talk' : 'Turn On and Dictate'),
+    body: `${what} runs on this device. The first time, it ${does}.`,
+    action: `${turnOn && downloads.length ? 'Set Up' : downloads.length ? 'Download' : 'Turn On'} and ${talk ? 'Talk' : 'Dictate'}`,
   };
 }

@@ -133,7 +133,8 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean):
   if (engine === 'chrome') {
     const { Ctor } = localRecognition();
     const pack = await availability(Ctor);
-    if (pack !== 'available') throw new Error("Talk needs dictation. Download it in Settings › Voice › Dictation.");
+    if (pack !== 'available') throw new Error(pack === 'unavailable' ? 'This browser has no built-in dictation. Choose More Accurate in Settings › Voice › Dictation.'
+      : 'Talk needs dictation. Turn on Built-In in Settings › Voice › Dictation.');
   }
   if (gone()) return true;
   if (!(await turnModelsCached()) && !(await confirmAction({ title: 'Download Turn-Taking Models?',
