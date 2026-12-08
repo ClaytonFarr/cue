@@ -83,7 +83,7 @@
           <button class="row" aria-expanded={open} onclick={() => toggle(a)}>
             <span class="caret" class:open><Icon name="chevron" size={12} /></span>
             <span class="name">
-              <span class="title">{a.title}{#if a.lastRunError}<span class="err-dot" role="img" aria-label="Last run failed"></span>{/if}</span>
+              <span class="title">{#if a.lastRunError}{@const cut = a.title.lastIndexOf(' ') + 1}{a.title.slice(0, cut)}<span class="keep">{a.title.slice(cut)}<span class="err-dot" role="img" aria-label="Last run failed"></span></span>{:else}{a.title}{/if}</span>
               {#if elsewhere}<span class="sub">{a.threadTitle ?? 'A thread in this Space'}</span>{/if}
             </span>
             <span class="runs">{a.schedule ?? '-'}</span>
@@ -124,6 +124,8 @@
   .caret.open { transform: rotate(90deg); }
   .name { display: flex; flex-direction: column; min-width: 0; }
   .title { min-width: 0; overflow-wrap: anywhere; }
+  /* The failed-run dot stays with the title's last word. */
+  .keep { white-space: nowrap; }
   .title .err-dot { display: inline-block; margin-left: 6px; vertical-align: middle; }
   .sub, .runs, .next { color: var(--muted); font-size: var(--text-s); overflow-wrap: anywhere; }
   .next { font-variant-numeric: tabular-nums; }

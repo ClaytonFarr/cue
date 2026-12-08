@@ -15,8 +15,10 @@ export const schedules = $state<{ list: Automation[] | null; error: string | nul
 
 /** The person's own time zone adds nothing to a label: "Weekdays, 6:00 AM America/Denver" reads "Weekdays, 6:00 AM". */
 const ownZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const zoneRe = ownZone ? new RegExp(`\\s*\\(?${ownZone.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\)?`, 'g') : null;
-export const withoutOwnZone = (label: string) => (zoneRe ? label.replace(zoneRe, '').replace(/\s+,/g, ',').trim() : label);
+const zoneSrc = ownZone?.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+// Only the whole zone name, bare or in parentheses, with an optional "in" before it: never part of "UTC+2" or "Etc/UTC".
+const zoneRe = zoneSrc ? new RegExp(`\\s*(?:in\\s+)?(?:\\(${zoneSrc}\\)|(?<![\\w/+-])${zoneSrc}(?![\\w/+:-]))`, 'g') : null;
+const withoutOwnZone = (label: string) => (zoneRe ? label.replace(zoneRe, '').replace(/\s+,/g, ',').trim() : label);
 const local = (a: Automation): Automation => (a.schedule ? { ...a, schedule: withoutOwnZone(a.schedule) } : a);
 
 /** A read that started before the latest change or purge is dropped, so it cannot undo a just-made pause. */
