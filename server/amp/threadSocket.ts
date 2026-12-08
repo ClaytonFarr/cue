@@ -282,9 +282,9 @@ export class ThreadSocket {
   sendBlocks(content: unknown[], agentMode: string, o: { messageId?: string; meta?: Record<string, unknown> } = {}) {
     return this.request('client_append_user_msg', { messageId: o.messageId ?? messageId(), agentMode, content, ...(o.meta ? { meta: o.meta } : {}) });
   }
-  /** Post to a Space's chat as yourself. */
-  postSpace(text: string, mid = messageId()) {
-    return this.request('client_post_space_chat_message', { messageId: mid, content: [{ type: 'text', text }] });
+  /** Post to a Space's chat as yourself: text, or content blocks (text and images, as a message takes). */
+  postSpace(content: string | unknown[], mid = messageId()) {
+    return this.request('client_post_space_chat_message', { messageId: mid, content: typeof content === 'string' ? [{ type: 'text', text: content }] : content });
   }
   /** The chat's model and effort, from its latest agent_state. */
   threadModel(): { model: string; reasoningEffort?: string } | null {

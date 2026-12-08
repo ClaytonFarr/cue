@@ -154,7 +154,7 @@
     else if (!recording.busy && !recording.canRetry) await requestVoice('dictate', () => (!disposed ? recording.start() : undefined));
   }
   // Talk: why it cannot start here, or ''.
-  const talkOff = $derived(FAKE_PREVIEW ? 'Voice is off in this preview' : BROWSER_SPEECH && voiceTarget?.kind === 'space' ? 'Talk in a Space from the Mac app' : callDisabled);
+  const talkOff = $derived(FAKE_PREVIEW ? 'Voice is off in this preview' : callDisabled);
   const live = $derived(Boolean(voiceTarget && call.thread === voiceTarget.thread && call.target?.kind === voiceTarget.kind && inCall()));
   const talkFirst = $derived(!text.trim() && !files.length && !live && !recording.busy && !recording.canRetry && Boolean(ontalk || voiceTarget));
   /** Talk, as the main button does (Home's Space key uses it too). */

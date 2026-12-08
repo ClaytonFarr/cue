@@ -377,8 +377,11 @@ route('POST', '/chats/(T-[\\w-]+)/send', async (req, _res, m) => {
   const mid = messageId();
   const mode = await agentModeOf(m[1]);
   if (mode === 'project-puck') {
-    if (b.attachments?.length) throw httpError(400, 'Space posts take text only');
-    return threadSocket(m[1]).call((s) => s.postSpace(b.text, mid));
+    // A post takes the same text and image blocks as a message (Amp's schema for client_post_space_chat_message).
+    const [first, ...images] = blocks(b.text ?? '', b.attachments ?? []);
+    const post = (first as { text: string }).text ? [first, ...images] : images;
+    if (!post.length) throw httpError(400, 'Empty post');
+    return threadSocket(m[1]).call((s) => s.postSpace(post, mid));
   }
   const content = blocks(b.text ?? '', b.attachments ?? []);
   // A model or effort change applies from this message on (meta.modelSwitch, as Amp's app does).

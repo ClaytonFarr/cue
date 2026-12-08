@@ -581,6 +581,9 @@
   }
 
   /** other: the action that is not the default (Cmd+Enter, or Cmd+click on the button). */
+  // What the chat runs: Amp's threadModel, else its agent mode when that is a model ID (threads a Space or an agent
+  // starts report only that), else the model of its latest reply.
+  const runs = $derived(t?.threadModel ?? (t?.agentMode?.includes('/') ? { model: t.agentMode } : t?.ranOn ? { model: t.ranOn } : null));
   const steers = (other = false) => Boolean(t?.working) && !isSpace && (composerSettings.sendBehavior === 'steer') !== other;
 
   async function send(other = false) {
@@ -589,8 +592,10 @@
     sending = true;
     error = null;
     try {
-      const cur = t?.threadModel;
-      const changed = model && (model.model !== cur?.model || (model.effort || undefined) !== (cur?.reasoningEffort || undefined));
+      const cur = runs;
+      // `runs` can be an ID without its provider (a reply's usage.model) or carry no effort (an agent mode): compare what is known.
+      const same = (a?: string) => a?.split('/').pop();
+      const changed = model && (same(model.model) !== same(cur?.model) || (cur?.reasoningEffort !== undefined && (model.effort || undefined) !== cur.reasoningEffort));
       const speed = model && model.fast !== Boolean(t?.features.includes('fast')) ? { fast: model.fast } : {};
       await api(`chats/${id}/send`, { text: body, attachments: wire(files), ...(changed ? { model: model!.model, effort: model!.effort || undefined } : {}), ...speed, ...(steers(other) ? { steer: true } : {}) });
       text = '';
@@ -644,8 +649,11 @@
   let dock = $state<HTMLElement>();
   const replies = $derived.by(() => {
     const last = t?.messages.at(-1);
-    if (!t || t.working || !composerSettings.suggestedReplies || isSpace || text.trim() || files.length || last?.role !== 'assistant') return [];
-    return suggestedReplies(last.content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('\n'));
+    if (!t || t.working || !composerSettings.suggestedReplies || text.trim() || files.length) return [];
+    // A Space suggests from its agent's latest post, as a chat does from its latest reply.
+    const post = isSpace ? t.spaceChat?.at(-1) : null;
+    if (isSpace ? post?.author.type !== 'agent' : last?.role !== 'assistant') return [];
+    return suggestedReplies((post ?? last)!.content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('\n'));
   });
   function useReply(r: string) {
     text = r;
@@ -903,7 +911,7 @@
       {/if}
 
       {#if !compact && !t.archived}
-      {#if !isSpace}<UsageBanner {id} error={t.activeError} current={t.threadModel?.model ?? null} switchable={!sendLocked && t.agentMode !== 'puck'} />{/if}
+      {#if !isSpace}<UsageBanner {id} error={t.activeError} current={runs?.model ?? null} switchable={!sendLocked && t.agentMode !== 'puck'} />{/if}
       {#if operationRecovery}{@render operationRecovery(text, edits)}{/if}
       {#if earlier.length && recovered && t.complete && !t.error}
         <details class="earlier-drafts">
@@ -923,7 +931,7 @@
         bind:files
         onedit={() => { edits++; }}
         voiceTarget={sendLocked ? undefined : { kind: isSpace ? 'space' : t.agentMode === 'puck' ? 'puck' : 'chat', thread: id, title }}
-        attach={!isSpace}
+        suggestion={replies[0]?.text ?? ''}
         placeholder={isSpace ? 'Post to the Space' : t.working ? (steers() ? 'Steer the agent' : 'Queue a message') : 'Message'}
         label={isSpace ? 'Post' : t.working ? (steers() ? 'Steer' : 'Queue') : 'Send'}
         title={t.working && !isSpace ? `${steers() ? 'Steer' : 'Queue'}; ⌘-click to ${steers() ? 'queue' : 'steer'}` : undefined}
@@ -932,7 +940,7 @@
       >
         {#snippet tools()}
           {#if isSpace || t?.agentMode === 'puck'}<AgentModelPicker kind={isSpace ? 'space' : 'puck'} thread={id} ranOn={t?.ranOn} />
-          {:else if !isSpace && (t?.complete || t?.threadModel)}<ModelPicker current={t?.threadModel} fast={t?.features.includes('fast')} bind:value={model} />{/if}
+          {:else}<ModelPicker current={runs} fast={t?.features.includes('fast')} bind:value={model} />{/if}
         {/snippet}
         {#snippet extra()}
           {#if sendLocked && onprepare}<button title="Development-only local gate, not final sending UX" disabled={preparing || !recovered || !t?.complete || Boolean(t?.error) || !text.trim()} onclick={() => onprepare?.(text, files.length > 0, edits)}>Prepare Draft (Dev)</button>{/if}

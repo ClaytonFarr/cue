@@ -128,7 +128,6 @@ function show(s: Session) {
  * model's size. `gone` turns true when the call is hung up while it starts.
  */
 export async function startBrowserCall(target: CallTarget, gone: () => boolean): Promise<boolean> {
-  if (target.kind === 'space') throw new Error('Browser calls work in chats and with Puck. Call a Space from the Mac app.');
   const engine = await speechEngine();
   if (engine === 'chrome') {
     const { Ctor } = localRecognition();
@@ -206,7 +205,7 @@ async function say(s: Session, text: string, attachments: Attachment[] = []) {
   // The chat's history must be here before the snapshot, or an older identical message would look new.
   for (let i = 0; s.thread && !s.thread.loaded && i < 100 && s === session; i++) await new Promise((r) => setTimeout(r, 100));
   if (s !== session) return;
-  s.seen = new Set((s.thread?.messages ?? []).filter((m) => m.role === 'user').map((m) => m.id));
+  s.seen = new Set((s.thread ? said(s.thread) : []).filter((m) => m.role === 'user').map((m) => m.id));
   s.pending = text || null;
   show(s);
   const target = call.target!;
@@ -229,6 +228,15 @@ export async function sendTypedToBrowserCall(text: string, files: Attachment[]) 
   if (!s || call.state === 'preparing') throw new Error('Wait for the call to connect');
   await say(s, text, files);
   return call.thread;
+}
+
+/**
+ * What a call hears from: a chat's messages, or for a Space its feed, where your post goes and its agent answers with
+ * its `post` tool (the agent's own transcript is not what members see).
+ */
+function said(thread: ThreadState): Message[] {
+  if (call.target?.kind !== 'space') return thread.messages;
+  return (thread.spaceChat ?? []).map((p) => ({ id: p.messageId, role: p.author.type === 'agent' ? 'assistant' : 'user', content: p.content }));
 }
 
 const textOf = (m: Message) => m.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('\n\n');
@@ -256,7 +264,7 @@ function watch(s: Session, id: string) {
     $effect(() => {
       // Reads the messages deeply, so it runs again as the answer streams in.
       if (!thread.loaded || !s.pending) return;
-      const answer = answerTo(thread.messages, s.pending, s.seen, thread.working);
+      const answer = answerTo(said(thread), s.pending, s.seen, thread.working);
       if (answer === null) return untrack(() => show(s));
       s.pending = null;
       untrack(() => void reply(s, spokenText(answer, markdown)));
