@@ -53,3 +53,44 @@ test('a failed archive does not lose the answer', async () => {
   const ask = puckAsker(s.io);
   assert.equal(await ask('Cue (background)', 'X'), 'answer to X');
 });
+
+test('a reading a restart left unarchived is archived before the next one, and a failed archive is tried again', async () => {
+  const s = scripted();
+  let saved: string[] = ['T-old'];
+  s.io.unarchived = { read: () => [...saved], write: ids => { saved = ids; } };
+  let refuse = true;
+  const archive = s.io.archive;
+  s.io.archive = async (t: string) => { if (t === 'T-1' && refuse) throw new Error('archiveThread: 500'); return archive(t); };
+  const ask = puckAsker(s.io);
+  assert.equal(await ask('Cue (background)', 'X'), 'answer to X');
+  assert.deepEqual(s.archived, ['T-old']);
+  assert.deepEqual(saved, ['T-1']);
+  refuse = false;
+  assert.equal(await ask('Cue (background)', 'Y'), 'answer to Y');
+  assert.deepEqual(s.archived, ['T-old', 'T-1', 'T-2']);
+  assert.deepEqual(saved, []);
+});
+
+test('a reading still running is not archived by a second reading that starts beside it', async () => {
+  const s = scripted();
+  let saved: string[] = [];
+  s.io.unarchived = { read: () => [...saved], write: ids => { saved = ids; } };
+  const ask = puckAsker(s.io);
+  s.silent.add('X');
+  const first = ask('Cue (background)', 'X');
+  await new Promise(r => setImmediate(r));
+  assert.equal(await ask('Cue (background)', 'Y'), 'answer to Y');
+  assert.deepEqual(s.archived, ['T-2']);
+  s.silent.delete('X');
+  assert.equal(await first, 'answer to X');
+  assert.deepEqual(s.archived, ['T-2', 'T-1']);
+  assert.deepEqual(saved, []);
+});
+
+test('a record that cannot be written does not lose the answer', async () => {
+  const s = scripted();
+  s.io.unarchived = { read: () => [], write: () => { throw new Error('No signed-in account'); } };
+  const ask = puckAsker(s.io);
+  assert.equal(await ask('Cue (background)', 'X'), 'answer to X');
+  assert.deepEqual(s.archived, ['T-1']);
+});
