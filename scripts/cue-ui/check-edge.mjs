@@ -55,7 +55,10 @@ try {
   wait('!![...document.querySelectorAll("#work .phead")].find(e=>e.textContent.includes("Product Planning"))');
   ck(JSON.parse(await new Promise((ok,no)=>http.get(base+'api/projects',{agent:false},res=>{let t='';res.on('data',c=>t+=c);res.on('end',()=>ok(t));}).on('error',no))).some(p=>p.name==='Product Planning'),'project rename in the Work drawer goes through the retained projects API');capture('work-renamed');
   ev('document.querySelector("#work .group-toggle").focus()');ab('press','Escape');
-  ck(ev('return !document.querySelector("#work") && document.activeElement?.matches(".deck .work-toggle")'),'Escape closes Work after the rename and returns focus to the Work button');
+  // Work was opened with the pointer, so Escape drops focus rather than ringing the Work button (f643c91). The drawer
+  // slides out over 150 ms first.
+  ev('for(let i=0;i<20&&document.querySelector("#work");i++)await new Promise(r=>setTimeout(r,50));');
+  ck(ev('return !document.querySelector("#work") && (document.activeElement===document.body || !document.activeElement) && !document.querySelector(":focus-visible")'),'Escape closes Work after the rename and leaves no focus ring after a pointer open');
   home();
   ab('network','route',base+'api/cue','--abort');ab('open',base);wait('!!document.querySelector(".boot.now[role=alert]")');
   ck(ev('const b=document.querySelector(".boot.now");return b.textContent.includes("Couldn\'t open your saved work") && [...b.querySelectorAll("button")].some(x=>x.textContent==="Try Again") && !document.querySelector(".quiet-h") && !document.querySelector(".ask-card")'),'network failure is visible, not an empty-success arrival');capture('network-error');ab('network','unroute');home();

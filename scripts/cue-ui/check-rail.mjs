@@ -1,4 +1,4 @@
-// Rail and Work (db7b126, 3b5276d): the rail is Home, Boxes, Settings; Work is a temporary drawer with Pinned, Projects,
+// Rail and Work (db7b126, f643c91, b82720f, a074fb2, 3b5276d): the rail is Home, Boxes, Settings; Work is a temporary drawer with Pinned, Projects,
 // No Project; schedules show on the chat or Space they wake; Boxes lists its boxes on its own page.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,13 +8,16 @@ const ab=(...a)=>{const r=JSON.parse(execFileSync('agent-browser',['--namespace'
 const ev=c=>ab('eval',`(async()=>{${c}})()`).result;const wait=c=>ab('wait','--fn',c,'--timeout','15000');
 const ck=(x,n)=>{assert.ok(x,n);console.log('PASS '+n);};
 const shot=n=>{ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');ab('screenshot',dir+'/'+n+'.png');};
-const open=()=>ev('return !!document.querySelector("#work.drawer")');
+// The drawer slides out over 150 ms (f643c91), so a closed check waits for it to leave the page.
+const open=()=>ev('for(let i=0;i<20&&document.querySelector("#work.drawer");i++)await new Promise(r=>setTimeout(r,50));return !!document.querySelector("#work.drawer")');
+const opened=()=>!!ev('return !!document.querySelector("#work.drawer")');
 const expanded=()=>ev('return document.querySelector(".deck .work-toggle").getAttribute("aria-expanded")');
 const rowsIn=g=>ev(`const h=[...document.querySelectorAll("#work .group-toggle")].find(b=>b.textContent.trim()===${JSON.stringify(g)}).closest(".group-head");const out=[];for(let e=h.nextElementSibling;e&&!e.classList.contains("group-head");e=e.nextElementSibling)out.push(...[...e.querySelectorAll(".row.item")].map(r=>r.querySelector(".label")?.textContent.trim()??r.textContent.trim()));return out;`);
 try{
   ab('open',base);ab('set','viewport','1280','900','2');ab('open',base);wait('!!document.querySelector(".hero")');
   ck(JSON.stringify(ev('return [...document.querySelectorAll("nav.rail [data-rail]")].map(b=>b.dataset.rail)'))==='["home","boxes","settings"]','rail is Home, Boxes, Settings');
   ck(!open() && expanded()==='false','Work starts closed: no docked sidebar');
+  ck(ev('return !document.querySelector("nav.rail .dot") && document.querySelector("[data-rail=home]").getAttribute("aria-label")==="Home"'),'Home carries no unread dot');
 
   // Pointer: the Work button opens the drawer; a click outside closes it.
   ab('click','.deck .work-toggle');wait('!!document.querySelector("#work.drawer .group-head")');
@@ -26,7 +29,9 @@ try{
   ck(ev('return [...document.querySelectorAll("#work .phead")].map(b=>b.textContent.trim()).join("|")==="Product|Marketing|Studio|Field Notes" && [...document.querySelectorAll("#work .children .row.item")].some(r=>r.textContent.includes("Reading layout evidence"))'),'Projects nest their chats');
   ck(ev('return !document.querySelector("#work").textContent.match(/\\bPuck\\b|New Chat/)'),'Puck and New Chat are not in Work');
   ck(ev('const rows=[...document.querySelectorAll("#work .row.item")];const of=t=>rows.filter(r=>r.textContent.includes(t)),has=t=>of(t).length>0&&of(t).every(r=>r.querySelector(".sched[aria-label=Scheduled]"));return has("Reading layout evidence") && has("Buyer research") && of("Cloud preview").length>0 && of("Cloud preview").every(r=>!r.querySelector(".sched"))'),'a chat with a schedule carries a clock in Work, and only that chat');
-  ck(ev('const d=document.querySelector("#work").getBoundingClientRect(),r=document.querySelector("nav.rail").getBoundingClientRect();return getComputedStyle(document.querySelector("#work")).position==="fixed" && Math.abs(d.left-r.right)<1 && d.top===0 && Math.abs(d.bottom-innerHeight)<1'),'the drawer sits over the page, top to bottom beside the rail');
+  // f643c91: a card that slides in, 8px from the window's top and bottom, with rounded corners. Wait for the slide to end.
+  ev('await new Promise(r=>setTimeout(r,400));');
+  ck(ev('const w=document.querySelector("#work"),d=w.getBoundingClientRect(),r=document.querySelector("nav.rail").getBoundingClientRect(),cs=getComputedStyle(w);return cs.position==="fixed" && Math.abs(d.left-r.right)<1 && Math.abs(d.top-8)<1 && Math.abs(innerHeight-d.bottom-8)<1 && parseFloat(cs.borderTopLeftRadius)>0 && cs.transform==="none"'),'the drawer is a card over the page beside the rail, inset top and bottom, at rest');
   shot('work-drawer');
   ab('click','.hero');ck(!open() && expanded()==='false','a click outside closes Work');
 
@@ -34,7 +39,7 @@ try{
   ev('document.querySelector(".deck .work-toggle").focus()');ab('press','Enter');wait('!!document.querySelector("#work.drawer")');
   ck(ev('return document.querySelector("#work").contains(document.activeElement)'),'opening Work from the keyboard moves focus into it');
   ab('press','Escape');ck(!open() && ev('return document.activeElement===document.querySelector(".deck .work-toggle")'),'Escape closes Work and returns focus to the Work button');
-  ab('press','Meta+b');wait('!!document.querySelector("#work.drawer")');ck(open(),'Cmd+B opens Work');
+  ab('press','Meta+b');wait('!!document.querySelector("#work.drawer")');ck(opened(),'Cmd+B opens Work');
   ab('press','Meta+b');ck(!open(),'Cmd+B again closes Work');
 
   // A pick opens the chat and closes the drawer; the chat's header carries its schedules.
@@ -44,9 +49,21 @@ try{
   ck(!open(),'choosing a chat in Work opens it and closes the drawer');
   wait('!!document.querySelector("header .chip")');
   ck(ev('return document.querySelector("header .chip").getAttribute("aria-label")==="Schedules: 2 schedules, last run failed"'),'the chat header shows its two schedules and the failed last run');
-  ab('click','header .chip');wait('!!document.querySelector("[role=dialog][aria-label=Schedules]")');
-  ck(ev('const t=document.querySelector("[role=dialog][aria-label=Schedules]").textContent;return t.includes("Morning work digest") && t.includes("Recheck the export") && t.includes("Paused") && !t.includes("Interview recruiting")'),'the schedules panel lists this chat\'s schedules only, with the paused one marked');
-  shot('chat-schedules');ab('press','Escape');
+  // Schedules open in the content area in place of the transcript (599cf05), not as a header dialog.
+  ab('click','header .chip');wait('!!document.querySelector(".sv li")');
+  ck(ev('const t=document.querySelector(".sv").textContent;return document.querySelector("header .chip").getAttribute("aria-pressed")==="true" && new URL(location).searchParams.get("view")==="schedules" && t.includes("Morning work digest") && t.includes("Recheck the export") && t.includes("Paused") && !t.includes("Interview recruiting")'),'the schedules view lists this chat\'s schedules only, with the paused one marked');
+  shot('chat-schedules');ab('click','header .chip');wait('!document.querySelector(".sv")');
+
+  // A chat's header carries a quiet Work button (b82720f); the drawer reports itself on that button too.
+  ab('click','header .work-toggle');wait('!!document.querySelector("#work.drawer")');
+  ck(ev('return document.querySelector("header .work-toggle").getAttribute("aria-expanded")==="true"'),'the chat header\'s Work button opens Work');
+  ab('click','header .work-toggle');ck(!open(),'the chat header\'s Work button closes Work again');
+
+  // A Space (a074fb2): its name heads the thread list and opens its conversation, with no label of its own.
+  ab('open',base+'?space=T-preview-welcome');wait('!!document.querySelector(".space .head .row.main")');
+  ck(ev('const h=document.querySelector(".space .head");return h.querySelector(".row.main.selected .label").textContent.trim()==="Cloud preview" && !!h.querySelector(".work-toggle") && document.querySelector("section.chat h1").textContent.trim()==="Cloud preview" && !document.querySelector(".space").textContent.match(/Main Conversation|\\bPosts\\b|\\bChats\\b/)'),'a Space\'s list is headed by its name, which is its conversation, with a Work button');
+  shot('space');
+  ab('click','.space .head .work-toggle');wait('!!document.querySelector("#work.drawer")');ck(opened(),'the Space list\'s Work button opens Work');ab('press','Escape');ck(!open(),'Escape closes it');
 
   ab('open',base+'?rail=scheduled&item=A-preview-digest');wait('!!document.querySelector(".hero")');
   ck(ev('return document.querySelector("[data-rail=home]").getAttribute("aria-current")==="page"'),'an old ?rail=scheduled link opens Home');
