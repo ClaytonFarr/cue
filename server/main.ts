@@ -28,7 +28,7 @@ if (VERIFIED_AUTH) {
     // launcher treats as a restart) once a key appears, or after a minute to try again, so each key is verified from a
     // clean start. It never exits before the launcher's 10-second start check, which would count as a failed build.
     held = e?.code === 'AMP_SIGNED_OUT' ? 'AMP_SIGNED_OUT' : 'ACCOUNT_ACCESS_UNAVAILABLE';
-    console.log(held === 'AMP_SIGNED_OUT' ? 'not signed in to Amp; waiting for amp login' : 'could not confirm the Amp key; trying again in a minute');
+    console.log(held === 'AMP_SIGNED_OUT' ? 'not signed in to Amp; waiting for amp login' : 'could not confirm the Amp key; trying again in 20 s');
     const restart = (why: string) => { if (process.uptime() > 15) { console.log(`${why}; restarting`); process.exit(0); } };
     setInterval(() => { if (held === 'AMP_SIGNED_OUT' && cliSignedIn()) restart('signed in to Amp'); }, 2000).unref();
     // Every 20 s, so a key that only failed because the network was down comes back well inside the page's
