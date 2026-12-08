@@ -76,8 +76,23 @@
   let lists = $state<Record<Kind, any[] | null>>({ chats: null, projects: null });
   let restored = $state<Record<string, boolean>>({});
   let busy = $state<Record<string, boolean>>({});
-  let showAll = $state(false);
-  $effect(() => { void archivedKind; showAll = false; });
+  /**
+   * Fuzzy filter by name (or project): each typed word must appear in order inside one word of the name,
+   * so "rdme" finds README and "cue snd" finds "Cue sending test". Exact substrings rank first.
+   */
+  let query = $state('');
+  const inOrder = (q: string, w: string) => { let i = 0; for (const c of w) if (c === q[i]) i++; return i === q.length; };
+  const shown = $derived.by(() => {
+    const list = lists[archivedKind] ?? [];
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    const text = (it: any) => `${(archivedKind === 'chats' ? it.title : it.name) ?? ''} ${it.projectName ?? it.namespace ?? ''}`.toLowerCase();
+    const words = (t: string) => t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const terms = words(q);
+    const exact = list.filter((it) => text(it).includes(q));
+    const loose = list.filter((it) => !exact.includes(it) && terms.length > 0 && terms.every((t) => words(text(it)).some((w) => inOrder(t, w))));
+    return [...exact, ...loose];
+  });
   async function load(kind: Kind) {
     loadError = null;
     try { lists[kind] = await api(kind === 'chats' ? 'archived' : 'projects/archived'); }
@@ -147,10 +162,10 @@
       </div>
       <div class="item">
         <div class="set">
-          <span>Theme Picker</span>
-          <button onclick={ontrythemes}>Try Themes on Home</button>
+          <span>Live Preview</span>
+          <button onclick={ontrythemes}>Preview Themes</button>
         </div>
-        <p class="note">Switch themes and modes while you look at your own work. Done closes the picker.</p>
+        <p class="note">Opens Home with a theme bar, so you can switch themes and modes on your own work. Done closes it.</p>
       </div>
     </section>
 
@@ -203,13 +218,13 @@
             <label><input type="radio" name="archived" value={v} checked={archivedKind === v} onchange={() => (archivedKind = v as Kind)} />{label}</label>
           {/each}
         </div>
-        {#if lists[archivedKind]?.length}<span class="value">{lists[archivedKind]!.length} archived</span>{/if}
+        <input class="filter" type="search" placeholder="Filter by name" aria-label="Filter archived {archivedKind} by name" bind:value={query} />
       </div>
       {#if lists[archivedKind] === null && loadError}<p class="note error" role="alert">Couldn't load archived {archivedKind}. <button class="ghost" onclick={() => load(archivedKind)}>Try Again</button></p>
       {:else if lists[archivedKind] === null}<p class="note" role="status">Loading…</p>
       {:else}
         <ul>
-          {#each showAll ? lists[archivedKind]! : lists[archivedKind]!.slice(0, 20) as item (item.id)}
+          {#each shown as item (item.id)}
             <li>
               {#if archivedKind === 'chats' && item.kind === 'space'}<span class="diamond" aria-label="Space"></span>{/if}
               <span class="label">{archivedKind === 'chats' ? item.title : item.name}</span>
@@ -220,9 +235,8 @@
                 <button class="ghost" onclick={() => restore(item.id)} disabled={busy[item.id]}>Restore</button>
               {/if}
             </li>
-          {:else}<li class="empty">No archived {archivedKind}</li>{/each}
+          {:else}<li class="empty">{query.trim() ? `No archived ${archivedKind} match “${query.trim()}”` : `No archived ${archivedKind}`}</li>{/each}
         </ul>
-        {#if !showAll && lists[archivedKind]!.length > 20}<button class="ghost more" onclick={() => (showAll = true)}>Show All {lists[archivedKind]!.length}</button>{/if}
       {/if}
     </section>
     {/if}
@@ -254,10 +268,11 @@
   .page :global(.value) { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--muted); }
   .page :global(.note) { margin: 2px 0 0; max-width: 60ch; text-wrap: balance; color: var(--muted); font-size: var(--text-s); }
   .page :global(.note.error) { color: var(--danger); }
-  /* A choice's state line: what the choice means on the left, Ready or its Download button on the right. */
-  .page :global(.set.state) { flex-wrap: nowrap; align-items: flex-start; margin-top: 2px; }
+  /* A choice's state line: what the choice means on the left, its Turn On or Download button, or progress, on the right. */
+  .page :global(.set.state) { flex-wrap: nowrap; align-items: flex-start; margin-top: var(--sp-2); }
   .page :global(.set.state .note) { margin: 0; flex: 1; }
   .page :global(.set.state > :last-child:not(.note)) { flex: none; }
+  .page :global(.seg .size) { margin-left: 6px; color: var(--muted); font-size: var(--text-xs); }
   .page :global(.set.sample) { justify-content: flex-end; margin-top: var(--sp-2); }
   .page :global(.note.lead) { margin: 0 0 var(--sp-3); }
   .page .account-note { margin-top: var(--sp-3); }
@@ -282,7 +297,11 @@
   .names { display: grid; min-width: 0; }
   .names > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .email { color: var(--muted); font-size: var(--text-s); }
-  .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 var(--sp-3); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); background: var(--bg-raised); color: var(--fg); text-decoration: none; flex: none; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 var(--sp-3); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; flex: none; }
+  /* One control treatment on this page: outline on the page's own ground, no fill, the same as selects and segments. */
+  .page :global(button:not(.ghost, .primary, .danger, .icon, .link)), .page .btn, .page :global(select) { background-color: transparent; }
+  .page :global(button:not(.ghost, .primary, .danger, .icon, .link):hover:not(:disabled)), .page .btn:hover, .page :global(select:hover:not(:disabled)) { background-color: var(--hover); }
+  .filter { flex: 0 1 240px; min-width: 0; background-color: transparent; }
   .btn:hover { background: var(--hover); text-decoration: none; }
   .btn :global(.icon) { color: var(--muted); }
   .page .archived { padding-top: var(--sp-4); }
@@ -291,8 +310,9 @@
   li + li { border-top: 1px solid var(--rule); }
   li .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .meta { color: var(--muted); font-size: var(--text-s); flex: none; }
-  li button { flex: none; }
-  .more { margin-top: var(--sp-1); padding: 0; }
+  li button.ghost { flex: none; height: auto; padding: 0; background: none; color: var(--muted); }
+  li button.ghost:hover:not(:disabled) { background: none; color: var(--fg); text-decoration: underline; }
+  li button.ghost:focus-visible { outline-offset: 2px; }
   .empty { color: var(--muted); font-size: var(--text-s); }
   .notice { margin: var(--sp-3) auto 0; color: var(--danger); }
   @media (max-width: 560px) { .meta { display: none; } .page :global(.set.state) { flex-wrap: wrap; } .page :global(.set.state .note) { flex-basis: 100%; } }

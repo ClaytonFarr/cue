@@ -50,25 +50,30 @@
   const accurateUnavailable = $derived(!parakeet.enabled && (parakeet.status === 'unsupported' || parakeet.status === 'checking' || parakeet.status === 'unchecked'));
   /** Back to the browser's recognizer: turning More Accurate off deletes its download. */
   function chooseBrowserDictation() { dictationChoice = 'browser'; if (parakeet.enabled) void setParakeet(false); }
-  const browserReady = $derived(browserSpeechPack.status === 'available' ? 'Ready' : browserSpeechPack.status === 'downloading' ? 'Downloading…' : browserSpeechPack.status === 'unchecked' || browserSpeechPack.status === 'checking' ? 'Checking…' : 'Not available');
+  /** Built-in dictation needs nothing, except that Chrome adds its English recognizer once (Turn On). */
+  const browserNeedsSetup = $derived(browserSpeechPack.status === 'downloadable' || browserSpeechPack.status === 'error');
+  /** The size shows on an option only while it still needs downloading. */
+  const accurateDownloaded = $derived(parakeet.enabled && (parakeet.status === 'ready' || parakeet.status === 'downloaded'));
   const dictationError = $derived(dictationChoice === 'browser' ? browserSpeechPack.status === 'error' : parakeet.status === 'error');
   const dictationNote = $derived(dictationChoice === 'browser'
-    ? (browserSpeechPack.status === 'error' ? 'The download failed.'
+    ? (browserSpeechPack.status === 'error' ? 'Chrome could not turn on English recognition.'
       : browserSpeechPack.status === 'unavailable' || browserSpeechPack.status === 'unsupported' ? 'This browser has no built-in dictation.'
-      : `Built into the browser. Downloads English once and keeps what you say on this device.${parakeet.status === 'unsupported' ? ' More Accurate needs WebGPU, which this browser does not offer.' : ''}`)
+      : `${browserNeedsSetup ? 'Built into Chrome. Turn it on once to add English. ' : 'Built into the browser. '}What you say stays on this device.${parakeet.status === 'unsupported' ? ' More Accurate needs WebGPU, which this browser does not offer.' : ''}`)
     : parakeet.status === 'unsupported' ? 'Not available in this browser. It needs WebGPU.'
     : parakeet.status === 'error' ? `The download failed: ${parakeet.error}`
-    : parakeet.enabled && parakeet.status === 'downloadable' ? 'The browser deleted the download. Download it again to use it; until then, Browser is used.'
-    : `Fewer wrong words. Downloads ${mb(parakeet.bytes)} once and runs on this device.${parakeet.enabled ? '' : ' Browser is used until then.'}`);
+    : parakeet.enabled && parakeet.status === 'downloadable' ? 'The browser deleted the download. Download it again to use it; until then, Built-In is used.'
+    : accurateDownloaded ? 'Fewer wrong words. Runs on this device.'
+    : `Fewer wrong words. Downloads ${mb(parakeet.bytes)} once and runs on this device. Built-In is used until then.`);
   const natural = $derived(speechChoice.engine === 'neural');
   /** Which kind of voice reads aloud. Lifelike downloads only when its Download button is pressed. */
   let voiceChoice = $state<'builtin' | 'lifelike'>(speechChoice.engine === 'neural' ? 'lifelike' : 'builtin');
   const voiceLocked = $derived(browserDictation.active || neuralSpeech.status === 'generating');
   /** Back to built-in voices: turning Lifelike off deletes its download. */
   function chooseBuiltIn() { voiceChoice = 'builtin'; if (natural || neuralSpeech.status !== 'off') useSystemSpeech(); }
-  const voiceNote = $derived(voiceChoice === 'builtin' ? "Comes with this device and sounds synthetic."
+  const voiceNote = $derived(voiceChoice === 'builtin' ? 'Comes with this device and sounds synthetic.'
     : neuralSpeech.status === 'error' ? 'This device could not start lifelike voices.'
-    : `Sounds like a person. Downloads ${mb(PHONON_BYTES)} once and runs on this device.${natural ? '' : ' Built-in is used until then.'}`);
+    : natural ? 'Sounds like a person. Runs on this device.'
+    : `Sounds like a person. Downloads ${mb(PHONON_BYTES)} once and runs on this device. Built-In is used until then.`);
   const process = $derived(status?.state === 'ready' ? 'Running' : status?.state === 'starting' ? 'Starting' : status?.state === 'error' ? 'Stopped with an error' : 'Not running');
 </script>
 
@@ -82,20 +87,18 @@
       <div class="set">
         <span id="dictation-label">Dictation Type</span>
         <div class="seg" role="radiogroup" aria-labelledby="dictation-label">
-          <label><input type="radio" name="dictation" value="browser" checked={dictationChoice === 'browser'} disabled={dictationLocked} onchange={chooseBrowserDictation} />Browser</label>
-          <label><input type="radio" name="dictation" value="accurate" checked={dictationChoice === 'accurate'} disabled={dictationLocked || accurateUnavailable} onchange={() => (dictationChoice = 'accurate')} />More Accurate</label>
+          <label><input type="radio" name="dictation" value="browser" checked={dictationChoice === 'browser'} disabled={dictationLocked} onchange={chooseBrowserDictation} />Built-In</label>
+          <label><input type="radio" name="dictation" value="accurate" checked={dictationChoice === 'accurate'} disabled={dictationLocked || accurateUnavailable} onchange={() => (dictationChoice = 'accurate')} />More Accurate{#if !accurateDownloaded && parakeet.status !== 'unsupported'}<span class="size">{mb(parakeet.bytes)}</span>{/if}</label>
         </div>
       </div>
       <div class="set state">
         <p class="note" class:error={dictationError} role={dictationError ? 'alert' : 'status'}>{dictationNote}</p>
         {#if dictationChoice === 'browser'}
-          {#if browserSpeechPack.status === 'downloadable' || browserSpeechPack.status === 'error'}<button onclick={installBrowserSpeech}>{browserSpeechPack.status === 'error' ? 'Try Again' : 'Download'}</button>
-          {:else}<span class="value" aria-live="polite">{browserReady}</span>{/if}
-        {:else if parakeet.status === 'unsupported'}<span></span>
+          {#if browserNeedsSetup}<button onclick={installBrowserSpeech}>{browserSpeechPack.status === 'error' ? 'Try Again' : 'Turn On'}</button>
+          {:else if browserSpeechPack.status === 'downloading'}<span class="value" aria-live="polite">Turning on…</span>{/if}
         {:else if parakeet.status === 'checking' || parakeet.status === 'unchecked'}<span class="value" aria-live="polite">Checking…</span>
         {:else if parakeet.status === 'loading'}<span class="value" aria-live="polite">Downloading{parakeet.progress ? ` ${parakeet.progress}` : '…'}</span>
-        {:else if parakeet.enabled && (parakeet.status === 'ready' || parakeet.status === 'downloaded')}<span class="value" aria-live="polite">Ready</span>
-        {:else}<button onclick={() => setParakeet(true)} disabled={dictationLocked}>{parakeet.status === 'error' ? 'Try Again' : 'Download'}</button>{/if}
+        {:else if !accurateDownloaded && parakeet.status !== 'unsupported'}<button onclick={() => setParakeet(true)} disabled={dictationLocked}>{parakeet.status === 'error' ? 'Try Again' : 'Download'}</button>{/if}
       </div>
     </div>
 
@@ -106,15 +109,13 @@
         <span id="kind-label">Voice Type</span>
         <div class="seg" role="radiogroup" aria-labelledby="kind-label">
           <label><input type="radio" name="voice-kind" value="builtin" checked={voiceChoice === 'builtin'} disabled={voiceLocked} onchange={chooseBuiltIn} />Built-In</label>
-          <label><input type="radio" name="voice-kind" value="lifelike" checked={voiceChoice === 'lifelike'} disabled={voiceLocked} onchange={() => (voiceChoice = 'lifelike')} />Lifelike</label>
+          <label><input type="radio" name="voice-kind" value="lifelike" checked={voiceChoice === 'lifelike'} disabled={voiceLocked} onchange={() => (voiceChoice = 'lifelike')} />Lifelike{#if !natural || neuralSpeech.status === 'loading' || neuralSpeech.status === 'error'}<span class="size">{mb(PHONON_BYTES)}</span>{/if}</label>
         </div>
       </div>
       <div class="set state">
         <p class="note" class:error={neuralSpeech.status === 'error'} role={neuralSpeech.status === 'error' ? 'alert' : 'status'}>{voiceNote}</p>
-        {#if voiceChoice === 'builtin'}<span class="value" aria-live="polite">Ready</span>
-        {:else if neuralSpeech.status === 'loading'}<span class="value" aria-live="polite">Downloading{neuralSpeech.progress ? ` ${neuralSpeech.progress}` : '…'}</span>
-        {:else if natural && neuralSpeech.status !== 'error'}<span class="value" aria-live="polite">Ready</span>
-        {:else}<button onclick={() => loadNeuralSpeech()} disabled={voiceLocked}>{neuralSpeech.status === 'error' ? 'Try Again' : 'Download'}</button>{/if}
+        {#if voiceChoice === 'lifelike' && neuralSpeech.status === 'loading'}<span class="value" aria-live="polite">Downloading{neuralSpeech.progress ? ` ${neuralSpeech.progress}` : '…'}</span>
+        {:else if voiceChoice === 'lifelike' && (!natural || neuralSpeech.status === 'error')}<button onclick={() => loadNeuralSpeech()} disabled={voiceLocked}>{neuralSpeech.status === 'error' ? 'Try Again' : 'Download'}</button>{/if}
       </div>
     </div>
     <div class="item">
