@@ -42,7 +42,7 @@ try {
   ab('fill','.work-view .composer textarea','A separate Work follow-up, not the Cue direction.');
   role('← Back to Annual Pricing');
   check(JSON.stringify(draft())===JSON.stringify(after),'Open Work has a separate draft and returns to the Cue selection and focus');
-  role('Not now');wait('document.querySelector(".reason")?.parentElement.textContent.includes("Parked until")');role('‹ Home');
+  role('Not Now');wait('document.querySelector(".reason")?.parentElement.textContent.includes("Parked until")');role('‹ Home');
   check(ev('return ![...document.querySelectorAll(".ask-card")].some(e=>e.textContent.includes("Annual Pricing"))'),'indefinitely parked ask leaves Needs You, not unresolved history');
   role("What's in Play");ab('click','.overview-row[data-ask="ask-pricing"]');wait('!!document.querySelector("#cue-draft")');
   check(ev('return document.querySelector("#cue-draft").value==="Keep the annual price unchanged until tax is verified."'),'parked subject recovers its own draft');

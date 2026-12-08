@@ -88,7 +88,12 @@
   const priorityLine = $derived(snapshot?.record.priorities.filter(p => p.retiredAt === null && (p.expiresAt === null || p.expiresAt > now)).at(-1)?.text ?? 'Default priority');
   // Relative day words, as in the prototype ("Due Friday", "Open since yesterday"); a full date only beyond a week.
   const day = (t: number) => { const d = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86400000); return d === 0 ? 'today' : d === -1 ? 'yesterday' : d === 1 ? 'tomorrow' : Math.abs(d) < 7 ? new Date(t).toLocaleDateString(undefined, { weekday: 'long' }) : new Date(t).toLocaleDateString(); };
-  const waitText = (a: CueAsk) => a.blocking ? `Blocking ${a.blocking}` : a.dueAt !== null ? `Due ${day(a.dueAt)}` : `Open since ${day(a.openedAt)}`;
+  // What waiting costs, when it costs something: the work it blocks, a due date, or an ask left three days or more.
+  // A fresh ask says nothing here; its place under Needs You already says it is waiting (metadata audit 2026-12-08).
+  const waitText = (a: CueAsk) => a.blocking ? `Blocking ${a.blocking}` : a.dueAt !== null ? `Due ${day(a.dueAt)}` : now - a.openedAt >= 3 * 86400000 ? `Open since ${day(a.openedAt)}` : '';
+  // Home's Done rows: a settled ask says how only when it ended without your answer; "you replied" is the usual case.
+  const doneNote = (a: CueAsk) => { const o = (a.outcome ?? '').replace(/^Settled:\s*/, '').replace(/\.$/, ''); return /^you replied|^the work replied/.test(o) ? '' : /^its work was archived/.test(o) ? 'Work archived or gone' : o; };
+  const dayWord = (t: number) => { const d = day(t); return d[0].toUpperCase() + d.slice(1); };
   // Layout choices come from the theme definition, not its name.
   const look = $derived(CUE_THEMES[cueTheme.id]);
   const greeting = $derived(new Date(now).getHours() < 12 ? 'Good morning' : new Date(now).getHours() < 18 ? 'Good afternoon' : 'Good evening');
@@ -320,8 +325,8 @@
 </script>
 
 {#snippet tc(a: CueAsk, lead = false)}{@const s = subject(a.subject)}<button class="tc ask-card" data-ask={a.id} class:lead style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="tc-h"><span class="tc-p">{s?.project?.name ?? 'Personal'}</span><span class="tc-t">{s?.title ?? 'Unavailable Subject'}</span><span class="tc-q">{a.question}</span></span><span class="tc-b"><span class="tc-w">{waitText(a)}</span></span></button>{/snippet}
-{#snippet ar(a: CueAsk)}{@const s = subject(a.subject)}<button class="ar ask-row" data-ask={a.id} style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b> · {a.question}</span><span class="w" class:due={pressing(a)}>{waitText(a)}</span></button>{/snippet}
-{#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b> · {a.outcome}</span><span class="when">{new Date(a.updatedAt).toLocaleDateString()}</span></button>{/snippet}
+{#snippet ar(a: CueAsk)}{@const s = subject(a.subject)}<button class="ar ask-row" data-ask={a.id} style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b> · {a.question}</span>{#if waitText(a)}<span class="w" class:due={pressing(a)} class:age={!a.blocking && a.dueAt === null}>{waitText(a)}</span>{/if}</button>{/snippet}
+{#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if doneNote(a)} · {doneNote(a)}{/if}</span><span class="when">{dayWord(a.updatedAt)}</span></button>{/snippet}
 {#snippet puckImage()}<LivePuck src={puck.settings?.avatar.image ?? ''} />{/snippet}
 {#snippet wv()}<span class="wv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 {#snippet talk()}<button class="talk-big" onclick={() => (composer ? composer.talk() : talkNow(false))}>{@render wv()}Talk</button>{/snippet}
@@ -371,16 +376,19 @@
           {#if current.dueAt !== null}<p class="reason">External due date: {new Date(current.dueAt).toLocaleString()}</p>{/if}
           {#if current.pending || stale(current)}<section class="hold" role="status"><p>Evidence changed. Your draft is retained; direction is on hold.</p>{#if current.pending}<p>{current.pending.summary}</p><button disabled={busy} onclick={() => change({ kind: 'review', id: current.id })}>Review Update</button>{:else}<p>A new source-grounded readout is needed before answering.</p>{/if}</section>{/if}
           <div class="chips actions">
-            <button class="btn quiet" disabled={busy} title="Park until you bring it back" onclick={() => change({ kind: 'park', id: current.id, until: null }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Not now</button>
-            {#if current.state === 'parked'}<button class="btn" disabled={busy} onclick={() => change({ kind: 'resume', id: current.id }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Bring Back Now</button>{/if}
-            <span class="spacer"></span><button class="text-btn" onclick={() => say('Correcting an ask comes with direction. Until then, say what is wrong in Puck.')}>Not Right?</button>
-            <button class="text-btn" onclick={() => openPane('evidence', null)}>See Evidence</button>
-            {#if current.sources[0]}<button class="text-btn" onclick={() => openWork(current.sources[0])}>Open Work</button>{/if}
+            <!-- Answering goes in the box below, whose Send is the page's one filled control; here, checking the
+                 evidence and the work come first as buttons, parking next, and Not Right? is a text link. -->
+            <button class="btn" onclick={() => openPane('evidence', null)}>See Evidence</button>
+            {#if current.sources[0]}<button class="btn" onclick={() => openWork(current.sources[0])}>Open Work</button>{/if}
+            <span class="spacer"></span>
+            {#if current.state === 'parked'}<button class="btn" disabled={busy} onclick={() => change({ kind: 'resume', id: current.id }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Bring Back Now</button>
+            {:else}<button class="btn" disabled={busy} title="Park until you bring it back" onclick={() => change({ kind: 'park', id: current.id, until: null }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Not Now</button>{/if}
+            <button class="text-btn" onclick={() => say('Correcting an ask comes with direction. Until then, say what is wrong in Puck.')}>Not Right?</button>
           </div>
           {#if current.state === 'parked'}<p class="reason">Parked{current.returnAt ? ` until ${new Date(current.returnAt).toLocaleString()}` : ' until you bring it back'} · Still unresolved</p>{/if}
           <CueDirections bind:split directions={askDirections} question={current.question} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
           </div></div>
-          {#if ordered.find(a => a.id !== current.id && subject(a.subject))}{@const n = ordered.find(a => a.id !== current.id && subject(a.subject))!}{@const ns = subject(n.subject)!}<button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button>{/if}
+          {#if ordered.find(a => a.id !== current.id && subject(a.subject))}{@const n = ordered.find(a => a.id !== current.id && subject(a.subject))!}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
         </article>
       {:else}<article class="subject"><button class="home-link" onclick={goHome}>‹ Home</button><h1>This subject is unavailable</h1><p>The saved history has not been replaced. Recover source access, then refresh.</p></article>{/if}
       </div>
@@ -471,7 +479,7 @@
         <!-- Stacked, the projects' columns wrap down the page, so every project stays listed here and each name jumps to its first group. -->
         {#if stacked}<nav class="legend" aria-label="Projects">{#each columns as c (c.key)}<button class="lg mk" style={cueProjectStyle(c.id)} onclick={() => side?.querySelector(`.cell[data-key="${CSS.escape(c.key)}"]:has(.orow)`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>{c.name}</button>{/each}</nav>{/if}
         {#each columns as c (c.key)}<h3 style={cueProjectStyle(c.id)}><span class="mk">{c.name}</span></h3>{/each}
-        {#snippet orow(a: CueAsk)}{@const st = subject(a.subject)}<button class="orow overview-row" data-ask={a.id} style={cueProjectStyle(st?.project?.id)} onclick={() => choose(a)}>{#if a.id === selected}<em>On now</em>{/if}<b>{st?.title ?? 'Unavailable Subject'}</b><small class="detail">{a.state === 'resolved' ? a.outcome : parkedNow(a) ? `Parked${a.returnAt ? ` until ${new Date(a.returnAt).toLocaleString()}` : ''} · Unresolved` : a.blocking ? a.blocking : a.dueAt !== null ? `Due ${day(a.dueAt)}` : `Open since ${day(a.openedAt)}`}</small></button>{/snippet}
+        {#snippet orow(a: CueAsk)}{@const st = subject(a.subject)}<button class="orow overview-row" data-ask={a.id} style={cueProjectStyle(st?.project?.id)} onclick={() => choose(a)}>{#if a.id === selected}<em>On now</em>{/if}<b>{st?.title ?? 'Unavailable Subject'}</b><small class="detail">{a.state === 'resolved' ? a.outcome : parkedNow(a) ? `Parked${a.returnAt ? ` until ${new Date(a.returnAt).toLocaleString()}` : ''} · Unresolved` : a.blocking ? a.blocking : waitText(a)}</small></button>{/snippet}
         {#if open.length}<h4 class="band">Needs You</h4>{#each columns as c (c.key)}<div class="cell" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each open.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
         {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}<div class="orow work-row" style={cueProjectStyle(c.id)}><em class:failed={row.state === 'error'}>{row.waitingOnInput ? 'Waiting for input' : row.state === 'idle' ? 'Idle' : row.state === 'error' ? 'Error' : row.state ? 'Running' : 'State unknown'}</em><b>{row.title}</b>{#if row.status}<small>{row.status}</small>{/if}</div>{/each}</div>{/each}{/if}
         {#if done.length}<h4 class="band">Completed</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
@@ -497,9 +505,9 @@
         <ul class="ev-sources">{#each [...current.sources, ...(current.pending?.sources ?? [])] as s (`${s.thread}:${s.message}`)}<li><button class="text-btn ev-source" data-source="{s.thread}:{s.message}" onclick={() => showSource(s)}>{titles[s.thread] ?? workName(s.thread)} · Exact source message</button>{#if current.pending?.sources.includes(s)}<small>New, not yet reviewed</small>{/if}</li>{/each}</ul>
         {#if askDirections.length}<h3>{es?.title ?? 'This subject'}, so far</h3>
           <ol class="ev-log">{#each askDirections as d (d.id)}<li><time>{new Date(d.createdAt).toLocaleString()}</time>“{d.text}” · {legSummary(d)}</li>{/each}</ol>{/if}
-        {#if current.sources[0]}<p><button class="text-btn" onclick={() => openWork(current.sources[0])}>Open Work</button></p>{/if}
+        {#if current.sources[0]}<p class="ev-open"><button class="btn" onclick={() => openWork(current.sources[0])}>Open Work</button></p>{/if}
       </div>{/if}{/if}
-    {#if pane === 'evidence' && evidence}{#if current}<button class="text-btn ev-back" onclick={backToSummary}>‹ Evidence</button>{/if}<div class="source-heading"><span>{titles[evidence.thread] ?? 'Source conversation'}{evidence.message ? ' · Exact source message' : ''}</span><button class="text-btn" onclick={() => openWork(evidence!)}>Open Work</button></div><div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}{#await views.chat() then { default: ChatView }}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} oninspect={message => evidence = { ...evidence!, message }} />{:catch}{@render unopened()}{/await}{/key}</div>{/if}
+    {#if pane === 'evidence' && evidence}{#if current}<button class="text-btn ev-back" onclick={backToSummary}>‹ Evidence</button>{/if}<div class="source-heading"><span>{titles[evidence.thread] ?? 'Source conversation'}{evidence.message ? ' · Exact source message' : ''}</span><button class="btn" onclick={() => openWork(evidence!)}>Open Work</button></div><div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}{#await views.chat() then { default: ChatView }}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} oninspect={message => evidence = { ...evidence!, message }} />{:catch}{@render unopened()}{/await}{/key}</div>{/if}
   </aside>{/if}
 </section>
 
@@ -531,7 +539,7 @@
   @keyframes sheet-in { from { transform:translateX(20px); } }
   .evidence-view,.work-view { flex:1; min-height:0; }
   .ev-summary { flex:1; min-height:0; overflow:auto; padding-bottom:20px; font-size:14px; }
-  .ev-summary h3 { margin:20px 0 4px; font-size:13px; font-weight:400; color:var(--mute); }
+  .ev-summary h3 { margin:22px 0 6px; font-size:12px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:var(--mute); }
   .ev-body { margin:8px 0 0; font-size:15px; overflow-wrap:anywhere; }
   .ev-changed { margin:12px 0 0; padding:8px 12px; border-left:3px solid var(--alert); background:color-mix(in srgb,var(--alert) 8%,transparent); }
   .ev { display:grid; grid-template-columns:minmax(0,38%) minmax(0,1fr); margin:14px 0 0; }
@@ -539,7 +547,10 @@
   .ev dt { padding-right:12px; color:var(--mute); }
   .ev-sources,.ev-log { list-style:none; margin:0; padding:0; }
   .ev-sources li,.ev-log li { padding:6px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
-  .ev-sources .text-btn { white-space:normal; text-align:left; color:var(--ink); }
+  /* A source is a link into its conversation, so it looks like one; Open Work is a button, as on the ask. */
+  .ev-sources .text-btn { white-space:normal; text-align:left; color:var(--ink); text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 45%,transparent); text-underline-offset:4px; }
+  .ev-sources .text-btn:hover { text-decoration-color:currentColor; }
+  .ev-open { margin:18px 0 0; }
   .ev-sources small,.ev-log time { display:block; font-size:12px; color:var(--mute); }
   .ev-back { align-self:flex-start; margin-top:10px; }
   .work-view { display:flex; flex-direction:column; }

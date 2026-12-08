@@ -7,7 +7,7 @@ const THREAD = /^https:\/\/ampcode\.com\/threads\/(T-[0-9a-f-]{36})(?:[?#].*)?$/
 const ARTIFACT = /^https:\/\/ampcode\.com\/artifacts\/(?:[^/]+\/)*([a-z0-9-]+?)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:[?#].*)?$/i;
 /** Chip icons: Lucide monitor, archive and file-text, drawn like Icon.svelte (same viewBox; stroke from app.css). ICON_ARCHIVED is Icon.svelte's archive path. */
 const icon = (d: string) => `<svg class="icon" width="13" height="13" viewBox="-1.5 -1.5 27 27" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
-const ICON_THREAD = icon('M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 21h8M12 17v4');
+export const ICON_THREAD = icon('M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 21h8M12 17v4');
 const ICON_ARCHIVED = '<path d="M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>';
 const ICON_DOC = icon('M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M10 9H8M16 13H8M16 17H8');
 

@@ -508,8 +508,7 @@ section.cue .boot:where(:not(.chat *)){flex:1;height:auto;background:none}
 section.cue .boot h1:where(:not(.chat *)){font-size:22px;margin:0}
 /* Review round 2026-12-08 (Clayton). Headlines and meta lines balance their wrapped lines. */
 section.cue :is(.tc-q,.tc-t,.tc-b,.tc-w,.ar .w,.orow b,.orow small,.greet,.quiet-h):where(:not(.chat *)){text-wrap-style:balance}
-/* A row's title and question keep a full first line (pretty), so a row just over one line doesn't break halfway. */
-section.cue :is(.ar .t,.ur .t):where(:not(.chat *)){text-wrap-style:pretty}
+/* A row's title and question wrap as usual: balancing would break a row just over one line halfway. */
 /* What's in Play's active button is a quiet fill, never a box outline; Neo-Brutal's hard controls keep their border. */
 section.cue .play[aria-expanded=true]:where(:not(.chat *)){border-color:transparent;background:var(--soft)}
 section.cue .play:hover:not([aria-expanded=true]):where(:not(.chat *)){border-color:transparent;background:var(--soft)}
@@ -543,3 +542,23 @@ section.cue .f-slots>.slot:last-child:where(:not(.chat *)){border-bottom:0}
 section.cue .f-board .tc:nth-of-type(2):last-of-type:where(:not(.chat *)){grid-column:span 2}
 /* A band's label stands clear of the boxed rows under it, as a project's name does. */
 section.cue .cols>.band:where(:not(.chat *)){padding-bottom:8px}
+/* Ask actions (Clayton's review 2026-12-08): See Evidence, Open Work and Not Now are outlined buttons that read as
+   clickable in every theme; Not Right? is the tertiary text link. The box's Send stays the page's one filled control. */
+section.cue :is(.actions,.side) .btn:where(:not(.chat *)){border-color:color-mix(in srgb,var(--ink) 28%,var(--panel));background:var(--panel);color:var(--ink)}
+section.cue :is(.actions,.side) .btn:hover:not(:disabled):where(:not(.chat *)){border-color:var(--ink);background:var(--soft)}
+section.cue .actions .text-btn:where(:not(.chat *)){padding:0 4px;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
+section.cue .actions .text-btn:hover:where(:not(.chat *)){text-decoration-color:currentColor}
+section.cue .actions:where(:not(.chat *)){margin-top:20px}
+[data-cue-controls=square] section.cue :is(.actions,.side) .btn:where(:not(.chat *)),[data-cue-controls=hard] section.cue :is(.actions,.side) .btn:where(:not(.chat *)){border:2px solid var(--ink)}
+[data-cue-controls=outline] section.cue :is(.actions,.side) .btn:where(:not(.chat *)){border-color:var(--ink)}
+[data-cue-controls=hard] section.cue :is(.actions,.side) .btn:where(:not(.chat *)){font-weight:700}
+[data-cue-controls=borderless] section.cue :is(.actions,.side) .btn:where(:not(.chat *)){border-color:transparent;background:color-mix(in srgb,var(--ink) 10%,var(--panel))}
+[data-cue-controls=borderless] section.cue :is(.actions,.side) .btn:hover:not(:disabled):where(:not(.chat *)){border-color:transparent;background:color-mix(in srgb,var(--ink) 16%,var(--panel))}
+/* Where the ask sits on the page rather than in a card (Swiss, Editorial), a rule sets it apart from Next. */
+section.cue .nx-row:where(:not(.chat *)){display:flex;justify-content:flex-end}
+:root:is([data-cue-ask=rule],[data-cue-ask=bar]) section.cue .nx-row:where(:not(.chat *)){margin-top:22px;padding-top:2px;border-top:1px solid var(--line)}
+section.cue .orow small:empty{display:none}
+/* Metadata sits back (metadata audit 2026-12-08): an ask's age and a Done row's day are quiet in every theme; only
+   blocking and due-soon text, which say what waiting costs, keep the theme's weight. */
+[data-cue-row] section.cue .ar .w.age:where(:not(.chat *)),[data-cue-done] section.cue .ur .when:where(:not(.chat *)){font-weight:400;font-size:12.5px;color:var(--mute);font-style:normal}
+[data-cue-done] section.cue .f-board .b-done .ur .when:where(:not(.chat *)){font-size:12px}

@@ -2,7 +2,7 @@
   import { tick, untrack, type Snippet } from 'svelte';
   import { api, store, BROWSER_SPEECH } from '../lib/api.ts';
   import BrowserReadAloud from './BrowserReadAloud.svelte';
-  import { fillChipTitles, markdown, suggestedReplies, threadInfo, imageSrc } from '../lib/markdown.ts';
+  import { fillChipTitles, markdown, suggestedReplies, threadInfo, imageSrc, ICON_THREAD } from '../lib/markdown.ts';
   import { chatMenu, type MenuItem } from '../lib/actions.ts';
   import { wire, type Attachment } from '../lib/files.ts';
   import Composer, { composerSettings, voiceDraftFiles, voiceDraftErrors } from './Composer.svelte';
@@ -767,7 +767,7 @@
                 {#if away.threads.length}
                   <ul>
                     {#each away.threads as k (k.id)}
-                      <li><a class="chip" data-thread-id={k.id} href={`https://ampcode.com/threads/${k.id}`} target="_blank" rel="noopener noreferrer"><span>{k.title}</span></a>{k.archived ? ' · Archived' : k.state && k.state !== 'idle' ? ' · Working' : ''}{k.status ? ` · ${k.status}` : ''}</li>
+                      <li><a class="chip" data-thread-id={k.id} href={`https://ampcode.com/threads/${k.id}`} target="_blank" rel="noopener noreferrer"><!-- The same thread chip as in posts (ui/lib/markdown.ts). -->{@html ICON_THREAD}<span>{k.title}</span></a>{k.archived ? ' · Archived' : k.state && k.state !== 'idle' ? ' · Working' : ''}{k.status ? ` · ${k.status}` : ''}</li>
                     {/each}
                   </ul>
                 {/if}

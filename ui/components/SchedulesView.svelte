@@ -88,7 +88,8 @@
               {#if elsewhere}<span class="sub">{a.threadTitle ?? 'A thread in this Space'}</span>{/if}
             </span>
             <span class="runs">{a.schedule ?? '-'}</span>
-            <span class="next">{stateOf(a) ?? nextRun(a.nextRunAt) ?? '-'}</span>
+            <!-- The column has no header, so the time says what it is. -->
+            <span class="next">{stateOf(a) ?? (nextRun(a.nextRunAt) ? `Next ${nextRun(a.nextRunAt)}` : '-')}</span>
           </button>
           {#if open}
             <div class="detail">
@@ -119,7 +120,7 @@
   .summary { margin: 0 0 var(--sp-2); padding: 0 var(--sp-2); color: var(--muted); font-size: var(--text-s); }
   ul { list-style: none; margin: 0; padding: 0; }
   li + li { border-top: 1px solid var(--rule); }
-  .row { display: grid; grid-template-columns: 16px minmax(0, 1.5fr) minmax(0, 1.2fr) 8rem; align-items: baseline; gap: 2px var(--sp-3); width: 100%; min-height: 40px; height: auto; padding: var(--sp-2); border: 0; border-radius: var(--radius-s); background: none; text-align: left; justify-content: stretch; white-space: normal; }
+  .row { display: grid; grid-template-columns: 16px minmax(0, 1.5fr) minmax(0, 1.2fr) 10rem; align-items: baseline; gap: 2px var(--sp-3); width: 100%; min-height: 40px; height: auto; padding: var(--sp-2); border: 0; border-radius: var(--radius-s); background: none; text-align: left; justify-content: stretch; white-space: normal; }
   .row:hover { background: var(--hover); }
   .caret { display: flex; align-self: center; color: var(--faint); transition: transform 0.12s; }
   .caret.open { transform: rotate(90deg); }
