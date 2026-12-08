@@ -138,7 +138,7 @@ for (const r of rows) {
     const m = /^(Yes|Partly) · (\d{4}-\d{2}-\d{2}) · ([0-9a-f]{7,40}) · \[[^\]]+\]\(https:\/\/[^)\s]+\)/.exec(r.verified);
     if (m) {
       r.verifiedValue = m[1];
-      // The repo restarted on 2026-12-08; earlier builds are in https://github.com/ClaytonFarr/cue-archive.
+      // The repo restarted on 2026-12-08; earlier builds are in a private archive.
       if (m[2] > '2026-12-08' && !gitHas(m[3])) fail(`${at}: build ${m[3]} is not in the history of HEAD (rebased away, or only on a branch)`);
     } else if (r.verified === 'No') r.verifiedValue = 'No';
     else fail(`${at}: Verified must be "Yes · <date> · <build> · [proof](URL)", the same with Partly, or No`);

@@ -51,7 +51,7 @@ Seven themes: Spotlight, Swiss, Editorial, Terminal, Neo-Brutal, Bento and Agend
 
 ### Voice
 
-Real-time voice is a lead mode: a Puck call and dictation run on local speech models on an Apple Silicon Mac, and dictation runs in the browser during orb development. The fixture preview explains that voice is unavailable there. The current contract and its verification limits are in [voice input design](voice-input-design.md); measurements and model choices are in [voice options](https://github.com/ClaytonFarr/cue-archive/blob/7b56bba/docs/voice-options.md).
+Real-time voice is a lead mode: a Puck call and dictation run on local speech models on an Apple Silicon Mac, and dictation runs in the browser during orb development. The fixture preview explains that voice is unavailable there. The current contract and its verification limits are in [voice input design](voice-input-design.md).
 
 ## How the client organizes work
 

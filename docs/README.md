@@ -13,4 +13,4 @@ These files are the source of truth for Cue's decisions and for what Amp exposes
 - [Voice input design](voice-input-design.md) - the current voice contract: Dictate, Call and Send across composers, shared models and verification limits.
 - [Shaper](shaper.md), [element context](element-context.md) and [prior art](prior-art.md) - the in-app editing layer, set aside in `shaper/`, and what other products teach about it.
 
-Earlier history, including the day-by-day decision log, the checkpoint and recovery branches, `preservation/` and `docs/history/`, is in the private archive [cue-archive](https://github.com/ClaytonFarr/cue-archive).
+Earlier history, including the day-by-day decision log, the checkpoint and recovery branches, `preservation/` and `docs/history/`, is in a private archive.
