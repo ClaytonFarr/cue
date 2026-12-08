@@ -6,7 +6,7 @@ import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CUE_BACKGROUND, puckConversation, sidebar } from './sidebar.ts';
-import { findHistoryMessage, lastReply } from './amp/history.ts';
+import { allMessages, findHistoryMessage, lastReply } from './amp/history.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
 import { cueCatchUp } from './cue-producer.ts';
@@ -23,20 +23,29 @@ let knowledge: CueService | undefined;
 /** The last good check of each source: the hash of its exact text and when. Never the text itself. */
 const sourceCache = new Map<string, { hash: string; at: number }>();
 /**
- * One source check serves every step of a send for 15 seconds: the evidence check, then each operation's source check
- * on discover, dispatch and attempt. Amp limits full reads of one thread (O 2026-12-08, the first live send: "Too many
- * full reads of this thread. Try again in a minute." after about six reads of one source thread). Receipts, which look
- * for a message just sent, never use it.
+ * One read of a thread's history serves every source in it, and every step of a send, for 15 seconds: the evidence
+ * check, then each operation's source check on discover, dispatch and attempt. Amp limits full reads of one thread (O
+ * 2026-12-08, the first live send: "Too many full reads of this thread. Try again in a minute." after about six reads
+ * of one source thread), and several asks often come from one thread. Receipts, which look for a message just sent,
+ * never use it.
  */
-const checks = new Map<string, { at: number; found: ReturnType<typeof findHistoryMessage> }>();
+const reads = new Map<string, { at: number; messages: Promise<any[]> }>();
 const RECHECK_MS = 15_000;
-function sourceMessage(thread: string, message: string) {
-  const key = `${thread}/${message}`, hit = checks.get(key);
-  if (hit && Date.now() - hit.at < RECHECK_MS) return hit.found;
-  const found = findHistoryMessage(thread, message);
-  checks.set(key, { at: Date.now(), found });
-  found.catch(() => checks.delete(key));
-  return found;
+async function sourceMessage(thread: string, message: string) {
+  const read = () => {
+    const mine = { at: Date.now(), messages: allMessages(thread) };
+    reads.set(thread, mine);
+    // Kept only for its 15 seconds: a whole history is large.
+    const drop = () => { if (reads.get(thread) === mine) reads.delete(thread); };
+    mine.messages.then(() => setTimeout(drop, RECHECK_MS).unref?.(), drop);
+    return mine;
+  };
+  const find = (ms: any[]) => ms.find(m => (m.role === 'user' || m.role === 'assistant') && (m.protocolMessageID ?? m.messageId) === message);
+  const hit = reads.get(thread);
+  if (!hit || Date.now() - hit.at >= RECHECK_MS) return find(await read().messages);
+  // A read started before this message finished may lack it, or hold it unfinished: read the thread once more.
+  const found = find(await hit.messages);
+  return found && (found.role !== 'assistant' || found.state?.type === 'complete') ? found : find(await read().messages);
 }
 /** A source rechecked within a minute is reused: the page refreshes every 15 seconds and a saved message rarely changes. */
 const SOURCE_FRESH_MS = 60_000;
@@ -46,14 +55,12 @@ const SOURCE_FRESH_MS = 60_000;
  * for Home's asks (O 2026-12-08, the owner's account). A source Amp reports gone drops out of the next read.
  */
 const rechecking = new Set<string>();
-/** Sources this run has checked with Amp. A saved check from an earlier run answers only until its first re-check here. */
-const verified = new Set<string>();
 let recheckQueue: Promise<unknown> = Promise.resolve();
 /**
  * The last good checks are kept across helper restarts, per owner, so the first read after a restart or deploy answers
  * at once and re-checks behind it, instead of checking every source in line (about 18 s on the owner's account, O
  * 2026-12-08). Only hashes and times are kept; a check older than 30 days is dropped, and every
- * saved check is re-checked behind the first read that uses it. If that re-check fails, the saved check is dropped.
+ * saved check is re-checked behind the first read that uses it. A source that re-check finds gone drops out.
  */
 const checksFile = (ownerId: string) => path.join(PATHS.state, `cue-source-checks-${ownerId}.json`);
 function loadChecks(ownerId: string) {
@@ -97,7 +104,7 @@ export function cueKnowledge() {
         try {
           const message = await sourceMessage(source.thread, source.message);
           const body = message ? JSON.stringify(message.content) : undefined;
-          if (body === undefined) sourceCache.delete(key); else { sourceCache.set(key, { hash: cueSourceHash(body), at: Date.now() }); verified.add(key); }
+          if (body === undefined) sourceCache.delete(key); else sourceCache.set(key, { hash: cueSourceHash(body), at: Date.now() });
           saveChecks(ownerId);
           return body;
         } catch (e: any) {
@@ -110,9 +117,10 @@ export function cueKnowledge() {
       if (!fresh && known) {
         if (Date.now() - known.at >= SOURCE_FRESH_MS && !rechecking.has(key)) {
           rechecking.add(key);
-          // A failed re-check keeps a check this run made; a saved one from an earlier run is dropped, so the next read
-          // checks that source in line rather than trusting storage alone.
-          recheckQueue = recheckQueue.then(check).catch(() => { if (!verified.has(key)) { sourceCache.delete(key); saveChecks(ownerId); } }).finally(() => rechecking.delete(key));
+          // A gone source drops out (check returns undefined); a refused re-check keeps the last good check, saved or not,
+          // and is tried again a minute later. Dropping it sent the next read to check in line, and Amp's refusal then
+          // failed the whole page (O 2026-12-08: "getThreadMessagesPage: 200 request rejected" on Home).
+          recheckQueue = recheckQueue.then(check).catch(e => console.error(`cue: source re-check refused: ${e.status ?? ''}`)).finally(() => rechecking.delete(key));
         }
         return { hash: known.hash };
       }

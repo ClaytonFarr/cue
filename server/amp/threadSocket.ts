@@ -159,7 +159,7 @@ export class ThreadSocket {
     if (m.id !== undefined && this.pending.has(m.id)) {
       const p = this.pending.get(m.id)!;
       this.pending.delete(m.id);
-      if (m.error) p.reject(new Error(VERIFIED_AUTH ? 'Actor request rejected' : JSON.stringify(m.error)));
+      if (m.error) p.reject(new Error(VERIFIED_AUTH ? "Amp didn't accept that just now." : JSON.stringify(m.error)));
       else p.resolve(m.result);
       return;
     }

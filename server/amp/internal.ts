@@ -10,8 +10,22 @@ export async function internal<T = any>(method: string, params: Record<string, u
   });
   const body: any = await r.json().catch(() => null);
   if (VERIFIED_AUTH) accountToken();
-  if (!r.ok || !body?.ok) throw new Error(VERIFIED_AUTH ? `${method}: ${r.status} request rejected` : `${method}: ${r.status} ${JSON.stringify(body?.error ?? body).slice(0, 300)}`);
+  if (!r.ok || !body?.ok) throw refusal(method, r.status, body);
   return body.result as T;
+}
+
+/**
+ * Amp's refusal in plain words for the screen. Amp often refuses with HTTP 200 and `ok: false` (O 2026-12-08:
+ * `{"ok":false,"error":{"code":"thread-not-found"}}` for a missing thread), so its error code decides: `thread-not-found`
+ * is 404, which callers read as gone; anything else is 502. The log gets the call and Amp's short code only, because
+ * Amp's message can echo private detail (account auth: no provider diagnostics).
+ */
+export function refusal(what: string, status: number, body: any) {
+  const raw = body?.error?.code;
+  const code = typeof raw === 'string' && /^[A-Za-z][\w-]{0,59}$/.test(raw) ? raw : null;
+  console.error(`amp ${what}: HTTP ${status}${code ? ` ${code}` : ''}${VERIFIED_AUTH ? '' : ` ${JSON.stringify(body).slice(0, 300)}`}`);
+  const gone = Boolean(code && /^thread[-_]not[-_]found$/i.test(code));
+  return Object.assign(new Error(gone ? 'Amp no longer has this.' : "Amp didn't answer just now."), { status: gone ? 404 : 502, ampCode: code });
 }
 
 export const amp = {
@@ -50,7 +64,7 @@ export async function startPuck(): Promise<string> {
   const body: any = await r.json().catch(() => null);
   if (VERIFIED_AUTH) accountToken();
   const id = body?.threadId ?? body?.threadID ?? body?.thread?.id ?? body?.id;
-  if (!r.ok || !id) throw new Error(VERIFIED_AUTH ? `Start Puck: ${r.status} request rejected` : `Start Puck: ${r.status} ${JSON.stringify(body).slice(0, 200)}`);
+  if (!r.ok || !id) throw refusal('start Puck', r.status, body);
   return id;
 }
 
@@ -65,8 +79,8 @@ export async function wsToken(threadId: string): Promise<string> {
   if (VERIFIED_AUTH) accountToken();
   if (!r.ok || !body?.wsToken) {
     // Preserve the archived-history fallback without exposing provider diagnostics.
-    if (VERIFIED_AUTH && r.status === 409 && /THREAD_ARCHIVED/.test(JSON.stringify(body))) throw new Error('THREAD_ARCHIVED');
-    throw new Error(VERIFIED_AUTH ? `thread-actors: ${r.status} request rejected` : `thread-actors: ${r.status} ${JSON.stringify(body).slice(0, 200)}`);
+    if (r.status === 409 && /THREAD_ARCHIVED/.test(JSON.stringify(body))) throw new Error('THREAD_ARCHIVED');
+    throw refusal('thread-actors', r.status, body);
   }
   return body.wsToken;
 }

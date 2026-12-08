@@ -262,8 +262,11 @@ test('malformed CLI success and HTTP error envelopes do not disclose diagnostics
     await assert.rejects(newRunnerChat('fake prompt', process.env.HOME), /^Error: Account CLI returned no thread ID; outcome unknown$/);
     for (const status of [200, 500]) {
       globalThis.fetch = async () => Response.json({ ok: false, error: 'fake-secret-echo' }, { status });
-      for (const fn of [amp.sidebar, startPuck, () => wsToken('T-fake')]) await assert.rejects(fn(), /request rejected$/);
+      for (const fn of [amp.sidebar, startPuck, () => wsToken('T-fake')]) await assert.rejects(fn(), (e) => e.message === "Amp didn't answer just now." && e.status === 502);
     }
+    // Amp refuses a missing thread with HTTP 200: its code makes it gone (404), in plain words, never its own text.
+    globalThis.fetch = async () => Response.json({ ok: false, error: { code: 'thread-not-found', message: 'fake-secret-echo' } }, { status: 200 });
+    await assert.rejects(amp.messagesPage('T-fake', 0, 1), (e) => e.status === 404 && e.message === 'Amp no longer has this.' && !e.message.includes('fake-secret-echo'));
     globalThis.fetch = async () => Response.json({ error: { code: 'THREAD_ARCHIVED', detail: 'fake-secret-echo' } }, { status: 409 });
     await assert.rejects(wsToken('T-fake'), /^Error: THREAD_ARCHIVED$/);
     stopAccountAuth();

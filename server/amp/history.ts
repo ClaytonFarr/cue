@@ -52,6 +52,9 @@ async function rest(id: string, from: number) {
   return out;
 }
 
+/** Every message of a thread, oldest first: one full read. */
+export const allMessages = (id: string) => rest(id, 0);
+
 /** Exact authorized page lookup, independent of replay suppression during a streaming reply. */
 export async function findHistoryMessage(id: string, messageId: string) {
   for (let i: number | null = 0; i !== null; ) {
