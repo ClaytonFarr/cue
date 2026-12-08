@@ -16,6 +16,7 @@
   import Modal from './components/Modal.svelte';
   import ChatView from './components/ChatView.svelte';
   import CoordinatorView from './components/CoordinatorView.svelte';
+  import { setCueBar } from './lib/cue-theme.svelte.ts';
   import CueView from './components/CueView.svelte';
   import Dialogs from './components/Dialogs.svelte';
   import NewChat from './components/NewChat.svelte';
@@ -427,7 +428,7 @@
       {#if cueSeen}<div class="coordinator-entry" hidden={view !== 'cue'}><CueView active={view === 'cue'} version={tick} workOpen={workOpen} projectNames={Object.fromEntries((data?.projects ?? []).map((p: any) => [p.id, p.name]))} titles={Object.fromEntries(all.map((i: any) => [i.id, i.title]))} onwork={toggleWork} onpuck={() => { puckId = null; go('puck'); }} /></div>{/if}
       {#if coordinatorSeen}<div class="coordinator-entry" hidden={view !== 'coordinator'}><CoordinatorView active={view === 'coordinator'} requestedTopic={coordinatorTopic} ontopic={id => { coordinatorTopic = id; setUrl(true); }} /></div>{/if}
       {#if view === 'settings'}
-        <Settings {tick} onopen={(id, kind) => (open(id, kind), refresh())} onstatus={(s) => (status = s)} onchange={refresh} />
+        <Settings {tick} onopen={(id, kind) => (open(id, kind), refresh())} onstatus={(s) => (status = s)} onchange={refresh} ontrythemes={() => { setCueBar(true); go('cue'); }} />
       {:else if view === 'boxes'}
         <RailMain {boxes} selected={shownItem} error={railErrors.boxes ?? null} onretry={() => loadRail('boxes')} onselect={(name) => ((railItem = name), setUrl())} onnewbox={newBox} />
       {:else if view === 'coordinator' || view === 'cue'}

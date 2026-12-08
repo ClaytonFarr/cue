@@ -24,7 +24,7 @@ export function applyCueTheme() {
   try { localStorage.setItem(key, JSON.stringify(cueTheme)); } catch { /* Appearance is optional browser state, not private knowledge. */ }
 }
 const barKey = `amc-cue-theme-bar:${BASE}`;
-/** The theme bar (prototype): shown at the bottom of Cue while on. Settings > Appearance turns it on; Done turns it off. */
+/** The theme bar (prototype): shown at the bottom of Cue while on. Settings > Appearance > Compare Themes opens it; Done closes it. */
 export const cueBar = $state({ open: (() => { try { return localStorage.getItem(barKey) === '1'; } catch { return false; } })() });
 export function setCueBar(open: boolean) { cueBar.open = open; try { localStorage.setItem(barKey, open ? '1' : '0'); } catch { /* Optional browser state. */ } }
 export function setCueTheme(id: string, appearance = cueTheme.appearance) {

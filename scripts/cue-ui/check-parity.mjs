@@ -32,9 +32,10 @@ try {
   ab('press','Tab');ck(ev('return document.querySelector("#cue-home").value')===sug && ev('return document.querySelector(".go").classList.contains("send")'),'Tab fills the suggestion and the button becomes Send');
   ab('press','Enter');wait('!!document.querySelector("#cue-draft")');ck(ev('return document.querySelector(".hd h1").textContent.length>0 && document.querySelector("#cue-draft").placeholder.startsWith("Reply about ")'),'Enter on the suggestion opens the first ask');
   ab('click','.home-link');wait('!!document.querySelector(".hero")');
-  ab('open',base+'?settings=1');wait('!!document.querySelector("input[role=switch]")');
-  ev('document.querySelector("input[role=switch][aria-labelledby=bar-label]").click()');ck(ev('return localStorage.getItem("amc-cue-theme-bar:/")==="1"'),'the Theme Bar on Home switch in Settings turns the bar on');
-  ab('open',base);wait('!!document.querySelector(".hero")');ck(ev('return !!document.querySelector(".themebar")'),'Settings turns the theme bar on and it stays on across reload');
+  ab('open',base+'?settings=1');wait('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="Open on Home")');
+  ev('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Open on Home").click()');wait('!!document.querySelector(".themebar")');
+  ck(ev('return !new URL(location.href).searchParams.has("settings") && localStorage.getItem("amc-cue-theme-bar:/")==="1"'),'Settings > Compare Themes opens Home with the theme bar');
+  ab('open',base);wait('!!document.querySelector(".hero")');ck(ev('return !!document.querySelector(".themebar")'),'the theme bar stays on across reload until Done');
   const before=ev('return document.querySelector(".tb-strip input:checked").value');
   ev('document.querySelector(".tb-strip input:checked").focus()');ab('press','ArrowRight');
   ck(ev('return document.querySelector(".tb-strip input:checked").value')!==before,'ArrowRight steps the theme');
