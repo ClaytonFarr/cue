@@ -57,7 +57,7 @@
 </script>
 
 {#snippet workButton()}
-  {#if onwork}<button class="icon small work-toggle" onclick={(e) => onwork(e.detail === 0)} aria-label="Work" aria-controls="work" aria-expanded={workOpen} title="Work (⌘B)"><Icon name="list" size={14} /></button>{/if}
+  {#if onwork}<button class="icon small work-toggle" onclick={(e) => onwork(e.detail === 0)} aria-label="Work" aria-controls="work" aria-expanded={workOpen} title="Work (⌘B)"><Icon name="work" size={14} /></button>{/if}
 {/snippet}
 
 {#snippet thread(t: any, archived = false, kids: any[] = [], shown = false)}

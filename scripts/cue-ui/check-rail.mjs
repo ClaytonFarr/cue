@@ -1,4 +1,4 @@
-// Rail and Work (db7b126, f643c91, b82720f, a074fb2, 3b5276d): the rail is Home, Boxes, Settings; Work is a temporary drawer with Pinned, Projects,
+// Rail and Work (db7b126, f643c91, b82720f, a074fb2, 3b5276d): the rail is Home, Boxes, Settings, with a quieter Work below Boxes; Work is a temporary drawer with Pinned, Projects,
 // No Project; schedules show on the chat or Space they wake; Boxes lists its boxes on its own page.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -41,6 +41,13 @@ try{
   ab('press','Escape');ck(!open() && ev('return document.activeElement===document.querySelector(".deck .work-toggle")'),'Escape closes Work and returns focus to the Work button');
   ab('press','Meta+b');wait('!!document.querySelector("#work.drawer")');ck(opened(),'Cmd+B opens Work');
   ab('press','Meta+b');ck(!open(),'Cmd+B again closes Work');
+  // The rail's Work (below Boxes): a toggle for the drawer, never a current section.
+  const railWork=()=>ev('const b=document.querySelector("nav.rail .work");return [b.getAttribute("aria-expanded"),b.hasAttribute("aria-current")]');
+  ab('click','nav.rail .work');wait('!!document.querySelector("#work.drawer")');ck(JSON.stringify(railWork())==='["true",false]','the rail\'s Work opens Work, expanded and never current');
+  ck(ev('return !document.querySelector("nav.rail .work .tip")'),'its tooltip hides while Work is open');
+  ab('click','nav.rail .work');ck(!open(),'the rail\'s Work again closes Work');
+  ev('document.querySelector("nav.rail .work").focus()');ab('press','Enter');wait('!!document.querySelector("#work.drawer")');
+  ab('press','Escape');ck(!open() && ev('return document.activeElement===document.querySelector("nav.rail .work")'),'Escape returns focus to the rail\'s Work after a keyboard open');
 
   // A pick opens the chat and closes the drawer; the chat's header carries its schedules.
   ab('click','.deck .work-toggle');wait('!!document.querySelector("#work.drawer")');

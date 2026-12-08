@@ -336,7 +336,7 @@ The [Mac shell](intent-and-direction.md#packaging-decided-2026-11-29) runs the U
 
 **Looks different, decide when the wrapper exists:**
 - **Monospace font differs between engines on the same Mac:** only Safari supports `ui-monospace` (D), so the Mac shell shows SF Mono while Chrome on the Mac shows Menlo. Windows entries: done in the type and icon pass (2026-11-29): `--mono` now adds `'Cascadia Mono', Consolas` and `--font` adds `'Segoe UI Variable Text', 'Segoe UI', system-ui` (`ui/app.css`; [design system, Type scale](design-system.md#type-scale)).
-- **Mac-only key labels:** "⌘B" in `ui/components/CueView.svelte` (the Work button's title), "⌘-click" in `ui/components/ChatView.svelte`. The handlers already accept Ctrl as well as Cmd (`ui/App.svelte`, `ui/components/Composer.svelte`, `ui/components/ChatView.svelte`), so only the labels need a per-platform form.
+- **Mac-only key labels:** "⌘B" in `ui/components/CueView.svelte` (the Work button's title) and `ui/App.svelte` (the rail Work's tooltip), "⌘-click" in `ui/components/ChatView.svelte`. The handlers already accept Ctrl as well as Cmd (`ui/App.svelte`, `ui/components/Composer.svelte`, `ui/components/ChatView.svelte`), so only the labels need a per-platform form.
 - **Scrollbars:** macOS hides scrollbars until you scroll; Windows usually shows them and they take width (I). No `scrollbar-gutter` exists; the only scrollbar styling hides the outline list's scrollbar (`ui/components/Outline.svelte`), and the dialog note in `ui/components/ChatView.svelte` already avoids relying on a hidden scrollbar. Check the sidebar's flush rows and its 312px width on Windows.
 - **`-webkit-font-smoothing: antialiased`** in `ui/app.css` has an effect only on macOS. Harmless.
 

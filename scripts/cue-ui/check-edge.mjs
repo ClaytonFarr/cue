@@ -50,7 +50,7 @@ try {
   role('See Evidence');wait('!!document.querySelector(".ev-summary .ev-source")');ab('click','.ev-summary .ev-source');wait("document.querySelector('.side .column')?.dataset.complete==='1'");role('Close');
   ck(JSON.stringify(before)===JSON.stringify(state()),'evidence Close preserves the long subject draft, backward selection and nonzero scroll');
   capture('long-subject-return');role('‹ Home');
-  role('Work');wait('!!document.querySelector("#work.drawer")');role('Project actions for Product');ab('find','role','menuitem','click','--name','Rename','--exact');
+  ab('click','.deck .work-toggle');wait('!!document.querySelector("#work.drawer")');role('Project actions for Product');ab('find','role','menuitem','click','--name','Rename','--exact');
   ab('fill','input.rename','Product Planning');ab('press','Enter');
   wait('!![...document.querySelectorAll("#work .phead")].find(e=>e.textContent.includes("Product Planning"))');
   ck(JSON.parse(await new Promise((ok,no)=>http.get(base+'api/projects',{agent:false},res=>{let t='';res.on('data',c=>t+=c);res.on('end',()=>ok(t));}).on('error',no))).some(p=>p.name==='Product Planning'),'project rename in the Work drawer goes through the retained projects API');capture('work-renamed');

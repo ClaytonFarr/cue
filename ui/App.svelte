@@ -229,7 +229,8 @@
     // open it is dropped, so Escape does not draw a ring on the Work button. A new view that took focus keeps it.
     if (hadFocus) nextTick().then(() => {
       if (document.activeElement && document.activeElement !== document.body && !document.activeElement.closest('.drawer')) return;
-      if (opener?.isConnected) opener.focus();
+      // The rail's Work takes focus back without showing its tooltip again, as after Escape on the other rail items.
+      if (opener?.isConnected) (opener.focus(), (tipsOff = true));
       else (document.activeElement as HTMLElement | null)?.blur();
     });
   }
@@ -416,7 +417,13 @@
       {/snippet}
       {@render item('home', 'Home', 'home')}
       {@render item('boxes', 'Boxes', 'boxes')}
+      <!-- Work, secondary to the sections: a smaller, quieter icon that opens the drawer, as Home's Work button and ⌘B do. -->
+      <button class="icon work" aria-label="Work" aria-keyshortcuts="Meta+B Control+B" aria-controls="work" aria-expanded={workOpen} onclick={(e) => toggleWork(e.detail === 0)} onpointerleave={() => (tipsOff = false)} onfocus={() => (tipsOff = false)}>
+        <Icon name="work" size={18} />
+        {#if !workOpen}<span class="tip" aria-hidden="true">Work <kbd>⌘B</kbd></span>{/if}
+      </button>
       <span class="grow"></span>
+      {#if developer || demo}<DemoStates preview={FAKE_PREVIEW} />{/if}
       {@render item('settings', 'Settings', 'settings')}
     </nav>
     {#if workOpen}
@@ -482,8 +489,8 @@
 {/if}
 
 {#if !accessBlocked}<Dialogs /><VoiceSetup />{/if}
-<!-- The developer preview's data is made up: say so on every screen. Demo States are for developers only. -->
-{#if developer || demo}<DemoStates preview={FAKE_PREVIEW} />{/if}
+<!-- Demo States are for developers only: in the rail above Settings, or at the bottom left on screens without the rail. -->
+{#if (developer || demo) && (accessBlocked || !recoveryReady)}<DemoStates preview={FAKE_PREVIEW} floating />{/if}
 {#if !accessBlocked && status?.runner?.ask && !runnerAsked}
   <Modal title="Where Should Chats on This Mac Run?" onclose={() => (runnerAsked = true)}>
     <p class="ask">Amp's app can also run chats on this Mac. Cue works while Cue is open; Amp's app works only while that app is open. You can change this in Settings.</p>
@@ -509,6 +516,9 @@
   /* On the ground, the current item and a hovered one step forward to the card's color, as in Codex. */
   .rail .icon:hover:not(:disabled) { background: color-mix(in srgb, var(--bg) 60%, transparent); }
   .rail .icon[aria-current='page'] { background: var(--bg); color: var(--fg); }
+  .rail .work { color: var(--faint); }
+  .rail .work[aria-expanded='true'], .rail .work:hover:not(:disabled) { color: var(--fg); }
+  .rail .tip kbd { margin-left: var(--sp-1); font: inherit; color: var(--muted); }
   .rail .tip { display: none; position: absolute; left: 40px; top: 50%; transform: translateY(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-s); white-space: nowrap; background: var(--bg-raised); color: var(--fg); font-size: var(--text-s); line-height: 1.2; box-shadow: var(--shadow-pop); pointer-events: none; }
   .rail:not(.tips-off) .icon:hover .tip, .rail:not(.tips-off) .icon:focus-visible .tip { display: block; }
   /* The Work drawer: a temporary card beside the rail that slides in and out (docs/design-system.md, Shell). It moves

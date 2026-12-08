@@ -4,7 +4,7 @@
    * (docs/design-system.md). Name here, Lucide name: chevron chevron-right, more ellipsis, puck sparkles,
    * compose square-pen, settings settings-2, attach paperclip, send arrow-up, stop square, close x,
    * external external-link, alert triangle-alert, down arrow-down, sidebar panel-left, chat message-square,
-   * repo git-branch, home house, boxes box, scheduled calendar-clock, call phone, hangup phone-off; the rest keep Lucide's name.
+   * repo git-branch, home house, boxes box, scheduled calendar-clock, call phone, hangup phone-off, flask flask-conical; the rest keep Lucide's name.
    * The viewBox adds 1.5 units around Lucide's grid, so a 16px icon holds about 13px of ink, as Codex's do.
    */
   const PATHS = {
@@ -39,6 +39,9 @@
     call: 'M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384',
     hangup: 'M10.1 13.9a14 14 0 0 0 3.732 2.668 1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2 18 18 0 0 1-12.728-5.272M22 2 2 22M4.76 13.582A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 .244.473',
     list: 'M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13',
+    // Work: Home's own two-line glyph. Drawn from the theme's `menu` glyph below; listed here so `work` is a name.
+    work: 'M6 9.5h12M6 14.5h7',
+    flask: 'M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2M6.453 15h11.094M8.5 2h7',
     pin: 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z',
   } as const;
   export type IconName = keyof typeof PATHS;
@@ -46,11 +49,13 @@
 
 <script lang="ts">
   import { CUE_THEMES, cueTheme } from '../lib/cue-theme.svelte.ts';
+  import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   let { name, size = 16, class: cls = '' }: { name: IconName; size?: number; class?: string } = $props();
 </script>
 
 <svg class="icon {cls}" width={size} height={size} viewBox="-1.5 -1.5 27 27" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <path d={CUE_THEMES[cueTheme.id].icons?.[name] ?? PATHS[name]} />
+  <!-- Work follows the theme's Home glyph (Terminal draws three lines), the rest the theme's icon overrides. -->
+  <path d={name === 'work' ? (CUE_THEMES[cueTheme.id].glyphs?.menu ?? CUE_GLYPHS.menu) : (CUE_THEMES[cueTheme.id].icons?.[name] ?? PATHS[name])} />
 </svg>
 
 <style>

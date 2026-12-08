@@ -1,30 +1,40 @@
 <script lang="ts">
   import { DEMO_STATES, demoState, enterDemo } from '../lib/demo-states.ts';
+  import Icon from './Icon.svelte';
   /**
-   * Demo States (developer only): a small button in the top right opens the states grouped by area; picking one
-   * reloads the page into it. While one is on, the button names it and offers Exit. The caller decides who sees it.
+   * Demo States (developer only): a small rail button above Settings opens the states grouped by area, in a panel
+   * beside the rail; picking one reloads the page into it. The button carries a ring in the developer preview and a
+   * filled dot while a state is on, and the panel then names the state with Exit. Screens without the rail (startup,
+   * sign-in, connection) show the same button at the bottom left (`floating`). The caller decides who sees it.
    */
-  let { preview = false }: { preview?: boolean } = $props();
+  let { preview = false, floating = false }: { preview?: boolean; floating?: boolean } = $props();
   const active = demoState();
   let open = $state(false);
   let toggle = $state<HTMLButtonElement>();
   let root = $state<HTMLElement>();
-  function close() { open = false; toggle?.focus(); }
+  /** Escape hides the tooltip until the pointer leaves the button, as on the rail's own items. */
+  let hush = $state(false);
+  function close() { open = false; hush = true; toggle?.focus(); }
+  let panel = $state<HTMLElement>();
+  // The list is taller than most windows: show the active state when the panel opens.
+  $effect(() => { panel?.querySelector('.row.current')?.scrollIntoView({ block: 'nearest' }); });
   const groups = [...new Set(DEMO_STATES.map(s => s.group))];
+  // The developer preview's data is made up: the button says so in its name and tooltip, and the panel says it first.
+  const label = $derived(active ? `Demo State: ${active.label} · Sample Data` : preview ? 'Demo States · Sample Data' : 'Demo States');
 </script>
 
-<div class="demo" bind:this={root}>
-  {#if active}
-    <span class="badge on">Demo State · {active.label} · Sample Data</span>
-    <button bind:this={toggle} onclick={() => (open = !open)} aria-expanded={open} aria-controls="demo-states" aria-label="Change demo state">Change</button>
-    <button onclick={() => enterDemo(null)}>Exit</button>
-  {:else}
-    {#if preview}<span class="badge" title="Developer preview with made-up data. No Amp account is connected.">Sample Data</span>{/if}
-    <button bind:this={toggle} onclick={() => (open = !open)} aria-expanded={open} aria-controls="demo-states">Demo States</button>
-  {/if}
+<div class="demo" class:floating bind:this={root}>
+  <button class="icon" class:hush bind:this={toggle} onpointerleave={() => (hush = false)} onclick={() => (open = !open)} aria-label={label} aria-expanded={open} aria-controls="demo-states">
+    <Icon name="flask" size={20} />
+    {#if active || preview}<span class="mark" class:on={active} aria-hidden="true"></span>{/if}
+    {#if !open}<span class="tip" aria-hidden="true">{label}</span>{/if}
+  </button>
   {#if open}
-    <div class="panel" id="demo-states">
-      <p class="note">Shows one state with sample data in this tab. Nothing is sent.</p>
+    <div class="panel" id="demo-states" bind:this={panel} role="dialog" aria-label="Demo States">
+      {#if active}
+        <div class="showing"><span>Showing <strong>{active.label}</strong></span><button onclick={() => enterDemo(null)}>Exit</button></div>
+      {/if}
+      <p class="note">{preview ? 'Developer preview with made-up data. ' : ''}Shows one state with sample data in this tab. Nothing is sent.</p>
       {#each groups as g}
         <h2>{g}</h2>
         <ul>{#each DEMO_STATES.filter(s => s.group === g) as s (s.id)}<li><button class="row" class:current={s.id === active?.id} onclick={() => enterDemo(s.id)}>{s.label}</button></li>{/each}</ul>
@@ -32,17 +42,26 @@
     </div>
   {/if}
 </div>
-<svelte:window onkeydown={e => { if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }} onpointerdown={e => { if (open && !root?.contains(e.target as Node)) open = false; }} />
+<svelte:window onkeydown={e => { if (open && e.key === 'Escape' && !document.querySelector('dialog[open]')) { e.preventDefault(); e.stopPropagation(); close(); } }} onpointerdown={e => { if (open && !root?.contains(e.target as Node)) open = false; }} />
 
 <style>
-  /* 4px inside the content card's top-right corner; the panel ends 8px above the card's bottom edge. Only the button
-     and its panel take clicks, so the badge never blocks a view header's controls under it. */
-  .demo { pointer-events: none; position: fixed; z-index: 70; top: var(--sp-3); right: var(--sp-3); display: flex; align-items: center; gap: var(--sp-1); font-size: var(--text-xs); }
-  .demo > button, .panel { pointer-events: auto; }
-  .demo > button { height: 20px; padding: 0 var(--sp-2); font-size: var(--text-xs); background: var(--bg-raised); }
-  .badge { padding: 2px var(--sp-2); line-height: 14px; border: 1px solid var(--rule-strong); border-radius: var(--radius-s); background: var(--bg-raised); color: var(--muted); }
-  .badge.on { border-color: var(--accent); color: var(--fg); }
-  .panel { box-sizing: border-box; position: absolute; top: 24px; right: 0; width: 260px; max-height: calc(100vh - 52px); overflow: auto; padding: var(--sp-2) var(--sp-3) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--radius-m); background: var(--bg-raised); box-shadow: var(--shadow-pop); }
+  /* In the rail it matches the rail's items; on screens without the rail it sits at the bottom left. */
+  .demo { position: relative; }
+  .demo.floating { position: fixed; z-index: 70; left: var(--sp-2); bottom: var(--sp-2); }
+  .icon { position: relative; width: 32px; height: 32px; color: var(--muted); }
+  .icon:hover:not(:disabled), .icon[aria-expanded='true'] { background: color-mix(in srgb, var(--bg) 60%, transparent); color: var(--fg); }
+  .mark { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 2px var(--bg-side); }
+  .mark:not(.on) { background: none; box-shadow: inset 0 0 0 1.5px var(--muted), 0 0 0 2px var(--bg-side); }
+  .mark.on { background: var(--accent); }
+  .tip { display: none; position: absolute; left: 40px; top: 50%; transform: translateY(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-s); white-space: nowrap; background: var(--bg-raised); color: var(--fg); font-size: var(--text-s); line-height: 1.2; box-shadow: var(--shadow-pop); pointer-events: none; }
+  .icon:hover .tip, .icon:focus-visible .tip { display: block; }
+  .icon.hush .tip { display: none; }
+  /* Beside the rail, inset like the content card from the window's bottom, and never taller than the window. */
+  .panel { box-sizing: border-box; position: fixed; z-index: 70; left: var(--rail-w); bottom: var(--sp-2); width: 260px; max-height: calc(100vh - 2 * var(--sp-2)); overflow: auto; padding: var(--sp-2) var(--sp-3) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--radius-m); background: var(--bg-raised); box-shadow: var(--shadow-pop); text-align: left; }
+  /* Pinned to the panel's top, so Exit stays in view when the list scrolls to the active state. */
+  .showing { position: sticky; top: calc(-1 * var(--sp-2)); z-index: 1; margin-top: calc(-1 * var(--sp-2)); padding: var(--sp-2) 0; background: var(--bg-raised); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: 0; font-size: var(--text-s); }
+  .showing strong { font-weight: var(--weight-medium); }
+  .showing button { height: 24px; padding: 0 var(--sp-2); font-size: var(--text-xs); }
   .note { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--text-xs); }
   h2 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
   ul { list-style: none; margin: 0; padding: 0; }

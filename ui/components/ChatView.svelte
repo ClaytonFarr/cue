@@ -728,7 +728,7 @@
       {#if isSpace && showAgent}<button class="ghost back-conv" onclick={() => ((showAgent = false), (stick = true), jumpRun++)}>Back to Conversation</button>{/if}
       {#if !readOnly}<Schedules {id} space={isSpace} bind:open={showSchedules} />{/if}
       {#if !readOnly}<button class="icon" onclick={openMenu} aria-label="Chat actions" title="Chat actions"><Icon name="more" /></button>{/if}
-      {#if onwork}<button class="icon work-toggle" onclick={(e) => onwork(e.detail === 0)} aria-label="Work" aria-controls="work" aria-expanded={workOpen} title="Work (⌘B)"><Icon name="list" /></button>{/if}
+      {#if onwork}<button class="icon work-toggle" onclick={(e) => onwork(e.detail === 0)} aria-label="Work" aria-controls="work" aria-expanded={workOpen} title="Work (⌘B)"><Icon name="work" /></button>{/if}
     </header>
     {/if}
 

@@ -163,8 +163,8 @@ Two developer switches show made-up data. Both are off in a normal install. Neit
 
 | Switch | What it shows | Turn on | Turn off |
 | --- | --- | --- | --- |
-| Developer preview | All of Cue on sample data, with no Amp account. Every screen says "Developer Preview · Sample Data" until you pick a demo state, and Demo States are always on. The Mac app and `pnpm dev` never load it. | In an orb: `bash .agents/setup`, then `amp orb services ensure` | `amp orb service stop client-preview` |
-| Demo States | A Demo States button at the top right of a real Cue. Each state shows one startup, Home, connection, Work, schedule or amount-of-data case in that tab, with sample asks where it needs them, labeled, for example, "Demo State · Many Asks · Sample Data". Exit goes back to your own work. | Add `"developer": true` to `settings.json` (below), or create the file as `{"developer": true}`, then reload | Exit any state, remove the line or set it to `false`, then reload |
+| Developer preview | All of Cue on sample data, with no Amp account. The Demo States button in the rail, above Settings, carries a ring and is named "Demo States · Sample Data", and Demo States are always on. The Mac app and `pnpm dev` never load it. | In an orb: `bash .agents/setup`, then `amp orb services ensure` | `amp orb service stop client-preview` |
+| Demo States | A Demo States button (a flask) in the rail of a real Cue, above Settings; its panel opens beside the rail. Each state shows one startup, Home, connection, Work, schedule or amount-of-data case in that tab, with sample asks where it needs them. While one is on, the button carries a filled dot, its name reads, for example, "Demo State: Many Asks · Sample Data", and the panel names it with Exit. Screens without the rail show the button at the bottom left. Exit goes back to your own work. | Add `"developer": true` to `settings.json` (below), or create the file as `{"developer": true}`, then reload | Exit any state, remove the line or set it to `false`, then reload |
 
 Where `settings.json` is:
 
