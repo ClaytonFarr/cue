@@ -370,11 +370,12 @@ let launcherSeen: { sha: string | null; changed: boolean } | null = null;
 function launcherChanged(): boolean {
   if (MODE !== 'live' || LAST_GOOD) return false;
   if (launcherSeen?.sha === deploy.sha) return launcherSeen.changed;
-  let changed = false;
+  // Installs from before verified-account mode (2026-12-08) need new job files: `pnpm mac:update` writes them.
+  let changed = Boolean(process.env.AMC_HOME) && !process.env.AMC_LOCAL_AUTH;
   try {
     const installed = fs.readFileSync(path.join(PATHS.home, 'launcher.mjs'), 'utf8');
     const want = execFileSync('git', ['-C', PATHS.live, 'show', `${deploy.sha}:server/launcher.mjs`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    changed = installed !== want;
+    changed ||= installed !== want;
   } catch {}
   launcherSeen = { sha: deploy.sha, changed };
   return changed;

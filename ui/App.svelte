@@ -48,8 +48,8 @@
   };
   let view = $state<View>(viewOf(params));
   let accessBlocked = $state(accessError());
-  // A helper that lost its account session exits and is restarted, verifying the same key and owner again
-  // (docs/intent-and-direction.md). The page waits for it and reloads; it never reuses data from before.
+  // A helper that lost its account session restarts (the orb's supervisor or the Mac launcher) and verifies the key
+  // again (docs/intent-and-direction.md, Verified-account mode). The page waits for it and reloads; it never reuses data from before.
   let reconnectFailed = $state(false);
   /** Back within a minute of the last automatic reload: the page waits for a click instead of reloading in a loop. */
   let reconnectBack = $state(false);

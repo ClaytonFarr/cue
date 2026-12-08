@@ -131,7 +131,7 @@ The installer checks your tools first and tells you what is missing. Then it bui
 
 Cue always shows your own Amp account, never sample data. If this computer is not signed in to Amp when Cue starts, Cue asks you to run `amp login` and continues by itself once you have.
 
-To update, use Apply when the app shows "Update ready", or run `pnpm mac:update`.
+To update, use Apply when the app shows "Update ready", or run `pnpm mac:update`. Cue checks your Amp account once when it starts: after you sign in to Amp as someone else, quit and reopen Cue.
 
 ### Develop
 

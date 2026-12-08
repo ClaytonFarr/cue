@@ -31,7 +31,12 @@ if (VERIFIED_AUTH) {
     console.log(held === 'AMP_SIGNED_OUT' ? 'not signed in to Amp; waiting for amp login' : 'could not confirm the Amp key; trying again in a minute');
     const restart = (why: string) => { if (process.uptime() > 15) { console.log(`${why}; restarting`); process.exit(0); } };
     setInterval(() => { if (held === 'AMP_SIGNED_OUT' && cliSignedIn()) restart('signed in to Amp'); }, 2000).unref();
-    if (held !== 'AMP_SIGNED_OUT') setInterval(() => restart('retrying the Amp key'), 60_000).unref();
+    // Every 20 s, so a key that only failed because the network was down comes back well inside the page's
+    // one-minute reconnect window.
+    if (held !== 'AMP_SIGNED_OUT') setInterval(() => restart('retrying the Amp key'), 20_000).unref();
+    // Deploys need no Amp key. If a pushed build is what holds every start, a fixed one can still arrive; it is
+    // applied without asking, because a held Cue can't show the Update button.
+    if (MODE === 'live' && !LAST_GOOD) setTimeout(() => import('./deploy.ts').then(d => d.deployNow()).catch(e => console.error(`deploy while held: ${e.message}`)), 15_000).unref();
   });
   else await initializeAccountAuth();
 }
