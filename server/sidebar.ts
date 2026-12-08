@@ -28,7 +28,7 @@ export type Item = {
   waitingOnInput: boolean | null;
   /** The status text while the work waits on the person, as Amp's app counts it: the flag set after their last message. */
   asking?: string | null;
-  /** The person's last message to it (Amp's `meta.lastUserMessageAt`), when Amp lists it. */
+  /** The owner's last message to it (Amp's `meta.lastUserMessageAt` when `lastUserMessageBy` is the owner), else null. */
   answeredAt?: string | null;
   /** When the turn in `finished` ended (`meta.lastKnownAgentState.updatedAt`). */
   finishedAt?: string | null;
@@ -53,6 +53,17 @@ function asking(side: any): string | null {
   return Number.isNaN(user) || (!Number.isNaN(set) && set > user) ? s.text.trim() : null;
 }
 
+/**
+ * The owner's last message to the thread. Amp records who sent the last message (`meta.lastUserMessageBy`) beside its
+ * time, so in a shared thread or Space the time can be someone else's (I; on the owner's account all 29 listed authors
+ * were the owner, O 2026-12-08). Another person's message must not settle the owner's ask or hide a reply, so the time
+ * counts only when its author is the thread's creator, whose threads are the only ones Cue lists; otherwise unknown.
+ */
+function answeredAt(t: any, side: any): string | null {
+  const at = side?.meta?.lastUserMessageAt, by = side?.meta?.lastUserMessageBy;
+  return typeof at === 'string' && typeof by === 'string' && by === (t.creatorUserID ?? side?.creatorUserID) ? at : null;
+}
+
 function toItem(t: any, side: any | undefined): Item {
   const mode = t.agentMode ?? side?.agentMode ?? side?.meta?.agentMode ?? null;
   const at = side?.updatedAt ?? (t.userLastInteractedAt ? new Date(t.userLastInteractedAt).toISOString() : new Date(t.created).toISOString());
@@ -71,7 +82,7 @@ function toItem(t: any, side: any | undefined): Item {
     status: side?.statusMessage?.text ?? null,
     waitingOnInput: typeof side?.statusMessage?.waitingOnInput === 'boolean' ? side.statusMessage.waitingOnInput : null,
     asking: asking(side),
-    answeredAt: typeof side?.meta?.lastUserMessageAt === 'string' ? side.meta.lastUserMessageAt : null,
+    answeredAt: answeredAt(t, side),
     finishedAt: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.updatedAt === 'string' ? side.meta.lastKnownAgentState.updatedAt : null,
     finished: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.messageID === 'string' ? side.meta.lastKnownAgentState.messageID : null,
     archived: Boolean(t.archived),
