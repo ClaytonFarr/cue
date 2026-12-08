@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount, tick as nextTick } from 'svelte';
   import { ago, api } from '../lib/api.ts';
   import Icon from './Icon.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
@@ -10,6 +11,20 @@
   /** Preferences and Archived are different jobs, so each has its own tab. */
   type Tab = 'preferences' | 'archived';
   let tab = $state<Tab>('preferences');
+  /** A link to a Preferences section, such as ?settings=1#voice-heading from the voice setup panel, shows that tab and scrolls there. */
+  async function showHash() {
+    const id = location.hash.slice(1);
+    if (!id || !['account-heading', 'appearance-heading', 'voice-heading', 'runner-heading', 'updates-heading'].includes(id)) return;
+    tab = 'preferences';
+    await nextTick();
+    document.getElementById(id)?.scrollIntoView({ block: 'start' });
+  }
+  onMount(() => {
+    void showHash();
+    window.addEventListener('hashchange', showHash);
+    window.addEventListener('popstate', showHash);
+    return () => { window.removeEventListener('hashchange', showHash); window.removeEventListener('popstate', showHash); };
+  });
 
   let error = $state<string | null>(null);
   let account = $state<{ name: string | null; email: string | null; picture: string | null } | null>(null);
