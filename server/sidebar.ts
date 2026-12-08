@@ -137,7 +137,18 @@ export async function spaceIds() {
   return lastSpaceIds ?? new Map<string, string>();
 }
 
-export async function sidebar() {
+/**
+ * Callers at the same moment share one read: Home asks for the sidebar and the coordinator's work together on load.
+ * After a write (a pin, a rename) a read starts fresh, so it never returns the list from before the change.
+ */
+let reading: ReturnType<typeof readSidebar> | null = null;
+export function sidebar() {
+  const mine = (reading ??= readSidebar().finally(() => { if (reading === mine) reading = null; }));
+  return mine;
+}
+export function sidebarChanged() { reading = null; }
+
+async function readSidebar() {
   me ??= await currentUserId();
   const [{ threads }, side, projs] = await Promise.all([amp.threads({ limit: 200 }), amp.sidebar(), projects()]);
   noteThreads(side.recentThreads);

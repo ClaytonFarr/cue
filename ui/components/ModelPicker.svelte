@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import { api, store } from '../lib/api.ts';
+  import { onAccessRefused } from '../lib/access.ts';
 
   export type Notice = { variant: string; title: string; message: string; action: { label: string; url: string } | null };
   export type Billing = { kind: 'amp' } | { kind: 'connection'; type: string; served: string };
@@ -29,6 +30,8 @@
   /** One model list per page, shared by every picker; a failed load is retried by the next picker. */
   let pending: Promise<M[]> | null = null;
   export function purgeModelCache() { pending = null; }
+  // Loaded only once a view needs it; from then on, a refused account clears this page's copy too.
+  onAccessRefused(purgeModelCache);
   /** The next load asks the server again (the banner does, when usage runs out mid-session). */
   export function reloadModels() {
     pending = null;

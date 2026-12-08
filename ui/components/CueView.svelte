@@ -12,7 +12,7 @@
   import type { CueChange, CueAsk, CueSource } from '../../server/cue-store.ts';
   import type { CueService } from '../../server/cue-service.ts';
   import type { CoordinatorRead } from '../lib/coordinator.ts';
-  import ChatView from './ChatView.svelte';
+  import { views } from '../lib/views.ts';
   import CueDirections, { type CueSplit } from './CueDirections.svelte';
   import type { CueDirectionView } from '../../server/cue-direction.ts';
   import Icon from './Icon.svelte';
@@ -369,6 +369,7 @@
 {#snippet talk()}<button class="talk-big" onclick={() => talkNow(false)}>{@render wv()}Talk</button>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
+{#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't open this</h1><p>Cue couldn't load this part of the page.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
 {#snippet pulse()}<span class="pulse small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 <!-- Home's headline when nothing is open. "Nothing needs you" only after a check succeeded; before the first one it is
      catching up; a new account with no work yet gets the zero state. -->
@@ -390,7 +391,7 @@
       {:else}<div class="boot soon" role="status"><span class="pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><h1>Opening Cue</h1></div>{/if}
     {:else if selected}
       {#if work && current}<div class="work-view" inert={pane === 'overview'}><div class="work-heading"><button id="cue-work-back" onclick={async () => { work = null; await tick(); field?.focus({ preventScroll: true }); }}>← Back to {subject(current.subject)?.title ?? 'Cue'}</button><span>Replying in {titles[work.thread] ?? 'this conversation'} · Separate Draft</span></div>
-        {#key work.thread}<ChatView id={work.thread} sourceMessage={work.message} active={active && !pane} onopenthread={(thread, _title, message) => openPane('evidence', { thread, message: message ?? '', hash: '' })} />{/key}
+        {#key work.thread}{#await views.chat() then { default: ChatView }}<ChatView id={work.thread} sourceMessage={work.message} active={active && !pane} onopenthread={(thread, _title, message) => openPane('evidence', { thread, message: message ?? '', hash: '' })} />{:catch}{@render unopened()}{/await}{/key}
       </div>{/if}
       <div class="subject-scroll" hidden={Boolean(work)} inert={pane === 'overview'}>
       {#if current && subject(current.subject)}
@@ -534,7 +535,7 @@
           <ol class="ev-log">{#each askDirections as d (d.id)}<li><time>{new Date(d.createdAt).toLocaleString()}</time>“{d.text}” · {legSummary(d)}</li>{/each}</ol>{/if}
         {#if current.sources[0]}<p><button class="text-btn" onclick={() => openWork(current.sources[0])}>Open Work</button></p>{/if}
       </div>{/if}{/if}
-    {#if pane === 'evidence' && evidence}{#if current}<button class="text-btn ev-back" onclick={backToSummary}>‹ Evidence</button>{/if}<div class="source-heading"><span>{titles[evidence.thread] ?? 'Source conversation'}{evidence.message ? ' · Exact source message' : ''}</span><button class="text-btn" onclick={() => openWork(evidence!)}>Open Work</button></div><div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} oninspect={message => evidence = { ...evidence!, message }} />{/key}</div>{/if}
+    {#if pane === 'evidence' && evidence}{#if current}<button class="text-btn ev-back" onclick={backToSummary}>‹ Evidence</button>{/if}<div class="source-heading"><span>{titles[evidence.thread] ?? 'Source conversation'}{evidence.message ? ' · Exact source message' : ''}</span><button class="text-btn" onclick={() => openWork(evidence!)}>Open Work</button></div><div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}{#await views.chat() then { default: ChatView }}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} oninspect={message => evidence = { ...evidence!, message }} />{:catch}{@render unopened()}{/await}{/key}</div>{/if}
   </aside>{/if}
 </section>
 

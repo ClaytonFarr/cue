@@ -2,7 +2,7 @@
   import { onMount, tick as nextTick } from 'svelte';
   import { fly } from 'svelte/transition';
   import { cubicIn, cubicOut } from 'svelte/easing';
-  import { api, BASE, store, FAKE_PREVIEW } from './lib/api.ts';
+  import { api, BASE, preload, store, FAKE_PREVIEW } from './lib/api.ts';
   import { reloadKeepingPlace } from './lib/keep.ts';
   import { accessError, accessKind, onAccessRefused, refuseAccess } from './lib/access.ts';
   import { purgeThreadCaches } from './lib/thread.svelte.ts';
@@ -10,25 +10,17 @@
   import { purgePuckCache } from './lib/puck.svelte.ts';
   import { purgeCall } from './lib/voice.svelte.ts';
   import { dialogs } from './lib/dialog.svelte.ts';
-  import { purgeComposerCaches } from './components/Composer.svelte';
-  import { purgeModelCache } from './components/ModelPicker.svelte';
   import Icon from './components/Icon.svelte';
   import Modal from './components/Modal.svelte';
-  import ChatView from './components/ChatView.svelte';
-  import CoordinatorView from './components/CoordinatorView.svelte';
   import { setCueBar } from './lib/cue-theme.svelte.ts';
   import CueView from './components/CueView.svelte';
   import Dialogs from './components/Dialogs.svelte';
   import VoiceSetup from './components/VoiceSetup.svelte';
-  import NewChat from './components/NewChat.svelte';
-  import RailMain from './components/RailMain.svelte';
-  import { type Box } from './components/RailSide.svelte';
+  import type { Box } from './components/RailSide.svelte';
   import { loadSchedules, purgeSchedules } from './lib/schedules.svelte.ts';
-  import PuckView from './components/PuckView.svelte';
-  import Settings from './components/Settings.svelte';
-  import Sidebar from './components/Sidebar.svelte';
-  import SpaceView from './components/SpaceView.svelte';
   import FloatingCall from './components/FloatingCall.svelte';
+  import Sidebar from './components/Sidebar.svelte';
+  import { preloadViews, views } from './lib/views.ts';
 
   const params = new URLSearchParams(location.search);
   /** Inside another page's frame: the app keeps its own drafts and history apart. */
@@ -78,7 +70,11 @@
   let recoveryReady = $state(false);
   // Mount storage consumers only after a current helper reply, never under a previous page's identity.
   // A first run that is not signed in to Amp goes straight to the sign-in screen.
-  onMount(() => { api('settings').then(() => api('signed-in')).catch(() => {}).finally(() => { recoveryReady = true; }); });
+  // Home's own reads start now too, alongside these checks, rather than one round trip later when Home mounts.
+  onMount(() => {
+    if (view === 'cue') preload('cue', 'coordinator', 'puck/settings');
+    Promise.allSettled([api('settings'), api('signed-in')]).finally(() => { recoveryReady = true; preloadViews(); });
+  });
   // Signed out: check every few seconds and continue by itself once `amp login` has run.
   $effect(() => {
     if (!accessBlocked || accessKind() !== 'signedout') return;
@@ -188,8 +184,6 @@
     purgeThreadCaches();
     purgeMarkdownCaches();
     purgePuckCache();
-    purgeComposerCaches();
-    purgeModelCache();
     purgeCall();
     dialogs.ask?.resolve(false);
     dialogs.ask = null;
@@ -336,6 +330,7 @@
   $effect(() => {
     if (accessBlocked) return;
     let ui: string | null = null;
+    let greeted = false;
     let es: EventSource;
     const check = (h: string | null | undefined) => {
       if (!h) return;
@@ -346,7 +341,9 @@
       es?.close();
       es = new EventSource(`${BASE}api/events`);
       es.addEventListener('access-refused', () => refuseAccess('Cue lost its connection to your Amp account.', 'connection'));
-      es.addEventListener('hello', (e) => (check(JSON.parse((e as MessageEvent).data).uiHash), tick++, readStatus()));
+      // A hello after the first (the helper restarted, or the page came back) refreshes the views; the first comes as
+      // they load, so it would only read everything twice.
+      es.addEventListener('hello', (e) => { check(JSON.parse((e as MessageEvent).data).uiHash); if (greeted) tick++; greeted = true; readStatus(); });
       es.addEventListener('deploy', (e) => (check(JSON.parse((e as MessageEvent).data).uiHash), readStatus()));
       es.addEventListener('update', () => (tick++, readStatus()));
     };
@@ -360,6 +357,7 @@
   });
 </script>
 
+{#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't open this</h1><p>Cue couldn't load this part of the page.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
 {#snippet pulse()}<span class="pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 {#if accessBlocked}
   <!-- The words name Amp and the person's account, never the helper, keys or the coordinator's internals. -->
@@ -432,17 +430,17 @@
       }} />
       <div class="main-content">
       {#if cueSeen}<div class="coordinator-entry" hidden={view !== 'cue'}><CueView active={view === 'cue'} version={tick} workOpen={workOpen} projectNames={Object.fromEntries((data?.projects ?? []).map((p: any) => [p.id, p.name]))} titles={Object.fromEntries(all.map((i: any) => [i.id, i.title]))} onwork={toggleWork} onpuck={() => { puckId = null; go('puck'); }} /></div>{/if}
-      {#if coordinatorSeen}<div class="coordinator-entry" hidden={view !== 'coordinator'}><CoordinatorView active={view === 'coordinator'} requestedTopic={coordinatorTopic} ontopic={id => { coordinatorTopic = id; setUrl(true); }} /></div>{/if}
+      {#if coordinatorSeen}<div class="coordinator-entry" hidden={view !== 'coordinator'}>{#await views.coordinator() then { default: CoordinatorView }}<CoordinatorView active={view === 'coordinator'} requestedTopic={coordinatorTopic} ontopic={id => { coordinatorTopic = id; setUrl(true); }} />{:catch}{@render unopened()}{/await}</div>{/if}
       {#if view === 'settings'}
-        <Settings {tick} onopen={(id, kind) => (open(id, kind), refresh())} onstatus={(s) => (status = s)} onchange={refresh} ontrythemes={() => { setCueBar(true); go('cue'); }} />
+        {#await views.settings() then { default: Settings }}<Settings {tick} onopen={(id, kind) => (open(id, kind), refresh())} onstatus={(s) => (status = s)} onchange={refresh} ontrythemes={() => { setCueBar(true); go('cue'); }} />{:catch}{@render unopened()}{/await}
       {:else if view === 'boxes'}
-        <RailMain {boxes} selected={shownItem} error={railErrors.boxes ?? null} onretry={() => loadRail('boxes')} onselect={(name) => ((railItem = name), setUrl())} onnewbox={newBox} />
+        {#await views.boxes() then { default: RailMain }}<RailMain {boxes} selected={shownItem} error={railErrors.boxes ?? null} onretry={() => loadRail('boxes')} onselect={(name) => ((railItem = name), setUrl())} onnewbox={newBox} />{:catch}{@render unopened()}{/await}
       {:else if view === 'coordinator' || view === 'cue'}
         <!-- The coordinator stays mounted above while another view is open. -->
       {:else if view === 'puck'}
-        <PuckView conversation={puckId} {sourceMessage} onopen={(id, replace) => ((puckId = id), (sourceMessage = undefined), setUrl(replace))} />
+        {#await views.puck() then { default: PuckView }}<PuckView conversation={puckId} {sourceMessage} onopen={(id, replace) => ((puckId = id), (sourceMessage = undefined), setUrl(replace))} />{:catch}{@render unopened()}{/await}
       {:else if view === 'space' && spaceId}
-        {#key spaceId}
+        {#key spaceId}{#await views.space() then { default: SpaceView }}
           <SpaceView
             onwork={toggleWork}
             {workOpen}
@@ -455,14 +453,14 @@
             onchange={refresh}
             onremoved={() => (refresh(), go('cue', true))}
           />
-        {/key}
+        {:catch}{@render unopened()}{/await}{/key}
       {:else if view === 'chat' && chatId}
         {#key chatId}
-          <ChatView routed id={chatId} onwork={toggleWork} {workOpen} {sourceMessage} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('cue', true))} />
+          {#await views.chat() then { default: ChatView }}<ChatView routed id={chatId} onwork={toggleWork} {workOpen} {sourceMessage} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('cue', true))} />{:catch}{@render unopened()}{/await}
         {/key}
       {:else}
         {#key newProject?.id}
-          <NewChat project={newProject} onclearproject={() => (newProject = null)} oncreated={(id) => (open(id, 'chat', true), refresh())} />
+          {#await views.newChat() then { default: NewChat }}<NewChat project={newProject} onclearproject={() => (newProject = null)} oncreated={(id) => (open(id, 'chat', true), refresh())} />{:catch}{@render unopened()}{/await}
         {/key}
       {/if}
       </div>

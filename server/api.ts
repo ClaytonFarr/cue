@@ -7,7 +7,7 @@ import { amp as cli, newOrbChat, newRunnerChat, runner } from './amp/cli.ts';
 import { amp, internal, startPuck } from './amp/internal.ts';
 import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
-import { archived, projects, puckConversation, puckConversations, sidebar, spaceIds, spaceThreads } from './sidebar.ts';
+import { archived, projects, puckConversation, puckConversations, sidebar, sidebarChanged, spaceIds, spaceThreads } from './sidebar.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
@@ -30,12 +30,16 @@ export async function handleApi(req: http.IncomingMessage, res: http.ServerRespo
   for (const r of routes) {
     const m = r.re.exec(p);
     if (m && r.method === req.method) {
+      // After a write (done or failed), the next sidebar read starts fresh rather than sharing one begun before it.
+      const written = () => { if (req.method !== 'GET') sidebarChanged(); };
       try {
         if (VERIFIED_AUTH) res.setHeader('X-AMC-Recovery-Scope', JSON.stringify([accountUserId(), 'personal', coordinatorIdentity(PATHS.state), BASE]));
         const out = await r.fn(req, res, m);
+        written();
         if (VERIFIED_AUTH) accountToken();
         if (!res.headersSent) sendJSON(res, 200, out ?? { ok: true });
       } catch (e: any) {
+        written();
         if (!res.headersSent) sendJSON(res, e.status ?? 500, { error: e.message ?? String(e), ...(VERIFIED_AUTH && e.status === 503 && accountLost() ? { code: 'ACCOUNT_ACCESS_UNAVAILABLE' } : e.code === 'AMP_SIGNED_OUT' ? { code: e.code } : {}) });
       }
       return;

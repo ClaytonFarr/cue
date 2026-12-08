@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH } from '../lib/api.ts';
+  import { onAccessRefused } from '../lib/access.ts';
 
   /** Amp's composer settings, loaded once per page: what Enter does, whether a message sent while the agent works steers or queues, and whether suggested replies show. */
   export const composerSettings = $state({ sendBehavior: 'steer', enterKey: 'send', suggestedReplies: true });
@@ -7,6 +8,8 @@
   export const voiceDraftErrors = new Map<string, string>();
   let loading: Promise<void> | null = null;
   export function purgeComposerCaches() { voiceDraftFiles.clear(); voiceDraftErrors.clear(); loading = null; }
+  // Loaded only once a view needs it; from then on, a refused account clears this page's copy too.
+  onAccessRefused(purgeComposerCaches);
   function loadSettings() {
     loading ??= api<typeof composerSettings>('composer-settings').then(
       (v) => void Object.assign(composerSettings, v),

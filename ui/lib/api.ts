@@ -7,9 +7,24 @@ export const FAKE_PREVIEW = import.meta.env.VITE_AMC_PREVIEW === true;
 /** Only the authenticated orb development server selects browser speech. */
 export const BROWSER_SPEECH = import.meta.env.VITE_AMC_BROWSER_SPEECH === true;
 
+/** Reads started at page load, before the view that uses them mounts; its first call takes the answer instead of asking again. */
+const early = new Map<string, { at: number; answer: Promise<unknown> }>();
+export function preload(...paths: string[]) {
+  for (const path of paths) {
+    const answer = api(path);
+    answer.catch(() => {});
+    early.set(path, { at: Date.now(), answer });
+  }
+}
+
 export async function api<T = any>(path: string, body?: unknown, method?: string): Promise<T> {
   const version = accessVersion();
   if (accessError()) throw Object.assign(new Error(accessError()), { status: 403 });
+  const started = body === undefined && !method ? early.get(path) : undefined;
+  if (started) {
+    early.delete(path);
+    if (Date.now() - started.at < 10_000) return started.answer as Promise<T>;
+  }
   const r = await fetch(`${BASE}api/${path}`, {
     method: method ?? (body === undefined ? 'GET' : 'POST'),
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },

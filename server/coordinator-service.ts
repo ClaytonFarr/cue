@@ -39,6 +39,13 @@ function sourceMessage(thread: string, message: string) {
 }
 /** A source rechecked within a minute is reused: the page refreshes every 15 seconds and a saved message rarely changes. */
 const SOURCE_FRESH_MS = 60_000;
+/**
+ * An older check still answers a plain read at once, and the source is re-checked behind it, one source at a time
+ * (Amp rejects bursts of page reads). Re-checking every source in line made a reload after a minute away wait 18.6 s
+ * for Home's asks (O 2026-12-08, Clayton's account). A source Amp reports gone drops out of the next read.
+ */
+const rechecking = new Set<string>();
+let recheckQueue: Promise<unknown> = Promise.resolve();
 
 /** Local knowledge has no dispatch dependency and is available only under a verified helper identity. */
 export function cueKnowledge() {
@@ -49,23 +56,32 @@ export function cueKnowledge() {
   knowledge = new CueService(new CueStore(PATHS.state, { ownerId, kind: 'personal', helperId: coordinatorIdentity(PATHS.state), base: BASE }), {
     check: () => { accountToken(); if (accountUserId() !== ownerId) throw Object.assign(new Error('Cue scope changed'), { status: 403 }); },
     source: async (source, fresh) => {
-      // Every Cue read re-checks every saved source. A recent check is reused, and a failed read (Amp sometimes rejects
-      // bursts of page reads) falls back to the last good one, so one bad call cannot fail the whole page (O 2026-12-08:
-      // 16 of 20 reads failed with "request rejected"). Only Amp's answer that the message is gone or refused counts.
+      // Every Cue read checks every saved source: a source never checked by this helper waits for Amp; a checked one
+      // answers from its last good check, re-checked behind the read once it is a minute old. A failed re-check (Amp
+      // sometimes rejects bursts of page reads) keeps the last good one, so one bad call cannot fail the whole page
+      // (O 2026-12-08: 16 of 20 reads failed with "request rejected"). Only Amp's answer that the message is gone or refused counts.
       const key = `${source.thread}/${source.message}`, known = sourceCache.get(key);
-      // A fresh read skips the one-minute cache and its last-good fallback (a failed read refuses the send), but shares
-      // a check up to 15 seconds old (sourceMessage).
-      if (!fresh && known && Date.now() - known.at < SOURCE_FRESH_MS) return known.body;
-      try {
-        const message = await sourceMessage(source.thread, source.message);
-        const body = message ? JSON.stringify(message.content) : undefined;
-        if (body === undefined) sourceCache.delete(key); else sourceCache.set(key, { body, at: Date.now() });
-        return body;
-      } catch (e: any) {
-        if (e.status === 404) { sourceCache.delete(key); return undefined; }
-        if (known && !fresh) return known.body;
-        throw e;
+      const check = async () => {
+        try {
+          const message = await sourceMessage(source.thread, source.message);
+          const body = message ? JSON.stringify(message.content) : undefined;
+          if (body === undefined) sourceCache.delete(key); else sourceCache.set(key, { body, at: Date.now() });
+          return body;
+        } catch (e: any) {
+          if (e.status === 404) { sourceCache.delete(key); return undefined; }
+          throw e;
+        }
+      };
+      // A fresh read skips the cache and its last-good fallback (a failed read refuses the send), but shares a check up
+      // to 15 seconds old (sourceMessage).
+      if (!fresh && known) {
+        if (Date.now() - known.at >= SOURCE_FRESH_MS && !rechecking.has(key)) {
+          rechecking.add(key);
+          recheckQueue = recheckQueue.then(check).catch(() => {}).finally(() => rechecking.delete(key));
+        }
+        return known.body;
       }
+      return check();
     },
     visit: async thread => Boolean(await puckConversation(thread, ownerId)),
   });

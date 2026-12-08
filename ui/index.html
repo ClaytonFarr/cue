@@ -9,6 +9,15 @@
       // The last theme shown at this base path (ui/lib/theme.svelte.ts), before the first paint.
       try { document.documentElement.dataset.theme = localStorage.getItem('amc-theme:' + location.pathname) || 'theme-0'; } catch {}
     </script>
+    <style>
+      /* Until the app's own styles and code arrive (slow in development, where modules load one by one): the system's
+         light or dark ground at once, then the app's "Opening Cue" after the same short delay. Gone once the app mounts. */
+      :root { color-scheme: light dark; }
+      html, body, #app { height: 100%; margin: 0; }
+      #app:empty { display: grid; place-content: center; font: 500 22px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; letter-spacing: -0.01em; }
+      #app:empty::after { content: 'Opening Cue'; animation: boot-in 0.3s ease-out 0.35s both; }
+      @keyframes boot-in { from { opacity: 0; } }
+    </style>
   </head>
   <body>
     <div id="app"></div>
