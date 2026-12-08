@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { BROWSER_SPEECH } from '../lib/api.ts';
   import { call, callLabels, endCall, inCall, setMode, toggleMute, type CallTarget } from '../lib/voice.svelte.ts';
   import Icon from './Icon.svelte';
   let { target, strip = false, disabled = '', oncall }: { target: CallTarget; strip?: boolean; disabled?: string; oncall: () => void } = $props();
@@ -17,7 +18,8 @@
   {#if here && call.error}<p class="error" role="alert">{call.error}</p>{/if}
 {:else if live}
   {#if call.state !== 'preparing' && call.state !== 'connecting'}
-    <button class="ghost" onclick={() => setMode(call.mode === 'condensed' ? 'verbatim' : 'condensed')} title="Change spoken rendering; the full reply stays in the chat">{call.mode === 'condensed' ? 'Condensed' : 'Verbatim'}</button>
+    <!-- The browser call reads the final answer in full: no local model condenses it. -->
+    {#if !BROWSER_SPEECH}<button class="ghost" onclick={() => setMode(call.mode === 'condensed' ? 'verbatim' : 'condensed')} title="Change spoken rendering; the full reply stays in the chat">{call.mode === 'condensed' ? 'Condensed' : 'Verbatim'}</button>{/if}
     <button class="ghost" aria-pressed={call.muted} onclick={toggleMute}><Icon name="mic-off" />{call.muted ? 'Unmute' : 'Mute'}</button>
   {/if}
   <button class="end" onclick={() => endCall()}><Icon name="hangup" />End</button>

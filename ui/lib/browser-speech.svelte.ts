@@ -1,16 +1,19 @@
 import { dictation } from './dictation.svelte.ts';
 import { inCall } from './voice.svelte.ts';
+import { ensureParakeet, parakeet, transcribe } from './browser-stt.svelte.ts';
+import { openMic, type Mic } from './mic.ts';
+import { store } from './api.ts';
 
 type PackStatus = 'unchecked' | 'checking' | 'unsupported' | 'unavailable' | 'downloadable' | 'downloading' | 'available' | 'error';
 type Options = { langs: string[]; processLocally: true; quality: 'command' };
 type Result = { isFinal: boolean; [index: number]: { transcript: string } };
-type Recognition = {
+export type Recognition = {
   processLocally: boolean; lang: string; continuous: boolean; interimResults: boolean;
   onstart: (() => void) | null; onend: (() => void) | null;
   onaudiostart: (() => void) | null; onspeechstart: (() => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onresult: ((event: { results: ArrayLike<Result> }) => void) | null;
-  start(): void; stop(): void; abort(): void;
+  start(track?: MediaStreamTrack): void; stop(): void; abort(): void;
 };
 type RecognitionConstructor = {
   new(): Recognition;
@@ -25,7 +28,7 @@ function constructor(): RecognitionConstructor | undefined {
   };
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition;
 }
-function localRecognition() {
+export function localRecognition() {
   const Ctor = constructor();
   if (!Ctor?.available) throw new Error('On-device speech recognition is not supported in this browser');
   const recognition = new Ctor();
@@ -34,7 +37,7 @@ function localRecognition() {
   if (recognition.processLocally !== true) throw new Error('On-device speech recognition could not be enabled');
   return { Ctor, recognition };
 }
-async function availability(Ctor: RecognitionConstructor): Promise<PackStatus> {
+export async function availability(Ctor: RecognitionConstructor): Promise<PackStatus> {
   const status = await Ctor.available!(options());
   if (!['available', 'unavailable', 'downloadable', 'downloading'].includes(status)) {
     throw new Error('Unrecognized local language pack status');
@@ -92,6 +95,17 @@ export function installBrowserSpeech(): Promise<void> {
 export const browserDictation = $state({ active: false, busy: false });
 let owner: object | null = null;
 
+/** Chrome's on-device recognizer, or Parakeet when the person turned it on and it loads here. */
+export async function speechEngine(): Promise<'parakeet' | 'chrome'> {
+  return parakeet.enabled && await ensureParakeet() ? 'parakeet' : 'chrome';
+}
+const join = (frames: Float32Array[]) => {
+  const out = new Float32Array(frames.reduce((n, f) => n + f.length, 0));
+  let at = 0;
+  for (const f of frames) { out.set(f, at); at += f.length; }
+  return out;
+};
+
 export function createBrowserDictation(ontext: (text: string) => void) {
   const state = $state({
     recording: false, preparing: false, transcribing: false, showTranscribing: false,
@@ -110,6 +124,9 @@ export function createBrowserDictation(ontext: (text: string) => void) {
   let cap: ReturnType<typeof setTimeout> | undefined;
   let stopped: Promise<void> | null = null;
   let settle: (() => void) | null = null;
+  let mic: Mic | null = null;
+  let frames: Float32Array[] = [];
+  let take: AbortController | null = null;
   const current = (id: number) => !destroyed && generation === id;
   function cleanup(abort: boolean) {
     ++generation;
@@ -121,6 +138,7 @@ export function createBrowserDictation(ontext: (text: string) => void) {
       if (abort) { try { rec.abort(); } catch {} }
     }
     finals.clear();
+    mic?.stop(); mic = null; frames = []; take?.abort(); take = null;
     state.recording = state.preparing = state.transcribing = state.showTranscribing = state.busy = false;
     settle?.(); settle = null; stopped = null;
     if (owner === identity) {
@@ -151,6 +169,9 @@ export function createBrowserDictation(ontext: (text: string) => void) {
     const id = generation;
     deadline = setTimeout(() => { if (current(id)) fail('Local speech recognition did not start in 30 seconds'); }, 30_000);
     try {
+      const engine = await speechEngine();
+      if (!current(id)) return;
+      if (engine === 'parakeet') return await startParakeet(id);
       const local = localRecognition();
       recognition = local.recognition;
       const status = await availability(local.Ctor);
@@ -159,16 +180,7 @@ export function createBrowserDictation(ontext: (text: string) => void) {
       if (inCall() || dictation.active) throw new Error('The mic is now in use');
       const rec = recognition!;
       rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = false;
-      rec.onstart = () => {
-        if (!current(id) || !state.preparing) return;
-        clearTimeout(deadline);
-        state.preparing = false; state.recording = true; state.readiness = 'ready';
-        const started = Date.now();
-        tick = setInterval(() => { if (current(id)) state.elapsed = Math.min(600, (Date.now() - started) / 1000); }, 100);
-        cap = setTimeout(() => {
-          if (current(id)) { state.capped = true; state.elapsed = 600; void stop(); }
-        }, 600_000);
-      };
+      rec.onstart = () => { if (current(id) && state.preparing) started(id); };
       rec.onaudiostart = () => { if (current(id)) audioStarted = true; };
       rec.onspeechstart = () => { if (current(id)) speechStarted = true; };
       rec.onresult = (event) => {
@@ -196,8 +208,42 @@ export function createBrowserDictation(ontext: (text: string) => void) {
       rec.start();
     } catch (error) { if (current(id)) fail(error); }
   }
+  function started(id: number) {
+    clearTimeout(deadline);
+    state.preparing = false; state.recording = true; state.readiness = 'ready';
+    const begun = Date.now();
+    tick = setInterval(() => { if (current(id)) state.elapsed = Math.min(600, (Date.now() - begun) / 1000); }, 100);
+    cap = setTimeout(() => {
+      if (current(id)) { state.capped = true; state.elapsed = 600; void stop(); }
+    }, 600_000);
+  }
+  async function startParakeet(id: number) {
+    state.message = '';
+    const opened = await openMic((frame) => { if (current(id) && state.recording) frames.push(frame); }, { echoCancellation: false });
+    if (!current(id)) return opened.stop();
+    mic = opened;
+    started(id);
+  }
+  async function finishParakeet() {
+    const id = generation;
+    state.recording = false; state.transcribing = state.showTranscribing = true;
+    state.message = 'Transcribing…';
+    clearInterval(tick); clearTimeout(cap);
+    mic?.stop(); mic = null;
+    const audio = join(frames); frames = [];
+    take = new AbortController();
+    try {
+      const text = await transcribe(audio, take.signal);
+      if (!current(id)) return;
+      cleanup(false);
+      state.readiness = 'ready';
+      state.message = text ? (state.capped ? 'Stopped at 10 minutes' : '') : "Didn't hear anything";
+      if (text) ontext(text);
+    } catch (error) { if (current(id)) fail(error); }
+  }
   async function stop() {
     if (state.preparing) { cancel(); return; }
+    if (mic) return finishParakeet();
     if (stopped) return stopped;
     if (!recognition || !state.recording) return;
     const id = generation;
@@ -223,117 +269,128 @@ export type BrowserDictation = ReturnType<typeof createBrowserDictation>;
 export const browserSpeech = $state({ speaking: false, key: null as string | null, error: null as string | null });
 let speechGeneration = 0;
 let utterance: SpeechSynthesisUtterance | null = null;
-export const speechChoice = $state({ systemVoice: '', neuralVoice: 'af_heart', engine: 'system' as 'system' | 'webgpu' });
+/** engine: what plays replies. 'neural' is Phonon 31M, loaded only on an explicit request. */
+export const speechChoice = $state({ systemVoice: '', neuralVoice: store.get('voice:natural-voice') ?? 'default',
+  engine: (store.get('voice:natural') === 'on' ? 'neural' : 'system') as 'system' | 'neural' });
 export const neuralSpeech = $state({ status: 'off' as 'off' | 'loading' | 'ready' | 'generating' | 'error', progress: '', error: '',
-  backend: null as 'webgpu' | null,
-  voices: [] as { id: string; name: string; language: string }[] });
+  backend: null as 'webgpu' | 'cpu' | null });
+/** English voices from gradium/phonon-voices, pinned; each is fetched (about 0.3 MB) the first time it speaks. */
+const VOICE_BASE = 'https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/';
+export const NEURAL_VOICES = [
+  ['default', 'Reuben'], ['Zoey', 'NbpkqMVS3CJeq2j8'], ['Harper', '4SZHfMpw-p46Ywgs'], ['Everly', 'vjFyp2BcCyTlUmYb'],
+  ['Easton', 'LMDIYE0Oa377Qh6Z'], ['Trevor', '0zLApsZfVLLNaEGl'], ['Russell', '_6Aslh2DxfmnRLmP'],
+].map(([id, file]) => ({ id, name: id === 'default' ? file : id, url: id === 'default' ? null : `${VOICE_BASE}${file}.safetensors` }));
 export const VOICE_SAMPLE = 'Your draft is ready. You can keep these words, change them, or discard this take. Nothing is sent until you choose Send.';
-let worker: Worker | null = null;
-let rejectWork: ((reason: Error) => void) | null = null;
+type Phonon = import('phonon-tts').PhononTTS;
+let tts: Phonon | null = null;
+let loadGeneration = 0;
 let context: AudioContext | null = null;
-let source: AudioBufferSourceNode | null = null;
+let stopStream: AbortController | null = null;
 let finishPlayback: (() => void) | null = null;
 
-function releaseWorker() {
-  worker?.terminate(); worker = null;
-  rejectWork?.(new Error('Local speech stopped')); rejectWork = null;
-  neuralSpeech.status = 'off'; neuralSpeech.progress = ''; neuralSpeech.backend = null; neuralSpeech.voices = [];
+function release() {
+  ++loadGeneration;
+  tts?.dispose(); tts = null;
+  neuralSpeech.status = 'off'; neuralSpeech.progress = ''; neuralSpeech.backend = null;
 }
-function work(message: object, timeout: number): Promise<any> {
-  const target = worker!;
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(new Error('Local speech timed out')), timeout);
-    const finish = (error: Error | null, result?: unknown) => {
-      clearTimeout(timer); rejectWork = null;
-      target.onmessage = target.onerror = null;
-      error ? reject(error) : resolve(result);
-    };
-    rejectWork = error => finish(error);
-    target.onerror = () => { if (target === worker) finish(new Error('Local speech worker failed')); };
-    target.onmessage = event => {
-      if (target !== worker) return;
-      const data = event.data;
-      if (data.type === 'progress') { neuralSpeech.progress = `${data.file}: ${data.percent}%`; return; }
-      finish(data.type === 'error' ? new Error(data.error) : null, data);
-    };
-    try { target.postMessage(message); } catch (error) { finish(error as Error); }
-  });
-}
-/** Explicit download button only; never called by a reply or page mount. */
+/** The Settings switch (which shows the size), or a later speak() once it is on: then it loads from the browser's cache. */
 export async function loadNeuralSpeech() {
-  stopSpeech(); releaseWorker();
-  speechChoice.engine = 'webgpu'; neuralSpeech.status = 'loading'; neuralSpeech.error = '';
-  let target: Worker | null = null;
+  stopSpeech();
+  await loadModel();
+}
+let modelLoad: Promise<void> | null = null;
+function loadModel() {
+  const run = modelLoad = loadModelNow().finally(() => { if (modelLoad === run) modelLoad = null; });
+  return run;
+}
+async function loadModelNow() {
+  release();
+  const id = loadGeneration;
+  speechChoice.engine = 'neural'; store.set('voice:natural', 'on');
+  neuralSpeech.status = 'loading'; neuralSpeech.error = '';
   try {
-    target = worker = new Worker(new URL('./neural-tts.worker.ts', import.meta.url), { type: 'module' });
-    const result = await work({ type: 'load', device: 'webgpu' }, 180_000);
-    if (target !== worker) return;
-    if (result.type !== 'ready' || result.backend !== 'webgpu') throw new Error('Local GPU model initialization was not confirmed');
-    neuralSpeech.voices = result.voices;
-    neuralSpeech.backend = result.backend;
+    const { PhononTTS } = await import('phonon-tts');
+    const loaded: Record<string, [number, number]> = {};
+    const model = await PhononTTS.load({ lang: 'en', quant: 'q8', device: 'auto', onProgress: ({ file, loaded: done, total }) => {
+      if (id !== loadGeneration) return;
+      loaded[file] = [done, total ?? done];
+      const [a, b] = Object.values(loaded).reduce(([x, y], [p, q]) => [x + p, y + q], [0, 0]);
+      neuralSpeech.progress = b ? `${Math.round((100 * a) / b)}%` : '';
+    } });
+    if (id !== loadGeneration) return model.dispose();
+    tts = model;
+    neuralSpeech.backend = model.device;
     neuralSpeech.status = 'ready'; neuralSpeech.progress = '';
   } catch (error) {
-    if (target !== worker) return;
-    releaseWorker(); neuralSpeech.status = 'error'; neuralSpeech.error = String(error);
+    if (id !== loadGeneration) return;
+    release(); neuralSpeech.status = 'error'; neuralSpeech.error = error instanceof Error ? error.message : String(error);
   }
 }
+/** The Settings switch off: unloads the natural voice and deletes its download. */
 export function useSystemSpeech() {
-  stopSpeech(); releaseWorker(); speechChoice.engine = 'system'; neuralSpeech.error = '';
+  stopSpeech(); release(); speechChoice.engine = 'system'; neuralSpeech.error = '';
+  store.set('voice:natural', null);
+  void import('phonon-tts').then((m) => m.clearCache()).catch(() => {});
 }
-export function unloadNeuralSpeech() { stopSpeech(); releaseWorker(); neuralSpeech.error = ''; }
+export function chooseNeuralVoice(id: string) { stopSpeech(); speechChoice.neuralVoice = id; store.set('voice:natural-voice', id); }
+export function unloadNeuralSpeech() { stopSpeech(); release(); neuralSpeech.error = ''; }
 
 export function stopSpeech() {
   ++speechGeneration;
   if (utterance) utterance.onend = utterance.onerror = null;
   utterance = null;
-  if (neuralSpeech.status === 'generating') releaseWorker();
-  if (source) { source.onended = null; source.stop(); source = null; }
+  stopStream?.abort(); stopStream = null;
+  if (neuralSpeech.status === 'generating') neuralSpeech.status = 'ready';
   finishPlayback?.(); finishPlayback = null;
-  if (context) { void context.close(); context = null; }
+  if (context) { void context.close().catch(() => {}); context = null; }
   browserSpeech.speaking = false; browserSpeech.key = null; browserSpeech.error = null;
   globalThis.speechSynthesis?.cancel();
 }
 
 async function speakNeural(text: string, id: number) {
-  if (neuralSpeech.status !== 'ready' || neuralSpeech.backend !== 'webgpu' || !worker) throw new Error('Natural voice is not loaded. Turn it on again in Settings > Voice, or turn it off to use the read-aloud voice.');
-  const audioContext = context = new AudioContext();
-  await audioContext.resume();
-  // Bounded chunks keep inference cancellable between phrases, without dropping text.
-  const chunks = text.match(/.{1,179}(?:\s|$)|\S{1,180}/gs) ?? [];
-  for (const chunk of chunks) {
+  if (neuralSpeech.status === 'off' || neuralSpeech.status === 'loading') {
+    await (modelLoad ?? loadModel());
     if (id !== speechGeneration) return;
-    neuralSpeech.status = 'generating';
-    const result = await work({ type: 'generate', text: chunk.trim(), voice: speechChoice.neuralVoice }, 90_000);
-    if (id !== speechGeneration) return;
-    neuralSpeech.status = 'ready';
-    const buffer = audioContext.createBuffer(1, result.samples.length, result.rate);
-    buffer.copyToChannel(result.samples, 0);
-    await new Promise<void>(resolve => {
-      const node = source = audioContext.createBufferSource();
-      node.buffer = buffer; node.connect(audioContext.destination);
-      finishPlayback = resolve;
-      node.onended = () => {
-        if (source === node) { source = null; finishPlayback = null; }
-        resolve();
-      };
-      node.start();
-    });
+    if ((neuralSpeech.status as string) !== 'ready') throw new Error(neuralSpeech.error || 'The natural voice did not load');
   }
+  const model = tts;
+  if (neuralSpeech.status !== 'ready' || !model) throw new Error('Natural voice is not loaded. Turn it on again in Settings > Voice, or turn it off to use the read-aloud voice.');
+  const voice = NEURAL_VOICES.find(v => v.id === speechChoice.neuralVoice) ?? NEURAL_VOICES[0];
+  if (voice.url && !model.voices.includes(voice.id)) await model.addVoice(voice.id, voice.url);
+  if (id !== speechGeneration) return;
+  const audio = context = new AudioContext({ sampleRate: model.sampleRate });
+  await audio.resume();
+  if (id !== speechGeneration) return;
+  const abort = stopStream = new AbortController();
+  neuralSpeech.status = 'generating';
+  // Phonon streams 80 ms frames; each is scheduled right after the previous one, so long replies have no gaps.
+  let at = audio.currentTime + 0.05;
+  let last: AudioBufferSourceNode | null = null;
+  for await (const pcm of model.stream(text, { voice: voice.id, signal: abort.signal })) {
+    if (id !== speechGeneration) return;
+    const buffer = audio.createBuffer(1, pcm.length, model.sampleRate);
+    buffer.getChannelData(0).set(pcm);
+    const node = last = audio.createBufferSource();
+    node.buffer = buffer; node.connect(audio.destination);
+    at = Math.max(at, audio.currentTime); node.start(at); at += buffer.duration;
+  }
+  if (id !== speechGeneration) return;
+  neuralSpeech.status = 'ready';
+  if (last) await new Promise<void>((resolve) => { finishPlayback = resolve; last!.onended = () => resolve(); });
   if (id === speechGeneration) stopSpeech();
 }
-/** Reads supplied text only; callers stopSpeech() on navigation/unmount. */
-export function speak(text: string, key: string) {
+/** Reads supplied text only; callers stopSpeech() on navigation/unmount. Resolves when playback ends or stops. */
+export function speak(text: string, key: string): Promise<void> {
   stopSpeech();
-  if (!text.trim()) return;
+  if (!text.trim()) return Promise.resolve();
   const id = speechGeneration;
-  if (browserDictation.active) { browserSpeech.key = key; browserSpeech.error = 'Finish or discard dictation before playback'; return; }
+  if (browserDictation.active) { browserSpeech.key = key; browserSpeech.error = 'Finish or discard dictation before playback'; return Promise.resolve(); }
   if (speechChoice.engine !== 'system') {
     browserSpeech.speaking = true; browserSpeech.key = key;
-    void speakNeural(text, id).catch(error => {
+    return speakNeural(text, id).catch(error => {
       if (id !== speechGeneration) return;
-      stopSpeech(); browserSpeech.key = key; browserSpeech.error = String(error);
+      stopSpeech(); browserSpeech.key = key; browserSpeech.error = error instanceof Error ? error.message : String(error);
     });
-    return;
   }
   try {
     const synth = globalThis.speechSynthesis;
@@ -343,14 +400,28 @@ export function speak(text: string, key: string) {
     if (!voice) throw new Error('No local English read-aloud voice is available. Try again after browser voices load.');
     const item = new SpeechSynthesisUtterance(text);
     utterance = item; item.voice = voice; item.lang = voice.lang;
-    item.onend = () => { if (id === speechGeneration) stopSpeech(); };
-    item.onerror = (event) => {
-      if (id !== speechGeneration) return;
-      stopSpeech(); browserSpeech.key = key; browserSpeech.error = `Local read-aloud: ${event.error}`;
-    };
     browserSpeech.speaking = true; browserSpeech.key = key;
-    synth.speak(item);
+    return new Promise<void>((resolve) => {
+      finishPlayback = resolve;
+      item.onend = () => { if (id === speechGeneration) stopSpeech(); resolve(); };
+      item.onerror = (event) => {
+        if (id === speechGeneration) { stopSpeech(); browserSpeech.key = key; browserSpeech.error = `Local read-aloud: ${event.error}`; }
+        resolve();
+      };
+      synth.speak(item);
+    });
   } catch (error) {
     stopSpeech(); browserSpeech.key = key; browserSpeech.error = error instanceof Error ? error.message : String(error);
+    return Promise.resolve();
   }
+}
+
+/** What a reply sounds like: prose only. Code becomes one short line; tables, images and inline code are skipped. */
+export function spokenText(markdownText: string, render: (text: string) => string) {
+  const content = document.createElement('div');
+  content.innerHTML = render(markdownText);
+  content.querySelectorAll('pre').forEach(node => node.replaceWith('Code in the chat.\n'));
+  content.querySelectorAll('code, table, img').forEach(node => node.remove());
+  content.querySelectorAll('p, li, h1, h2, h3, h4, blockquote, br').forEach(node => node.append('\n'));
+  return content.textContent?.replace(/\n{2,}/g, '\n').trim() ?? '';
 }

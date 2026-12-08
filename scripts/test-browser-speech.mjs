@@ -7,9 +7,21 @@ import { transform, build } from 'esbuild';
 import { compileModule } from 'svelte/compiler';
 
 globalThis.__browserSpeechGuards = { call: false, active: false };
+// Parakeet, the mic, storage and Phonon are fakes the tests control.
+const fakes = globalThis.__speechFakes = {
+  parakeet: { enabled: false, status: 'unsupported' }, ensure: async () => false, transcribed: [], frames: null, micStops: 0,
+  stored: new Map(), phonon: null,
+};
 const source = (await readFile(new URL('../ui/lib/browser-speech.svelte.ts', import.meta.url), 'utf8'))
   .replace("import { dictation } from './dictation.svelte.ts';", 'const dictation = globalThis.__browserSpeechGuards;')
-  .replace("import { inCall } from './voice.svelte.ts';", 'const inCall = () => globalThis.__browserSpeechGuards.call;');
+  .replace("import { inCall } from './voice.svelte.ts';", 'const inCall = () => globalThis.__browserSpeechGuards.call;')
+  .replace("import { ensureParakeet, parakeet, transcribe } from './browser-stt.svelte.ts';", `const F = globalThis.__speechFakes;
+const parakeet = F.parakeet, ensureParakeet = () => F.ensure();
+const transcribe = async (samples) => { F.transcribed.push(samples.length); return 'parakeet words'; };`)
+  .replace("import { openMic, type Mic } from './mic.ts';", `type Mic = any;
+const openMic = async (onframe: (f: Float32Array) => void) => { F.frames = onframe; return { stop() { F.micStops++; }, enabled: true }; };`)
+  .replace("import { store } from './api.ts';", `const store = { get: (k: string) => F.stored.get(k) ?? null, set: (k: string, v: string | null) => v === null ? F.stored.delete(k) : F.stored.set(k, v) };`)
+  .replaceAll("await import('phonon-tts')", 'await F.phonon').replace("import('phonon-tts').then", 'Promise.resolve(F.phonon).then');
 const js = await transform(source, { loader: 'ts' });
 const compiled = compileModule(js.code, { filename: 'browser-speech.svelte.js', generate: 'client' });
 const bundle = await build({ stdin: { contents: compiled.js.code, resolveDir: process.cwd() },
@@ -17,7 +29,7 @@ const bundle = await build({ stdin: { contents: compiled.js.code, resolveDir: pr
   define: { 'import.meta.url': JSON.stringify(new URL('../ui/lib/browser-speech.svelte.ts', import.meta.url).href) } });
 const { createBrowserDictation, browserDictation, browserSpeechPack, checkBrowserSpeech,
   installBrowserSpeech, browserSpeech, speak, stopSpeech, speechChoice, neuralSpeech,
-  loadNeuralSpeech, unloadNeuralSpeech, useSystemSpeech } = await import(
+  loadNeuralSpeech, useSystemSpeech, chooseNeuralVoice } = await import(
   `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const result = (...items) => ({ results: items.map(([text, isFinal]) => ({ 0: { transcript: text }, isFinal })) });
@@ -143,7 +155,8 @@ test('delayed availability cannot resurrect stopped, cancelled, destroyed or tim
   const h = setup(t);
   for (const action of ['stop', 'cancel', 'destroy', 'timeout']) {
     const pending = deferred(); h.availability(() => pending.promise);
-    const d = h.make(), starting = d.start(), rec = h.instances.at(-1);
+    const d = h.make(), starting = d.start();
+    await flush(); const rec = h.instances.at(-1);
     if (action === 'timeout') t.mock.timers.tick(30_000); else await d[action]();
     pending.resolve('available'); await starting;
     assert.equal(rec.starts, 0); assert.equal(d.busy, false);
@@ -214,131 +227,113 @@ test('read aloud selects only a local English voice; stale events cannot cancel 
   assert.equal(browserSpeech.speaking, false, 'dictation must not transcribe read-aloud output');
 });
 
-function neuralHarness(h) {
-  const workers = [], nodes = [], messages = [];
-  h.replace('Worker', class {
-    constructor() { workers.push(this); }
-    postMessage(data) { messages.push(data); }
-    terminate() { this.terminated = true; }
-    reply(data) { this.onmessage?.({ data }); }
-  });
+test('dictation uses Chrome unless Accurate Dictation is on; Parakeet then records and transcribes the take', async t => {
+  const h = setup(t);
+  fakes.parakeet.enabled = false; fakes.ensure = async () => assert.fail('Parakeet must not load while it is off');
+  await h.d.start();
+  assert.equal(h.instances.length, 1, 'off: Chrome recognizes'); await h.d.cancel?.();
+  h.d.cancel();
+  fakes.parakeet.enabled = true; fakes.ensure = async () => false;
+  await h.d.start();
+  assert.equal(h.instances.length, 2, 'on but not loadable here: Chrome recognizes'); h.d.cancel();
+  fakes.ensure = async () => true; fakes.transcribed = [];
+  await h.d.start();
+  assert.equal(h.instances.length, 2, 'on and loaded: no Chrome recognition');
+  assert.equal(h.d.recording, true);
+  fakes.frames(new Float32Array(512)); fakes.frames(new Float32Array(512));
+  const stops = fakes.micStops;
+  await h.d.stop();
+  assert.deepEqual(fakes.transcribed, [1024]); assert.equal(fakes.micStops, stops + 1);
+  assert.deepEqual(h.inserted, ['parakeet words']); assert.equal(browserDictation.active, false);
+  fakes.parakeet.enabled = false;
+});
+
+function phononHarness(h) {
+  const nodes = [], loads = [], streams = [];
+  let cleared = 0;
+  class Model {
+    sampleRate = 24000; device = 'webgpu'; voices = ['default']; disposed = false;
+    async addVoice(id) { this.voices.push(id); }
+    dispose() { this.disposed = true; }
+    stream(text, { voice, signal }) {
+      const chunks = []; let wake = null; const s = { text, voice, signal, push(n) { chunks.push(new Float32Array(n)); wake?.(); }, end() { this.done = true; wake?.(); } };
+      streams.push(s);
+      return (async function* () {
+        while (true) {
+          if (signal.aborted) return;
+          if (chunks.length) { yield chunks.shift(); continue; }
+          if (s.done) return;
+          await new Promise(r => { wake = r; signal.addEventListener('abort', r, { once: true }); });
+        }
+      })();
+    }
+  }
+  fakes.phonon = {
+    PhononTTS: { async load(options) { const d = deferred(); loads.push({ options, d }); const m = await d.promise; if (m instanceof Error) throw m; return m; } },
+    clearCache: async () => { cleared++; return true; },
+  };
   h.replace('AudioContext', class {
+    currentTime = 0;
     async resume() {}
     async close() {}
-    createBuffer() { return { copyToChannel() {} }; }
-    createBufferSource() {
-      const node = { connect() {}, start() {}, stop() { this.stopped = true; } };
-      nodes.push(node); return node;
-    }
+    createBuffer(_c, length, rate) { const data = new Float32Array(length); return { duration: length / rate, getChannelData: () => data }; }
+    createBufferSource() { const node = { connect() {}, start(at) { this.at = at; } }; nodes.push(node); return node; }
   });
-  return { workers, nodes, messages };
+  return { nodes, loads, streams, Model, cleared: () => cleared };
 }
-const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-test('neural loading is explicit, cancellation cannot revive it, errors never choose a fallback', async t => {
-  const h = setup(t), n = neuralHarness(h);
-  assert.equal(n.workers.length, 0);
-  const loading = loadNeuralSpeech(), first = n.workers[0], late = first.onmessage;
-  assert.equal(speechChoice.engine, 'webgpu'); assert.equal(neuralSpeech.backend, null);
-  assert.deepEqual(n.messages, [{ type: 'load', device: 'webgpu' }]);
-  unloadNeuralSpeech(); late({ data: { type: 'ready', backend: 'webgpu', voices: [] } }); await loading;
-  assert.equal(neuralSpeech.status, 'off'); assert.equal(first.terminated, true);
-  assert.equal(neuralSpeech.backend, null);
-  const failed = loadNeuralSpeech();
-  n.workers[1].reply({ type: 'error', error: 'WebGPU unavailable' }); await failed;
-  assert.equal(neuralSpeech.status, 'error'); assert.match(neuralSpeech.error, /WebGPU unavailable/);
-  speak('no fallback', 'x'); await flush();
-  assert.match(browserSpeech.error, /Natural voice is not loaded/); assert.equal(h.spoken.length, 0);
-  const timed = loadNeuralSpeech(); t.mock.timers.tick(180_000); await timed;
-  assert.equal(neuralSpeech.status, 'error'); assert.match(neuralSpeech.error, /timed out/);
-  assert.equal(n.workers.at(-1).terminated, true);
-  h.replace('Worker', class { constructor() { throw new Error('worker blocked'); } });
-  await loadNeuralSpeech(); assert.match(neuralSpeech.error, /worker blocked/);
-});
-
-test('neural chunks retain words, selected voice, and Stop rejects stale playback and inference', async t => {
-  const h = setup(t), n = neuralHarness(h);
+test('natural voice downloads only from the switch, remembers it, and turning it off deletes the download', async t => {
+  const h = setup(t), n = phononHarness(h);
+  speak('system first', 'a');
+  assert.equal(n.loads.length, 0); assert.equal(h.spoken.length, 1);
   const loading = loadNeuralSpeech();
-  n.workers[0].reply({ type: 'ready', backend: 'webgpu', voices: [{ id: 'af_heart' }] }); await loading;
-  assert.equal(neuralSpeech.backend, 'webgpu');
-  speechChoice.neuralVoice = 'af_heart';
-  const text = 'An asymmetric opening. ' + 'boundary '.repeat(43) + 'End.';
-  speak(text, 'long'); await flush();
-  while (browserSpeech.speaking) {
-    const message = n.messages.at(-1);
-    assert.equal(message.type, 'generate'); assert.ok(message.text.length <= 180);
-    assert.equal(message.voice, 'af_heart');
-    n.workers[0].reply({ type: 'audio', samples: new Float32Array(240), rate: 24000 }); await flush();
-    n.nodes.at(-1).onended(); await flush();
-  }
-  assert.equal(n.messages.filter(m => m.type === 'generate').map(m => m.text).join(' '), text.trim());
-  speak('old playback', 'old'); await flush();
-  n.workers[0].reply({ type: 'audio', samples: new Float32Array(240), rate: 24000 }); await flush();
-  const old = n.nodes.at(-1), ended = old.onended;
-  stopSpeech(); assert.equal(old.stopped, true);
-  speak('new playback', 'new'); await flush();
-  n.workers[0].reply({ type: 'audio', samples: new Float32Array(240), rate: 24000 }); await flush();
-  const current = n.nodes.at(-1); ended(); await flush();
-  assert.equal(browserSpeech.key, 'new'); stopSpeech(); assert.equal(current.stopped, true);
-  speak('cancel inference', 'cancel'); await flush();
-  stopSpeech(); await flush(); assert.equal(n.workers[0].terminated, true);
-  assert.equal(browserSpeech.error, null); assert.equal(neuralSpeech.status, 'off');
-  assert.equal(neuralSpeech.backend, null);
+  await flush(); assert.equal(n.loads.length, 1); assert.equal(n.loads[0].options.device, 'auto');
+  assert.equal(speechChoice.engine, 'neural'); assert.equal(fakes.stored.get('voice:natural'), 'on');
+  const late = n.loads[0];
+  useSystemSpeech(); late.d.resolve(new n.Model()); await loading;
+  assert.equal(neuralSpeech.status, 'off', 'a load that was cancelled cannot come back');
+  assert.equal(fakes.stored.has('voice:natural'), false); await flush(); assert.equal(n.cleared(), 1);
+  const failing = loadNeuralSpeech(); await flush();
+  n.loads[1].d.resolve(new Error('no GPU and no WASM')); await failing;
+  assert.equal(neuralSpeech.status, 'error'); assert.match(neuralSpeech.error, /no GPU/);
+  speak('no silent fallback', 'x'); await flush();
+  assert.equal(h.spoken.length, 1, 'a failed natural voice never switches to the system voice by itself');
   useSystemSpeech();
-  h.voices([{ voiceURI: 'a', lang: 'en-US', localService: true }, { voiceURI: 'b', lang: 'en-GB', localService: true }]);
-  speechChoice.systemVoice = 'b'; speak('chosen voice', 'system');
-  assert.equal(h.spoken.at(-1).voice.voiceURI, 'b');
 });
 
-test('backend readiness, explicit system switch and reload reject stale initialization', async t => {
-  const h = setup(t), n = neuralHarness(h);
-  const first = loadNeuralSpeech(), late = n.workers[0].onmessage, lateError = n.workers[0].onerror;
-  useSystemSpeech(); await first;
-  const second = loadNeuralSpeech();
-  late({ data: { type: 'ready', backend: 'webgpu', voices: [] } });
-  lateError();
-  assert.equal(neuralSpeech.status, 'loading'); assert.equal(neuralSpeech.backend, null);
-  useSystemSpeech(); await second;
-  assert.equal(neuralSpeech.status, 'off');
-  const incompatible = loadNeuralSpeech();
-  n.workers[2].reply({ type: 'ready', backend: 'wasm', voices: [] }); await incompatible;
-  assert.equal(neuralSpeech.status, 'error'); assert.equal(neuralSpeech.backend, null);
-  assert.match(neuralSpeech.error, /initialization was not confirmed/);
-  const third = loadNeuralSpeech();
-  n.workers[3].reply({ type: 'ready', backend: 'webgpu', voices: [] }); await third;
-  assert.equal(neuralSpeech.backend, 'webgpu'); assert.equal(h.spoken.length, 0);
-  useSystemSpeech();
-  assert.equal(speechChoice.engine, 'system'); assert.equal(neuralSpeech.backend, null);
-  assert.equal(n.workers[3].terminated, true); assert.equal(browserSpeech.speaking, false);
+test('natural voice plays its stream without gaps, resolves when playback ends, and Stop drops stale audio', async t => {
+  const h = setup(t), n = phononHarness(h);
+  const loading = loadNeuralSpeech(); await flush();
+  const model = new n.Model(); n.loads[0].d.resolve(model); await loading;
+  assert.equal(neuralSpeech.status, 'ready');
+  chooseNeuralVoice('Harper');
+  let ended = false;
+  const playing = speak('Hello there.', 'one').then(() => { ended = true; }); await flush();
+  const s = n.streams[0];
+  assert.equal(s.voice, 'Harper'); assert.ok(model.voices.includes('Harper'));
+  s.push(2400); await flush(); s.push(4800); await flush(); s.end(); await flush();
+  assert.deepEqual(n.nodes.map(x => +x.at.toFixed(3)), [0.05, 0.15], 'the second chunk starts where the first ends');
+  assert.equal(ended, false, 'speak() resolves only when the audio finishes');
+  n.nodes.at(-1).onended(); await playing;
+  assert.equal(browserSpeech.speaking, false);
+  speak('old', 'old'); await flush();
+  const old = n.streams[1];
+  speak('new', 'new'); await flush();
+  assert.equal(old.signal.aborted, true);
+  old.push(2400); await flush();
+  assert.equal(n.nodes.length, 2, 'audio from a stopped reply never plays');
+  assert.equal(browserSpeech.key, 'new');
+  stopSpeech(); useSystemSpeech();
 });
 
-test('worker requires actual GPU model initialization, not just an adapter; CPU is rejected', async () => {
-  const workerSource = (await readFile(new URL('../ui/lib/neural-tts.worker.ts', import.meta.url), 'utf8'))
-    .replace("import { KokoroTTS } from 'kokoro-js';", '')
-    .replace("import { env } from '@huggingface/transformers';", '');
-  const { code } = await transform(workerSource, { loader: 'ts' });
-  const replies = [], pending = deferred();
-  let initializes = 0, fail = true;
-  const sandbox = {
-    env: { backends: { onnx: { wasm: {} } } },
-    caches: { open() {} }, fetch() { assert.fail('No network permitted in worker protocol test'); },
-    navigator: { gpu: { async requestAdapter() { return {}; } } },
-    postMessage: message => replies.push(message),
-    KokoroTTS: { async from_pretrained(model, options) {
-      initializes++; assert.equal(options.device, 'webgpu'); assert.equal(options.dtype, 'fp32');
-      await pending.promise;
-      if (fail) throw new Error('GPU model allocation failed');
-      return { tokenizer: () => ({}), voices: {} };
-    } },
-  };
-  runInNewContext(code, sandbox);
-  await sandbox.onmessage({ data: { type: 'load', device: 'wasm' } });
-  assert.equal(initializes, 0); assert.equal(replies.at(-1).type, 'error'); replies.length = 0;
-  const initializing = sandbox.onmessage({ data: { type: 'load', device: 'webgpu' } });
-  await flush(); assert.equal(initializes, 1); assert.equal(replies.length, 0);
-  pending.resolve(); await initializing;
-  assert.equal(replies.at(-1).type, 'error'); assert.match(replies.at(-1).error, /allocation failed/);
-  assert.equal(replies.some(r => r.type === 'ready'), false);
-  fail = false; await sandbox.onmessage({ data: { type: 'load', device: 'webgpu' } });
-  assert.equal(replies.at(-1).type, 'ready'); assert.equal(replies.at(-1).backend, 'webgpu');
+test('a remembered natural voice loads from the cache on the first reply', async t => {
+  const h = setup(t), n = phononHarness(h);
+  speechChoice.engine = 'neural';
+  const playing = speak('Later page load.', 'reply'); await flush();
+  assert.equal(n.loads.length, 1); n.loads[0].d.resolve(new n.Model()); await flush();
+  n.streams[0].push(2400); n.streams[0].end(); await flush();
+  n.nodes.at(-1).onended(); await playing;
+  assert.equal(browserSpeech.error, null); assert.equal(h.spoken.length, 0);
+  useSystemSpeech();
 });

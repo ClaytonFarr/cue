@@ -1,16 +1,12 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { browserDictation, browserSpeech, speak, stopSpeech } from '../lib/browser-speech.svelte.ts';
+  import { browserDictation, browserSpeech, speak, spokenText, stopSpeech } from '../lib/browser-speech.svelte.ts';
   import { markdown } from '../lib/markdown.ts';
   let { text, speechKey }: { text: string; speechKey: string } = $props();
   const active = $derived(browserSpeech.key === speechKey && browserSpeech.speaking);
   function read() {
     if (active) return stopSpeech();
-    const content = document.createElement('div');
-    content.innerHTML = markdown(text);
-    content.querySelectorAll('pre, code, table, img').forEach(node => node.remove());
-    content.querySelectorAll('p, li, h1, h2, h3, h4, blockquote, br').forEach(node => node.append('\n'));
-    speak(content.textContent?.trim() ?? '', speechKey);
+    void speak(spokenText(text, markdown), speechKey);
   }
   onDestroy(() => { if (browserSpeech.key === speechKey) stopSpeech(); });
 </script>

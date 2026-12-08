@@ -1,5 +1,5 @@
 import type { PipecatClient } from '@pipecat-ai/client-js';
-import { api, BASE, store } from './api.ts';
+import { api, BASE, BROWSER_SPEECH, store } from './api.ts';
 import { confirmAction } from './dialog.svelte.ts';
 import { wire, type Attachment } from './files.ts';
 
@@ -41,13 +41,14 @@ let onCallThread: (id: string) => void = () => {};
 export function followCallThread(target: CallTarget, onthread: (id: string) => void) {
   if (inCall() && !call.thread && !target.thread && call.target?.kind === target.kind) onCallThread = onthread;
 }
-function bindThread(id: string) {
+export function bindThread(id: string) {
   if (id === call.thread) return;
   call.thread = id;
   if (call.target) call.target = { ...call.target, thread: id, kind: call.target.kind === 'new' ? 'chat' : call.target.kind };
   onCallThread(id);
 }
 export async function sendTypedToCall(text: string, files: Attachment[]) {
+  if (BROWSER_SPEECH) return void (await (await browserCall()).sendTypedToBrowserCall(text, files));
   if (!client?.connected || !session) throw new Error('Wait for the call to connect');
   const currentSession = session;
   const id = crypto.randomUUID();
@@ -63,6 +64,8 @@ export async function sendTypedToCall(text: string, files: Attachment[]) {
     call.typedDraft = null;
   }
 }
+/** The browser's local call (browser-call.svelte.ts), loaded with the first call. */
+const browserCall = () => import('./browser-call.svelte.ts');
 /** Each call start and each hang-up counts up, so a start that was hung up on stops at its next step. */
 let gen = 0;
 /** Puck's voice: the transport hands over the remote track; the page plays it, so the page picks the speaker. */
@@ -113,6 +116,16 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
   call.target = { ...target };
   call.state = 'preparing';
   working = userTalking = botTalking = false;
+  if (BROWSER_SPEECH) {
+    try {
+      if (!(await (await browserCall()).startBrowserCall(target, gone)) && !gone()) await endCall();
+    } catch (e: any) {
+      if (gone()) return;
+      call.state = 'error';
+      call.error = e?.message ?? String(e);
+    }
+    return;
+  }
   try {
     // The voice process starts on the first call; its first start loads the models. It exits 5 s after the last
     // contact when no call runs (voice/server.py), so this runs again just before the offer.
@@ -215,6 +228,7 @@ export async function endCall() {
   client = null;
   if (call.state !== 'error') call.state = 'idle';
   call.muted = false;
+  if (BROWSER_SPEECH) (await browserCall()).endBrowserCall();
   await c?.disconnect().catch(() => {});
   if (audio) audio.srcObject = null;
 }
@@ -252,6 +266,7 @@ export function setSpeaker(id: string) {
 export function toggleMute() {
   call.muted = !call.muted;
   client?.enableMic(!call.muted);
+  if (BROWSER_SPEECH) void browserCall().then((b) => b.muteBrowserCall(call.muted));
 }
 
 export const inCall = () => call.state !== 'idle' && call.state !== 'error';

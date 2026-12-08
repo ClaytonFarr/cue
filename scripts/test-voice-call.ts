@@ -222,7 +222,8 @@ test('UI typed send uses HTTP and waits for acknowledged photo send', async () =
   let bound = '', complete = false;
   const call: any = {};
   const files = [{ name: 'photo.jpg', mediaType: 'image/jpeg', data: 'A'.repeat(450_000) }];
-  const fn = new Function('client', 'session', 'crypto', 'call', 'api', 'wire', 'bindThread', js + ';return sendTypedToCall;')(
+  const fn = new Function('BROWSER_SPEECH', 'client', 'session', 'crypto', 'call', 'api', 'wire', 'bindThread', js + ';return sendTypedToCall;')(
+    false,
     { connected: true, sendClientMessage: () => { throw new Error('Files must not use WebRTC'); } }, 'session-1234567890',
     { randomUUID: () => 'r' }, call, (path: string, body: any) => {
       assert.equal(path, 'voice/typed'); assert.deepEqual(body.attachments, files);

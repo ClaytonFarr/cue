@@ -1,0 +1,11 @@
+/** Local browser voice models: pinned sources and the one-time download each needs (bytes, measured 2026-12-08). */
+export const TURN_MODELS = {
+  vad: { url: 'https://huggingface.co/onnx-community/silero-vad/resolve/e71cae966052b992a7eca6b17738916ce0eca4ec/onnx/model.onnx', bytes: 2_243_022 },
+  turn: { url: 'https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx', bytes: 8_679_182 },
+};
+export const TURN_BYTES = TURN_MODELS.vad.bytes + TURN_MODELS.turn.bytes;
+/** parakeet.wgsl 1.1.0 manifests: only the precision the GPU selects is downloaded. */
+export const PARAKEET_BYTES = { fp16: 405_363_502, fp32: 440_817_198 };
+/** phonon-tts 0.8.2 default model (q8 weights, tokenizer, config, default voice). */
+export const PHONON_BYTES = 64_512_352 + 277_967 + 4_634 + 256_136;
+export const mb = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;

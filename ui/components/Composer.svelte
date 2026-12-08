@@ -132,7 +132,7 @@
     else if (!recording.busy && !recording.canRetry) await recording.start();
   }
   async function phone() {
-    if (FAKE_PREVIEW || BROWSER_SPEECH || !voiceTarget || callDisabled) return;
+    if (FAKE_PREVIEW || !voiceTarget || callDisabled) return;
     const request = ++command;
     const target = { ...voiceTarget };
     if (recording.busy) await recording.stop();
@@ -225,7 +225,7 @@
     <span class="grow"></span>
     {@render extra?.()}
     <button class="icon" onclick={dictate} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is disabled in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? 'Browser Dictation · Local English (⇧⌘D)' : 'Dictate (⇧⌘D)'}><Icon name="mic" /></button>
-    {#if voiceTarget}<VoiceControls target={voiceTarget} disabled={FAKE_PREVIEW ? 'Voice is disabled in this preview' : BROWSER_SPEECH ? 'Calls use the Mac voice service. Browser development supports Dictate and Read Aloud.' : callDisabled} oncall={phone} />{/if}
+    {#if voiceTarget}<VoiceControls target={voiceTarget} disabled={FAKE_PREVIEW ? 'Voice is disabled in this preview' : BROWSER_SPEECH && voiceTarget.kind === 'space' ? 'Call a Space from the Mac app' : callDisabled} oncall={phone} />{/if}
     {/if}
     <button class="primary" onclick={(e) => submit(e.metaKey || e.ctrlKey)} disabled={sendDisabled} {title}>{voiceSending ? 'Sending…' : label}</button>
   </div>

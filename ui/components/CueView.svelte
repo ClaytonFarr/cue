@@ -55,8 +55,8 @@
   // Controls shown for parity whose function comes later say so, as the prototype's toast does.
   let toast = $state(''); let toastTimer = 0;
   function say(text: string) { toast = text; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => (toast = ''), 7000); }
-  // Voice uses the same services as Puck's composer: Mac dictation and calls in the app, browser dictation only on the
-  // orb's development server (docs/voice-input-design.md), and none in the fixture preview.
+  // Voice uses the same services as Puck's composer: Mac dictation and calls in the app, local browser dictation and calls
+  // on the orb's development server (docs/voice-input-design.md), and none in the fixture preview.
   let dictating: string | null = null;
   const recording = (BROWSER_SPEECH ? createBrowserDictation : createDictation)((words) => {
     const add = (t: string) => t + (t && !/\s$/.test(t) ? ' ' : '') + words;
@@ -79,7 +79,6 @@
   async function talkNow(onAsk: boolean) {
     if (onAsk) return say('Talking about one ask comes with direction. Talk on Home calls Puck.');
     if (FAKE_PREVIEW) return say('Voice is off in this preview. In the app, Talk starts a call with Puck.');
-    if (BROWSER_SPEECH) return say('Calls use the Mac voice service. Browser development supports Dictate and Read Aloud.');
     if (recording.busy) await recording.stop();
     if (recording.error || dictation.active || browserDictation.active) return;
     // The call shows in the floating call bar, which opens its Puck conversation; Cue stays where it is.
