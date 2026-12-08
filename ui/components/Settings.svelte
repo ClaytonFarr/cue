@@ -272,7 +272,6 @@
   .page :global(.set.state) { flex-wrap: nowrap; align-items: flex-start; margin-top: var(--sp-2); }
   .page :global(.set.state .note) { margin: 0; flex: 1; }
   .page :global(.set.state > :last-child:not(.note)) { flex: none; }
-  .page :global(.seg .size) { margin-left: 6px; color: var(--muted); font-size: var(--text-xs); }
   .page :global(.set.sample) { justify-content: flex-end; margin-top: var(--sp-2); }
   .page :global(.note.lead) { margin: 0 0 var(--sp-3); }
   .page .account-note { margin-top: var(--sp-3); }

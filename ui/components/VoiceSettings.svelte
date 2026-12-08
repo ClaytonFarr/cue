@@ -52,7 +52,7 @@
   function chooseBrowserDictation() { dictationChoice = 'browser'; if (parakeet.enabled) void setParakeet(false); }
   /** Built-in dictation needs nothing, except that Chrome adds its English recognizer once (Turn On). */
   const browserNeedsSetup = $derived(browserSpeechPack.status === 'downloadable' || browserSpeechPack.status === 'error');
-  /** The size shows on an option only while it still needs downloading. */
+  /** Downloaded and on: no Download button, and the note drops the size. */
   const accurateDownloaded = $derived(parakeet.enabled && (parakeet.status === 'ready' || parakeet.status === 'downloaded'));
   const dictationError = $derived(dictationChoice === 'browser' ? browserSpeechPack.status === 'error' : parakeet.status === 'error');
   const dictationNote = $derived(dictationChoice === 'browser'
@@ -88,7 +88,7 @@
         <span id="dictation-label">Dictation Type</span>
         <div class="seg" role="radiogroup" aria-labelledby="dictation-label">
           <label><input type="radio" name="dictation" value="browser" checked={dictationChoice === 'browser'} disabled={dictationLocked} onchange={chooseBrowserDictation} />Built-In</label>
-          <label><input type="radio" name="dictation" value="accurate" checked={dictationChoice === 'accurate'} disabled={dictationLocked || accurateUnavailable} onchange={() => (dictationChoice = 'accurate')} />More Accurate{#if !accurateDownloaded && parakeet.status !== 'unsupported'}<span class="size">{mb(parakeet.bytes)}</span>{/if}</label>
+          <label><input type="radio" name="dictation" value="accurate" checked={dictationChoice === 'accurate'} disabled={dictationLocked || accurateUnavailable} onchange={() => (dictationChoice = 'accurate')} />More Accurate</label>
         </div>
       </div>
       <div class="set state">
@@ -98,7 +98,7 @@
           {:else if browserSpeechPack.status === 'downloading'}<span class="value" aria-live="polite">Turning on…</span>{/if}
         {:else if parakeet.status === 'checking' || parakeet.status === 'unchecked'}<span class="value" aria-live="polite">Checking…</span>
         {:else if parakeet.status === 'loading'}<span class="value" aria-live="polite">Downloading{parakeet.progress ? ` ${parakeet.progress}` : '…'}</span>
-        {:else if !accurateDownloaded && parakeet.status !== 'unsupported'}<button onclick={() => setParakeet(true)} disabled={dictationLocked}>{parakeet.status === 'error' ? 'Try Again' : 'Download'}</button>{/if}
+        {:else if !accurateDownloaded && parakeet.status !== 'unsupported'}<button onclick={() => setParakeet(true)} disabled={dictationLocked}>{parakeet.status === 'error' ? 'Try Again' : 'Download'} · {mb(parakeet.bytes)}</button>{/if}
       </div>
     </div>
 
@@ -109,13 +109,13 @@
         <span id="kind-label">Voice Type</span>
         <div class="seg" role="radiogroup" aria-labelledby="kind-label">
           <label><input type="radio" name="voice-kind" value="builtin" checked={voiceChoice === 'builtin'} disabled={voiceLocked} onchange={chooseBuiltIn} />Built-In</label>
-          <label><input type="radio" name="voice-kind" value="lifelike" checked={voiceChoice === 'lifelike'} disabled={voiceLocked} onchange={() => (voiceChoice = 'lifelike')} />Lifelike{#if !natural || neuralSpeech.status === 'loading' || neuralSpeech.status === 'error'}<span class="size">{mb(PHONON_BYTES)}</span>{/if}</label>
+          <label><input type="radio" name="voice-kind" value="lifelike" checked={voiceChoice === 'lifelike'} disabled={voiceLocked} onchange={() => (voiceChoice = 'lifelike')} />Lifelike</label>
         </div>
       </div>
       <div class="set state">
         <p class="note" class:error={neuralSpeech.status === 'error'} role={neuralSpeech.status === 'error' ? 'alert' : 'status'}>{voiceNote}</p>
         {#if voiceChoice === 'lifelike' && neuralSpeech.status === 'loading'}<span class="value" aria-live="polite">Downloading{neuralSpeech.progress ? ` ${neuralSpeech.progress}` : '…'}</span>
-        {:else if voiceChoice === 'lifelike' && (!natural || neuralSpeech.status === 'error')}<button onclick={() => loadNeuralSpeech()} disabled={voiceLocked}>{neuralSpeech.status === 'error' ? 'Try Again' : 'Download'}</button>{/if}
+        {:else if voiceChoice === 'lifelike' && (!natural || neuralSpeech.status === 'error')}<button onclick={() => loadNeuralSpeech()} disabled={voiceLocked}>{neuralSpeech.status === 'error' ? 'Try Again' : 'Download'} · {mb(PHONON_BYTES)}</button>{/if}
       </div>
     </div>
     <div class="item">
