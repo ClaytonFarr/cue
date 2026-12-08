@@ -28,6 +28,10 @@ export type Item = {
   waitingOnInput: boolean | null;
   /** The status text while the work waits on the person, as Amp's app counts it: the flag set after their last message. */
   asking?: string | null;
+  /** The person's last message to it (Amp's `meta.lastUserMessageAt`), when Amp lists it. */
+  answeredAt?: string | null;
+  /** When the turn in `finished` ended (`meta.lastKnownAgentState.updatedAt`). */
+  finishedAt?: string | null;
   /** The message ID of the turn Amp last saw finish (`meta.lastKnownAgentState` while idle); a new ID means a new finished turn. */
   finished?: string | null;
   archived: boolean;
@@ -67,6 +71,8 @@ function toItem(t: any, side: any | undefined): Item {
     status: side?.statusMessage?.text ?? null,
     waitingOnInput: typeof side?.statusMessage?.waitingOnInput === 'boolean' ? side.statusMessage.waitingOnInput : null,
     asking: asking(side),
+    answeredAt: typeof side?.meta?.lastUserMessageAt === 'string' ? side.meta.lastUserMessageAt : null,
+    finishedAt: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.updatedAt === 'string' ? side.meta.lastKnownAgentState.updatedAt : null,
     finished: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.messageID === 'string' ? side.meta.lastKnownAgentState.messageID : null,
     archived: Boolean(t.archived),
   };

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CueStore } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
-import { cueCatchUp, cueClosingQuestion, cueProduce, cueProducerPrompt, CUE_GAP_MS, CUE_READ_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
+import { cueCatchUp, cueClosingQuestion, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
 const report = (thread: string, message: string, text: string): CueReport =>
@@ -316,4 +316,106 @@ test('catch-up: a failed reading does not hold back flagged work, even behind a 
   w.answer('not json');
   await assert.rejects(w.run());
   assert.deepEqual((await w.service.read()).record.asks.map(a => a.sources[0].thread), ['T-flag']);
+});
+
+const iso = (t: number) => new Date(t).toISOString();
+test('asks settle when their work is archived or answered in Amp, and stay while current or a leg is on its way', async () => {
+  const t = setup([{ ...report('T-a', 'M-a1', 'Ship it?'), asking: 'Ship it?' }, { ...report('T-b', 'M-b1', 'Merge it?'), asking: 'Merge it?' }, { ...report('T-c', 'M-c1', 'Deploy it?'), asking: 'Deploy it?' }, { ...report('T-d', 'M-d1', 'Tag it?'), asking: 'Tag it?' }]);
+  await cueProduce(t.service, t.ports);
+  const rec = (await t.service.read()).record, opened = rec.asks[0].openedAt;
+  const now = new Map<string, CueWorkNow>([
+    ['T-a', { gone: true, answeredAt: null, latest: null }],
+    // Answered after the ask, and the work has said nothing since: settles, nothing to re-read.
+    ['T-b', { gone: false, answeredAt: iso(opened + 60_000), latest: { message: 'M-b1', at: iso(opened - 1) } }],
+    // Answered before Cue raised the ask: still open.
+    ['T-c', { gone: false, answeredAt: iso(opened - 60_000), latest: null }],
+    // Answered after, and the work's newest reply since then is not the ask's source: settles and is read afresh.
+    ['T-d', { gone: false, answeredAt: iso(opened + 60_000), latest: { message: 'M-d2', at: iso(opened + 120_000) } }],
+  ]);
+  const stale = cueStale(rec, now);
+  assert.deepEqual(stale.map(s => [s.thread, s.reread]), [['T-a', false], ['T-b', false], ['T-d', true]]);
+  // The ask's own source is the newest reply, finished after the person's message: current, it stays.
+  assert.deepEqual(cueStale(rec, new Map([['T-d', { gone: false, answeredAt: iso(opened + 60_000), latest: { message: 'M-d1', at: iso(opened + 120_000) } }]])), []);
+  // Unknown work never settles.
+  assert.deepEqual(cueStale(rec, new Map()), []);
+  const again = await cueSettle(t.service, now);
+  assert.deepEqual(again, ['T-d']);
+  const after = (await t.service.read()).record.asks;
+  assert.deepEqual(after.filter(a => a.state !== 'resolved').map(a => a.sources[0].thread), ['T-c']);
+  assert.match(after.find(a => a.sources[0].thread === 'T-a')!.outcome!, /archived/);
+  const r = await t.service.read();
+  await assert.rejects(t.service.update({ generation: r.generation, revision: r.record.revision, change: { kind: 'settle', id: after[2].id, outcome: 'x' } }), (e: any) => e.status === 400, 'the browser cannot settle an ask');
+});
+
+test('a direction leg still on its way keeps its ask; an unreviewed update settles with it', async () => {
+  const t = setup([{ ...report('T-a', 'M-a1', 'Ship it?'), asking: 'Ship it?' }]);
+  await cueProduce(t.service, t.ports);
+  let rec = (await t.service.read()).record;
+  const ask = rec.asks[0];
+  const answered = new Map([['T-a', { gone: false, answeredAt: iso(ask.openedAt + 1000), latest: null }]]);
+  const withLeg = { ...rec, directions: [{ id: 'd-1', ask: ask.id, question: ask.question, text: 'Yes', legs: [{ operation: 'op-1', destination: 'T-a', text: 'Yes' }], corrects: null, createdAt: 0 }] } as any;
+  assert.deepEqual(cueStale(withLeg, answered, new Set(['op-1'])), []);
+  assert.deepEqual(cueStale(withLeg, answered, new Set()), [], 'a received direction alone keeps the ask, with Correct This');
+  const replied = new Map([['T-a', { gone: false, answeredAt: iso(ask.openedAt + 1000), latest: { message: 'M-a9', at: iso(ask.openedAt + 2000) } }]]);
+  assert.deepEqual(cueStale(withLeg, replied, new Set()).map(x => [x.outcome, x.reread]), [['Settled: the work replied to your direction.', true]]);
+  const gone = new Map([['T-a', { gone: true, answeredAt: null, latest: null }]]);
+  assert.equal(cueStale(withLeg, gone, new Set(['op-1'])).length, 1, 'archived work settles even with a queued leg');
+  const fromOther = { ...rec, directions: [{ id: 'd-2', ask: 'a-other', question: 'q', text: 'Yes', legs: [{ operation: 'op-2', destination: 'T-a', text: 'Yes' }], corrects: null, createdAt: 0 }] } as any;
+  assert.deepEqual(cueStale(fromOther, answered, new Set()), [], 'a leg from Send to More Work also waits for the work to reply');
+  // A newer report makes an unreviewed update; settling clears it rather than refusing.
+  const newer = { ...report('T-a', 'M-a2', 'Ship it today?'), asking: 'Ship it today?' };
+  t.live.set('T-a/M-a2', JSON.stringify(newer.content));
+  t.ports.reports = async () => [newer];
+  await cueProduce(t.service, t.ports);
+  rec = (await t.service.read()).record;
+  assert.ok(rec.asks[0].pending);
+  await cueSettle(t.service, answered);
+  const a = (await t.service.read()).record.asks[0];
+  assert.equal(a.state, 'resolved'); assert.equal(a.pending, null);
+});
+
+test('catch-up settles before reading, and reads afresh a reply the work finished after the person answered', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Ready. Publish now?' }]);
+  w.flag('T-a', 'Publish now?');
+  await w.run();
+  const first = (await w.service.read()).record.asks[0];
+  // The person answers in Amp; the work replies with a new flagged question, which an earlier check folded in as an update.
+  // As on Clayton's account: the update is recorded after the person's message (answered at +20 ms, update at +60 ms).
+  await new Promise(r => setTimeout(r, 60));
+  w.finish('T-a', '2', 'Published. Announce it too?'); w.flag('T-a', 'Announce it too?'); w.later(CUE_GAP_MS);
+  await w.run();
+  assert.ok((await w.service.read()).record.asks[0].pending);
+  assert.ok((await w.service.read()).record.asks[0].updatedAt > first.openedAt + 20);
+  w.later(CUE_GAP_MS);
+  (w.ports as any).look = async () => new Map([['T-a', { gone: false, answeredAt: iso(first.openedAt + 20), latest: { message: 'M-T-a-2', at: iso(first.openedAt + 30) } }]]);
+  await w.run();
+  const asks = (await w.service.read()).record.asks;
+  assert.deepEqual(asks.map(a => [a.state, a.question]), [['resolved', 'Publish now?'], ['open', 'Announce it too?']]);
+  assert.equal(w.puck(), 0, 'flagged work costs no reading');
+});
+
+test('re-reading a reply that was already a settled ask raises nothing and is not read again', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Which group next?' }]);
+  w.answer({ asks: [ask(1)] });
+  await w.run();
+  const first = (await w.service.read()).record.asks[0];
+  // He answers in Amp; the turn then ends with no new complete reply, so the newest reply is still the ask's source.
+  (w.ports as any).look = async () => new Map([['T-a', { gone: false, answeredAt: iso(first.openedAt + 20), latest: { message: 'M-other', at: iso(first.openedAt + 30) } }]]);
+  w.later(CUE_GAP_MS); await w.run();
+  const after = w.puck();
+  assert.deepEqual((await w.service.read()).record.asks.map(a => a.state), ['resolved']);
+  w.later(CUE_GAP_MS * 2); await w.run();
+  w.later(CUE_GAP_MS * 2); await w.run();
+  assert.equal(w.puck(), after, 'no reading on every check');
+  assert.deepEqual((await w.service.read()).record.asks.map(a => a.state), ['resolved']);
+});
+
+test('a failed look skips settling and still produces flagged asks', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Publish now?' }, { id: 'T-b', daysAgo: 1, text: 'Started.' }]);
+  w.flag('T-a', 'Publish now?');
+  await w.run();
+  (w.ports as any).look = async () => { throw new Error('listThreads: 500'); };
+  w.finish('T-b', '2', 'Tag the release?'); w.flag('T-b', 'Tag the release?'); w.later(CUE_GAP_MS);
+  const r = await w.run();
+  assert.equal(r.asks.length, 1, 'the open ask on T-a means settling ran, failed, and was skipped');
 });

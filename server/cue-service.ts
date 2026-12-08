@@ -66,6 +66,8 @@ export class CueService {
     const value = input as { generation: string; revision: number; change: unknown };
     // Directions are written only with their delivery reservations (cue-direction.ts), never from a browser record edit.
     if ((value.change as any)?.kind === 'direction') refused(400, 'Directions are sent through their own route');
+    // Settling follows Amp's own state of the work (cue-producer.ts, cueSettle), never a browser edit.
+    if ((value.change as any)?.kind === 'settle') refused(400, 'Asks settle from the state of their work');
     if (typeof value.generation !== 'string' || !Number.isSafeInteger(value.revision) || value.revision < 0) refused(400, 'Invalid Cue generation or revision');
     return this.change(value.generation, value.revision, value.change);
   }

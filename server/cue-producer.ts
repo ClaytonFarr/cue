@@ -165,6 +165,8 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
     }
     const unresolved = existing ?? read.record.asks.find(a => a.subject === subject && a.state !== 'resolved');
     const id = unresolved?.id ?? `a-${crypto.createHash('sha256').update(`${report.thread}\n${report.message}`).digest('hex').slice(0, 24)}`;
+    // This exact reply was already an ask the person settled: handled, never raised again.
+    if (!unresolved && read.record.asks.some(a => a.id === id && a.state === 'resolved')) continue;
     const source = { thread: report.thread, message: report.message, hash: cueSourceHash(JSON.stringify(report.content)) };
     try {
       await service.change(read.generation, read.record.revision, { kind: 'ask', id, subject, content: { question: p.question, summary: p.summary, blocking: p.blocking, dueAt: p.dueAt, sources: [source] } });
@@ -176,6 +178,53 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
       delete cursor[report.thread];
     }
   }
+}
+
+/**
+ * What Amp says about an ask's work now. `gone`: archived, deleted or no longer the person's. `answeredAt`: the
+ * person's last message to it (Amp's `lastUserMessageAt`; a Cue direction counts too), null when unknown. `latest`: the
+ * newest reply the work finished, while it is idle (`meta.lastKnownAgentState`), else null.
+ */
+export type CueWorkNow = { gone: boolean; answeredAt: string | null; latest: { message: string; at: string } | null };
+/**
+ * Asks whose work moved on without Cue (decided 2026-12-08): its work is archived or gone, or the person wrote to it
+ * after Cue first raised the ask, in Amp or through a Cue direction. An ask whose source is already the work's newest
+ * reply, finished after that message, is current and stays. No model call. An ask with a direction leg still on its way
+ * waits, so Check Again stays in reach. Unknown work (outside Amp's recent list and not archived) is left alone.
+ * `reread`: the work has finished a reply since the person's message, so catch-up reads that reply afresh.
+ */
+export function cueStale(record: Pick<CueRecord, 'asks' | 'directions'>, now: Map<string, CueWorkNow>, legsInFlight: Set<string> = new Set()) {
+  const out: { id: string; thread: string; outcome: string; reread: boolean }[] = [];
+  for (const a of record.asks) {
+    if (a.state === 'resolved') continue;
+    const thread = a.sources[0].thread, w = now.get(thread);
+    if (!w) continue;
+    if (w.gone) { out.push({ id: a.id, thread, outcome: 'Settled: its work was archived or is no longer available.', reread: false }); continue; }
+    // A direction counts for this ask when it was given on it or reached its work through Send to More Work.
+    const directed = record.directions.filter(d => d.ask === a.id || d.legs.some(l => l.destination === thread));
+    if (directed.some(d => d.legs.some(l => legsInFlight.has(l.operation)))) continue;
+    const answered = w.answeredAt ? Date.parse(w.answeredAt) : NaN;
+    if (!(answered > a.openedAt)) continue;
+    const since = Boolean(w.latest && Date.parse(w.latest.at) > answered);
+    if (since && a.sources[0].message === w.latest!.message) continue;
+    // A Cue direction also moves Amp's last-message time; that ask stays (with its receipts and Correct This) until the
+    // work replies to it.
+    if (directed.length && !since) continue;
+    out.push({ id: a.id, thread, outcome: directed.length ? 'Settled: the work replied to your direction.' : 'Settled: you replied in its work.', reread: since });
+  }
+  return out;
+}
+
+/** Settles stale asks; returns the threads whose newest reply catch-up should read afresh. */
+export async function cueSettle(service: CueService, now: Map<string, CueWorkNow>, legsInFlight?: Set<string>, onReread?: (thread: string) => void) {
+  const again: string[] = [];
+  for (const s of cueStale((await service.read()).record, now, legsInFlight)) {
+    const read = await service.read();
+    try { await service.change(read.generation, read.record.revision, { kind: 'settle', id: s.id, outcome: s.outcome }); }
+    catch (e: any) { if (e.status !== 409 && e.status !== 404) throw e; continue; }
+    if (s.reread) { again.push(s.thread); onReread?.(s.thread); }
+  }
+  return again;
 }
 
 /**
@@ -197,6 +246,10 @@ export type CueCatchUpPorts = {
   interpret: (prompt: string) => Promise<string>;
   delivered?: () => Promise<Set<string>>;
   state: { read: () => CueWatch | null; write: (s: CueWatch) => void };
+  /** What Amp says now about the work of open asks, read before anything else; absent: asks never settle by themselves. */
+  look?: (threads: string[]) => Promise<Map<string, CueWorkNow>>;
+  /** Operation IDs of direction legs still on their way (reserved, sending or not confirmed). */
+  inFlight?: () => Promise<Set<string>>;
   now?: () => number;
   gapMs?: number;
 };
@@ -209,6 +262,20 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   const saved = ports.state.read();
   const first = !saved;
   const state: CueWatch = saved ?? { seen: {}, cursor: {}, lastReadAt: null, failures: 0 };
+  // Settle first, with no model call and before the gap: a stale ask goes even when no reading is due, and a reading
+  // never shows Puck an ask the person already answered. A reply the work finished after the person's message is read
+  // afresh (at no model cost when flagged) instead of staying folded into the settled ask.
+  // Settling is optional: a failed look skips it for this check and never blocks producing asks.
+  if (ports.look) {
+    try {
+      const threads = [...new Set((await service.read()).record.asks.filter(a => a.state !== 'resolved').map(a => a.sources[0].thread))];
+      if (threads.length) {
+        const [found, inFlight] = await Promise.all([ports.look(threads), ports.inFlight ? ports.inFlight() : Promise.resolve(new Set<string>())]);
+        // Each settled thread is marked for a re-read as it settles, so a later failure cannot lose it.
+        await cueSettle(service, found, inFlight, t => { delete state.seen[t]; delete state.cursor[t]; ports.state.write(state); });
+      }
+    } catch (e: any) { console.error(`cue settle skipped: ${e.message}`); }
+  }
   const work = (await ports.work()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   let fresh = work.filter(w => state.seen[w.thread] !== w.signal);
   if (first) {

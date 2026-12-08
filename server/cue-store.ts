@@ -23,6 +23,8 @@ export type CueChange =
   | { kind: 'park'; id: string; until: number | null }
   | { kind: 'resume'; id: string }
   | { kind: 'resolve'; id: string; outcome: string }
+  /** Server only: the work moved on without Cue (archived, gone, or answered in the work). Clears unreviewed evidence. */
+  | { kind: 'settle'; id: string; outcome: string }
   | { kind: 'priority'; priority: Omit<CuePriority, 'retiredAt'> }
   | { kind: 'retire-priority'; id: string }
   | { kind: 'visit'; id: string; subject: string }
@@ -65,7 +67,7 @@ export function cueChange(v: unknown): CueChange {
     case 'ask': if (object(b, ['kind', 'id', 'subject', 'content']) && id(b.id) && id(b.subject) && content(b.content)) return b as CueChange; break;
     case 'review': case 'resume': case 'retire-priority': if (object(b, ['kind', 'id']) && id(b.id)) return b as CueChange; break;
     case 'park': if (object(b, ['kind', 'id', 'until']) && id(b.id) && (b.until === null || time(b.until))) return b as CueChange; break;
-    case 'resolve': if (object(b, ['kind', 'id', 'outcome']) && id(b.id) && text(b.outcome, 16000)) return b as CueChange; break;
+    case 'resolve': case 'settle': if (object(b, ['kind', 'id', 'outcome']) && id(b.id) && text(b.outcome, 16000)) return b as CueChange; break;
     case 'priority': if (object(b, ['kind', 'priority']) && priority(b.priority)) return b as CueChange; break;
     case 'visit': if (object(b, ['kind', 'id', 'subject']) && id(b.id) && id(b.subject)) return b as CueChange; break;
     case 'bind-visit': if (object(b, ['kind', 'id', 'thread']) && id(b.id) && thread(b.thread)) return b as CueChange; break;
@@ -223,6 +225,12 @@ export class CueStore {
           const a = ask();
           if (a.pending || a.state === 'resolved') return fail(409, 'Review the updated evidence before resolving this ask');
           a.state = 'resolved'; a.returnAt = null; a.outcome = change.outcome; a.updatedAt = now;
+          break;
+        }
+        case 'settle': {
+          const a = ask();
+          if (a.state === 'resolved') return fail(409, 'This ask is already resolved');
+          a.state = 'resolved'; a.returnAt = null; a.pending = null; a.outcome = change.outcome; a.updatedAt = now;
           break;
         }
         case 'priority': {

@@ -179,9 +179,23 @@ let catching: Promise<unknown> | null = null;
 export function cueCatchUpNow() {
   const service = cueKnowledge();
   const ownerId = accountUserId();
+  // One sidebar read serves both the settle check and the work list.
+  let listed: ReturnType<typeof sidebar> | undefined;
+  const items = () => (listed ??= sidebar());
   catching ??= cueCatchUp(service, {
+    look: async threads => {
+      const { work } = await items();
+      const { threads: found } = await amp.threads({ limit: threads.length, threadIDs: threads, includeArchived: true });
+      return new Map(threads.map(id => {
+        const t = found.find(t => t.id === id), w = work.find(w => w.id === id);
+        // A thread missing from one reply is unknown, not gone: deleted work already reads as unavailable.
+        const gone = Boolean(t && (t.archived || t.creatorUserID !== ownerId));
+        return [id, { gone, answeredAt: w?.answeredAt ?? null, latest: w?.finished && w.finishedAt ? { message: w.finished, at: w.finishedAt } : null }];
+      }));
+    },
+    inFlight: async () => new Set((await cueSending()?.discover())?.operations.filter(o => ['reserved', 'dispatching', 'unconfirmed'].includes(o.state)).map(o => o.id)),
     work: async () => {
-      const { work } = await sidebar();
+      const { work } = await items();
       // A finished turn: idle, with the ID of the turn Amp last saw finish; the update time only when that is unknown.
       return work.filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && (w.state === 'idle' || w.state === null))
         .map(w => ({ thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null, signal: w.finished ?? w.updatedAt, updatedAt: w.updatedAt, asking: w.asking ?? null }));
