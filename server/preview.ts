@@ -13,7 +13,7 @@ import { CoordinatorJournal } from './coordinator-journal.ts';
 import { CoordinatorOperations } from './coordinator-operations.ts';
 import { CueDirections } from './cue-direction.ts';
 
-const allow = previewAccess(process.env.PUBLIC_URL, process.env.AMC_PREVIEW_OWNER_ID);
+const allow = previewAccess(process.env.PUBLIC_URL, process.env.AMC_PREVIEW_OWNER_ID, { framed: true });
 const publicURL = new URL(process.env.PUBLIC_URL!);
 const server = http.createServer();
 // Vite attaches its upgrade listener to a server that never listens. Only the
@@ -203,6 +203,8 @@ server.on('request', async (req, res) => {
   if (!allow(req)) return json(res, 403, { error: 'Owner identity could not be verified. Open this preview through its authenticated Amp portal.' });
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
+  // Framed page loads are admitted for Amp's Portal tab; no other site may frame the preview.
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self' https://ampcode.com");
   // The injected review button covers the composer's Send control at narrow margins.
   res.setHeader('X-Amp-Review-Widget', 'off');
   res.setHeader('Permissions-Policy', 'microphone=(), camera=()');

@@ -14,8 +14,10 @@ export function previewTarget(req: IncomingMessage, origin: URL): URL | null {
 /** Only for the isolated orb preview behind Amp's identity-setting portal proxy.
  * Local processes in the owning orb are trusted; these headers are not signatures.
  * Never reuse this boundary on an externally reachable listener or generic proxy.
+ * `framed` also admits a page load inside Amp's Portal tab, a cross-site iframe.
+ * Only the fixture preview sets it, together with its own frame-ancestors policy.
  */
-export function previewAccess(publicURL: string | undefined, owner: string | undefined) {
+export function previewAccess(publicURL: string | undefined, owner: string | undefined, { framed = false } = {}) {
   if (!publicURL || !owner || !/^user_[A-Za-z0-9]+$/.test(owner)) throw new Error('Preview requires PUBLIC_URL and AMC_PREVIEW_OWNER_ID');
   const url = new URL(publicURL);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
@@ -43,7 +45,8 @@ export function previewAccess(publicURL: string | undefined, owner: string | und
     const site = req.headers['sec-fetch-site'];
     if (site && site !== 'same-origin' && site !== 'none') {
       // Opening the page from Amp is a cross-site navigation, not a cross-site API call.
-      if (write || upgrade || req.headers['sec-fetch-mode'] !== 'navigate' || req.headers['sec-fetch-dest'] !== 'document') return false;
+      const dest = req.headers['sec-fetch-dest'];
+      if (write || upgrade || req.headers['sec-fetch-mode'] !== 'navigate' || !(dest === 'document' || (framed && dest === 'iframe'))) return false;
     }
     return true;
   };

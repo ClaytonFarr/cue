@@ -150,6 +150,6 @@ bash .agents/setup
 amp orb services ensure
 ```
 
-This starts a preview with fake data and prints its URL. The preview opens for one Amp user only, so set your user ID in `.amp/services.yaml` first.
+This starts a preview with fake data and prints its URL. Only the orb's owner can open it, signed in to Amp, from the thread's Portal tab or in a browser tab. `scripts/check-portal.sh` checks both.
 
 Before you change code, read [AGENTS.md](AGENTS.md) and the [docs](docs/README.md).

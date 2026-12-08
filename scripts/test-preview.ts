@@ -140,6 +140,13 @@ test('owner-only HTTP, CSRF, WS/HMR and fake-only contracts', { timeout: 30000 }
   const id = JSON.parse(created.body).id;
   assert.match((await request('/api/sidebar')).body, /A fixture message/);
   assert.equal((await request('/api/status')).headers['permissions-policy'], 'microphone=(), camera=()');
+  // Amp's Portal tab opens the page as a cross-site iframe navigation; only that may come from Amp's frame.
+  const fromAmp = { ...headers, 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' };
+  const framed = await request('/', { headers: { ...fromAmp, 'Sec-Fetch-Dest': 'iframe' } });
+  assert.equal(framed.status, 200);
+  assert.equal(framed.headers['content-security-policy'], "frame-ancestors 'self' https://ampcode.com");
+  assert.equal((await request('/api/status', { headers: { ...fromAmp, 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' } })).status, 403);
+  assert.equal((await request('/', { headers: { ...fromAmp, 'Sec-Fetch-Dest': 'embed' } })).status, 403);
   for (const path of ['/ws?thread=' + id, '/__vite_hmr']) {
     for (const bad of [headers, { ...headers, Origin: origin, 'X-Amp-User-ID': 'user_other' }, { ...headers, Origin: 'https://evil.test' }]) {
       await new Promise<void>((resolve, reject) => {
@@ -218,6 +225,10 @@ for (const account of [false, true]) test(`real helper gates every dispatcher (f
   assert.equal(JSON.parse(clientEnv[1]).VITE_AMC_BROWSER_SPEECH, account);
   const settings = await request('/api/settings');
   assert.equal(settings.status, 200);
+  // The real-account helper still admits only top-level cross-site opens.
+  const fromAmp = { ...headers, 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' };
+  assert.equal((await request('/', 'GET', { ...fromAmp, 'Sec-Fetch-Dest': 'document' })).status, 200);
+  assert.equal((await request('/', 'GET', { ...fromAmp, 'Sec-Fetch-Dest': 'iframe' })).status, 403);
   for (const url of ['/', '/api/health', '/api/settings', '/api/events', '/api/sidebar', '/preview/test/', '/voice/puck', '/@vite/client', '/lib/api.ts']) {
     for (const bad of [{ Host: 'helper.test' }, { ...headers, 'X-Amp-User-ID': 'user_other' }, { ...headers, Host: 'evil.test' }, { ...headers, Origin: 'https://evil.test' }]) {
       assert.equal((await request(url, 'GET', bad)).status, 403, url);
