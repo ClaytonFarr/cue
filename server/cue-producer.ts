@@ -32,13 +32,19 @@ export type CueProduced = { read: number; asks: { id: string; subject: string; r
  * Size, not count, bounds a reading (decided 2026-12-07: a count of 12 was arbitrary). One Puck call gets at most
  * CUE_READ_CHARS of report text, about 15k tokens: the prompt stays small and one failed reading loses little. Total
  * cost does not depend on it, because every new unflagged report is read either way, so a catch-up reads all of them in
- * as many consecutive calls as the budget needs. One report gets at most a quarter of the budget; a longer one keeps its start
- * for context and its end, where a report states its question.
+ * as many consecutive calls as the budget needs. Puck gets only the end of each report, at most CUE_REPORT_CHARS from
+ * a paragraph start, because a report states what it needs from the person at its end (decided 2026-12-08: the start
+ * cost tokens and invited asks about settled context).
  */
 export const CUE_READ_CHARS = 60_000;
-const REPORT_CHARS = CUE_READ_CHARS / 4, REPORT_HEAD = REPORT_CHARS / 5;
-const fit = (text: string) => text.length <= REPORT_CHARS ? text
-  : `${text.slice(0, REPORT_HEAD)}\n[middle omitted]\n${text.slice(text.length - (REPORT_CHARS - REPORT_HEAD))}`;
+export const CUE_REPORT_CHARS = 4_000;
+const fit = (whole: string) => {
+  // Suggested replies are the agent's guesses at the person's answer, not a question; they only use up the budget.
+  const text = body(whole);
+  if (text.length <= CUE_REPORT_CHARS) return text;
+  const tail = text.slice(text.length - CUE_REPORT_CHARS), cut = tail.indexOf('\n\n');
+  return `[earlier part omitted]\n${cut >= 0 && cut < CUE_REPORT_CHARS / 2 ? tail.slice(cut + 2) : tail}`;
+};
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 
 /** The reply without its suggested-replies block, which Amp shows as buttons rather than as text. */
@@ -188,11 +194,13 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
 export type CueWorkNow = { gone: boolean; answeredAt: string | null; latest: { message: string; at: string } | null };
 /**
  * Asks whose work moved on without Cue (decided 2026-12-08): its work is archived or gone, or the person wrote to it
- * after Cue first raised the ask, in Amp or through a Cue direction. An ask whose source is already the work's newest
+ * after the reply the ask came from (or, when that reply's time is unknown, after Cue raised the ask), in Amp or through
+ * a Cue direction. An ask whose source is already the work's newest
  * reply, finished after that message, is current and stays. No model call. An ask with a direction leg still on its way
  * waits, so Check Again stays in reach. Unknown work (outside Amp's recent list and not archived) is left alone.
  * `reread`: the work has finished a reply since the person's message, so catch-up reads that reply afresh.
  */
+const CLOCK_SLACK_MS = 60_000;
 export function cueStale(record: Pick<CueRecord, 'asks' | 'directions'>, now: Map<string, CueWorkNow>, legsInFlight: Set<string> = new Set()) {
   const out: { id: string; thread: string; outcome: string; reread: boolean }[] = [];
   for (const a of record.asks) {
@@ -200,11 +208,15 @@ export function cueStale(record: Pick<CueRecord, 'asks' | 'directions'>, now: Ma
     const thread = a.sources[0].thread, w = now.get(thread);
     if (!w) continue;
     if (w.gone) { out.push({ id: a.id, thread, outcome: 'Settled: its work was archived or is no longer available.', reread: false }); continue; }
-    // A direction counts for this ask when it was given on it or reached its work through Send to More Work.
-    const directed = record.directions.filter(d => d.ask === a.id || d.legs.some(l => l.destination === thread));
+    // A message after the ask's own reply counts even when it came before Cue wrote the ask (while Puck was reading).
+    const replied = Math.min(a.openedAt, w.latest && a.sources[0].message === w.latest.message ? Date.parse(w.latest.at) : a.openedAt);
+    // A direction counts for this ask when it was given on it, or reached its work through Send to More Work after
+    // that reply; an older direction to the same work answered an earlier reply. A minute of slack covers a Cue clock
+    // behind Amp's, which would otherwise drop a later direction and settle the ask wrongly.
+    const directed = record.directions.filter(d => d.ask === a.id || (d.createdAt >= replied - CLOCK_SLACK_MS && d.legs.some(l => l.destination === thread)));
     if (directed.some(d => d.legs.some(l => legsInFlight.has(l.operation)))) continue;
     const answered = w.answeredAt ? Date.parse(w.answeredAt) : NaN;
-    if (!(answered > a.openedAt)) continue;
+    if (!(answered > replied)) continue;
     const since = Boolean(w.latest && Date.parse(w.latest.at) > answered);
     if (since && a.sources[0].message === w.latest!.message) continue;
     // A Cue direction also moves Amp's last-message time; that ask stays (with its receipts and Correct This) until the
@@ -236,7 +248,9 @@ export async function cueSettle(service: CueService, now: Map<string, CueWorkNow
  */
 export type CueWork = { thread: string; title: string; project: { id: string | null; name: string } | null; signal: string; updatedAt: string;
   /** Amp's status text when the work set its waiting flag after the person's last message, else null. */
-  asking?: string | null };
+  asking?: string | null;
+  /** The person's last message to the work and when its newest reply finished, when Amp lists them. */
+  answeredAt?: string | null; finishedAt?: string | null };
 export type CueWatch = { seen: Record<string, string>; cursor: Record<string, string>; lastReadAt: number | null; failures: number };
 export type CueCatchUpPorts = {
   /** Finished, idle work threads (no Puck conversations) with their cheap change signal. */
@@ -279,6 +293,11 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   }
   const work = (await ports.work()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   let fresh = work.filter(w => state.seen[w.thread] !== w.signal);
+  // The person already wrote to this work after its newest reply (decided 2026-12-08): that reply is handled, not an
+  // ask, and costs no reading. The work's next reply moves its signal and is read then.
+  const answered = (w: CueWork) => Boolean(w.answeredAt && w.finishedAt && Date.parse(w.answeredAt) > Date.parse(w.finishedAt));
+  for (const w of fresh) if (answered(w)) state.seen[w.thread] = w.signal;
+  fresh = fresh.filter(w => !answered(w));
   if (first) {
     const since = now - CUE_FIRST_DAYS * 86_400_000;
     for (const w of fresh) if (Date.parse(w.updatedAt) < since) state.seen[w.thread] = w.signal;

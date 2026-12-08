@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CueStore } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
-import { cueCatchUp, cueClosingQuestion, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
+import { cueCatchUp, cueClosingQuestion, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
 const report = (thread: string, message: string, text: string): CueReport =>
@@ -193,7 +193,7 @@ test('a signal change with the same reply (for example a rename) costs no Puck c
 });
 
 test('a catch-up reads every new report, in consecutive calls that each stay within the size budget', async () => {
-  const long = (n: number) => `Report ${n}. ${'x'.repeat(CUE_READ_CHARS / 5)} Go ahead?`;
+  const long = (n: number) => `${'x'.repeat(CUE_READ_CHARS / 5)}\n\nReport ${n}. Go ahead?`;
   const w = watcher(Array.from({ length: 20 }, (_, i) => ({ id: `T-${i}`, daysAgo: 1, text: long(i) })));
   const r = await w.run();
   assert.equal(r.read, 20, 'nothing waits for a later catch-up');
@@ -201,18 +201,50 @@ test('a catch-up reads every new report, in consecutive calls that each stay wit
   assert.ok(w.puck() > 1, 'more than one budget of text needs more than one call');
   for (const p of w.prompts) assert.ok(p.length < CUE_READ_CHARS + 4000, `prompt of ${p.length} characters is over budget`);
   for (let i = 0; i < 20; i++) assert.equal(w.prompts.filter(p => p.includes(`Report ${i}. `)).length, 1, `report ${i} is read exactly once`);
+  const calls = w.puck();
   w.later(CUE_GAP_MS * 2);
   await w.run();
-  assert.equal(w.puck(), Math.ceil(20 / 4), 'every report was marked read');
+  assert.equal(w.puck(), calls, 'every report was marked read');
 });
 
-test('a very long report keeps its start and the question at its end', async () => {
-  const w = watcher([{ id: 'T-a', daysAgo: 1, text: `Context first. ${'y'.repeat(CUE_READ_CHARS)} Ship it on Friday?` }]);
+test('Puck gets only the end of a long report, from a paragraph start, never its opening', async () => {
+  const opening = `Context first. ${'y'.repeat(CUE_READ_CHARS)}`;
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: `${opening}\n\n${'z'.repeat(CUE_REPORT_CHARS * 3 / 4)}\n\nShip it on Friday?` }]);
   await w.run();
-  assert.match(w.prompts[0], /Context first\./);
-  assert.match(w.prompts[0], /\[middle omitted\]/);
+  assert.doesNotMatch(w.prompts[0], /Context first\./);
+  assert.match(w.prompts[0], /\[earlier part omitted\]\nz/, 'the kept part starts at a paragraph');
   assert.match(w.prompts[0], /Ship it on Friday\?/);
-  assert.ok(w.prompts[0].length < CUE_READ_CHARS / 4 + 4000);
+  assert.doesNotMatch(w.prompts[0], /y{10}/);
+  assert.ok(w.prompts[0].length < CUE_REPORT_CHARS + 4000);
+});
+
+test("a report's suggested replies never reach Puck or use up its budget", async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: `Ship it on Friday?\n\n<suggested-replies>\n${'Yes, ship it on Friday\n'.repeat(400)}</suggested-replies>` }]);
+  await w.run();
+  assert.match(w.prompts[0], /Ship it on Friday\?/);
+  assert.doesNotMatch(w.prompts[0], /suggested-replies|Yes, ship it/);
+});
+
+test('a short report reaches Puck whole', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Context first.\n\nShip it on Friday?' }]);
+  await w.run();
+  assert.match(w.prompts[0], /Context first\.\n\nShip it on Friday\?/);
+  assert.doesNotMatch(w.prompts[0], /omitted/);
+});
+
+test('a reply the person already answered in its work costs no reading and raises no ask', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Ship it?' }, { id: 'T-b', daysAgo: 1, text: 'Merge it?' }]);
+  const work = w.ports.work;
+  const finished = new Date(NOW - DAY).toISOString();
+  w.ports.work = async () => (await work()).map(x => x.thread === 'T-a' ? { ...x, finishedAt: finished, answeredAt: new Date(NOW - DAY + 60_000).toISOString() } : { ...x, finishedAt: finished, answeredAt: new Date(NOW - 2 * DAY).toISOString() });
+  w.answer({ asks: [ask(1)] });
+  await w.run();
+  assert.equal(w.puck(), 1);
+  assert.doesNotMatch(w.prompts[0], /Ship it\?/);
+  assert.match(w.prompts[0], /Merge it\?/);
+  w.later(CUE_GAP_MS * 2);
+  await w.run();
+  assert.equal(w.puck(), 1, 'the answered reply is marked seen, not read later');
 });
 
 test('after a direction, Puck sees what that work was told, so a reply that still asks is an ask again', () => {
@@ -339,6 +371,10 @@ test('asks settle when their work is archived or answered in Amp, and stay while
   assert.deepEqual(cueStale(rec, new Map([['T-d', { gone: false, answeredAt: iso(opened + 60_000), latest: { message: 'M-d1', at: iso(opened + 120_000) } }]])), []);
   // Unknown work never settles.
   assert.deepEqual(cueStale(rec, new Map()), []);
+  // Answered after the reply the ask came from, while Puck was still reading it (before Cue wrote the ask): settles.
+  assert.deepEqual(cueStale(rec, new Map([['T-c', { gone: false, answeredAt: iso(opened - 60_000), latest: { message: 'M-c1', at: iso(opened - 120_000) } }]])).map(s => [s.thread, s.reread]), [['T-c', false]]);
+  // Answered before that reply finished: the reply is newer than the answer, so the ask stays.
+  assert.deepEqual(cueStale(rec, new Map([['T-c', { gone: false, answeredAt: iso(opened - 180_000), latest: { message: 'M-c1', at: iso(opened - 120_000) } }]])), []);
   const again = await cueSettle(t.service, now);
   assert.deepEqual(again, ['T-d']);
   const after = (await t.service.read()).record.asks;
@@ -361,8 +397,11 @@ test('a direction leg still on its way keeps its ask; an unreviewed update settl
   assert.deepEqual(cueStale(withLeg, replied, new Set()).map(x => [x.outcome, x.reread]), [['Settled: the work replied to your direction.', true]]);
   const gone = new Map([['T-a', { gone: true, answeredAt: null, latest: null }]]);
   assert.equal(cueStale(withLeg, gone, new Set(['op-1'])).length, 1, 'archived work settles even with a queued leg');
-  const fromOther = { ...rec, directions: [{ id: 'd-2', ask: 'a-other', question: 'q', text: 'Yes', legs: [{ operation: 'op-2', destination: 'T-a', text: 'Yes' }], corrects: null, createdAt: 0 }] } as any;
+  const fromOther = { ...rec, directions: [{ id: 'd-2', ask: 'a-other', question: 'q', text: 'Yes', legs: [{ operation: 'op-2', destination: 'T-a', text: 'Yes' }], corrects: null, createdAt: ask.openedAt + 500 }] } as any;
   assert.deepEqual(cueStale(fromOther, answered, new Set()), [], 'a leg from Send to More Work also waits for the work to reply');
+  // An older direction to the same work answered an earlier reply: it neither holds this ask nor names its outcome.
+  const older = { ...rec, directions: [{ ...fromOther.directions[0], createdAt: ask.openedAt - 5 * 60_000 }] } as any;
+  assert.deepEqual(cueStale(older, answered, new Set(['op-2'])).map(x => x.outcome), ['Settled: you replied in its work.']);
   // A newer report makes an unreviewed update; settling clears it rather than refusing.
   const newer = { ...report('T-a', 'M-a2', 'Ship it today?'), asking: 'Ship it today?' };
   t.live.set('T-a/M-a2', JSON.stringify(newer.content));

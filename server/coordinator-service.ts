@@ -263,7 +263,7 @@ export function cueCatchUpNow() {
       const { work } = await items();
       // A finished turn: idle, with the ID of the turn Amp last saw finish; the update time only when that is unknown.
       return work.filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && (w.state === 'idle' || w.state === null))
-        .map(w => ({ thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null, signal: w.finished ?? w.updatedAt, updatedAt: w.updatedAt, asking: w.asking ?? null }));
+        .map(w => ({ thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null, signal: w.finished ?? w.updatedAt, updatedAt: w.updatedAt, asking: w.asking ?? null, answeredAt: w.answeredAt ?? null, finishedAt: w.finishedAt ?? null }));
     },
     report: lastReply,
     interpret: prompt => askPuck(CUE_BACKGROUND, prompt),
