@@ -12,6 +12,7 @@ import { cueCatchUp, type CueWatch } from './cue-producer.ts';
 import { CoordinatorJournal } from './coordinator-journal.ts';
 import { CoordinatorOperations } from './coordinator-operations.ts';
 import { CueDirections } from './cue-direction.ts';
+import { sendPuckAvatar } from './puck-avatar.ts';
 
 const allow = previewAccess(process.env.PUBLIC_URL, process.env.AMC_PREVIEW_OWNER_ID, { framed: true });
 const publicURL = new URL(process.env.PUBLIC_URL!);
@@ -280,7 +281,11 @@ server.on('request', async (req, res) => {
       if (sched) return fixtureSchedules.has(sched[1]) ? json(res, 200, fixtureSchedules.get(sched[1])) : json(res, 404, { error: 'Automation not found' });
       if (['/projects', '/projects/archived', '/archived', '/boxes', '/runner/dirs'].includes(p)) return json(res, 200, []);
       if (p === '/puck') return json(res, 200, [puckConversation, olderPuckConversation]);
-      if (p === '/puck/settings') return json(res, 200, { avatar: { image: '', thumbnail: '' }, model: { model: 'preview' }, pinned: true, fast: false, settingsURL: 'https://ampcode.com/settings' });
+      // ?avatar=<Amp avatar ID> on the page shows that Amp avatar on Home, as a user who picked it in Amp sees it.
+      const avatarID = (() => { try { return new URL(req.headers.referer ?? '').searchParams.get('avatar'); } catch { return null; } })();
+      const avatarRoute = /^\/puck\/avatar\/([\w-]+)$/.exec(p);
+      if (avatarRoute) return sendPuckAvatar(avatarRoute[1], res);
+      if (p === '/puck/settings') return json(res, 200, { avatar: { image: avatarID && /^[\w-]+$/.test(avatarID) ? `/api/puck/avatar/${avatarID}` : '', thumbnail: '' }, model: { model: 'preview' }, pinned: true, fast: false, settingsURL: 'https://ampcode.com/settings' });
       if (p === '/voice/status') return json(res, 200, { state: 'off' });
       if (p === '/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });

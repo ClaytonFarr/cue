@@ -10,7 +10,7 @@ Status 2026-12-08, client at `7bc11f0`. What Amp makes possible and, for each ca
 | --- | --- | --- | --- | --- | --- |
 | [Threads](#threads) | 28 | 22 | - | 2 | 4 |
 | [Spaces](#spaces) | 12 | 5 | 2 | 3 | 2 |
-| [Puck](#puck) | 6 | 4 | - | 1 | 1 |
+| [Puck](#puck) | 7 | 5 | - | 1 | 1 |
 | [Projects](#projects) | 6 | 4 | 1 | 1 | - |
 | [People and activity](#people-and-activity) | 4 | - | - | 1 | 3 |
 | [Panes and tools](#panes-and-tools) | 4 | - | 2 | 1 | 1 |
@@ -18,9 +18,9 @@ Status 2026-12-08, client at `7bc11f0`. What Amp makes possible and, for each ca
 | [Automations](#automations) | 1 | 1 | - | - | - |
 | [Account and settings](#account-and-settings) | 5 | 2 | 2 | 1 | - |
 | [Client only](#client-only) | 30 | 15 | - | 15 | - |
-| **Total** | **99** | **54** | **7** | **27** | **11** |
+| **Total** | **100** | **55** | **7** | **27** | **11** |
 
-- **In the client:** Built; 39 verified end to end with proof, 3 partly, 12 No.
+- **In the client:** Built; 39 verified end to end with proof, 3 partly, 13 No.
 - **Done another way:** 3 Ask in chat (an agent does the work), 4 Open in Amp (Amp's page does it).
 - **Not yet:** 2 Planned, 25 Idea (no decision to build).
 - **No:** 10 Not planned (Amp has a route; no plan uses it), 1 Not possible (no route in Amp).
@@ -261,6 +261,7 @@ Last checked: 2026-11-30 against the client's code at `9963b08` (voice row: `344
 | Pin a Puck conversation; pinned ones as cards under the new-conversation composer | **Unpublished `updateThread {pinned}`** | Yes | Built | Yes · 2026-11-30 · 4c8a31d · verification record | Amp's Puck list then showed it pinned and first (Puck proof, build af1309e, rebased as 01de7b0). The list reads Amp again when the window or tab comes back (f6092dc). Real test in the Mac app, screen unlocked (section 29): an unpin and a re-pin in Amp did not show while the window stayed in the background for 20 s, and showed 3 s after a real focus |
 | Topic time-out: return to a topic, or start fresh after a break | Own | ? | Planned | - | The time-out length is not decided. Amp moves conversations unused for 72 hours into an Inactive group (D), which is not a time-out |
 | Voice: Call in Puck's composer, ordinary Puck agent, shared Condensed or Verbatim, transcript in that chat | **Own** (local Parakeet, Smart Turn and Kokoro; response-only speech rendering); **Unpublished `POST /api/thread-actors`, WebSocket `client_append_user_msg`**; App only Call Puck | Yes (D) | Built | No | Local uncommitted replacement, 2026-12-01: no independent front agent, hidden instruction, warm-up turn, automatic archive or extra conversation. Creates a new topic only on input. Devices in Settings; call persists across navigation. Earlier section 33 proof at 2d9a808 tested the former pipeline, not this one (historical proof). Reported current browser checks use synthetic audio/fake chat, no real microphone or Amp writes. WebRTC has UDP LAN host sockets and mDNS 5353 despite loopback HTTP; the owner allowed the verified Python firewall prompt. [Current design](voice-input-design.md#current-contract-2026-12-01) |
+| Live Puck on Home: his eyes follow the pointer, his body leans after them, he blinks and he hops when clicked, with the avatar picked in Amp; with reduced motion only his eyes move, without easing | **Unpublished `GET /puck/avatars/` (the avatar image, through Cue's server)**; App only the 3D Puck (WebGL, per-avatar assets on `static.ampcode.com` that only ampcode.com may load) | Yes | Built | No | Not Amp's renderer: Cue finds the eyes in the flat avatar image and moves its own pupils (ui/lib/live-puck.ts, loaded after Home paints). Eyes found on 163 of Amp's 170 catalog avatars; on the other 7 he leans and hops with the painted eyes. He does nothing while Home is hidden. Seen in the fixture preview with the classic and burger avatars, not yet on a real account |
 | Archive a Puck conversation | Unpublished `archiveThread` | Yes (D) | Not planned | - | |
 
 Sources for Amp's app: the Puck screen parity proof (Amp's list and pins); (D) is Amp's [Puck docs](https://ampcode.com/docs/puck) (New Chat, conversation switcher, Inactive Last 72h, Call Puck, Archive; read 2026-11-30).
@@ -274,7 +275,8 @@ Sources for Amp's app: the Puck screen parity proof (Amp's list and pins); (D) i
 - **Caution:** `openPuckThread {archiveThreadID}` archives that chat and starts a new empty one. Never pass it a real chat.
 - **Amp's Puck list (2026-11-29):** the client lists with `amp threads search 'puck:true archived:false' --json --limit 100`, then `listThreads {threadIDs}` for `pinned` and `messageCount`. Amp's web app reads the cookie-only remote function `listPuckConversations` (rows `{id, title, hasMessages, source, pinned, updatedAt}`, 100 per page) and shows a row only when it has messages or is pinned, and is not archived. Pinned rows come first, then rows active in the last 72 hours; older ones fold under a count (the bundle's `J=2592e5`). The remote function leaves out Puck chats Amp's sideview editor starts; their first message is wrapped in `<sideview_editor>`, which is the only sign the client can read (I: the server's rule is not visible). Chats a voice pipeline starts are ordinary Puck chats and show in Amp too. With those rules the client's list matched Amp's exactly.
 - **Pins (2026-11-29):** `updateThread {pinned}`; Amp's Puck list then shows the chat first. A long-open Puck window in Amp's Mac app showed "Amp client build" pinned while `getThreadMetadata`, `listPuckConversations` and a freshly loaded web app all said not pinned; View > Reload Window brought it in line, and its titles had updated live before the reload (one case). Amp's list takes a pin from a pending local change first, then the sidebar's live record, then the list call (its code). Which of those held the extra pin, and who changed the server's pin, is not known (I).
-- **Puck's avatar:** `getAgentSettings {keys: ["puck_avatar"]}` (about 130 ms) returns the catalog ID; the image is `https://ampcode.com/puck/avatars/<id>/image` (PNG, 475 x 575) and `.../thumbnail` (WebP), no sign-in needed.
+- **Puck's avatar:** `getAgentSettings {keys: ["puck_avatar"]}` (about 130 ms) returns the catalog ID; the image is `https://ampcode.com/puck/avatars/<id>/image` (a redirect to a PNG on `static.ampcode.com`, 420 x 512; O 2026-12-08) and `.../thumbnail` (WebP), no sign-in needed. Cue's server passes the image through (`/api/puck/avatar/<id>`) so Home can read its pixels.
+- **How Amp's app animates Puck (O, 2026-12-08, from its served web bundle):** a WebGL renderer (`Puck3DFigure`, loaded on demand) draws each avatar from five files under `static.ampcode.com/content/puck/3d/<id>/`: a shared base mesh (about 465 KB gzipped), a face description (`puck-<hash>.json`: eye positions and sizes, nose, mouth, limbs, skin and sclera colours), albedo and normal maps (1024 x 1024 WebP) and arms (about 150 KB), roughly 1 MB per avatar. A gaze controller eases the eyes toward the pointer anywhere on the window (rate 18/s, reach 1.5x the figure's width), wanders every 1.5 to 4 s once the pointer has been still 3 s, and blinks every 2.5 to 6 s; the figure can be grabbed, dragged and thrown. With reduced motion the eyes snap and he does not blink. `static.ampcode.com` allows only `https://ampcode.com` cross-origin, so another page cannot load those files without a proxy, and a page-loaded proxy would copy about 1 MB per avatar plus Amp's renderer, which Cue cannot reuse. Cue instead reproduces the behaviour from the flat image (Live Puck on Home, above).
 - **Puck and Space models per conversation (2026-12-08):** Amp's docs: Puck and the Space agent start on the default under Puck and Spaces in Settings → Model Selector, and a pick in one conversation's or Space's composer applies from the next message and changes only it (D, Model Selector). Amp's web app saves that pick with the remote command `f8jsf3/setThreadSpaceModels {threadID, models: {agent}}` (read `getThreadSpaceModels`); with the token both return 401 "Authentication required", and `/api/internal` does not know them (O). Sending with `meta.modelSwitch` in a Puck conversation and `client_update_thread_settings {"internal.model"}` were both accepted and ignored: the reply still came from Opus 5.5 (O, two throwaway Puck conversations, deleted). `agent_state` carries no `threadModel` for Puck or a Space (O); each reply's `usage.model` (such as `claude-opus-5-5`, no provider) says what ran. With no pin (`mode_model_overrides` is `{"preset":"chatgpt-only"}` with no `puck` entry on the owner's account), Cue reads Puck's model from the latest reply of the latest Puck conversation (CLI `threads search puck:true`, then `listThreads` and `getThreadMessagesPage`; `listThreads` alone leaves Puck conversations out). On the owner's account that is `claude-opus-5-5` (O). Home's former "Auto" button was a placeholder for a missing pin, with a "Puck's model is loading." toast; Amp's only Auto is `model_picker_auto: "auto"`, a New Threads Start On choice some accounts have, not a Puck setting, so Cue shows no Auto.
 - **Puck's model (read only, 2026-11-29):** `getAgentSettings` key `mode_model_overrides`, `.puck.main {model, effort}`, else `workspace_mode_model_overrides`. Every Puck chat uses it; Amp's composer changes it for all of them. `updateAgentSetting` refuses it from a token ("Change mode_model_overrides through the manage_amp tool ... or on the settings page"); the setting is marked `risky`. The settings page and Amp's composer write it with the remote command `q5s56w/patchUserModeModelOverride {mode, patch:{model, effort}, source}`; with the token, a no-op write and the read `getModeTuningData` both return "Authentication required" (401), and a cross-origin request from the client's page is refused (preflight 403). `getModeTuningData` and `patchUserModeModelOverride` are unknown to `/api/internal`. Left: the `manage_amp` tool in an agent turn, which asks for confirmation in a dialog (untested, I). Fallback: Amp's settings page (`settingsURL`).
 
@@ -477,7 +479,7 @@ Rows by their first Exposure route, and by the Amp's app value.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Threads](#threads) | 7 | - | 16 | - | 4 | 1 | 26 | 1 | 1 |
 | [Spaces](#spaces) | 2 | 1 | 8 | 1 | - | - | 9 | - | 3 |
-| [Puck](#puck) | 1 | - | 3 | - | 2 | - | 5 | - | 1 |
+| [Puck](#puck) | 1 | - | 4 | - | 2 | - | 6 | - | 1 |
 | [Projects](#projects) | 4 | - | - | 1 | 1 | - | 4 | - | 2 |
 | [People and activity](#people-and-activity) | 2 | - | 1 | 1 | - | - | 4 | - | - |
 | [Panes and tools](#panes-and-tools) | - | 1 | 2 | 1 | - | - | 4 | - | - |
@@ -485,7 +487,7 @@ Rows by their first Exposure route, and by the Amp's app value.
 | [Automations](#automations) | - | - | 1 | - | - | - | 1 | - | - |
 | [Account and settings](#account-and-settings) | - | 2 | 1 | 1 | 1 | - | 5 | - | - |
 | [Client only](#client-only) | - | - | 3 | - | 27 | - | 6 | - | 24 |
-| **Total** | **19** | **4** | **35** | **5** | **35** | **1** | **66** | **1** | **32** |
+| **Total** | **19** | **4** | **36** | **5** | **35** | **1** | **67** | **1** | **32** |
 
 ## Open questions
 

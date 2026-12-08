@@ -11,6 +11,7 @@ import { archived, projects, puckConversation, puckConversations, sidebar, sideb
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
+import { sendPuckAvatar } from './puck-avatar.ts';
 import { apply, buildId, checkNow, deploy, launcherState, uiHash, updateSettingsChanged, updateState, events } from './deploy.ts';
 import { ensureRunner, macRunnerId, runnerState } from './runner.ts';
 import { authFetch, tokenSource } from './token.ts';
@@ -454,7 +455,8 @@ async function readPuckSettings() {
   // route says which. The model that wrote the latest reply in your latest Puck conversation is what it really runs.
   const ran = m?.model ? null : await latestPuckModel().catch(() => null);
   const v = {
-    avatar: { image: `https://ampcode.com/puck/avatars/${avatar}/image`, thumbnail: `https://ampcode.com/puck/avatars/${avatar}/thumbnail` },
+    // The image comes from Cue's origin, so Home can find Puck's eyes in it (ui/lib/live-puck.ts).
+    avatar: { image: `${BASE}api/puck/avatar/${avatar}`, thumbnail: `https://ampcode.com/puck/avatars/${avatar}/thumbnail` },
     model: m?.model ? { model: m.model, reasoningEffort: m.effort ?? undefined } : ran ? { model: ran } : null,
     /** True when the model is pinned in Amp's settings; false when it is read from the latest reply. */
     pinned: Boolean(m?.model),
@@ -463,6 +465,7 @@ async function readPuckSettings() {
   };
   return v;
 }
+route('GET', '/puck/avatar/([\\w-]+)', (_q, res, m) => sendPuckAvatar(m[1], res));
 route('POST', '/puck', async (req) => {
   const { text, attachments } = await readJSON<{ text: string; attachments?: Attachment[] }>(req);
   if (!text?.trim()) throw httpError(400, 'Empty message');

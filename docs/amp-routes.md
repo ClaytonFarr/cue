@@ -27,7 +27,7 @@ The route names (SDK, CLI, API, Agent, Message, Unpublished, App only, Own, None
 
 ## Calls Cue makes
 
-Every call to Amp in `server/`, with its route. The page itself loads only Puck's avatar images from `ampcode.com/puck/avatars/`, which need no sign-in. `pnpm check:map` fails when the code makes a call this table does not list, when the table lists a call the code no longer makes, or when a route is not SDK, API, CLI or Unpublished. Cue makes no SDK or API call today.
+Every call to Amp in `server/`, with its route. The page itself loads only Puck's avatar thumbnails from `ampcode.com/puck/avatars/`, which need no sign-in; his full image comes through Cue's server. `pnpm check:map` fails when the code makes a call this table does not list, when the table lists a call the code no longer makes, or when a route is not SDK, API, CLI or Unpublished. Cue makes no SDK or API call today.
 
 | Call | Route | What Cue uses it for | Where |
 | --- | --- | --- | --- |
@@ -65,6 +65,7 @@ Every call to Amp in `server/`, with its route. The page itself loads only Puck'
 | `getUserInfo` | Unpublished | Who is signed in (Settings > Account); verifies the owner at start and again after a refused call | `server/api.ts`, `server/account-auth.ts` |
 | `POST /api/thread-actors` | Unpublished | A thread WebSocket's token; a new Puck conversation | `server/amp/internal.ts` |
 | `GET /user-content/attachments/` | Unpublished | Images in chats, through Cue's server | `server/api.ts` |
+| `GET /puck/avatars/` | Unpublished | Puck's avatar image on Home, through Cue's server so the page can find his eyes; no sign-in | `server/puck-avatar.ts` |
 | `client_resume` | Unpublished | Live output from the thread's version; the queue for Mark Not Sent | `server/amp/threadSocket.ts` |
 | `client_reauthorize` | Unpublished | Keep a thread WebSocket open | `server/amp/threadSocket.ts` |
 | `client_append_user_msg` | Unpublished | Send a message, a Cue direction or a Puck reading | `server/amp/threadSocket.ts` |

@@ -5,7 +5,6 @@
   import { startCall } from '../lib/voice.svelte.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
-  import puckArt from '../assets/puck.webp';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
   import type { CueChange, CueAsk, CueSource } from '../../server/cue-store.ts';
   import type { CueService } from '../../server/cue-service.ts';
@@ -17,6 +16,7 @@
   import AgentModelPicker from './AgentModelPicker.svelte';
   import Composer, { voiceDraftFiles } from './Composer.svelte';
   import type { Attachment } from '../lib/files.ts';
+  import LivePuck from './LivePuck.svelte';
 
   let { active = true, version = 0, workOpen = false, projectNames = {}, titles = {}, onwork, onpuck }: { active?: boolean; version?: number; workOpen?: boolean; projectNames?: Record<string, string>; titles?: Record<string, string>; onwork: (keyboard: boolean) => void; onpuck: () => void } = $props();
   type Snapshot = Awaited<ReturnType<CueService['read']>>;
@@ -344,7 +344,7 @@
 {#snippet tc(a: CueAsk, lead = false)}{@const s = subject(a.subject)}<button class="tc ask-card" data-ask={a.id} class:lead style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="tc-h"><span class="tc-p">{s?.project?.name ?? 'Personal'}</span><span class="tc-t">{s?.title ?? 'Unavailable Subject'}</span><span class="tc-q">{a.question}</span></span><span class="tc-b"><span class="tc-w">{waitText(a)}</span></span></button>{/snippet}
 {#snippet ar(a: CueAsk)}{@const s = subject(a.subject)}<button class="ar ask-row" data-ask={a.id} style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b> · {a.question}</span><span class="w" class:due={pressing(a)}>{waitText(a)}</span></button>{/snippet}
 {#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b> · {a.outcome}</span><span class="when">{new Date(a.updatedAt).toLocaleDateString()}</span></button>{/snippet}
-{#snippet puckImage()}<img class="puck" src={puck.settings?.avatar.image || puckArt} alt="" onerror={e => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith(puckArt)) img.src = puckArt; }} />{/snippet}
+{#snippet puckImage()}<LivePuck src={puck.settings?.avatar.image ?? ''} />{/snippet}
 {#snippet wv()}<span class="wv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 {#snippet talk()}<button class="talk-big" onclick={() => (composer ? composer.talk() : talkNow(false))}>{@render wv()}Talk</button>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
