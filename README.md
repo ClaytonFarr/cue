@@ -2,7 +2,7 @@
 
 > **A work in progress.** Cue is how I'm currently using Amp - to explore and dogfood the right UX shape for an AI tool that works first as a personal coordinator and second as a work browser. It brings in Amp's features, but it isn't currently a one-to-one copy of Amp's client app. Expect rough edges as the experience and ideas take shape.
 
-<img width="600" alt="image" src="https://github.com/user-attachments/assets/a9c052d2-bfde-45b9-8626-ac953f72e669" />
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/622c7412-23d3-4704-8fe2-d8a9effcc817" />
 
 The limit on scaling good AI work isn't the agents. It's us, trying to keep up with them.
 
