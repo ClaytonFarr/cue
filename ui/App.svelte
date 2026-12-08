@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick as nextTick } from 'svelte';
+  import { fly } from 'svelte/transition';
+  import { cubicIn, cubicOut } from 'svelte/easing';
   import { api, BASE, store, FAKE_PREVIEW } from './lib/api.ts';
   import { reloadKeepingPlace } from './lib/keep.ts';
   import { accessError, accessKind, onAccessRefused, refuseAccess } from './lib/access.ts';
@@ -197,12 +199,14 @@
    */
   let workOpen = $state(false);
   let drawerEl = $state<HTMLElement>();
-  /** The control that opened the drawer: focus returns there when it closes with focus inside. */
+  /** The control that opened the drawer from the keyboard (Enter, Space or ⌘B): focus returns there on close. */
   let workOpener: HTMLElement | null = null;
   function openWork(keyboard: boolean) {
-    workOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Only a control already showing keyboard focus (or a text field) gets it back, so a clicked button never gains a ring.
+    workOpener = keyboard && document.activeElement instanceof HTMLElement && document.activeElement.matches(':focus-visible') ? document.activeElement : null;
     workOpen = true;
-    if (keyboard) nextTick().then(() => drawerEl?.querySelector<HTMLElement>('.scroll button, .scroll input')?.focus());
+    // Focus goes to the drawer itself, not its first row, so no row shows a ring until Tab moves into the list.
+    nextTick().then(() => drawerEl?.focus({ preventScroll: true }));
   }
   function closeWork() {
     if (!workOpen) return;
@@ -210,8 +214,13 @@
     const opener = workOpener;
     workOpen = false;
     workOpener = null;
-    // Focus inside the drawer would be lost with it; it goes back to its opener, unless the new view took it.
-    if (hadFocus) nextTick().then(() => (document.activeElement === document.body || !document.activeElement) && opener?.isConnected && opener.focus());
+    // Focus inside the drawer would be lost with it. After a keyboard open it goes back to the opener; after a pointer
+    // open it is dropped, so Escape does not draw a ring on the Work button. A new view that took focus keeps it.
+    if (hadFocus) nextTick().then(() => {
+      if (document.activeElement && document.activeElement !== document.body && !document.activeElement.closest('.drawer')) return;
+      if (opener?.isConnected) opener.focus();
+      else (document.activeElement as HTMLElement | null)?.blur();
+    });
   }
   const toggleWork = (keyboard: boolean) => (workOpen ? closeWork() : openWork(keyboard));
   /** Menus and dialogs opened from the drawer, and the Work button itself, count as inside it. */
@@ -393,7 +402,7 @@
       {@render item('settings', 'Settings', 'settings')}
     </nav>
     {#if workOpen}
-    <aside id="work" class="drawer" aria-label="Work" bind:this={drawerEl} onfocusout={focusOut}>
+    <aside id="work" class="drawer" aria-label="Work" tabindex="-1" bind:this={drawerEl} onfocusout={focusOut} in:fly={{ x: -16, duration: 200, easing: cubicOut }} out:fly={{ x: -16, duration: 150, easing: cubicIn }}>
       <Sidebar
         {data}
         error={listError}
@@ -484,10 +493,10 @@
   .app.cue-on .rail .dot { box-shadow: 0 0 0 2px var(--bg); }
   .rail .tip { display: none; position: absolute; left: 40px; top: 50%; transform: translateY(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-s); white-space: nowrap; background: var(--bg-raised); color: var(--fg); font-size: var(--text-s); line-height: 1.2; box-shadow: var(--shadow-pop); pointer-events: none; }
   .rail:not(.tips-off) .icon:hover .tip, .rail:not(.tips-off) .icon:focus-visible .tip { display: block; }
-  /* The Work drawer: temporary, over the main pane, top to bottom beside the rail (docs/design-system.md, Shell).
-     No transform, so the menus and hover cards inside it stay fixed to the window. */
-  .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: 0; bottom: 0; left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; background: var(--bg-side); border-right: 1px solid var(--rule); box-shadow: var(--shadow-pop); animation: fly-in 0.12s ease-out; }
-  @keyframes fly-in { from { opacity: 0; } }
+  /* The Work drawer: a temporary card beside the rail that slides in and out (docs/design-system.md, Shell). It moves
+     only while it slides, so the menus and hover cards inside it stay fixed to the window once it rests. */
+  .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: var(--sp-2); bottom: var(--sp-2); left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-side); border: 1px solid var(--rule); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); }
+  .drawer:focus { outline: none; }
   .grow { flex: 1; }
   .preview-badge { position: fixed; z-index: 70; top: var(--sp-2); right: var(--sp-2); padding: 2px var(--sp-2); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); background: var(--bg-raised); color: var(--muted); font-size: var(--text-xs); pointer-events: none; }
   .command { padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-m); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-m); user-select: all; }

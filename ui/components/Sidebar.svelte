@@ -195,10 +195,10 @@
       <button class="row item" data-id={c.id} class:selected={c.id === selected} class:unread={c.unread && c.id !== selected} onclick={() => ((card = null), onopen(c.id, c.kind))} onpointerenter={(e) => (prefetch(c.id), hover(e, () => itemCard(c)))} onpointerleave={unhover} oncontextmenu={(e) => ((card = null), contextMenu(e, c))}>
         {#if c.kind === 'space' || nested}<span class="lead">{#if c.kind === 'space'}<span class="diamond" aria-label="Space"></span>{/if}</span>{/if}
         <span class="label">{c.title}</span>
-        {#if sch.length}<span class="sched" class:off={!sch.some((a) => a.enabled)} aria-label={sch.some((a) => a.enabled) ? 'Scheduled' : 'Schedule paused'}><Icon name="scheduled" size={12} /></span>{/if}
         {#if working(c)}<span class="meta work" aria-label="Working"><span class="spinner"></span></span>
         {:else if c.unread && c.id !== selected}<span class="unread-dot" aria-label="Unread"></span>
         {:else}<span class="meta">{ago(c.updatedAt)}</span>{/if}
+        {#if sch.length}<span class="sched" class:off={!sch.some((a) => a.enabled)} aria-label={sch.some((a) => a.enabled) ? 'Scheduled' : 'Schedule paused'}><Icon name="scheduled" size={12} /></span>{/if}
       </button>
     {/if}
   </li>
@@ -229,11 +229,12 @@
     {:else}
       {#if data.pinned.length}
         {@render head('pinned', 'Pinned')}
-        {#if !collapsed['g:pinned']}<ul>{#each data.pinned as c (c.id)}{@render row(c)}{/each}</ul>{/if}
+        {#if !collapsed['g:pinned']}<ul transition:slide={{ duration: 160 }}>{#each data.pinned as c (c.id)}{@render row(c)}{/each}</ul>{/if}
       {/if}
 
       {@render head('projects', 'Projects', { label: 'New project', icon: 'plus', run: () => (adding = 'project') })}
       {#if !collapsed['g:projects']}
+      <div transition:slide={{ duration: 160 }}>
       {#each data.projects as p (p.id)}
         {@const count = p.spaces.length + p.chats.length}
         <!-- Projects with chats start open; empty ones start closed. Either way the stored choice wins. -->
@@ -261,11 +262,12 @@
         {/if}
       {:else}<ul>{@render none()}</ul>
       {/each}
+      </div>
       {/if}
 
       <!-- Spaces and chats outside any project, as the prototype's No Project: Spaces first, then chats. -->
       {@render head('loose', 'No Project', { label: 'New Space without a project', icon: 'plus', run: () => (adding = 'space') })}
-      {#if !collapsed['g:loose']}<ul>{#each [...data.spaces, ...data.recent] as c (c.id)}{@render row(c)}{:else}{@render none()}{/each}</ul>{/if}
+      {#if !collapsed['g:loose']}<ul transition:slide={{ duration: 160 }}>{#each [...data.spaces, ...data.recent] as c (c.id)}{@render row(c)}{:else}{@render none()}{/each}</ul>{/if}
     {/if}
   </div>
 
@@ -326,11 +328,14 @@
   .lead { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; color: var(--muted); }
   .item { height: 28px; }
   .work { color: var(--muted); }
-  /* A schedule on the chat or Space: a small clock after the title, faint when every schedule is paused or ended. */
+  /* A schedule on the chat or Space: a small clock at the row's right edge, after the time or the other indicators,
+     faint when every schedule is paused or ended. */
   .sched { display: flex; flex: none; color: var(--muted); }
   .sched.off { color: var(--faint); }
-  .item .meta:not(.work) { opacity: 0; }
-  .item:hover .meta, .item.selected .meta, .item:focus-visible .meta { opacity: 1; }
+  .item .meta:not(.work) { display: none; }
+  /* The new-work dot takes the theme's action color, the fill of its primary buttons. */
+  .item .unread-dot { width: 8px; height: 8px; margin: 0 3px; background: var(--accent-fill); }
+  .item:hover .meta, .item.selected .meta, .item:focus-visible .meta { display: block; }
   .none { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-2); color: var(--faint); }
   .project { position: relative; display: flex; align-items: center; margin-top: 2px; }
   .phead { height: 28px; }
