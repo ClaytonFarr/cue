@@ -173,11 +173,12 @@ test('a failed reading backs off instead of calling Puck every few minutes, and 
   w.answer('not json');
   await assert.rejects(w.run());
   w.later(CUE_GAP_MS + 1);
-  await w.run();
+  // The page keeps saying it couldn't check: a quiet answer during the longer gap is not a success.
+  assert.equal((await w.run()).failures, 1);
   assert.equal(w.puck(), 1, 'after one failure the gap is doubled');
   w.later(CUE_GAP_MS);
   w.answer({ asks: [] });
-  await w.run();
+  assert.equal((await w.run()).failures, 0, 'a reading that works clears the failure');
   assert.equal(w.puck(), 2, 'the same thread is read again once the longer gap passes');
 });
 

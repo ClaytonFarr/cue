@@ -395,7 +395,8 @@
     {/if}
   </div>
 {:else if !recoveryReady}
-  <div class="boot" role="status">{@render pulse()}<h1>Opening Cue</h1></div>
+  <!-- The moment before Home appears: only the pulse; Home names what it is waiting for. -->
+  <div class="boot" role="status" aria-label="Loading">{@render pulse()}</div>
 {:else}
   <div class="app">
     <nav class="rail" class:tips-off={tipsOff} aria-label="Sections">

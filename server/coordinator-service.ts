@@ -222,7 +222,7 @@ function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PAT
 
 /**
  * Newly finished work becomes Cue asks, automatically (decided 2026-12-07; flag first since 2026-12-08). The page asks
- * for a catch-up when it opens, when it becomes visible again and every few minutes while open. The check is Amp's
+ * for a catch-up when it opens, when it becomes visible again and every minute while open. The check is Amp's
  * thread list with its waiting flag (no model call); flagged work becomes an ask with no model, and a one-shot Puck
  * reading runs only for finished work without the flag. It never sends to the work threads it reads.
  */

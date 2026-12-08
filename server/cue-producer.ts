@@ -255,7 +255,8 @@ export type CueCatchUpPorts = {
 };
 export const CUE_FIRST_DAYS = 7;
 export const CUE_GAP_MS = 5 * 60_000;
-export type CueCaughtUp = CueProduced & { checked: number; waiting: number; first: boolean };
+/** failures: readings that failed in a row; while above 0 the next reading waits longer, so the page keeps saying it couldn't check. */
+export type CueCaughtUp = CueProduced & { checked: number; waiting: number; first: boolean; failures: number };
 
 export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): Promise<CueCaughtUp> {
   const now = ports.now?.() ?? Date.now();
@@ -286,14 +287,14 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   // Flagged work costs no reading, so it all goes first, into the first batch, where it is written before any reading:
   // a failed reading then holds back only unflagged work.
   fresh.sort((a, b) => Number(Boolean(b.asking?.trim())) - Number(Boolean(a.asking?.trim())));
-  const quiet = (waiting: number): CueCaughtUp => ({ read: 0, asks: [], skipped: [], checked: work.length, waiting, first });
+  const quiet = (waiting: number): CueCaughtUp => ({ read: 0, asks: [], skipped: [], checked: work.length, waiting, first, failures: state.failures });
   // After a failure the gap doubles, up to 16 times, so a broken reading cannot call Puck every few minutes.
   const gap = (ports.gapMs ?? CUE_GAP_MS) * 2 ** Math.min(state.failures, 4);
   if (!fresh.length || (state.lastReadAt !== null && now - state.lastReadAt < gap)) {
     if (first) ports.state.write(state);
     return quiet(fresh.length);
   }
-  const total: CueCaughtUp = { read: 0, asks: [], skipped: [], checked: work.length, waiting: 0, first };
+  const total: CueCaughtUp = { read: 0, asks: [], skipped: [], checked: work.length, waiting: 0, first, failures: 0 };
   type Item = { work: CueWork; report: CueReport };
   let next = 0, held: Item | null = null;
   try {

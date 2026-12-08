@@ -252,20 +252,22 @@
     return () => clearInterval(t);
   });
   // Catch-up runs automatically (docs/amp-routes.md, Cue catch-up): the helper checks Amp's thread list without a
-  // model call and reads only work that finished since its last look. "Catching up" shows only while a check takes
-  // long enough to notice. Home says when it last checked, and when a check fails it says so and keeps saying it
-  // until one succeeds: an all-clear counts only after a successful check (README, No false all-clears).
+  // model call and reads only work that finished since its last look, every minute while Cue is open. "Checking for
+  // updates" shows only while a check takes long enough to notice; a check that worked leaves no line, since one
+  // runs every minute. A failed check says so until one succeeds: an all-clear counts only after a successful check
+  // (README, No false all-clears).
   let reading = $state(false);
   let checking = false;
-  let sync = $state<{ ok: boolean; at: number; empty: boolean } | null>(null);
-  const clock = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  /** waiting: finished work not read yet (the next reading comes after a gap), so the quiet headline is not an all-clear. */
+  let sync = $state<{ ok: boolean; at: number; empty: boolean; waiting?: boolean } | null>(null);
   async function catchUp() {
     if (checking) return;
     checking = true;
     const slow = setTimeout(() => (reading = true), 1500);
     try {
-      const r = await api<{ asks: { revision: boolean }[]; checked: number; first: boolean }>('cue/catch-up', {});
-      sync = { ok: true, at: Date.now(), empty: r.checked === 0 };
+      const r = await api<{ asks: { revision: boolean }[]; checked: number; first: boolean; waiting?: number; failures?: number }>('cue/catch-up', {});
+      // A reading that failed is retried after a longer gap; until one works, the quiet answers between are not success.
+      sync = r.failures ? { ok: false, at: Date.now(), empty: sync?.empty ?? false } : { ok: true, at: Date.now(), empty: r.checked === 0, waiting: Boolean(r.waiting) };
       const added = r.asks.filter(a => !a.revision).length, revised = r.asks.length - added;
       if (r.asks.length) { await refresh(); say(added ? `${added} new ask${added === 1 ? '' : 's'} from your work.` : `Updated ${revised} ask${revised === 1 ? '' : 's'} from your work.`); }
     } catch (e: any) { if (e.status !== 403) sync = { ok: false, at: Date.now(), empty: sync?.empty ?? false }; }
@@ -279,7 +281,7 @@
   }
   onMount(() => {
     void catchUp();
-    const every = setInterval(() => { if (active && document.visibilityState === 'visible') void catchUp(); }, 180_000);
+    const every = setInterval(() => { if (active && document.visibilityState === 'visible') void catchUp(); }, 60_000);
     const back = () => { if (active && document.visibilityState === 'visible') void catchUp(); };
     document.addEventListener('visibilitychange', back);
     return () => { clearInterval(every); document.removeEventListener('visibilitychange', back); };
@@ -358,14 +360,13 @@
 {#snippet pulse()}<span class="pulse small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 <!-- Home's headline when nothing is open. "Nothing needs you" only after a check succeeded; before the first one it is
      catching up; a new account with no work yet gets the zero state. -->
-{#snippet quietText()}<div class="quiet-state">{#if !sync}<p class="quiet-h">Catching up on your work…</p>
+{#snippet quietText()}<div class="quiet-state">{#if !sync}<p class="quiet-h">Checking for updates…</p>
   {:else if sync.ok && sync.empty && !asks.length}<p class="quiet-h">You're all set.</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p>
-  {:else if sync.ok}<p class="quiet-h">Nothing needs you right now.</p>
+  {:else if sync.ok && !sync.waiting}<p class="quiet-h">Nothing needs you right now.</p>
   {:else}<p class="quiet-h">Nothing saved needs you.</p>{/if}{#if sync}{@render syncLine()}{/if}</div>{/snippet}
 <!-- What the last check covered. Quiet when it worked; plain and persistent when it did not. -->
-{#snippet syncLine()}{#if reading}<p class="sync">{@render pulse()}Catching up on your work…</p>
-  {:else if sync && !sync.ok}<p class="sync failed" role="status">Couldn't check for new work at {clock(sync.at)}. Trying again in a few minutes. <button class="text-btn" onclick={retryCatchUp}>Try Now</button></p>
-  {:else if sync && !(sync.empty && !asks.length)}<p class="sync">Checked your work at {clock(sync.at)}</p>{/if}{/snippet}
+{#snippet syncLine()}{#if reading && sync?.ok !== false}<p class="sync">{@render pulse()}Checking for updates…</p>
+  {:else if sync && !sync.ok}<p class="sync failed" role="status">Couldn't check for updates. Trying again soon. <button class="text-btn" onclick={retryCatchUp}>Try Now</button></p>{/if}{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
 <svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); void (composer ? composer.talk() : talkNow(false)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
@@ -373,7 +374,8 @@
   <div class="primary" inert={narrow && pane === 'evidence'}>
     {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
     {#if !snapshot}{#if error}<div class="boot now" role="alert"><h1>Couldn't open your saved work</h1><p>Your asks and drafts are still saved. Try again in a moment.</p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
-      {:else}<div class="boot soon" role="status"><span class="pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><h1>Opening Cue</h1></div>{/if}
+      <!-- Home's frame shows at once; only the asks wait for the saved record. -->
+      {:else}<div class="home-scroll"><div class="stage"><section class="home"><div class="hero">{@render puckImage()}{@render talk()}<p class="sync" role="status">{@render pulse()}Getting your work…</p></div></section></div></div>{/if}
     {:else if selected}
       {#if work && current}<div class="work-view" inert={pane === 'overview'}><div class="work-heading"><button id="cue-work-back" onclick={async () => { work = null; await tick(); field?.focus({ preventScroll: true }); }}>← Back to {subject(current.subject)?.title ?? 'Cue'}</button><span>Replying in {titles[work.thread] ?? 'this conversation'} · Separate Draft</span></div>
         {#key work.thread}{#await views.chat() then { default: ChatView }}<ChatView id={work.thread} sourceMessage={work.message} active={active && !pane} onopenthread={(thread, _title, message) => openPane('evidence', { thread, message: message ?? '', hash: '' })} />{:catch}{@render unopened()}{/await}{/key}
