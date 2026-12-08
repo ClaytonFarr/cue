@@ -10,7 +10,7 @@ What Cue is for, the decisions behind its design, and how it is built. The [READ
 
 ## Principles
 
-- **Reach Amp through supported routes first:** private calls behind one adapter per capability, each with its fallback.
+- **Reach Amp through the routes in [Amp routes](amp-routes.md) and the [capability map](capability-map.md):** supported routes first; private calls behind one adapter per capability, each with its fallback.
 - **Don't rebuild what Amp's pages do well.** Hand off to Amp's pages for Space settings and members, Huddle, Desktop, billing and settings.
 - **Settings:** the main way to change them is asking an agent. Amp's settings pages are the explicit view, through each setting's deep link. No rebuilt settings screens.
 - **Smoke test** the private calls after each Amp CLI update (`pnpm smoke --full`).
@@ -46,7 +46,7 @@ See Evidence opens a short summary beside the ask: what changed, the readout, th
 
 ### Producing asks
 
-Asks come from Amp's own "waiting on you" flag first (decided 2026-12-08, replacing Puck reading every report since 2026-12-07). Catch-up runs automatically, with no button, and looks only at work that finished since its last look. Its check is Amp's thread list, with no model call.
+Asks come from Amp's own "waiting on you" flag first (decided 2026-12-08, replacing Puck reading every report since 2026-12-07). Catch-up runs automatically, with no button, and looks only at work that finished since its last look. Its check is Amp's thread list, with no model call ([Amp routes](amp-routes.md), Cue catch-up).
 
 - **Flagged work is an ask, with no model.** A thread counts as waiting, as Amp's app counts it, when its waiting flag was set after the person's last message. The ask's question is the reply's closing question, else Amp's status text; its summary is the reply's opening paragraph; its subject is the thread title. It states no blocker and no due date. A message from the person, or a Cue direction, makes the flag stale until the work sets it again. A later flag on work with an open ask revises that ask, for review; on work without one, it is a new ask. A failed Puck reading never holds flagged asks back: they are written first.
 - **Finished work without the flag gets one Puck reading.** The flag misses real asks: on Clayton's account (O, 2026-12-08), it covered 3 of 11 open asks. 2 misses came from idle threads that asked without setting it; 4 were threads still running; 3 were no longer in Amp's recent list. A closing question mark misses them too: 3 of the 12 asks Puck had found ask for a decision in plain sentences ("Four decisions there wait on Clayton"), with no flag and no "?". So every finished reply without the flag goes to Puck, which says whether it asks the person something. Each reading is a new Puck conversation titled "Cue (background)", archived as soon as it answers or fails, so Puck never re-reads earlier readings and the conversations leave Amp's and Cue's Puck lists. A reading holds at most 60,000 characters of report text. The prompt shows the leg each work thread last received, so a repeated question reads as unanswered rather than unchanged.
@@ -76,7 +76,7 @@ Real-time voice is a lead mode: a Puck call and dictation run on local speech mo
 
 ## Client implications
 
-How what the client builds maps to Amp.
+How what the client builds maps to Amp (the Amp facts are in the [capability map](capability-map.md)).
 
 - A project-level chat is a thread in that project.
 - A Space with no project belongs to the workspace, and its threads run in orbs with no repository.
@@ -88,7 +88,7 @@ How what the client builds maps to Amp.
 
 ## Using it day to day
 
-- The daily loop is ready: Cue, chats, Puck, Spaces, projects, the rail and the model menu. 41 of the 51 built rows are verified. The 3 partly verified rows: the model picker by account (its out-of-credits states and banners ran only on stubs), the Mac app (a real logout while it is open) and a box's page (no box existed to test). Seven rows are Built / No: the Work drawer and schedules on their work (checked in the fixture preview only), dictation and calls across composers, the changed Puck voice pipeline, the fixture-only cloud preview, the opt-in coordinator read slice and Settings > Account's signed-in profile.
+- The daily loop is ready: Cue, chats, Puck, Spaces, projects, the rail and the model menu. 39 of the 54 built rows are verified. The 3 partly verified rows: the model picker by account (its out-of-credits states and banners ran only on stubs), the Mac app (a real logout while it is open) and a box's page (no box existed to test). Twelve rows are Built / No: the Work drawer, the rail, Cue's themes and schedules on their work (checked in the fixture preview only), Cue's asks, direction and startup states (fakes, the fixture preview and one live send test), dictation and calls across composers, the changed Puck voice pipeline, the fixture-only cloud preview, the opt-in coordinator read slice and Settings > Account's signed-in profile.
 - **Updates.** The page reloads only when the built UI changed, and keeps the open view, typed text, folds and scroll. A deploy runs the type check, the read-only smoke test and a start check of the new build before it switches; a failing check keeps the current build. When a new build fails to start twice, the launcher runs the build that most recently started cleanly.
 - Private Amp calls can change when Amp updates. Run `pnpm smoke --full` after each CLI update.
 - **Keep Amp's app for:** notifications, search, tabs, Import Threads, Desktop, Huddle, settings pages, Space settings, the phone and diffs.
@@ -171,6 +171,6 @@ How what the client builds maps to Amp.
 ## Open decisions
 
 - Talk-mode presentation for Cue (a large persona with talk-and-listen) beyond the current call controls.
-- Backlog ideas, with nothing waiting on an answer: tabs, a Space's status groups and Space post writes.
+- Backlog ideas, with nothing waiting on an answer ([capability map](capability-map.md)): tabs, a Space's status groups and Space post writes.
 - Open P3 items from the last review: raw Amp text when a fresh read fails during a send; the first page read after a helper restart can still fail if Amp rejects it; Leave Out has no undo.
 - Longer term (vision, not to build): how end users of published software can shape their own version without it feeling like development, and whether their changes can flow back upstream. See the [Shaper doc](shaper.md).

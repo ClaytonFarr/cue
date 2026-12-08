@@ -268,7 +268,7 @@
     const t = setInterval(() => void loadDirections(), 1500);
     return () => clearInterval(t);
   });
-  // Catch-up runs automatically: the helper checks Amp's thread list without a
+  // Catch-up runs automatically (docs/amp-routes.md, Cue catch-up): the helper checks Amp's thread list without a
   // model call and reads only work that finished since its last look. "Catching up" shows only while a check takes
   // long enough to notice. Home says when it last checked, and when a check fails it says so and keeps saying it
   // until one succeeds: an all-clear counts only after a successful check (README, No false all-clears).

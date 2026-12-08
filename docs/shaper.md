@@ -1,6 +1,6 @@
 # Shaper: learnings and thinking
 
-Status 2026-11-28; Shaper is parked (see [intent](intent-and-direction.md#shaper-set-aside-2026-12-08)). Decisions of 2026-11-28 (two products in one repo, the four seams, the agent design, the ledger) are in the [build plan](build-plan.md#two-products-one-repo-decided-2026-11-28). Companions: [intent and direction](intent-and-direction.md) (what we build and why), [prior art](prior-art.md) (what others teach).
+Status 2026-11-28; Shaper is parked (see [intent](intent-and-direction.md#shaper-set-aside-2026-12-08)). Decisions of 2026-11-28 (two products in one repo, the four seams, the agent design, the ledger) are in the [build plan](build-plan.md#two-products-one-repo-decided-2026-11-28). Companions: [intent and direction](intent-and-direction.md) (what we build and why), [prior art](prior-art.md) (what others teach) and [Amp routes](amp-routes.md) (how the client reaches Amp).
 
 Marks: **D** documented (vendor docs or CLI help), **O** observed in our test or in the widget code, **I** inferred or untested.
 

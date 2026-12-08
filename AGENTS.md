@@ -4,9 +4,10 @@ Guidance for agents working in this repository. Start with the [README](README.m
 
 ## Docs
 
-- `docs/` holds the decisions and the design. When a decision changes or a finding is confirmed, update the matching doc in the same change. Mark decided, leaning and open items as such.
+- `docs/` holds the decisions, what Amp exposes and how the client calls it. When a decision changes or a finding is confirmed, update the matching doc in the same change. Mark decided, leaning and open items as such.
 - Mark claims about Amp as D (documented), O (observed), or I (inferred or untested).
-- Cue uses some Amp calls that Amp has not published. Keep notes about them out of this repo; a short code comment at the call is enough.
+- Keep the [capability map](docs/capability-map.md) and [Amp routes](docs/amp-routes.md) current in the same commit whenever a change affects what Cue can do, what Amp exposes, or which Amp calls Cue makes: the map's rows and counts, and the routes doc's Calls Cue makes table (each call marked SDK, API, CLI or Unpublished). `pnpm check:map` fails when they drift from the code. Mark a row verified only with proof, as the map's "How to read it" defines; name private Amp threads, artifacts and portals in words, never as links, because others cannot open them.
+- Cue uses calls Amp has not published. Say so openly; the routes doc lists them.
 - Never commit secrets, such as Amp access tokens (`sgamp_…`) or API keys.
 
 ## Working method

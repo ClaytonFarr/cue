@@ -61,7 +61,7 @@
    * The model menu, mirroring Amp's: its top models with their one-line summaries and the Staff Pick, then Effort,
    * Speed and Other Models. The list comes from Amp's picker (GET /api/models), so it follows Amp's Model Selector
    * settings. Value applies to the next message (or the new chat); null keeps the chat's own. Who pays and greyed-out
-   * rows follow Amp's picker. why: in New Chat, the
+   * rows follow Amp's picker (docs/capability-map.md, Threads, "Model picker by account"). why: in New Chat, the
    * reason it did not start on Amp's pick.
    */
   type Value = { model: string; effort: string; fast: boolean };

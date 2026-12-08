@@ -2,7 +2,7 @@ import { amp } from './internal.ts';
 
 /**
  * A chat's history over HTTP (`getThreadMessagesPage`), latest messages first, so the socket can resume from
- * the thread's version instead of replaying everything.
+ * the thread's version instead of replaying everything (docs/capability-map.md, Threads, "Loading a chat fast").
  * Events have the shape of client_resume's replay: `message_added` with the message's protocol ID.
  */
 
