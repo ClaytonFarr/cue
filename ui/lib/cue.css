@@ -10,7 +10,7 @@ section.cue{font:var(--fs,15px)/1.5 var(--font);font-weight:400;--ink:var(--fg);
 section.cue :is(.tc,.ar,.ur,.talk-big,.play,.work-toggle,.go,.text-btn,.home-link,.btn,.nx-under,.ib,.orow,.mi,.sh-x,.sh-back,.lg){height:auto;padding:0;border:0;border-radius:0;background:none;justify-content:normal;text-align:left;font:inherit;color:inherit;gap:0;white-space:normal;min-width:0;align-items:normal;justify-items:normal}
 section.cue .text-btn:where(:not(.chat *)){color:var(--mute);font-size:13px;text-underline-offset:4px;white-space:nowrap}
 section.cue .text-btn:hover:where(:not(.chat *)),section.cue .text-btn[aria-expanded=true]:where(:not(.chat *)){color:var(--ink);text-decoration:underline}
-section.cue .btn:where(:not(.chat *)){display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 15px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-weight:500;white-space:nowrap}
+section.cue .btn:where(:not(.chat *)){display:inline-flex;align-items:center;gap:8px;height:var(--button-h);padding:0 var(--button-px);font-size:var(--button-fs);border:1px solid var(--line);border-radius:6px;background:var(--panel);font-weight:500;white-space:nowrap}
 section.cue .btn:hover:where(:not(.chat *)){border-color:var(--mute)}
 section.cue .btn.primary:where(:not(.chat *)){background:var(--ink);border-color:var(--ink);color:var(--bg)}
 section.cue .btn.quiet:where(:not(.chat *)){border-color:transparent;background:transparent;color:var(--mute);font-weight:400}

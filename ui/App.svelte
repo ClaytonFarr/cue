@@ -5,6 +5,7 @@
   import { api, BASE, preload, store, FAKE_PREVIEW } from './lib/api.ts';
   import { demoState, demoAllowedHere } from './lib/demo-states.ts';
   import DemoStates from './components/DemoStates.svelte';
+  import { sampleOn, setSample } from './lib/sample-data.ts';
   import { reloadKeepingPlace } from './lib/keep.ts';
   import { accessError, accessKind, onAccessRefused, refuseAccess } from './lib/access.ts';
   import { purgeThreadCaches } from './lib/thread.svelte.ts';
@@ -89,7 +90,8 @@
   }
   $effect(() => { if (accessBlocked && accessKind() === 'connection' && !demo?.connection) void reconnect(); });
   /** Demo States show in the developer preview, or with "developer": true in this Cue's settings.json. */
-  let developer = $state(FAKE_PREVIEW || demoAllowedHere());
+  let developer = $state(FAKE_PREVIEW || demoAllowedHere() || sampleOn());
+  const sample = sampleOn();
   let recoveryReady = $state(false);
   // Mount storage consumers only after a current helper reply, never under a previous page's identity.
   // A first run that is not signed in to Amp goes straight to the sign-in screen.
@@ -117,8 +119,9 @@
   let boxes = $state<Box[] | null>(null);
   let railErrors = $state<Record<string, string | null>>({});
   // Schedules show on their chat or Space (docs/build-plan.md, "Schedules on their work"): read on load, then every minute.
+  // After the first helper reply, which confirms the account: a failed read can then fall back to the last list kept for it.
   $effect(() => {
-    if (accessBlocked) return;
+    if (accessBlocked || !recoveryReady) return;
     loadSchedules();
     const t = setInterval(loadSchedules, 60_000);
     return () => clearInterval(t);
@@ -480,6 +483,8 @@
 {/if}
 
 {#if !accessBlocked}<Dialogs /><VoiceSetup />{/if}
+<!-- Sample Data stays on as the person moves around, so it says so on every screen, with the way back. -->
+{#if sample}<div class="sample-flag" role="status"><span>Sample Data</span><button class="link" onclick={() => setSample(false)}>Back to Live Data</button></div>{/if}
 <!-- Demo States are for developers only: in the rail above Settings, or at the bottom left on screens without the rail. -->
 {#if (developer || demo) && (accessBlocked || !recoveryReady)}<DemoStates preview={FAKE_PREVIEW} floating />{/if}
 {#if !accessBlocked && status?.runner?.ask && !runnerAsked}
@@ -518,4 +523,6 @@
   .grow { flex: 1; }
   .ask { margin: 0 0 var(--sp-4); }
   .choices { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+  .sample-flag { position: fixed; z-index: 69; top: var(--sp-2); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-2); height: 26px; padding: 0 var(--sp-3); border-radius: 13px; background: var(--accent-fill); color: var(--on-accent); font-size: var(--text-s); box-shadow: var(--shadow-pop); }
+  .sample-flag .link { color: inherit; text-decoration: underline; }
 </style>

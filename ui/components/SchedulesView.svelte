@@ -73,7 +73,8 @@
 
 <div class="sv" bind:this={root}>
   <div class="col">
-    {#if !schedules.list}<p class="summary">{#if schedules.error}Couldn't load schedules. <button class="link" onclick={() => { schedules.error = null; void loadSchedules(); }}>Try Again</button>{:else}Loading…{/if}</p>
+    {#if schedules.error}<p class="summary">Couldn't load schedules{schedules.list ? '; these are the last ones that loaded' : ''}. <button class="link" onclick={() => { schedules.error = null; void loadSchedules(); }}>Try Again</button></p>{/if}
+    {#if !schedules.list}{#if !schedules.error}<p class="summary">Loading…</p>{/if}
     {:else}<p class="summary">{summary}</p>{/if}
     <ul>
       {#each list as a (a.id)}
@@ -138,7 +139,6 @@
   .prompt { white-space: pre-wrap; max-height: 240px; overflow-y: auto; }
   .err { color: var(--danger); }
   .acts { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-3); }
-  .acts button { height: 26px; padding: 0 var(--sp-2); font-size: var(--text-s); }
   .grow { flex: 1; }
   .danger-text { color: var(--danger); }
   @media (max-width: 700px) {

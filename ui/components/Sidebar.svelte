@@ -11,7 +11,7 @@
   import { slide } from 'svelte/transition';
   import { tick } from 'svelte';
   import { restoreScroll, takeScroll } from '../lib/keep.ts';
-  import { loadSchedules, nextRun, schedules, schedulesOn } from '../lib/schedules.svelte.ts';
+  import { nextRun, schedulesOn } from '../lib/schedules.svelte.ts';
 
   /** Work (docs/intent-and-direction.md, "Navigation"): the drawer listing Pinned, Projects, No Project (Spaces and chats outside a project). A chat or Space with a schedule carries a small clock; its header says what the schedule does (Schedules.svelte). Access, not a home: Puck and new direction start from Home. */
   type Item = { id: string; kind: 'chat' | 'space'; title: string; updatedAt: string; unread: boolean; state: string | null; pinned: boolean; projectName: string | null; repo: string | null; model: string | null; status: string | null; spaceName?: string };
@@ -215,15 +215,8 @@
   <div class="scroll" data-keep-scroll="sidebar" bind:this={scrollEl} onscroll={(e) => ((scrolled = e.currentTarget.scrollTop > 0), (card = null))}>
     {#if error}
       <div class="notice" role="alert">
-        <span class="label">Couldn't load your work</span>
+        <span class="label">Your work didn't load. It's still safe in Amp.</span>
         <button onclick={onchange}>Try Again</button>
-      </div>
-    {/if}
-    <!-- Schedules mark the chats they wake; without them, say so rather than show chats as if none had a schedule. -->
-    {#if schedules.error && !schedules.list}
-      <div class="notice" role="alert">
-        <span class="label">Couldn't load schedules</span>
-        <button onclick={() => { schedules.error = null; void loadSchedules(); }}>Try Again</button>
       </div>
     {/if}
 
@@ -360,7 +353,6 @@
   .foot { padding: var(--sp-2); border-top: 1px solid var(--rule); }
   .build { margin: 0 var(--sp-2); font-size: var(--text-s); }
   .update .ready { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 0 0 0 var(--sp-2); font-size: var(--text-s); }
-  .update .ready button { height: 24px; padding: 0 var(--sp-2); font-size: var(--text-s); }
   .update summary { padding: var(--sp-1) var(--sp-2); font-size: var(--text-s); cursor: pointer; }
   .update .why { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--text-s); color: var(--muted); }
   .live summary { padding: var(--sp-1) var(--sp-2); color: var(--danger); font-size: var(--text-s); cursor: pointer; }

@@ -17,7 +17,7 @@ import { ensureRunner, macRunnerId, runnerState } from './runner.ts';
 import { authFetch, tokenSource } from './token.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
-import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections } from './coordinator-service.ts';
+import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueFirstLook } from './coordinator-service.ts';
 
 export type Route = (req: http.IncomingMessage, res: http.ServerResponse, m: RegExpExecArray) => Promise<unknown> | unknown;
 const routes: { method: string; re: RegExp; fn: Route }[] = [];
@@ -167,6 +167,8 @@ route('GET', '/cue', () => cueKnowledge().read());
 route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131072)));
 // Cheap check first; Puck (the person's Amp usage) runs only for newly finished work, at most once per gap.
 route('POST', '/cue/catch-up', () => cueCatchUpNow());
+// Whether the next catch-up is the first look, so Home can say so while it runs.
+route('GET', '/cue/catch-up', () => ({ first: cueFirstLook() }));
 // Direction on an ask. Sending is on unless AMC_CUE_SENDING=0 (then planning and sending return 501).
 route('GET', '/cue/directions', () => cueDirections().view());
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));

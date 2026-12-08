@@ -1,5 +1,5 @@
 import { BASE } from './api.ts';
-import { demoState } from './demo-states.ts';
+import { pretending } from './demo-states.ts';
 import type { CoordinatorRead } from './coordinator.ts';
 import type { spot } from './keep.ts';
 
@@ -55,7 +55,7 @@ export class CoordinatorRecovery {
   }
   private save() {
     // A demo state (developer only) never changes the person's saved coordinator drafts.
-    if (!this.writable || this.stopped || demoState()) return;
+    if (!this.writable || this.stopped || pretending()) return;
     try { localStorage.setItem(this.key, JSON.stringify(this.data)); } catch { this.unavailable(); }
   }
   get lastTopic() { return this.data.lastTopic; }

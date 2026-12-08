@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { schedules, schedulesOn, stateOf } from '../lib/schedules.svelte.ts';
+  import { loadSchedules, schedules, schedulesOn, stateOf } from '../lib/schedules.svelte.ts';
   import Icon from './Icon.svelte';
 
   /**
@@ -16,9 +16,16 @@
   const failed = $derived(list.some((a) => a.lastRunError));
   // The view closes with the last schedule (once the list has loaded, so a reload that keeps the view open survives).
   $effect(() => { if (open && schedules.list && !list.length) open = false; });
+  // The list didn't load: say so here, where the schedules show, on work the last loaded list marks as scheduled, or on
+  // all work when no list has loaded yet, since then any of it could have one.
+  const unknown = $derived(Boolean(schedules.error) && (!schedules.list || list.length > 0));
+  let retrying = $state(false);
+  async function retry() { retrying = true; await loadSchedules(); retrying = false; }
 </script>
 
-{#if list.length || open}
+{#if unknown && !open}
+  <span class="chip failed" role="status"><Icon name="scheduled" size={14} /><span class="txt">Couldn't load schedules</span><button class="link" disabled={retrying} onclick={retry}>{retrying ? 'Trying…' : 'Try Again'}</button></span>
+{:else if list.length || open}
   <button
     class="chip"
     class:off={!active.length}
@@ -36,6 +43,8 @@
   .chip:hover { background: var(--hover); color: var(--fg); }
   .chip[aria-pressed='true'] { background: var(--selected); color: var(--fg); }
   .chip.off { color: var(--faint); }
+  .chip.failed, .chip.failed:hover { gap: var(--sp-2); background: none; color: var(--muted); }
+  .chip.failed .link { font-size: var(--text-s); }
   .chip .txt { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   @media (max-width: 700px) { .chip .txt { display: none; } }
   .err-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }

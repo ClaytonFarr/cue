@@ -1,4 +1,5 @@
 import { BASE, wsUrl } from './api.ts';
+import { sampleOn, sampleThread } from './sample-data.ts';
 import type { ActiveError } from './usage.ts';
 
 /** One chat's live state, rebuilt from Amp's thread events (relayed by the server). */
@@ -58,6 +59,13 @@ export class ThreadState {
   connect() {
     connectedReaders.add(this);
     this.stopped = false;
+    // Sample Data: a sample chat's history comes from the page; any other chat reads nothing.
+    if (sampleOn()) {
+      this.reset();
+      for (const e of sampleThread(this.id) ?? []) this.apply(e.method, e.params);
+      this.loaded = this.complete = this.connected = true;
+      return;
+    }
     const ws = new WebSocket(wsUrl(`ws?thread=${this.id}`));
     this.ws = ws;
     ws.onopen = () => { if (!this.stopped && this.ws === ws) this.connected = true; };
@@ -266,6 +274,7 @@ export function purgeThreadCaches() {
 }
 export function prefetch(id: string) {
   clearTimeout(pending);
+  if (sampleOn()) return;
   pending = setTimeout(() => {
     if (Date.now() - (fetched.get(id) ?? 0) < 20_000) return;
     fetched.set(id, Date.now());

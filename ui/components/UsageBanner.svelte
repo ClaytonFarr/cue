@@ -68,7 +68,7 @@
   .body, .hint { margin: 0; color: var(--muted); font-size: var(--text-s); }
   .hint { margin-top: var(--sp-2); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
-  .button { display: inline-flex; align-items: center; height: var(--control-h); padding: 0 var(--sp-3); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); color: var(--fg); font-size: var(--text-s); text-decoration: none; }
+  .button { display: inline-flex; align-items: center; height: var(--button-h); padding: 0 var(--button-px); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); color: var(--fg); font-size: var(--button-fs); text-decoration: none; }
   .button:hover { background: var(--hover); }
   .err { margin: var(--sp-2) 0 0; color: var(--danger); font-size: var(--text-s); }
 </style>

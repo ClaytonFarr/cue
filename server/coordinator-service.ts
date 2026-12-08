@@ -239,6 +239,8 @@ function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PAT
  * reading runs only for finished work without the flag. It never sends to the work threads it reads.
  */
 let catching: Promise<unknown> | null = null;
+/** Cue has never checked this account's work: the next catch-up is the first look (the last week), which takes longer. */
+export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }
 export function cueCatchUpNow() {
   const service = cueKnowledge();
   const ownerId = accountUserId();

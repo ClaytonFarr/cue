@@ -246,7 +246,11 @@
     await tick();
     if (!document.activeElement || document.activeElement === document.body) homeHeading?.focus({ preventScroll: true });
   }
+  /** Cue has never checked this account: the first catch-up is under way (GET /api/cue/catch-up), so Home says so. */
+  let firstLook = $state(false);
   onMount(() => {
+    // Asked just before the first check starts (the helper records that check only when it ends), and never waited on.
+    api<{ first?: boolean }>('cue/catch-up').then(r => { if (!sync) firstLook = Boolean(r?.first); }, () => {});
     void catchUp();
     const every = setInterval(() => { if (active && document.visibilityState === 'visible') void catchUp(); }, 60_000);
     const back = () => { if (active && document.visibilityState === 'visible') void catchUp(); };
@@ -326,21 +330,23 @@
 {#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
 {#snippet pulse()}<span class="pulse small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 <!-- Home's status line, in one place under Talk whatever it says, so nothing moves when it changes: getting the saved
-     record, a check for updates while one runs (after a check that worked, nothing), or a failed check, until one works. -->
+     record, a check for updates while one runs (after a check that worked, nothing), a failed check until one works, or
+     finished work still to be read. It carries every caveat (README, No false all-clears), so the area below can say
+     "You're all set" once a check has answered. -->
 {#snippet status()}<div class="status" role="status">{#if !snapshot}<p class="sync">{@render pulse()}Getting your work…</p>
   {:else if sync?.ok === false}<p class="sync failed">Couldn't check for updates. Trying again soon. <button class="text-btn" onclick={retryCatchUp}>Try Now</button></p>
-  {:else if !sync || reading}<p class="sync">{@render pulse()}Checking for updates…</p>{/if}</div>{/snippet}
-<!-- Where the asks would be, when none is open. "You're all set" only after a check worked and found nothing waiting
-     (README, No false all-clears); after a failed check, only that nothing saved needs the person. -->
-{#snippet quiet()}{#if sync?.ok && !sync.waiting}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>
-  {:else if sync}<div class="quiet-state"><p class="quiet-h">Nothing saved needs you</p></div>{/if}{/snippet}
+  {:else if !sync || reading}<p class="sync">{@render pulse()}Checking for updates…</p>
+  {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}</div>{/snippet}
+<!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
+{#snippet quiet()}{#if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
+  {:else if sync}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
 <svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); void (composer ? composer.talk() : talkNow(false)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
     {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
-    {#if !snapshot}{#if error}<div class="boot now" role="alert"><h1>Couldn't Open Your Saved Work</h1><p>Your asks and drafts are still saved. Try again in a moment.</p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
+    {#if !snapshot}{#if error}<div class="boot now" role="alert"><h1>Couldn't Open Your Asks</h1><p>The asks kept on this computer didn't load. Your chats in Amp aren't affected. Try again, and if this keeps happening, quit and reopen Cue.</p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
       <!-- Home's frame shows at once, in the theme's own layout, so nothing moves when the asks arrive; only they wait for the saved record. -->
       {:else}<div class="home-scroll"><div class="stage">
         {#if look.frame === 'board'}<section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}</div></section>
@@ -382,7 +388,7 @@
       <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
       {#if look.frame === 'board'}
         <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if open.length}{@render pri()}{/if}</div>
-          {#if !open.length && sync}<div class="tile b-quiet">{@render quiet()}</div>{/if}
+          {#if !open.length && (sync || firstLook)}<div class="tile b-quiet">{@render quiet()}</div>{/if}
           {#each cards as a (a.id)}{@render tc(a)}{/each}
           {#if rows.length}<div class="tile b-asks needs"><h2>{cards.length ? 'Any Time' : 'Needs You'}</h2>{#if extra.length}<p class="also">{extra.length} more blocking or due soon</p>{/if}<div class="ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if done.length}<div class="tile b-done done"><h2>Done</h2>{@render doneRows()}</div>{/if}

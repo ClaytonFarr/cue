@@ -1,4 +1,4 @@
-import { api } from './api.ts';
+import { api, store } from './api.ts';
 
 /** A schedule from Amp's `listAutomations`, as `/api/automations` returns it; `prompt` only from `/api/automations/<id>`. */
 export type Automation = {
@@ -27,9 +27,13 @@ export async function loadSchedules() {
   const g = ++generation;
   try {
     const list = (await api<Automation[]>('automations')).map(local);
-    if (g === generation) (schedules.list = list), (schedules.error = null);
+    if (g === generation) (schedules.list = list), (schedules.error = null), store.set('schedules:last', JSON.stringify(list));
   } catch (e: any) {
-    if (g === generation) schedules.error = e.message;
+    if (g !== generation) return;
+    // Amp has no other sign of a schedule on a thread: the last list that loaded (kept for this account, like drafts)
+    // still marks the work that has schedules, and `error` says it may be out of date.
+    if (!schedules.list) try { const last = JSON.parse(store.get('schedules:last') ?? 'null'); if (Array.isArray(last)) schedules.list = last; } catch { /* Nothing kept. */ }
+    schedules.error = e.message;
   }
 }
 /** App reads on load and every minute while access holds (App.svelte); it purges on refused access. */

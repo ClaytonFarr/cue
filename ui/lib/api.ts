@@ -1,5 +1,6 @@
 import { acceptScope, accessError, accessScope, accessVersion, refuseAccess } from './access.ts';
-import { demoAnswer, demoState } from './demo-states.ts';
+import { demoAnswer, noteRead, pretending } from './demo-states.ts';
+import { sampleOn } from './sample-data.ts';
 
 /** Base-relative calls, so the same UI works as the live app ("/") and as a preview ("/preview/<draft>/"). */
 export const BASE = import.meta.env.BASE_URL;
@@ -26,7 +27,9 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
   if (demo === 'hang') return new Promise<T>(() => {});
   if (demo) {
     if (demo.delay) await new Promise(r => setTimeout(r, demo.delay));
-    const j = demo.body as any;
+    let j: any;
+    try { j = await demo.body; } catch (e: any) { noteRead(path, null); throw e; }
+    noteRead(path, j);
     if (j?.code === 'AMP_SIGNED_OUT') refuseAccess('This computer is not signed in to Amp.', 'signedout');
     else if (demo.status === 401 || demo.status === 403) refuseAccess();
     if (demo.status >= 400) throw Object.assign(new Error(j?.error ?? `${demo.status}`), { status: demo.status });
@@ -49,7 +52,8 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
   else if (j.code === 'AMP_SIGNED_OUT') refuseAccess('This computer is not signed in to Amp.', 'signedout');
   else if (r.status === 401 || r.status === 403) refuseAccess();
   if (version !== accessVersion()) throw Object.assign(new Error(accessError()), { status: 403 });
-  if (!r.ok) throw Object.assign(new Error(j.error ?? `${r.status}`), { status: r.status });
+  if (!r.ok) { if (pretending()) noteRead(path, null); throw Object.assign(new Error(j.error ?? `${r.status}`), { status: r.status }); }
+  if (pretending()) noteRead(path, j);
   return j as T;
 }
 
@@ -59,7 +63,7 @@ export function wsUrl(path: string) {
 }
 
 const EMBED = new URLSearchParams(location.search).get('embedded') === '1' ? ':embedded' : '';
-const protectedKey = (key: string) => /^(compose:|compose-previous:|puck:new$|shaper:text$|models:list$|sidebar:collapsed$|cue:split:)/.test(key);
+const protectedKey = (key: string) => /^(compose:|compose-previous:|puck:new$|shaper:text$|models:list$|sidebar:collapsed$|cue:split:|schedules:last$)/.test(key);
 function storageKey(key: string) {
   const prefix = `amc:${BASE}${EMBED}:`;
   if (!protectedKey(key)) return prefix + key;
@@ -70,12 +74,14 @@ function storageKey(key: string) {
 /** Authored/private payloads require verified scope. Unscoped legacy values are never imported or deleted. */
 export const store = {
   get(key: string): string | null {
+    // Sample Data shows none of the person's drafts or saved state.
+    if (sampleOn() && protectedKey(key)) return null;
     const scoped = storageKey(key);
     try { return scoped ? localStorage.getItem(scoped) : null; } catch { return null; }
   },
   set(key: string, value: string | null) {
     // A demo state never changes the person's drafts, last visit or preferences.
-    if (accessError() || demoState()) return;
+    if (accessError() || pretending()) return;
     const scoped = storageKey(key);
     if (!scoped) return;
     try {

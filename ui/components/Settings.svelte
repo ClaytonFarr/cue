@@ -296,7 +296,7 @@
   .names { display: grid; min-width: 0; }
   .names > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .email { color: var(--muted); font-size: var(--text-s); }
-  .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 var(--sp-3); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; flex: none; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--button-h); padding: 0 var(--button-px); font-size: var(--button-fs); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; flex: none; }
   /* One control treatment on this page: outline on the page's own ground, no fill, the same as selects and segments. */
   .page :global(button:not(.ghost, .primary, .danger, .icon, .link)), .page .btn, .page :global(select) { background-color: transparent; }
   .page :global(button:not(.ghost, .primary, .danger, .icon, .link):hover:not(:disabled)), .page .btn:hover, .page :global(select:hover:not(:disabled)) { background-color: var(--hover); }

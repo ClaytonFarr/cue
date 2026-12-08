@@ -1,5 +1,6 @@
 <script lang="ts">
   import { DEMO_STATES, demoState, enterDemo } from '../lib/demo-states.ts';
+  import { sampleOn, setSample } from '../lib/sample-data.ts';
   import Icon from './Icon.svelte';
   /**
    * Demo States (developer only): a small rail button above Settings opens the states grouped by area, in a panel
@@ -9,6 +10,7 @@
    */
   let { preview = false, floating = false }: { preview?: boolean; floating?: boolean } = $props();
   const active = demoState();
+  const sample = sampleOn();
   let open = $state(false);
   let toggle = $state<HTMLButtonElement>();
   let root = $state<HTMLElement>();
@@ -20,13 +22,13 @@
   $effect(() => { panel?.querySelector('.row.current')?.scrollIntoView({ block: 'nearest' }); });
   const groups = [...new Set(DEMO_STATES.map(s => s.group))];
   // The developer preview's data is made up: the button says so in its name and tooltip, and the panel says it first.
-  const label = $derived(active ? `Demo State: ${active.label} · Sample Data` : preview ? 'Demo States · Sample Data' : 'Demo States');
+  const label = $derived(active ? `Demo State: ${active.label}${sample || preview ? ' · Sample Data' : ''}` : sample || preview ? 'Demo States · Sample Data' : 'Demo States');
 </script>
 
 <div class="demo" class:floating bind:this={root}>
   <button class="icon" class:hush bind:this={toggle} onpointerleave={() => (hush = false)} onclick={() => (open = !open)} aria-label={label} aria-expanded={open} aria-controls="demo-states">
     <Icon name="flask" size={20} />
-    {#if active || preview}<span class="mark" class:on={active} aria-hidden="true"></span>{/if}
+    {#if active || preview || sample}<span class="mark" class:on={active || sample} aria-hidden="true"></span>{/if}
     {#if !open}<span class="tip" aria-hidden="true">{label}</span>{/if}
   </button>
   {#if open}
@@ -34,7 +36,12 @@
       {#if active}
         <div class="showing"><span>Showing <strong>{active.label}</strong></span><button onclick={() => enterDemo(null)}>Exit</button></div>
       {/if}
-      <p class="note">{preview ? 'Developer preview with made-up data. ' : ''}Shows one state with sample data in this tab. Nothing is sent.</p>
+      <!-- The data source comes first: each state below applies on top of it. The developer preview has only made-up data. -->
+      {#if !preview}<div class="source" role="group" aria-label="Data">
+        <button aria-pressed={!sample} class:on={!sample} onclick={() => sample && setSample(false)}>Live Data</button>
+        <button aria-pressed={sample} class:on={sample} onclick={() => !sample && setSample(true)}>Sample Data</button>
+      </div>{/if}
+      <p class="note">{preview ? 'Developer preview with made-up data. ' : sample ? 'Made-up work everywhere in this tab, until Live Data. ' : ''}A state shows one moment on top of this data. Nothing is sent.</p>
       {#each groups as g}
         <h2>{g}</h2>
         <ul>{#each DEMO_STATES.filter(s => s.group === g) as s (s.id)}<li><button class="row" class:current={s.id === active?.id} onclick={() => enterDemo(s.id)}>{s.label}</button></li>{/each}</ul>
@@ -62,6 +69,9 @@
   .showing { position: sticky; top: calc(-1 * var(--sp-2)); z-index: 1; margin-top: calc(-1 * var(--sp-2)); padding: var(--sp-2) 0; background: var(--bg-raised); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: 0; font-size: var(--text-s); }
   .showing strong { font-weight: var(--weight-medium); }
   .showing button { height: 24px; padding: 0 var(--sp-2); font-size: var(--text-xs); }
+  .source { display: flex; gap: 2px; margin: var(--sp-1) 0 var(--sp-2); padding: 2px; border-radius: var(--radius-s); background: var(--bg-subtle); }
+  .source button { flex: 1; height: 26px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--text-s); }
+  .source button.on { background: var(--bg-raised); color: var(--fg); box-shadow: 0 0 0 1px var(--rule); }
   .note { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--text-xs); }
   h2 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); }
   ul { list-style: none; margin: 0; padding: 0; }

@@ -1,7 +1,7 @@
 import type { Operation, Reservation } from '../../server/coordinator-journal.ts';
 import { api } from './api.ts';
 import { accessError, accessScope, accessVersion, onAccessRefused } from './access.ts';
-import { demoState } from './demo-states.ts';
+import { pretending } from './demo-states.ts';
 
 export type OperationDiscovery = {generation:string; boundaryAcknowledged:boolean; dispatchEnabled:false; operations:Operation[]};
 type Intent = Omit<Reservation, 'id'> & {revision:string};
@@ -24,7 +24,7 @@ export class CoordinatorOperationIdentity {
   constructor() { this.unsubscribe = onAccessRefused(() => this.close(true)); }
   private check(generation?: string) {
     // A demo state (developer only) keeps no send records: nothing it prepares can be sent.
-    if (this.stopped || !this.scope || accessError() || demoState() || accessVersion() !== this.version || accessScope() !== this.scope ||
+    if (this.stopped || !this.scope || accessError() || pretending() || accessVersion() !== this.version || accessScope() !== this.scope ||
         (generation !== undefined && this.discovery?.generation !== generation)) throw unavailable();
   }
   async open() {

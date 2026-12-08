@@ -73,6 +73,10 @@
 
   /* Size and shape */
   --control-h: 28px;
+  /* Every text button, primary or secondary, in every theme: one height, padding and type size. Fields match the height. */
+  --button-h: 32px;
+  --button-px: 14px;
+  --button-fs: var(--text-m);
   --row-h: 28px;
   --header-h: 48px;
   --sidebar-w: 312px;
@@ -264,6 +268,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 h1, h2, h3 { margin: 0; font-weight: var(--weight-strong); }
+/* Short text wraps in even lines everywhere: headings, bylines, labels, notes and metadata. Long prose (chat messages,
+   Markdown, what the person types) only avoids a lone last word. Zero specificity, so any component's own rule wins. */
+:where(h1, h2, h3, h4, h5, h6, p, small, label, figcaption, caption, dt, dd, li, th, td, summary, legend) { text-wrap: balance; }
+:where(.md, .md *, textarea, [contenteditable], [contenteditable] *) { text-wrap: pretty; }
 svg.icon { stroke-width: var(--icon-stroke); }
 svg.icon path { vector-effect: non-scaling-stroke; }
 a { color: var(--accent); text-decoration: var(--link-line, none); }
@@ -279,8 +287,9 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: var(--control-h);
-  padding: 0 var(--sp-3);
+  height: var(--button-h);
+  padding: 0 var(--button-px);
+  font-size: var(--button-fs);
   background: var(--bg-raised);
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-s);
@@ -298,9 +307,9 @@ button.danger:hover:not(:disabled) { background: var(--danger-fill-hover); }
 button.primary:disabled, button.danger:disabled { opacity: 1; background: none; border-color: var(--rule-strong); color: var(--faint); }
 button.ghost { background: none; border-color: transparent; color: var(--muted); }
 button.ghost:hover:not(:disabled) { color: var(--fg); }
-button.icon { width: var(--control-h); padding: 0; background: none; border-color: transparent; color: var(--muted); }
+button.icon { width: var(--control-h); height: var(--control-h); padding: 0; background: none; border-color: transparent; color: var(--muted); }
 button.icon:hover:not(:disabled) { color: var(--fg); }
-button.link { height: auto; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: var(--link-line, none); }
+button.link { height: auto; padding: 0; font-size: inherit; border: 0; background: none; color: var(--accent); text-decoration: var(--link-line, none); }
 button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
 
 /* Fields */
@@ -312,7 +321,7 @@ input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea {
   border-radius: var(--radius-s);
   box-sizing: border-box;
 }
-input:not([type='checkbox'], [type='radio'], [type='file']), select { height: var(--control-h); padding: 0 var(--sp-2); }
+input:not([type='checkbox'], [type='radio'], [type='file']), select { height: var(--button-h); padding: 0 var(--sp-2); }
 textarea { padding: var(--sp-2); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 select {
@@ -363,7 +372,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); margi
 .muted { color: var(--muted); }
 .err { color: var(--danger); }
 .notice { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); color: var(--danger); }
-.notice button { height: var(--control-h); padding: 0 var(--sp-2); font-size: var(--text-s); color: var(--fg); }
+.notice button { color: var(--fg); }
 
 /* Markdown content */
 .md { overflow-wrap: anywhere; }
