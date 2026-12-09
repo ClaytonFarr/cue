@@ -250,6 +250,11 @@ route('PATCH', '/voice/offer', forward);
 
 // --- The Puck bridge -----------------------------------------------------------------------------------------
 
+/** Added after the first spoken turn of each call, in the message itself, so the agent knows it is on a call and
+ *  that its answer is heard, not read (2026-12-09: Puck said "I can't hear you" and that no call was running). Amp
+ *  shows it in the chat; typed input in a call never gets it. */
+export const VOICE_NOTE = '(Said on a voice call in Cue. Your reply is read aloud to me.)';
+
 export class Bridge {
   private id = '';
   private target: any = null;
@@ -273,6 +278,8 @@ export class Bridge {
   /** Only finish a turn after observing agent activity and posting its message. */
   private sent = false;
   private running = false;
+  /** The call's first spoken turn has carried VOICE_NOTE. */
+  private noted = false;
 
   constructor(private ws: WebSocket, private deps = { threadSocket, metadata: amp.metadata, api: localApi }) {
     ws.on('message', (d) => {
@@ -338,8 +345,12 @@ export class Bridge {
       throw new Error('Send hello first');
     } else if (m.type === 'say') {
       if (typeof m.text !== 'string' || (!m.text.trim() && !(m.typed && m.attachments?.length))) throw new Error('Empty message');
+      // After the words, so a new chat's title (its first line) stays his.
+      const note = !m.typed && !this.noted;
+      const text = note ? `${m.text}\n\n${VOICE_NOTE}` : m.text;
       if (!this.id) {
-        const created = await this.deps.api(this.target.kind === 'puck' ? '/puck' : '/chats', { ...this.target.newChat, attachments: m.typed ? (m.attachments ?? []) : [], text: m.text });
+        const created = await this.deps.api(this.target.kind === 'puck' ? '/puck' : '/chats', { ...this.target.newChat, attachments: m.typed ? (m.attachments ?? []) : [], text });
+        if (note) this.noted = true;
         if (this.closed) return;
         this.busy = true;
         this.sent = this.running = true;
@@ -374,10 +385,11 @@ export class Bridge {
       await s.call(async (x) => {
         // Exactly the normal Space composer path: one member-visible post, never an additional
         // append into the agent-only transcript. Replies are still observed on this same socket.
-        if (mode === 'project-puck') return x.postSpace(m.text, id);
-        await x.sendBlocks([{ type: 'text', text: m.text }], mode, { messageId: id });
+        if (mode === 'project-puck') return x.postSpace(text, id);
+        await x.sendBlocks([{ type: 'text', text }], mode, { messageId: id });
         if (settings.sendBehavior === 'steer') await x.steerQueued(id).catch(() => {});
       });
+      if (note) this.noted = true;
       this.sent = true;
       if (this.running && s.agentState === 'idle') this.done();
     } else if (m.type === 'cancel' && this.busy) {

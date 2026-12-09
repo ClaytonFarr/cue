@@ -100,23 +100,45 @@ export function findEyes(px: Uint8ClampedArray, w: number, h: number): [Eye, Eye
 }
 
 /**
- * Where his mouth is, in image pixels: the darkest crease under the eyes, below the nose. Amp's 3D Puck opens a real
- * mouth while he talks; a picture has none, so Talk mode draws its opening here. `d` is the distance between the eyes.
+ * Where his mouth is, in image pixels: the painted crease under the nose, found as the row band darker than the skin
+ * just above and below it (a slice of tomato under a burger bun is dark, but not a dip). `w` is the crease's half
+ * width, so the opening fits his face. `d` is the distance between the eyes. Amp's 3D Puck opens a real mouth while
+ * he talks; a picture has none, so Talk mode draws its opening here.
  */
-export function findMouth(px: Uint8ClampedArray, w: number, eyes: [Eye, Eye]): { x: number; y: number; d: number } | null {
+export function findMouth(px: Uint8ClampedArray, w: number, eyes: [Eye, Eye]): { x: number; y: number; d: number; w: number } | null {
   const cx = (eyes[0].x + eyes[1].x) / 2, ey = (eyes[0].y + eyes[1].y) / 2, d = Math.abs(eyes[1].x - eyes[0].x);
-  let best = { y: 0, lum: Infinity };
-  for (let y = Math.round(ey + d * 0.5); y <= ey + d * 0.95; y++) {
+  const h = px.length / 4 / w;
+  const lum = (x: number, y: number) => {
+    if (x < 0 || x >= w) return NaN;
+    const i = (Math.round(y) * w + Math.round(x)) * 4;
+    return px[i + 3] < 200 ? NaN : 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+  };
+  const row = (y: number, half = d * 0.25) => {
+    if (y < 0 || y >= h) return NaN;
     let sum = 0, n = 0;
-    for (let x = Math.round(cx - d * 0.3); x <= cx + d * 0.3; x++) {
-      const i = (y * w + x) * 4;
-      if (px[i + 3] < 200) continue;
-      sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; n++;
-    }
-    if (n > d * 0.4 && sum / n < best.lum) best = { y, lum: sum / n };
+    for (let x = Math.max(0, cx - half); x <= Math.min(w - 1, cx + half); x++) { const l = lum(x, y); if (l === l) { sum += l; n++; } }
+    return n > half ? sum / n : NaN;
+  };
+  const gap = Math.max(2, d * 0.06);
+  let best = { y: 0, dip: 0 };
+  for (let y = Math.round(ey + d * 0.4); y <= ey + d * 0.8; y++) {
+    const here = row(y), dip = Math.min(row(y - gap), row(y + gap)) - here;
+    if (dip > best.dip) best = { y, dip };
   }
-  // No face below the eyes (a transparent or unusual avatar): no mouth, and Talk mode keeps the bigger bounce.
-  return best.lum === Infinity ? null : { x: cx, y: best.y, d };
+  // No crease below the eyes (a transparent or unusual avatar): no mouth, and Talk mode keeps the bigger bounce.
+  if (best.dip < 8) return null;
+  // The crease's ends: where the row stops being darker than the skin above it.
+  const edge = (dir: number) => {
+    let x = cx;
+    for (let step = 0; step < d; step++) {
+      const nx = x + dir, a = lum(nx, best.y - gap), m = Math.min(lum(nx, best.y), lum(nx, best.y - 1), lum(nx, best.y + 1));
+      if (!(a - m > best.dip * 0.35)) break;
+      x = nx;
+    }
+    return Math.abs(x - cx);
+  };
+  const half = Math.min(d * 0.6, Math.max(d * 0.22, (edge(-1) + edge(1)) / 2));
+  return { x: cx, y: best.y, d, w: half };
 }
 
 /** Starts Puck. `figure` leans, `body` breathes and hops, `canvas` covers `img` and draws the moving eyes. With
@@ -180,13 +202,14 @@ export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLI
     ctx.setTransform(k, 0, 0, k, 0, 0);
     if (talk) {
       // The opening hangs from the painted crease: wider and deeper with the voice, dark inside, lit at its rim.
-      const { x, y, d } = lips!, rw = d * (0.24 + 0.08 * open), rh = d * 0.2 * open;
+      // As wide as his painted mouth; it opens downward from the crease, about half as deep as it is wide at most.
+      const { x, y, w: half } = lips!, rw = half * (0.85 + 0.15 * open), rh = half * 0.5 * open;
       ctx.save();
       ctx.beginPath(); ctx.ellipse(x, y + rh * 0.55, rw, rh, 0, 0, Math.PI * 2);
       const inside = ctx.createRadialGradient(x, y + rh * 0.8, 0, x, y + rh * 0.55, rw);
       inside.addColorStop(0, 'rgb(52 16 18)'); inside.addColorStop(1, 'rgb(18 8 8)');
       ctx.fillStyle = inside; ctx.fill();
-      ctx.strokeStyle = eyes ? `rgb(${eyes[0].lid} / 0.9)` : 'rgb(0 0 0 / 0.4)'; ctx.lineWidth = Math.max(1, d * 0.025); ctx.stroke();
+      ctx.strokeStyle = eyes ? `rgb(${eyes[0].lid} / 0.9)` : 'rgb(0 0 0 / 0.4)'; ctx.lineWidth = Math.max(1, half * 0.05); ctx.stroke();
       ctx.restore();
     }
     if (look) for (const e of eyes!) {

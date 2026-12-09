@@ -112,6 +112,10 @@ export function speechLevel(analyser: AnalyserNode | null = BROWSER_SPEECH ? bro
 let working = false;
 let userTalking = false;
 let botTalking = false;
+// Pipecat says the bot stopped at each pause between Puck's phrases; held this long, those pauses do not flash
+// "Working" while he is still answering (Clayton, 2026-12-09).
+const BOT_PAUSE_MS = 900;
+let botPause: ReturnType<typeof setTimeout> | undefined;
 
 function show() {
   if (!client || call.state === 'error' || call.state === 'idle') return;
@@ -153,6 +157,10 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
   call.downloading = false;
   call.focus = true;
   working = userTalking = botTalking = false;
+  clearTimeout(botPause);
+  // How long each step of the start took, for the call log (voice/evals/call_timings.py).
+  const t0 = performance.now(), start: Record<string, number | boolean> = {};
+  const mark = (k: string) => (start[k] = Math.round(performance.now() - t0) / 1000);
   if (BROWSER_SPEECH) {
     try {
       if (!(await (await browserCall()).startBrowserCall(target, gone)) && !gone()) await endCall();
@@ -170,6 +178,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
       let s = await api<{ state: string; error?: string; downloading?: boolean }>('voice/warm', {});
       for (let i = 0; s.state !== 'ready'; i++) {
         call.downloading = Boolean(s.downloading);
+        if (s.downloading) start.downloaded = true;
         if (s.state === 'error') throw new Error(s.error ?? 'The voice process failed to start');
         if (i > 3600) throw new Error('The voice process did not start in 15 minutes');
         await sleep(250); // the models load in about 3.5 s; a 1 s poll added up to 1 s
@@ -181,6 +190,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
       return !gone();
     };
     if (!(await ready())) return;
+    mark('voice_ready_s');
     call.downloading = false;
     call.state = 'connecting';
     // Pipecat loads with the first call, not with the page.
@@ -214,8 +224,8 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
         },
         onUserStartedSpeaking: () => ((userTalking = true), show()),
         onUserStoppedSpeaking: () => ((userTalking = false), show()),
-        onBotStartedSpeaking: () => ((botTalking = true), show()),
-        onBotStoppedSpeaking: () => ((botTalking = false), show()),
+        onBotStartedSpeaking: () => { clearTimeout(botPause); botTalking = true; show(); },
+        onBotStoppedSpeaking: () => { clearTimeout(botPause); botPause = setTimeout(() => { botTalking = false; show(); }, BOT_PAUSE_MS); },
         onTrackStarted: (track: MediaStreamTrack, p?: { local?: boolean }) => {
           if (track.kind === 'audio' && !p?.local) play(track);
         },
@@ -241,12 +251,13 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
       },
     } as any);
     if (gone()) throw new Error('ended');
+    mark('listening_s');
     call.state = 'listening';
     show();
     await loadDevices();
     // For the session log: the devices this call really uses.
     const track = (c.tracks() as any)?.local?.audio as MediaStreamTrack | undefined;
-    c.sendClientMessage('devices', { mic: track?.label ?? null, micState: track?.readyState ?? null, micMuted: track?.muted ?? null, speaker: speakerLabel(), agent: navigator.userAgent });
+    c.sendClientMessage('devices', { mic: track?.label ?? null, micState: track?.readyState ?? null, micMuted: track?.muted ?? null, speaker: speakerLabel(), agent: navigator.userAgent, start });
   } catch (e: any) {
     await c?.disconnect().catch(() => {});
     if (gone()) return; // hung up while starting: endCall already set the state
@@ -262,6 +273,7 @@ function speakerLabel() {
 
 export async function endCall() {
   gen++;
+  clearTimeout(botPause);
   session = null;
   const c = client;
   client = null;

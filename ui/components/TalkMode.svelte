@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * Talk mode (docs/voice-input-design.md, Talk mode): every call opens this full-window view. Puck large, what the
-   * call is about in big type, one sign of whether he listens or talks, and the line he is saying, with Mute, End and
-   * Minimize.
+   * call is about in big type, and one sign of whether he listens or talks, with Mute, End and Minimize. His words are
+   * spoken, not printed: the chat keeps them.
    * Minimize keeps the call in the floating bar; Escape minimizes and never ends it.
    */
   import { onDestroy, onMount } from 'svelte';
@@ -46,15 +46,6 @@
   const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const echo = (t: string) => { const p = plain(t); return t.trim().endsWith('?') || (Boolean(p) && call.lines.some((l) => l.who === 'you' && `${plain(l.text)} `.startsWith(`${p} `))); };
   const heading = $derived(target?.kind === 'puck' ? (topic && !echo(topic) ? topic : 'Puck') : target?.title ?? '');
-
-  // At most one line: what Puck is saying, while he says it. His own words never show here.
-  // Only a line newer than his last words: on the Mac a streamed answer's line comes once it is all spoken, and an
-  // older answer must not stand in for it meanwhile.
-  const spoken = $derived.by(() => {
-    if (call.state !== 'speaking') return '';
-    const last = call.lines.at(-1);
-    return last?.who === 'puck' ? last.text : '';
-  });
 
   // Seconds spent getting ready, so a long first start shows it is moving.
   let now = $state(Date.now());
@@ -141,8 +132,6 @@
       <p class="detail clock">{clockText}</p>
     {:else if call.error}
       <p class="detail error" role="alert">{call.error}</p>
-    {:else if talking}
-      {#if spoken}<p class="reply">{spoken}</p>{/if}
     {:else if listening}
       <div class="ear" class:hearing={call.state === 'hearing'} aria-hidden="true">{#each Array(5) as _}<span></span>{/each}</div>
     {/if}
@@ -185,7 +174,6 @@
   .state { margin: 0; font-size: clamp(22px, 3vw, 32px); font-weight: var(--weight-medium); color: var(--fg); }
   .detail { margin: var(--sp-2) auto 0; max-width: 520px; color: var(--muted); text-wrap: balance; }
   .detail.error { color: var(--danger); }
-  .reply { margin: var(--sp-2) 0 0; font-size: var(--text-l); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
   footer { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-4); }
   .round { width: 52px; height: 52px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
   .round[aria-pressed='true'] { background: var(--accent-fill); color: var(--on-accent); }

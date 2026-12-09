@@ -77,6 +77,8 @@ HOLD_SECS = max(1.0, float(os.environ.get("AMC_VOICE_HOLD_SECS", 5)))
 WARM_SECS = max(1.0, float(os.environ.get("AMC_VOICE_WARM_SECS", 600)))
 KEEP_CALLS = int(os.environ.get("AMC_VOICE_KEEP_CALLS", 5))
 loaded = False
+STARTED = time.monotonic()  # this process's start, for the call log's start timings
+LOAD_SECS = None  # how long the models took to load
 
 
 def prune_logs(keep: int = KEEP_CALLS):
@@ -102,7 +104,7 @@ def free_cache():
 def preload():
     """Load the speech models once, before the first call. Parakeet and Kokoro load at the same time, each on its own
     MLX thread; the warm-up passes leave MLX's cache full, so it is cleared."""
-    global loaded
+    global loaded, LOAD_SECS
     import stt_parakeet
     import tts_kokoro_mlx
     import mlx.core as mx
@@ -114,7 +116,8 @@ def preload():
             f.result()
     free_cache()
     loaded = True
-    logger.info(f"models loaded in {time.monotonic() - t:.1f} s")
+    LOAD_SECS = round(time.monotonic() - t, 2)
+    logger.info(f"models loaded in {LOAD_SECS:.1f} s")
 
 
 class Call:
@@ -176,6 +179,8 @@ class Call:
         if route == "auto":
             route = "headphones" if d["detected"] == "headphones" else "speakers"
         self.cfg = Config(route=route)
+        # How old the voice process is: a call that started it waited for its start (voice/evals/call_timings.py).
+        self.event("call_started", {"process_age_s": round(time.monotonic() - STARTED, 2), "models_load_s": LOAD_SECS})
         self.event("audio_route", {"route": route, **d, "asked": self.data.get("route"), "output_label": self.data.get("output")})
         self.backend = PuckBackend(self.bridge, mode=self.data.get("mode") or "condensed",
                                    thread=self.data.get("thread") or None, on_thread=self._on_thread,

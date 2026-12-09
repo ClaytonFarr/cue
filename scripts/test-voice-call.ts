@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { Bridge, WAV_MAX, voiceWss, transcribeVoice, typedVoice, TYPED_MAX } from '../server/voice.ts';
+import { Bridge, WAV_MAX, voiceWss, transcribeVoice, typedVoice, TYPED_MAX, VOICE_NOTE } from '../server/voice.ts';
+// The first spoken turn of a call carries the voice note after his words; later turns and typed input do not.
+const noted = (text: string) => `${text}\n\n${VOICE_NOTE}`;
 import fs from 'node:fs';
 import ts from 'typescript';
 import { handleApi } from '../server/api.ts';
@@ -49,10 +51,10 @@ for (const kind of ['new', 'puck']) for (const first of ['typed', 'say']) {
     const creates = h.api.filter(x => x.endpoint === '/chats' || x.endpoint === '/puck');
     assert.equal(creates.length, 1);
     assert.deepEqual(creates[0].body.attachments, first === 'typed' ? attachments : []);
-    assert.equal(creates[0].body.text, first === 'typed' ? typed.text : speech.text);
+    assert.equal(creates[0].body.text, first === 'typed' ? typed.text : noted(speech.text));
     if (first === 'typed') {
       assert.equal(h.sent.length, 1);
-      assert.equal(h.sent[0][0][0].text, speech.text);
+      assert.equal(h.sent[0][0][0].text, noted(speech.text));
     } else {
       assert.equal(h.sent.length, 0);
       assert.deepEqual(h.api.find(x => x.endpoint === '/chats/T-created/send')?.body,
@@ -83,10 +85,11 @@ for (const [kind, mode] of [['chat', 'smart'], ['puck', 'puck']]) {
     await h.message({ type: 'hello', protocol: 2, kind, thread: 'T-selected', title: 'Selected' });
     assert.equal(h.sent.length, 0);
     await h.message({ type: 'say', text: 'Hello, and please check the entire request.' });
-    assert.deepEqual(h.sent[0].slice(0, 2), [[{ type: 'text', text: 'Hello, and please check the entire request.' }], mode]);
+    assert.deepEqual(h.sent[0].slice(0, 2), [[{ type: 'text', text: noted('Hello, and please check the entire request.') }], mode]);
     await h.message({ type: 'mode', mode: 'verbatim' });
     await h.message({ type: 'say', text: 'Thanks.' });
     assert.equal(h.sent.length, 2);
+    assert.equal(h.sent[1][0][0].text, 'Thanks.', 'only the first spoken turn carries the note');
     assert.equal(h.counts().steers, 2);
     await h.message({ type: 'close' });
     assert.equal(h.counts().cancels, 0);
@@ -98,7 +101,7 @@ test('Space uses exactly one normal composer post, never an extra agent-only app
   await h.message({ type: 'hello', protocol: 2, kind: 'space', thread: 'T-selected' });
   await h.message({ type: 'say', text: 'Hello members' });
   assert.equal(h.posts.length, 1);
-  assert.equal(h.posts[0][0], 'Hello members');
+  assert.equal(h.posts[0][0], noted('Hello members'));
   assert.match(h.posts[0][1], /^M-/);
   assert.equal(h.sent.length, 0);
   assert.equal(h.counts().steers, 0); // the normal Space post route has no queued-message steer
@@ -197,12 +200,13 @@ test('new chat creates on first speech through existing API; replays completed f
   h.socket.agentState = 'idle';
   h.socket.open = async () => h.event({ method: 'amc_resumed', params: {} });
   await h.message({ type: 'say', text: 'First request' });
-  assert.deepEqual(h.api[0], { endpoint: '/chats', body: { ...options, attachments: [], text: 'First request' } });
+  assert.deepEqual(h.api[0], { endpoint: '/chats', body: { ...options, attachments: [], text: noted('First request') } });
   assert.equal(h.sent.length, 0); // creation already sends the first message
   assert.ok(h.ws.output.some(x => x.type === 'thread' && x.thread === 'T-created'));
   assert.ok(h.ws.output.some(x => x.type === 'text' && x.text === 'First answer.'));
   await h.message({ type: 'say', text: 'Next request' });
   assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0][0][0].text, 'Next request');
   await h.message({ type: 'close' });
 });
 test('protocol mismatch and invalid destination rejected', async () => {

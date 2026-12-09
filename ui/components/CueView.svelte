@@ -419,6 +419,9 @@
     }
   });
   onMount(() => {
+    // Home is where Talk is: the voice process loads now (about 2 GB for 10 minutes), so a call starts at once
+    // (2026-12-09: Clayton's first call took over 20 s). It never starts the first download unasked.
+    if (!FAKE_PREVIEW) prewarmVoice();
     const timer = setInterval(() => { now = Date.now(); if (active) void refresh(); }, 15000);
     const media = matchMedia('(max-width: 850px)');
     const resize = () => narrow = media.matches;
