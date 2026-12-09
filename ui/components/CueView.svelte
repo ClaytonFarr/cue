@@ -267,8 +267,9 @@
   /** waiting: finished work not read yet (the next reading comes after a gap), so the quiet headline is not an all-clear. */
   /** unreachable: the helper didn't answer at all, rather than a check that failed. */
   let sync = $state<{ ok: boolean; at: number; waiting?: boolean; unreachable?: boolean } | null>(null);
-  // The helper unreachable for a moment (such as its restart right after sign-in) is not a failed check: one retry
-  // timer at a time, every 5 s, and after 3 misses in a row the page says it can't reach Cue (no false all-clears).
+  // The helper unreachable or erring for a moment (such as while it starts, or its restart right after sign-in) is not a
+  // failed check: one retry timer at a time, every 5 s, and the line changes only after 3 misses in a row. Before the
+  // first answer it says it is checking, never all clear (no false all-clears). Try Now shows a miss at once.
   let retry = 0, misses = 0, pendingNow = false, gone = false;
   /** now: Try Now, which shows the check at once and reads even inside the longer gap after a failure. */
   async function catchUp(now = false) {
@@ -286,10 +287,11 @@
       loadWork();
       if (r.asks.length) { await refresh(); say(added ? `${added} new ask${added === 1 ? '' : 's'} from your work.` : `Updated ${revised} ask${revised === 1 ? '' : 's'} from your work.`); }
     } catch (e: any) {
-      if (e?.unreachable) {
-        if (++misses >= 3 || now) sync = { ok: false, at: Date.now(), unreachable: true };
-        if (!gone) retry = window.setTimeout(() => { if (!gone && active && document.visibilityState === 'visible') void catchUp(); }, 5000);
-      } else if (e.status !== 403) sync = { ok: false, at: Date.now() };
+      if (e?.status !== 403) {
+        if (++misses >= 3 || now) sync = { ok: false, at: Date.now(), ...(e?.unreachable ? { unreachable: true } : {}) };
+        // An error that keeps coming back waits for the regular check; an unreachable helper is tried every 5 s.
+        if (!gone && (e?.unreachable || misses < 3)) retry = window.setTimeout(() => { if (!gone && active && document.visibilityState === 'visible') void catchUp(); }, 5000);
+      }
     }
     finally {
       clearTimeout(slow); reading = false; checking = false;

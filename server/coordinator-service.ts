@@ -244,6 +244,8 @@ function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PAT
  * reading runs only for finished work without the flag. It never sends to the work threads it reads.
  */
 let catching: Promise<CueCaughtUp> | null = null;
+/** A failure saved by an earlier run says nothing about this one: the first check after a start reads again at once. */
+let retestedSaved = false;
 /** Cue has never checked this account's work: the next catch-up is the first look (the last week), which takes longer. */
 export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }
 /** now: the person pressed Try Now, so a reading is due even inside the longer gap that follows a failed one. */
@@ -253,6 +255,10 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   // One sidebar read serves both the settle check and the work list.
   // Try Now while another catch-up runs: that one may wait out the gap, so read again once it ends.
   if (now && catching) return catching.catch(() => {}).then(() => cueCatchUpNow(true));
+  // A retest that failed before it reached a reading (such as a sidebar error while the helper starts) stays due.
+  const before = loadState(ownerId, 'watch');
+  const retest = !catching && !retestedSaved && (before?.failures ?? 0) > 0;
+  if (!catching) retestedSaved = true;
   let listed: ReturnType<typeof sidebar> | undefined;
   const items = () => (listed ??= sidebar());
   catching ??= cueCatchUp(service, {
@@ -290,8 +296,11 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
       catch { return new Set<string>(); }
     },
     state: { read: () => loadState(ownerId, 'watch'), write: v => saveState(ownerId, 'watch', v) },
-    ...(now ? { gapMs: 0 } : {}),
-  }).catch(e => { console.error(`cue catch-up: ${e.status ?? ''} ${e.message}`); throw e; }).finally(() => { catching = null; });
+    ...(now || retest ? { gapMs: 0 } : {}),
+  }).catch(e => { console.error(`cue catch-up: ${e.status ?? ''} ${e.message}`); throw e; }).finally(() => {
+    catching = null;
+    if (retest && loadState(ownerId, 'watch')?.lastReadAt === before?.lastReadAt) retestedSaved = false;
+  });
   return catching;
 }
 
