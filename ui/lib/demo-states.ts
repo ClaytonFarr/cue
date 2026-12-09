@@ -97,6 +97,8 @@ export const DEMO_STATES: DemoState[] = [
   { id: 'talk-work', group: 'Talk Mode', label: 'Working in a Project Chat', call: { state: 'working', target: { kind: 'chat', thread: 'T-preview-field', title: 'Comment export boundaries', project: { id: 'demo-field-notes', name: 'Field Notes' } }, thread: 'T-preview-field', lines: [{ who: 'you', text: 'Leave the private comments out and run the export again.', at: 1 }] } },
   { id: 'talk-space', group: 'Talk Mode', label: 'Hearing You in a Space', call: { state: 'hearing', target: { kind: 'space', thread: 'T-preview-studio', title: 'Studio launch', project: { id: 'demo-studio', name: 'Studio' } }, thread: 'T-preview-studio', lines: [] } },
   { id: 'talk-failed', group: 'Talk Mode', label: 'Call Failed', call: { state: 'error', error: 'The call disconnected. Call again to reconnect.', target: { kind: 'puck', thread: null, title: 'Puck' } } },
+  // Mac voice: the next dictation shows the one-time download, which never ends, without deleting the models. Stop ends it.
+  { id: 'dictation-download', group: 'Dictation', label: 'First Download (Mac Voice)', answer: p => p === 'voice/warm' ? ok({ state: 'starting', downloading: true }) : undefined },
   { id: 'none', group: 'Amount of Data', label: 'No Asks', level: 'none', answer: data('none') },
   { id: 'few', group: 'Amount of Data', label: 'A Few Asks', level: 'few', answer: data('few') },
   { id: 'many', group: 'Amount of Data', label: 'Many Asks', level: 'many', answer: data('many') },

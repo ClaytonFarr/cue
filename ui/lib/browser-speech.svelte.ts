@@ -1,7 +1,7 @@
 import { dictation } from './dictation.svelte.ts';
 import { inCall } from './voice.svelte.ts';
 import { ensureParakeet, parakeet, transcribe } from './browser-stt.svelte.ts';
-import { openMic, type Mic } from './mic.ts';
+import { dbfs, openMic, type Mic } from './mic.ts';
 import { store } from './api.ts';
 
 type PackStatus = 'unchecked' | 'checking' | 'unsupported' | 'unavailable' | 'downloadable' | 'downloading' | 'available' | 'error';
@@ -111,7 +111,7 @@ export function createBrowserDictation(ontext: (text: string) => void) {
     recording: false, preparing: false, transcribing: false, showTranscribing: false,
     busy: false, readiness: 'idle' as 'idle' | 'starting' | 'ready' | 'error',
     error: null as string | null, message: '', canRetry: false,
-    elapsed: 0, level: 0, capped: false, ms: null as number | null,
+    elapsed: 0, level: 0, metered: false, capped: false, ms: null as number | null,
   });
   const identity = {};
   let generation = 0, destroyed = false;
@@ -137,7 +137,7 @@ export function createBrowserDictation(ontext: (text: string) => void) {
       rec.onstart = rec.onend = rec.onerror = rec.onresult = rec.onaudiostart = rec.onspeechstart = null;
       if (abort) { try { rec.abort(); } catch {} }
     }
-    finals.clear();
+    finals.clear(); state.level = 0; state.metered = false;
     mic?.stop(); mic = null; frames = []; take?.abort(); take = null;
     state.recording = state.preparing = state.transcribing = state.showTranscribing = state.busy = false;
     settle?.(); settle = null; stopped = null;
@@ -220,9 +220,14 @@ export function createBrowserDictation(ontext: (text: string) => void) {
   }
   async function startParakeet(id: number) {
     state.message = '';
-    const opened = await openMic((frame) => { if (current(id) && state.recording) frames.push(frame); }, { echoCancellation: false });
+    const opened = await openMic((frame) => {
+      if (!current(id) || !state.recording) return;
+      frames.push(frame);
+      state.level = Math.sqrt(10 ** (dbfs(frame) / 10)); // RMS, as the Mac dictation's meter
+    }, { echoCancellation: false });
     if (!current(id)) return opened.stop();
     mic = opened;
+    state.metered = true; // Parakeet's own mic: the wave follows its loudness
     started(id);
   }
   async function finishParakeet() {

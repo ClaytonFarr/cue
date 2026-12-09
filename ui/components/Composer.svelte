@@ -30,6 +30,7 @@
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import Icon from './Icon.svelte';
   import VoiceControls from './VoiceControls.svelte';
+  import DictationWave from './DictationWave.svelte';
 
   /**
    * The one composer (docs/design-system.md, Composer), voice first, on Home, in chats, Spaces, Puck and New Chat:
@@ -251,19 +252,30 @@
     {#if !text && suggestion}<kbd aria-hidden="true">Tab</kbd>{/if}
   </label>
   <div class="actions">
-    {#if recording.busy || recording.canRetry}
-      <!-- One dictation row (docs/voice-input-design.md, Dictation): what is happening, Cancel, and Stop while recording.
-           The buttons keep focus in the box, where the words land. -->
-      <button class="dict-btn" onmousedown={(e) => e.preventDefault()} onclick={discard} title="Discard this take. Your draft stays (Esc)">{recording.canRetry ? 'Discard' : 'Cancel'}</button>
-      <span class="record-state" role="status">
-        {#if recording.recording}<span class="rec-dot" aria-hidden="true" style:transform="scale({1 + Math.min(1, recording.level * 5) * 0.6})"></span>Recording <span class="clock">{clock(recording.elapsed)}</span>
-        {:else if 'downloading' in recording && recording.downloading}Downloading voice · about 1.5 GB, only once{#if !recording.transcribing} · <span class="clock">{clock(recording.elapsed)}</span>{/if}
+    <!-- One status that stays mounted, so screen readers hear each change of state. -->
+    <span class="visually-hidden" role="status">{recording.recording ? 'Recording' : 'downloading' in recording && recording.downloading ? 'Downloading voice' : recording.preparing ? 'Starting dictation' : recording.transcribing ? 'Transcribing' : recording.canRetry ? 'Transcription failed' : ''}</span>
+    {#if recording.recording}
+      <!-- Recording, after Amp's own box: the waveform under a mic bubble, and Stop where the mic was. Stop adds the
+           words to the draft; Esc discards the take. The buttons keep focus in the box, where the words land. -->
+      <DictationWave level={recording.level} metered={!('metered' in recording) || recording.metered} glyph={glyph('mic')} />
+      <button type="button" class="cb cmic dict-stop" onmousedown={(e) => e.preventDefault()} onclick={() => recording.stop()} aria-label="Stop dictation" title="Stop and add the words to your draft. Nothing is sent (Esc discards)">{@render g('stop')}</button>
+    {:else if recording.busy || recording.canRetry}
+      <span class="record-state">
+        {#if 'downloading' in recording && recording.downloading}Downloading voice · about 1.5 GB, only once{#if !recording.transcribing}{' · '}<span class="clock">{clock(recording.elapsed)}</span>{/if}
         {:else if recording.preparing}{BROWSER_SPEECH ? 'Starting dictation…' : 'Starting the mic…'}
         {:else if recording.transcribing}{BROWSER_SPEECH ? 'Finishing…' : recording.readiness === 'starting' ? 'Loading voice, then transcribing…' : 'Transcribing…'}{/if}
       </span>
       <span class="grow"></span>
-      {#if recording.canRetry}<button onclick={() => recording.retry()}>Retry</button>{/if}
-      {#if recording.recording}<button class="dict-btn stop" onmousedown={(e) => e.preventDefault()} onclick={() => recording.stop()} title="Stop and add the words to your draft. Nothing is sent">Stop</button>{/if}
+      {#if recording.canRetry}
+        <button class="dict-btn" onmousedown={(e) => e.preventDefault()} onclick={discard} title="Discard this take. Your draft stays (Esc)">Discard</button>
+        <button class="dict-btn" onclick={() => recording.retry()}>Retry</button>
+      {:else if recording.transcribing}
+        <!-- A take that waits, such as for the first download: Discard leaves without Esc. -->
+        <button class="dict-btn" onmousedown={(e) => e.preventDefault()} onclick={discard} title="Discard this take. Your draft stays (Esc)">Discard</button>
+      {:else}
+        <!-- Starting, or the first download: Stop ends it, as the mic button would. -->
+        <button type="button" class="cb cmic dict-stop" onmousedown={(e) => e.preventDefault()} onclick={() => recording.stop()} aria-label="Stop dictation" title="Stop (Esc)">{@render g('stop')}</button>
+      {/if}
     {:else}
       {#if menu}
         <button type="button" class="cb cplus" aria-label="More actions" title="More actions" popovertarget={menuId}>{@render g('plus')}</button>
@@ -326,10 +338,10 @@
   .voice-error { color: var(--danger); font-size: var(--text-s); margin: var(--sp-2); }
   .record-state { display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--sp-2); }
   p.record-state.note { display: block; margin: var(--sp-1) var(--sp-2) 0; padding: 0; }
-  .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); transition: transform 0.1s; }
   .clock { font-variant-numeric: tabular-nums; }
   .dict-btn { height: 32px; border-radius: 16px; }
-  .dict-btn.stop { background: var(--fg); color: var(--bg); border-color: transparent; padding: 0 var(--sp-4); }
+  .cb.dict-stop { background: var(--bg-subtle); color: var(--fg); }
+  .cb.dict-stop .pi { fill: currentColor; }
   .grow { flex: 1; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .files { list-style: none; margin: 0 0 var(--sp-1); padding: 0 var(--sp-1); display: flex; flex-wrap: wrap; gap: var(--sp-1); }

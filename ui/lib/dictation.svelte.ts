@@ -1,4 +1,5 @@
 import { BASE } from './api.ts';
+import { demoState } from './demo-states.ts';
 import { call, inCall } from './voice.svelte.ts';
 
 const CAP = 600;
@@ -94,6 +95,9 @@ export function createDictation(ontext: (text: string) => void) {
 
   // Unlike api(), these requests need cancellation, status inspection and a raw binary body.
   async function request(path: string, signal: AbortSignal, body?: Blob) {
+    // A demo state (developer only) can answer, such as First Download; nothing else here is faked.
+    const demo = demoState()?.answer?.(`voice/${path}`, 'POST');
+    if (demo && demo !== 'hang') return { response: { ok: demo.status < 400, status: demo.status }, data: (await demo.body) as any };
     const timeout = new AbortController();
     const cancel = () => timeout.abort();
     signal.addEventListener('abort', cancel, { once: true });

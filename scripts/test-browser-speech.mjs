@@ -18,7 +18,8 @@ const source = (await readFile(new URL('../ui/lib/browser-speech.svelte.ts', imp
   .replace("import { ensureParakeet, parakeet, transcribe } from './browser-stt.svelte.ts';", `const F = globalThis.__speechFakes;
 const parakeet = F.parakeet, ensureParakeet = () => F.ensure();
 const transcribe = async (samples) => { F.transcribed.push(samples.length); return 'parakeet words'; };`)
-  .replace("import { openMic, type Mic } from './mic.ts';", `type Mic = any;
+  .replace("import { dbfs, openMic, type Mic } from './mic.ts';", `type Mic = any;
+const dbfs = (f: Float32Array) => 10 * Math.log10(f.reduce((a, x) => a + x * x, 0) / Math.max(1, f.length) + 1e-12);
 const openMic = async (onframe: (f: Float32Array) => void) => { F.frames = onframe; return { stop() { F.micStops++; }, enabled: true }; };`)
   .replace("import { store } from './api.ts';", `const store = { get: (k: string) => F.stored.get(k) ?? null, set: (k: string, v: string | null) => v === null ? F.stored.delete(k) : F.stored.set(k, v) };`)
   .replaceAll("await import('phonon-tts')", 'await F.phonon').replace("import('phonon-tts').then", 'Promise.resolve(F.phonon).then');
@@ -235,16 +236,20 @@ test('dictation uses Chrome unless Accurate Dictation is on; Parakeet then recor
   h.d.cancel();
   fakes.parakeet.enabled = true; fakes.ensure = async () => false;
   await h.d.start();
-  assert.equal(h.instances.length, 2, 'on but not loadable here: Chrome recognizes'); h.d.cancel();
+  assert.equal(h.instances.length, 2, 'on but not loadable here: Chrome recognizes');
+  assert.equal(h.d.metered, false, 'the fallback has no meter, so the wave must ripple'); h.d.cancel();
   fakes.ensure = async () => true; fakes.transcribed = [];
   await h.d.start();
   assert.equal(h.instances.length, 2, 'on and loaded: no Chrome recognition');
   assert.equal(h.d.recording, true);
-  fakes.frames(new Float32Array(512)); fakes.frames(new Float32Array(512));
+  assert.equal(h.d.metered, true);
+  fakes.frames(new Float32Array(512)); fakes.frames(new Float32Array(512).fill(0.1));
+  assert.ok(Math.abs(h.d.level - 0.1) < 1e-3, `level is the frame's RMS: ${h.d.level}`);
   const stops = fakes.micStops;
   await h.d.stop();
   assert.deepEqual(fakes.transcribed, [1024]); assert.equal(fakes.micStops, stops + 1);
   assert.deepEqual(h.inserted, ['parakeet words']); assert.equal(browserDictation.active, false);
+  assert.equal(h.d.level, 0); assert.equal(h.d.metered, false);
   fakes.parakeet.enabled = false;
 });
 

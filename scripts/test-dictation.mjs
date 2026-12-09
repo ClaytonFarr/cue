@@ -9,6 +9,7 @@ import { compileModule } from 'svelte/compiler';
 globalThis.__dictationCall = { mic: 'preferred', state: 'idle' };
 const source = (await readFile(new URL('../ui/lib/dictation.svelte.ts', import.meta.url), 'utf8'))
   .replace("import { BASE } from './api.ts';", "const BASE = '/preview/test/';")
+  .replace("import { demoState } from './demo-states.ts';", "const demoState = () => globalThis.__demoState ?? null;")
   .replace("import { call, inCall } from './voice.svelte.ts';",
     "const call = globalThis.__dictationCall; const inCall = () => call.state !== 'idle';");
 const js = await transform(source, { loader: 'ts' });
@@ -202,6 +203,20 @@ test('first use: a take stopped before the download is known keeps waiting throu
   await h.advance(2000); await turn();
   await Promise.all([stopping, talk]);
   assert.deepEqual(h.inserted, ['kept']);
+});
+
+test('First Download demo state shows the download without asking the helper, and Stop ends it', async (t) => {
+  const h = setup(t);
+  globalThis.__demoState = { answer: (p) => p === 'voice/warm' ? { status: 200, body: { state: 'starting', downloading: true } } : undefined };
+  t.after(() => { delete globalThis.__demoState; });
+  await h.d.start(); await turn(); await turn();
+  assert.equal(h.d.downloading, true);
+  await h.advance(6000); await turn();
+  assert.equal(h.d.downloading, true);
+  assert.equal(h.requests.length, 0); // no helper call: nothing downloads or loads
+  await h.d.stop();
+  assert.equal(h.d.downloading, false);
+  assert.equal(dictation.active, false);
 });
 
 test('late mic permission is stopped after cancel/destroy, without acquiring another composer', async (t) => {
