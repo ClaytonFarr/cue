@@ -47,8 +47,12 @@
   const echo = (t: string) => { const p = plain(t); return t.trim().endsWith('?') || (Boolean(p) && call.lines.some((l) => l.who === 'you' && `${plain(l.text)} `.startsWith(`${p} `))); };
   // The ask in focus (Clayton, 2026-12-09: the top shows what is being worked on, and the colour says which project).
   const focus = $derived(callFocus());
-  // A Puck call shows the ask in focus, else the topic Amp gave the conversation, else nothing: \"Puck\" told him nothing.
-  const heading = $derived(target?.kind === 'puck' ? (focus?.title || (topic && !echo(topic) ? topic : '')) : target?.title ?? '');
+  // A Puck call from Home orients first: how many things wait, and no topic until the talk is on one (Clayton,
+  // 2026-12-09). Then the ask in focus. A Puck call with no deck shows the topic Amp gave it, else nothing.
+  const deck = $derived(target?.kind === 'puck' ? target.asks?.length ?? 0 : 0);
+  const count = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+  const orient = $derived(deck && !focus ? `${count[deck] ?? deck} ${deck === 1 ? 'thing needs' : 'things need'} you` : '');
+  const heading = $derived(target?.kind === 'puck' ? (focus?.title || (!target.asks?.length && topic && !echo(topic) ? topic : '')) : target?.title ?? '');
   const shownProject = $derived(target?.kind === 'puck' ? focus?.project ?? null : project);
   // One small line names the project, only when it says more than the title does.
   const where = $derived(target?.kind === 'puck' ? (focus?.project?.name ?? '') : project && project.name.toLowerCase() !== target?.title.toLowerCase() ? project.name : '');
@@ -173,12 +177,15 @@
     if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('dialog'))) { e.preventDefault(); minimize(); }
   }}>
   <header class:hidden={setup}>
-    {#if where}<p class="where">{where}</p>{/if}
+    {#if where}<p class="where"><span class="pill"><i aria-hidden="true"></i>{where}</span></p>{:else if orient}<p class="orient">{orient}</p>{/if}
     {#if heading}<h1>{heading}</h1>{/if}
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
   </header>
 
   <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} gaze={reduced ? undefined : gaze} /></div></div></div></div>
+
+  <!-- What words alone carry badly: the ask in focus, as Home words it, beside Puck on a wide window (Clayton, 2026-12-09). -->
+  {#if focus?.question && !setup && live}<aside class="ref" aria-label="The ask">{#if focus.project}<p class="ref-p">{focus.project.name}</p>{/if}<p class="ref-t">{focus.title}</p><p class="ref-q">{focus.question}</p></aside>{/if}
 
   <div class="now">
     <p class="visually-hidden" role="status" aria-live="polite">{status}</p>
@@ -208,7 +215,8 @@
       <button onclick={() => endCall()}>Cancel</button>
     {:else if live}
       <button class="round" aria-pressed={call.muted} aria-label={call.muted ? 'Unmute' : 'Mute'} title={call.muted ? 'Unmute' : 'Mute'} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} size={20} /></button>
-      {#if call.state === 'speaking'}<button class="round" aria-label="Stop Talking" title="Stop Talking" onclick={stopSpeaking}><Icon name="stop" size={20} /></button>{/if}
+      <!-- Until echo cancellation lets him talk over Puck, Stop says what it does (Clayton, 2026-12-09: it read as End). -->
+      {#if call.state === 'speaking'}<button class="min" title="Puck stops this answer; the call goes on" onclick={stopSpeaking}><Icon name="stop" size={18} />Stop Talking</button>{/if}
       <button class="end" onclick={() => endCall()}><Icon name="hangup" size={20} />End</button>
       <button class="min" title="The call goes on in the corner (Esc)" onclick={minimize}>Minimize</button>
     {:else}
@@ -223,7 +231,8 @@
      accent for Puck, so a glance tells which work the call is about. */
   .talk-mode { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; justify-items: center; padding: var(--sp-6, 32px) var(--sp-5) var(--sp-5); box-sizing: border-box; background-color: var(--bg); color: var(--fg); outline: none; transition: background-color .6s ease; }
   /* Neutral until a project is in focus, as on Home; then that project's colour, crossfading when the talk moves. */
-  .talk-mode.has-project { background-color: color-mix(in srgb, var(--project) 26%, var(--bg)); }
+  /* The ground stays neutral; a pill in the project's colour names it (Clayton, 2026-12-09: less distracting than a
+     coloured window). */
   /* Working: the ground breathes slowly. */
   .talk-mode.working { animation: breathe 3.2s ease-in-out infinite; }
   @keyframes breathe { 50% { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--fg) 5%, transparent); } }
@@ -231,11 +240,13 @@
   .fly { height: 100%; display: flex; align-items: flex-end; justify-content: center; }
   /* Every row but the stage has a fixed height, so Puck's size and place never change with the title, the state line,
      the dots or the buttons (Clayton, 2026-12-09: he jumped when the dots or "Working" came and went). */
-  header { --title: clamp(26px, 3.2vw, 40px); text-align: center; max-width: 900px; height: calc(18px + var(--sp-2) + 2.3 * var(--title) + var(--sp-2) + var(--text-s) * 1.5); overflow: hidden; }
+  header { --title: clamp(26px, 3.2vw, 40px); text-align: center; max-width: 900px; height: calc(26px + var(--sp-2) + 2.3 * var(--title) + var(--sp-2) + var(--text-s) * 1.5); overflow: hidden; }
   header h1 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* The theme's own type (ui/lib/cue.css): the project as Home labels it, the title as Home's ask heading, larger. */
-  .where { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; }
-  .has-project .where { color: color-mix(in srgb, var(--project) 70%, var(--fg)); }
+  .where { margin: 0; height: 26px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12px; line-height: 1; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--fg); background: color-mix(in srgb, var(--project, var(--fg)) 16%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--project, var(--fg)) 45%, transparent); transition: background-color .6s ease; }
+  .pill i { width: 8px; height: 8px; border-radius: 4px; background: var(--project, var(--muted)); }
+  .orient { margin: 0; line-height: 26px; color: var(--muted); font-size: var(--text-l); }
   h1 { margin: var(--sp-2) 0 0; font-family: var(--cue-display, var(--font)); font-size: var(--title); line-height: 1.15; font-weight: var(--weight-medium); letter-spacing: -.025em; text-wrap: balance; }
   :global([data-cue-heading=serif]) h1 { font-weight: 400; letter-spacing: -.01em; }
   .note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--text-s); }
@@ -289,4 +300,11 @@
   .ear.hearing span:nth-child(4) { animation-delay: .36s; } .ear.hearing span:nth-child(5) { animation-delay: .48s; }
   @keyframes ear { 50% { height: 34px; } }
   @media (prefers-reduced-motion: reduce) { .ear.hearing span { animation: none; height: 22px; } }
+  .ref { position: absolute; right: var(--sp-6, 32px); top: 50%; transform: translateY(-50%); width: min(320px, 22vw); max-height: 50vh; overflow: auto; padding: var(--sp-4); border-radius: var(--radius-l); background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--rule); text-align: left; }
+  .ref p { margin: 0; }
+  .ref-p { font-size: 12px; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .ref-t { margin-top: var(--sp-1) !important; font-family: var(--cue-display, var(--font)); font-size: var(--text-l); font-weight: var(--weight-medium); }
+  .ref-q { margin-top: var(--sp-2) !important; color: var(--muted); text-wrap: pretty; }
+  @media (max-width: 1240px) { .ref { display: none; } }
+  .min { display: inline-flex; align-items: center; gap: var(--sp-2); }
 </style>

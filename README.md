@@ -173,6 +173,20 @@ amp orb services ensure
 
 This starts the developer preview and prints its URL. Only the orb's owner can open it, signed in to Amp, from the thread's Portal tab or in a browser tab. `scripts/check-portal.sh` checks both.
 
+### Test the First Run Again
+
+To see Talk's first call again (macOS's mic prompt, the voice download and setup), quit Cue and paste this in Terminal. It resets Cue's microphone permission, its browser storage and preferences in the app (theme, voice settings, drafts), the voice packages and the speech models. Your Amp sign-in, your records in `~/.cue` and Cue itself stay.
+
+```sh copy Copy Reset Commands
+osascript -e 'quit app "Cue"'; sleep 2
+tccutil reset Microphone com.amp-malleable-client.app
+defaults delete com.amp-malleable-client.app 2>/dev/null
+rm -rf ~/Library/WebKit/com.amp-malleable-client.app ~/Library/Caches/com.amp-malleable-client.app ~/Library/HTTPStorages/com.amp-malleable-client.app
+rm -rf ~/.cue/live/voice/.venv ~/.cache/huggingface/hub/models--mlx-community--parakeet-tdt-0.6b-v3 ~/.cache/huggingface/hub/models--mlx-community--Kokoro-82M-bf16 ~/.cache/huggingface/xet
+```
+
+Then open Cue and press Talk. The `tccutil` line works only while Cue is installed. The models are about 2.8 GB to download again. `~/.cache/huggingface/xet` is a download cache that other Hugging Face tools on the Mac share; they download again too.
+
 ### Sample Data and Demo States
 
 Three developer switches show made-up data. All are off in a normal install, and none changes anything in Amp.

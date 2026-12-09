@@ -180,26 +180,23 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         events = []
         brain = front.FrontBrain(backend, on_event=lambda name, data: events.append((name, data)))
         brain.warm()
+        acks = lambda: [d["line"] for n, d in events if n == "ack_spoken"]
         with patch.object(front, "ACK_SECS", 0.02):
             await brain._submit("What's waiting on me?")
             await asyncio.sleep(0.05)
             texts = [f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)]
-            self.assertEqual(texts, ["One moment."])  # nothing came: the call says it heard him
-            self.assertIn(("ack_spoken", {"line": "One moment."}), events)
-            # A second turn soon after does not chatter, even with no answer yet.
-            await brain._submit("And the pricing doc?")
+            self.assertEqual(texts, ["Okay, one moment."])  # nothing came: the call says it heard him
+            # A remark or a go-ahead gets one too, right after it, and a different line each time.
+            await brain._submit("Yeah, let's look at that.")
             await asyncio.sleep(0.05)
-            self.assertEqual(len([e for e in events if e[0] == "ack_spoken"]), 1)
-            # A remark or a go-ahead waits longer before its acknowledgement, but is not left in silence.
-            brain._acked_at = -front.ACK_GAP_SECS
-            with patch.object(front, "ACK_LATE_SECS", 0.15):
-                await brain._submit("Let's dive into that one.")
-                await asyncio.sleep(0.05)
-                self.assertEqual(len([e for e in events if e[0] == "ack_spoken"]), 1)
-                await asyncio.sleep(0.15)
-                self.assertEqual(len([e for e in events if e[0] == "ack_spoken"]), 2)
+            self.assertEqual(acks(), ["Okay, one moment.", "Got it."])
+            # Not while he is talking again: no back-channel over his words.
+            brain._quiet.clear()
+            await brain._submit("And the pricing doc.")
+            await asyncio.sleep(0.05)
+            self.assertEqual(len(acks()), 2)
+            brain._quiet.set()
             # An answer that begins in time gets no acknowledgement.
-            brain._acked_at = -front.ACK_GAP_SECS
             brain.output.clear()
             await brain._submit("Thanks.")
             backend.answers.put_nowait("You're welcome.")

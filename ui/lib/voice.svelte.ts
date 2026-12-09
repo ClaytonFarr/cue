@@ -19,7 +19,7 @@ export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: stri
   /** Cue's first spoken line (Talk on Home: what is on deck); Puck's chat sees it with the first turn. */
   opening?: string;
   /** Home's asks in order, for Talk mode's header and colour: the first is in focus, and the talk moves it. */
-  asks?: { project: { id: string | null; name: string } | null; title: string }[];
+  asks?: { id?: string; project: { id: string | null; name: string } | null; title: string; question?: string }[];
   /** What is on deck (Home's asks), sent with the first spoken turn of a call Cue opened. */
   deck?: string };
 export const callLabels: Record<CallState, string> = { idle: '', preparing: 'Getting ready', connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', speaking: 'Speaking', working: 'Working', error: 'Call failed' };
@@ -56,6 +56,8 @@ export const call = $state({
 let client: PipecatClient | null = null;
 /** Where Talk mode's Puck flies in from: the call bar's Puck, measured as it is clicked (the bar is gone by then). */
 export const flyFrom: { rect: DOMRect | null } = { rect: null };
+/** Home shows the minimized call under its own Puck: the corner bar stays away while it does (Clayton, 2026-12-09). */
+export const dock = $state({ home: false });
 let session: string | null = null;
 let onCallThread: (id: string) => void = () => {};
 /** A returning composer takes ownership of the pending destination's draft handoff. */
@@ -388,18 +390,25 @@ export function prewarmVoice() {
 /** The call's state in a few words, the same in Talk mode, the floating bar and the composer. */
 export const callStatus = () => call.error || (call.muted ? 'Muted' : call.micPrompt === 'asking' ? 'Allow the microphone' : call.state === 'preparing' && call.downloading ? 'Downloading speech models' : callLabels[call.state]);
 const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-/** The ask the talk is on, for Talk mode and the call bar: the first of Home's asks, until a spoken line names another
- * ask's title, else its project. No model reads the talk: a plain match on Home's own words. */
+/** The ask the talk is on, for Talk mode, the call bar and Home: none at first, so Puck orients before any topic shows
+ * (Clayton, 2026-12-09: the header named Mercury while he was still on Home). A spoken line that names exactly one ask
+ * (its title, else the only ask in a named project) puts it in focus. Cue's own opening and a line that lists several
+ * asks (the deck) do not. No model reads the talk: a plain match on Home's own words. */
 type Ask = NonNullable<CallTarget['asks']>[number];
 // The last ask the talk named, kept per call: the lines keep only the last 50, and an old mention must not fall out.
 let lastFocus: { target: CallTarget | null; ask: Ask | null } = { target: null, ask: null };
 export function callFocus() {
   const asks = call.target?.asks ?? [];
+  const opening = plain(call.target?.opening ?? '');
   const named = (said: string, t: string | undefined) => Boolean(t && plain(t).length > 2 && said.includes(` ${plain(t)} `));
   for (let n = call.lines.length - 1; n >= 0; n--) {
-    const said = ` ${plain(call.lines[n].text)} `;
-    const ask = asks.find((a) => named(said, a.title)) ?? asks.find((a) => named(said, a.project?.name));
+    const line = call.lines[n], p = plain(line.text);
+    if (line.who === 'puck' && opening && p && opening.includes(p)) continue;
+    const said = ` ${p} `;
+    const byTitle = asks.filter((a) => named(said, a.title));
+    const byProject = asks.filter((a) => named(said, a.project?.name));
+    const ask = byTitle.length === 1 ? byTitle[0] : !byTitle.length && byProject.length === 1 ? byProject[0] : null;
     if (ask) { lastFocus = { target: call.target, ask }; return ask; }
   }
-  return (lastFocus.target === call.target ? lastFocus.ask : null) ?? asks[0] ?? null;
+  return lastFocus.target === call.target ? lastFocus.ask : null;
 }

@@ -2,7 +2,7 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH, INSTALL_COMMAND } from '../lib/api.ts';
-  import { call, inCall, prewarmVoice, startCall } from '../lib/voice.svelte.ts';
+  import { call, callFocus, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, startCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
   import { talkDeck, talkOpening } from '../lib/talk-opening.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
@@ -76,8 +76,25 @@
     const deck = ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
     const opening = snapshot ? talkOpening(deck, working) : undefined;
     await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
-      asks: snapshot ? ordered.slice(0, 10).map(a => ({ project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '' })) : undefined }), from);
+      asks: snapshot ? ordered.slice(0, 10).map(a => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question })) : undefined }), from);
   }
+  // A minimized call lives on Home's Puck, its controls where Talk was; elsewhere it is the corner bar (Clayton, 2026-12-09).
+  const homeCall = $derived(active && !selected && !pane && Boolean(snapshot) && inCall() && call.target?.kind === 'puck');
+  $effect(() => { dock.home = homeCall; });
+  onDestroy(() => { dock.home = false; });
+  // The screen follows the talk (Clayton, 2026-12-09): when the talk moves to an ask while the call is minimized on Home,
+  // that ask opens as if he clicked it. Each ask opens once, so going back to Home is not undone.
+  let followed: string | null = null;
+  $effect(() => {
+    const f = callFocus(), a = f?.id ? asks.find(x => x.id === f.id) : undefined;
+    if (!a || !inCall() || call.focus || a.id === followed) return;
+    // Only from Home, or from the ask it opened last: never off an ask or pane he opened himself, and an ask named
+    // while he was elsewhere is not opened when he comes back.
+    const free = active && !pane && (!selected || selected === followed);
+    followed = a.id;
+    if (free && selected !== a.id) void choose(a);
+  });
+  $effect(() => { if (!inCall()) followed = null; });
   const themeIds = Object.keys(CUE_THEMES);
   let strip = $state<HTMLElement>();
   // The bar opens on the current theme: focus its radio and centre it within the strip only, so the page never scrolls sideways.
@@ -483,7 +500,15 @@
 {#snippet puckImage()}<LivePuck src={puck.settings?.avatar.image ?? ''} />{/snippet}
 {#snippet wv()}<span class="wv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 <!-- No Talk while a call is on; its place stays, so Home does not move (Clayton, 2026-12-09). -->
-{#snippet talk()}<button class="talk-big" style:visibility={inCall() ? 'hidden' : null} onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={e => (composer ? composer.talk(e.currentTarget) : talkNow(false, e.currentTarget))}>{@render wv()}Talk</button>{/snippet}
+{#snippet talk()}{#if homeCall}{@render homeControls()}{:else}<button class="talk-big" style:visibility={inCall() ? 'hidden' : null} onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={e => (composer ? composer.talk(e.currentTarget) : talkNow(false, e.currentTarget))}>{@render wv()}Talk</button>{/if}{/snippet}
+<!-- The minimized call, under Home's Puck: what it is doing, then the same controls as Talk mode. -->
+{#snippet homeControls()}<div class="home-call" aria-label="Call with Puck">
+  <span class="hc-state" role="status">{callStatus()}</span>
+  <button class="hc-round" aria-pressed={call.muted} aria-label={call.muted ? 'Unmute' : 'Mute'} title={call.muted ? 'Unmute' : 'Mute'} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} size={18} /></button>
+  {#if call.state === 'speaking'}<button class="hc-pill" title="Puck stops this answer; the call goes on" onclick={stopSpeaking}><Icon name="stop" size={16} />Stop Talking</button>{/if}
+  <button class="hc-pill hc-end" onclick={() => endCall()}><Icon name="hangup" size={16} />End</button>
+  <button class="hc-pill" onclick={() => { flyFrom.rect = null; call.focus = true; }}>Open</button>
+</div>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
 {#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
@@ -780,4 +805,11 @@
   .themebar .tb-done { display:grid; place-items:center; width:36px; background:var(--tb-fill); color:var(--tb-ink); }
   @media (max-width:640px) { .themebar { flex-wrap:wrap; } .tb-done { order:1; margin-left:auto; } .tb-step { display:none; } .tb-strip { order:2; flex-basis:100%; } }
   @media (max-width:850px) { .cue.split .side { width:100%; min-width:0; } .cue.split .primary { display:none; } .home-scroll,.subject-scroll { padding-inline:14px; } .dock { padding:44px 14px 12px; } }
+  .home-call { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; min-height: 60px; }
+  .hc-state { min-width: 88px; color: var(--muted); font-size: 15px; text-align: right; }
+  .hc-round { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+  .hc-round[aria-pressed='true'] { background: var(--accent-fill); color: var(--on-accent); }
+  .hc-pill { height: 44px; padding: 0 18px; border-radius: 22px; display: inline-flex; align-items: center; gap: 8px; }
+  .hc-end { background: var(--danger-fill); color: var(--on-fill); border-color: transparent; }
+  .hc-end:hover { background: var(--danger-fill-hover); }
 </style>

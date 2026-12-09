@@ -33,6 +33,7 @@ from pipecat.frames.frames import (
     InterruptionFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
+    TTSStartedFrame,
     VADUserStartedSpeakingFrame,
     VADUserStoppedSpeakingFrame,
 )
@@ -45,6 +46,9 @@ LOW_GATE = 0.4  # VAD loudness gate with headphones (Round 3: 0.6 hears him 1-3 
 # On speakers the mic stays shut this long after Puck's voice stops: its last words still play and echo then. The
 # output reports a stop 0.35 s after its last audio (Pipecat's BOT_VAD_STOP_SECS), so this adds to that.
 ECHO_TAIL_SECS = 0.4
+# Silence before each of Puck's lines: the first syllables of a line were cut off on Clayton's Mac (O, 2026-12-09),
+# as the page's audio output wakes from silence.
+LEAD_IN_SECS = 0.3
 
 
 @dataclass
@@ -100,6 +104,26 @@ class Tap(FrameProcessor):
         name = next((n for t, n in self.LOGGED.items() if isinstance(frame, t)), None)
         if name in self._log and self._on_event:
             self._on_event(name, {"text": frame.text} if name == "transcript" else {})
+        await self.push_frame(frame, direction)
+
+
+class LeadIn(FrameProcessor):
+    """Puts LEAD_IN_SECS of silence before the first audio of each spoken line, at that audio's own rate."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._pending = False
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TTSStartedFrame):
+            self._pending = True
+        elif isinstance(frame, InterruptionFrame):
+            self._pending = False
+        elif isinstance(frame, TTSAudioRawFrame) and self._pending:
+            self._pending = False
+            silence = bytes(int(frame.sample_rate * LEAD_IN_SECS) * 2 * frame.num_channels)
+            await self.push_frame(TTSAudioRawFrame(silence, frame.sample_rate, frame.num_channels, context_id=frame.context_id), direction)
         await self.push_frame(frame, direction)
 
 
@@ -317,6 +341,6 @@ def build(transport, cfg: Config, brain, on_event=None, recorder=None):
     # The recording keeps the echo (mic is before the gate), so a call's log still shows what the mic heard.
     echo = [EchoGate(on_event)] if cfg.route == "speakers" else []
     pipeline = Pipeline([
-        transport.input(), mic, *echo, stt, heard, user_agg, turn, brain, tts, out, transport.output(), assistant_agg,
+        transport.input(), mic, *echo, stt, heard, user_agg, turn, brain, tts, LeadIn(), out, transport.output(), assistant_agg,
     ])
     return pipeline, user_agg
