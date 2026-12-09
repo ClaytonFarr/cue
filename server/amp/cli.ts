@@ -3,10 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS, RUNNER_ID } from '../config.ts';
 import { freshToken, tokenSource } from '../token.ts';
-import { LOCAL_AUTH, VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, ownLoginCurrent, useOwnCliLogin, usesOwnCliLogin } from '../account-auth.ts';
+import { LOCAL_AUTH, VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, ownLoginCurrent, useOwnCliLogin } from '../account-auth.ts';
 
-/** The CLI refusing `amp login`'s session token in AMP_API_KEY (server/account-auth.ts, ownLogin). */
-const sessionRefused = (err: string) => LOCAL_AUTH && !usesOwnCliLogin() && /AMP_API_KEY holds an OAuth session token/.test(err);
+/**
+ * The CLI refused `amp login`'s session token in AMP_API_KEY (server/account-auth.ts, ownLogin). Decided by the key
+ * this call ran with, not by the mode now: calls run at once, and one that started with the key before another switched
+ * to the own login must run again too (O 2026-12-09: those failed, so every first catch-up after a start failed).
+ */
+const sessionRefused = (output: string, usedKey?: string) => LOCAL_AUTH && Boolean(usedKey) && /AMP_API_KEY holds an OAuth session token/.test(output);
 
 /** Supported route: the Amp CLI. */
 export const AMP_BIN = process.env.AMC_AMP_BIN ?? 'amp';
@@ -58,8 +62,8 @@ function run(args: string[], opts: { cwd?: string; timeoutMs?: number }): Promis
       }
       if (code === 0) resolve(out);
       // `amp login`'s session token: run the same command again with the CLI's own login.
-      else if (sessionRefused(err) && useOwnCliLogin()) amp(args, opts).then(resolve, reject);
-      else if (VERIFIED_AUTH) { logCliFailure(`amp ${args.slice(0, 2).join(' ')} exited ${code}`, err || out, e.AMP_API_KEY); void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
+      else if (sessionRefused(err + out, e.AMP_API_KEY) && !THREAD_RE.test(out) && useOwnCliLogin()) amp(args, opts).then(resolve, reject);
+      else if (VERIFIED_AUTH) { logCliFailure(`amp ${args.slice(0, 2).join(' ')} exited ${code}${e.AMP_API_KEY ? '' : ' (own login)'}`, err || out, e.AMP_API_KEY); void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
       else reject(new Error(`amp ${args[0]} ${args[1] ?? ''}: ${(err || out || `exit ${code}`).trim().slice(0, 500)}`));
     });
   });
@@ -132,8 +136,8 @@ function runnerChat(text: string, dir: string, labels: string[], o: NewChatOptio
     });
     p.on('close', (code) => {
       // `amp login`'s session token was refused before any chat started: start it again with the CLI's own login.
-      if (!done && code !== 0 && sessionRefused(err) && useOwnCliLogin()) { newRunnerChat(text, dir, labels, o, id).then(resolve, reject); return; }
-      if (VERIFIED_AUTH && code !== 0) { logCliFailure(`amp -x exited ${code}`, err, e.AMP_API_KEY); void confirmAccount(`CLI amp -x exited ${code}`); reject(Object.assign(new Error('Account CLI failed; the chat may or may not have started'), { status: 502 })); return; }
+      if (!done && code !== 0 && sessionRefused(err, e.AMP_API_KEY) && useOwnCliLogin()) { newRunnerChat(text, dir, labels, o, id).then(resolve, reject); return; }
+      if (VERIFIED_AUTH && code !== 0) { logCliFailure(`amp -x exited ${code}${e.AMP_API_KEY ? "" : " (own login)"}`, err, e.AMP_API_KEY); void confirmAccount(`CLI amp -x exited ${code}`); reject(Object.assign(new Error('Account CLI failed; the chat may or may not have started'), { status: 502 })); return; }
       if (!done) reject(new Error(VERIFIED_AUTH ? 'Account CLI returned no thread ID; outcome unknown' : `amp -x exited ${code}: ${err.trim().slice(0, 500)}`));
     });
   });

@@ -68,14 +68,14 @@ export function renewLocalSession(): Promise<boolean> {
     try {
       await runOwnCli(RENEW_ARGS);
       const next = reloadSaved!();
-      if (!next || next === credential || stopped) return false;
-      const { id } = await identityOf(next);
-      if (id !== userID || stopped) return false;
+      if (!next || next === credential || stopped) { if (!stopped) console.error(`account: renewal ${next ? 'saved no new sign-in' : 'left the CLI signed out'}`); return false; }
+      const { id, status } = await identityOf(next);
+      if (id !== userID || stopped) { if (!stopped) console.error(`account: renewed sign-in not taken (${id ? 'another person' : `HTTP ${status}`})`); return false; }
       credential = next;
       ownLogin = true;
       console.error('account: took the renewed Amp sign-in');
       return true;
-    } catch { return false; }
+    } catch { console.error('account: renewal could not reach Amp'); return false; }
     finally { renewing = undefined; }
   })();
   return renewing;
@@ -99,6 +99,11 @@ export async function ownLoginCurrent() {
   }
   const r = await checkingSaved!.p;
   if (stopped) throw unavailable();
+  // Amp refused the saved login: it may have expired between the CLI's renewals, so let the CLI renew it once and take
+  // the new one if it names the same person (O 2026-12-09: a refused saved token ended a working session).
+  // Another call may have renewed it meanwhile: then the CLI's saved login is the verified credential again.
+  // (To confirm an expired login the CLI has to renew it once; it acts for no one else before the check below.)
+  if (r && (r.status === 401 || r.status === 403) && (await renewLocalSession() || (!stopped && reloadSaved?.() === credential))) return;
   // Amp answered with another person, or refused the saved login: the CLI would act for someone else, or no one.
   if (r && ((r.status === 200 && r.id && r.id !== userID) || r.status === 401 || r.status === 403)) {
     stopAccountAuth('the Amp CLI is now signed in as someone else, or signed out');

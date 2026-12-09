@@ -483,6 +483,27 @@ test("with the person's own CLI login, a saved login that now names someone else
     await cli(['session']);
     assert.equal(accountToken(), 'fake-owner-rotated');
   `, localMode);
+  // Calls run at once: each one that ran with the refused session token runs again with the own login, not only the
+  // first to finish (2026-12-09: the others failed, so catch-up failed).
+  await run(localSource + `
+    await initializeLocalAuth();
+    const all = await Promise.all([cli(['session']), cli(['session']), cli(['session'])]);
+    for (const out of all) assert.equal(JSON.parse(out).home, process.env.HOME);
+  `, localMode);
+  // A saved login that expired between the CLI's renewals: Amp refuses it, the CLI renews it, and the session goes on
+  // with the renewed token for the same person (2026-12-09: this ended the session and restarted the helper).
+  await run(localSource + `
+    await initializeLocalAuth();
+    await cli(['session']);
+    fs.writeFileSync(process.env.AMC_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-owner-expired'}));
+    fs.writeFileSync(path.join(process.env.HOME, 'renew-to'), 'fake-owner-renewed');
+    globalThis.fetch = async (url, init) => {
+      const auth = init.headers.get ? init.headers.get('Authorization') : init.headers.Authorization;
+      return auth === 'Bearer fake-owner-expired' ? Response.json({}, { status: 401 }) : Response.json({ ok: true, result: { id: 'user_owner' } });
+    };
+    await cli(['environment']);
+    assert.equal(accountToken(), 'fake-owner-renewed');
+  `, localMode);
   // An environment key never falls back to the saved login.
   await run(`
     await initializeLocalAuth();
