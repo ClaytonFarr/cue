@@ -30,7 +30,7 @@ try {
   ab('click','.dock .cgo');ck(toast().includes('Voice is off in this preview'),"the composer's Talk says voice is off in this preview");
   ev('document.querySelector("#cue-home").focus()');const sug=ev('return document.querySelector("#cue-home").placeholder');ck(sug.startsWith('Start with ')&&ev('return !!document.querySelector(".composer kbd")'),'Home suggests its first ask with a Tab hint');
   ab('press','Tab');ck(ev('return document.querySelector("#cue-home").value')===sug && ev('return document.querySelector(".dock .cgo").classList.contains("send")'),'Tab fills the suggestion and the button becomes Send');
-  ab('press','Enter');wait('!!document.querySelector("#cue-draft")');ck(ev('return document.querySelector(".hd h1").textContent.length>0 && document.querySelector("#cue-draft").placeholder.startsWith("Reply about ")'),'Enter on the suggestion opens the first ask');
+  ab('press','Enter');wait('!!document.querySelector("#cue-draft")');ck(ev('return document.querySelector(".hd h1").textContent.length>0 && /^(Write your answer|Or answer in your own words)$/.test(document.querySelector("#cue-draft").placeholder)'),'Enter on the suggestion opens the first ask');
   ab('click','.home-link');wait('!!document.querySelector(".hero")');
   ab('open',base+'?settings=1');wait('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="Preview Themes")');
   ev('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Preview Themes").click()');wait('!!document.querySelector(".themebar")');

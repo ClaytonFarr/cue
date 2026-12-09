@@ -211,9 +211,9 @@ const ROWS: Row[] = [
     'Sent from Ledger, due in 14 days.',
   ] },
   // Notes.
-  { key: 'interviews', kind: 'chat', title: 'Interview synthesis: freelancers', project: 'notes', hours: 22, tier: 3, status: 'Summarized six freelancer interviews', ask: { topic: 'Next Interview Group', question: 'Interview small agencies next, or stay with solo freelancers?', summary: 'Six interviews are summarized. Solo freelancers want faster invoicing; the two who run small agencies asked for team seats, which Ledger lacks.' }, turns: [
+  { key: 'interviews', kind: 'chat', title: 'Interview synthesis: freelancers', project: 'notes', hours: 22, tier: 3, status: 'Summarized six freelancer interviews', ask: { topic: 'Next Interview Group', question: 'Next round: small agencies or solo freelancers?', summary: 'Six interviews are summarized. Solo freelancers want faster invoicing; the two who run small agencies asked for team seats, which Ledger lacks.' }, turns: [
     'Summarize the six freelancer interviews in `interviews/`.',
-    'The summary is in `interviews/summary.md`. Solo freelancers care most about how fast they can send an invoice. The two who run small agencies asked for team seats and approvals, which Ledger lacks.\n\nThe next round has room for five interviews. Interview small agencies next, or stay with solo freelancers?',
+    'The summary is in `interviews/summary.md`. Solo freelancers care most about how fast they can send an invoice. The two who run small agencies asked for team seats and approvals, which Ledger lacks.\n\nThe next round has room for five interviews. Next round: small agencies or solo freelancers?',
   ] },
   { key: 'reading', kind: 'chat', title: 'Reading notes: pricing small tools', project: 'notes', hours: 45, status: 'Summarized seven articles on pricing', turns: [
     'Summarize the pricing articles I saved this month.',

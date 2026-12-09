@@ -199,10 +199,48 @@
     if (n('received') === all) return all === 1 ? 'Received' : 'All received';
     return [n('received') && `${n('received')} received`, n('unconfirmed') && `${n('unconfirmed')} not confirmed`, (n('reserved') + n('dispatching')) && `${n('reserved') + n('dispatching')} sending or waiting`, n('cancelled') && `${n('cancelled')} not sent`].filter(Boolean).join(' · ');
   };
+  /**
+   * The options a question names, such as "D, A or C?", "Light or dark?" or "Next round: small agencies or solo
+   * freelancers?": 2 to 4 short options joined by "or", else none. Without a lead-in ("Next round: ") each option is at
+   * most two words, so a sentence such as "Ship it now or later?" is not split into answers; an option that reads as a
+   * clause ("should I merge") means the question is not a list.
+   */
+  const choices = (q: string) => {
+    const m = q.trim().match(/^(?:([^:?]*):\s+)?([^:?]+)\?$/);
+    if (!m || !/\sor\s/.test(m[2])) return [];
+    const parts = [...new Map(m[2].split(/\s*,\s*(?:or\s+)?|\s+or\s+/).map(p => p.trim().replace(/[.!]$/, '')).filter(Boolean).map(p => [p.toLowerCase(), p] as const)).values()];
+    const words = m[1] ? 4 : 2;
+    if (parts.length < 2 || parts.length > 4 || parts.some(p => p.split(/\s+/).length > words || p.length > 28 || /^(not|neither|both|either)$/i.test(p)
+      || /^(should|shall|do|does|did|can|could|would|will|is|are|was|were|want|who|what|which|where|when|why|how)\b/i.test(p))) return [];
+    return parts;
+  };
+  /**
+   * The answers an ask offers as buttons: the options its question names, else Yes and No when its last sentence is a
+   * yes/no question (no "or", and no who/what/which/where/when/why/how anywhere in it), else none.
+   */
+  const answers = (q: string) => {
+    const opts = choices(q);
+    if (opts.length) return opts;
+    const last = q.trim().split(/(?<=[.!?])\s+/).at(-1) ?? '';
+    return last.endsWith('?') && !/\sor\s/i.test(last) && !/\b(who|whom|whose|what|which|where|when|why|how)\b/i.test(last) ? ['Yes', 'No'] : [];
+  };
+  /**
+   * The answer buttons the open ask shows now: none once it is settled, held for new evidence, already answered (a reply
+   * that went or may still go), or while a correction is being written; Send a Correction covers a change of mind.
+   */
+  const offered = $derived(!current || current.state === 'resolved' || current.pending || stale(current) || correcting
+    || askDirections.some(d => d.legs.some(l => l.state !== 'cancelled')) ? null : answers(current.question));
+  /** An answer button sends its option to the work that asked, as a reply; words already in the box go with it, after it. */
+  function answer(option: string) {
+    if (!current) return;
+    const draft = (drafts[current.id] ?? '').trim();
+    void direct(false, draft ? `${option}\n\n${draft}` : option);
+  }
   /** Sends the draft as written to the work that asked; `several` first shows it going to every piece of work with an open ask. */
-  async function direct(several = false) {
+  async function direct(several = false, typed?: string) {
     if (!current || sending) return;
-    const text = (drafts[current.id] ?? '').trim();
+    // An answer button passes its words; they never enter the box, so a refused answer can't ride along with a later one.
+    const text = typed ?? (drafts[current.id] ?? '').trim();
     if (!text) return several ? say('Write the direction first, then choose Send to More Work.') : undefined;
     if (!dirView?.enabled) return say('Sending direction is not enabled here yet. Your draft is kept.');
     if (composer?.busy()) return say('Finish or discard the dictation first.');
@@ -447,15 +485,19 @@
           {#if current.dueAt !== null}<p class="reason">External due date: {stamp(current.dueAt)}</p>{/if}
           {/if}
           {#if current.state !== 'resolved' && (current.pending || stale(current))}<section class="hold" role="status"><p>Evidence changed. Your draft is retained; direction is on hold.</p>{#if current.pending}<p>{current.pending.summary}</p><button disabled={busy} onclick={() => change({ kind: 'review', id: current.id })}>Review Update</button>{:else}<p>A new source-grounded readout is needed before answering.</p>{/if}</section>{/if}
+          <!-- What settles the ask comes first (Clayton's review 2026-12-09): its answers (the options its question names, or
+               Yes and No), else Answer, which puts you in the box; then setting it aside or saying it is wrong. See Evidence and Open Work only add to the decision, so they
+               are quiet links at the end. Answering in your own words is the box below. -->
           <div class="chips actions">
-            <!-- Answering goes in the box below, whose Send is the page's one filled control; here, checking the
-                 evidence and the work come first as buttons, parking next, and Not Right? is a text link. -->
-            <button class="btn" onclick={() => openPane('evidence', null)}>See Evidence</button>
-            {#if current.sources[0]}<button class="btn" onclick={() => openWork(current.sources[0])}>Open Work</button>{/if}
-            <span class="spacer"></span>
+            {#if offered}
+              {#each offered as o (o)}<button class="btn answer" disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
+              {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
+            {/if}
             {#if current.state === 'parked'}<button class="btn" disabled={busy} onclick={() => change({ kind: 'resume', id: current.id }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Bring Back Now</button>
             {:else if current.state !== 'resolved'}<button class="btn" disabled={busy} title="Park until you bring it back" onclick={() => change({ kind: 'park', id: current.id, until: null }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Not Now</button>{/if}
-            {#if current.state !== 'resolved'}<button class="text-btn" onclick={() => say('Correcting an ask comes with direction. Until then, say what is wrong in Puck.')}>Not Right?</button>{/if}
+            {#if current.state !== 'resolved'}<button class="text-btn" onclick={() => say('Correcting an ask comes with direction. Until then, say what is wrong in Puck.')}>Not Right?</button><span class="spacer"></span>{/if}
+            <button class="text-btn aux" onclick={() => openPane('evidence', null)}>See Evidence</button>
+            {#if current.sources[0]}<button class="text-btn aux" onclick={() => openWork(current.sources[0])}>Open Work</button>{/if}
           </div>
           {#if current.state === 'parked'}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
           <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
@@ -512,7 +554,7 @@
           bind:text={() => value, (v) => { if (onAsk) { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); } else homeDraft = v; }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
           attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
-          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : `Reply about ${subject(current!.subject)?.title}`) : 'Ask or give direction'}
+          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : !offered ? `Reply about ${subject(current!.subject)?.title}` : offered.length ? 'Or answer in your own words' : 'Write your answer') : 'Ask or give direction'}
           suggestion={sug} label="Send" title={onAsk ? (dirView?.enabled ? 'Send direction' : 'Sending direction is not enabled here yet') : 'Send to Puck'}
           disabled={sending || !value.trim()} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
           ontalk={from => talkNow(onAsk, from)}

@@ -558,11 +558,17 @@ section.cue :is(.actions,.side) .btn:hover:not(:disabled):where(:not(.chat *)){b
 section.cue .actions .text-btn:where(:not(.chat *)){padding:0 4px;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
 section.cue .actions .text-btn:hover:where(:not(.chat *)){text-decoration-color:currentColor}
 section.cue .actions:where(:not(.chat *)){margin-top:20px}
+/* The links that only add to the decision are quieter than Not Right?. */
+section.cue .actions .text-btn.aux:where(:not(.chat *)){text-decoration:none;font-size:14px}
+section.cue .actions .text-btn.aux:hover:where(:not(.chat *)){text-decoration:underline}
 [data-cue-controls=square] section.cue :is(.actions,.side) .btn:where(:not(.chat *)),[data-cue-controls=hard] section.cue :is(.actions,.side) .btn:where(:not(.chat *)){border:2px solid var(--ink)}
 [data-cue-controls=outline] section.cue :is(.actions,.side) .btn:where(:not(.chat *)){border-color:var(--ink)}
 [data-cue-controls=hard] section.cue :is(.actions,.side) .btn:where(:not(.chat *)){font-weight:700}
 [data-cue-controls=borderless] section.cue :is(.actions,.side) .btn:where(:not(.chat *)){border-color:transparent;background:color-mix(in srgb,var(--ink) 10%,var(--panel))}
 [data-cue-controls=borderless] section.cue :is(.actions,.side) .btn:hover:not(:disabled):where(:not(.chat *)){border-color:transparent;background:color-mix(in srgb,var(--ink) 16%,var(--panel))}
+/* An answer sends, so it is filled like Send, in every controls style (so after the borderless rules, which tie with it). */
+section.cue .actions .btn.answer:where(:not(.chat *)){border-color:var(--ink);background:var(--ink);color:var(--bg)}
+section.cue .actions .btn.answer:hover:not(:disabled):where(:not(.chat *)){border-color:var(--ink);background:color-mix(in srgb,var(--ink) 85%,var(--panel))}
 /* Where the ask sits on the page rather than in a card (Swiss, Editorial), a rule sets it apart from Next. */
 section.cue .nx-row:where(:not(.chat *)){display:flex;justify-content:flex-end}
 :root:is([data-cue-ask=rule],[data-cue-ask=bar]) section.cue .nx-row:where(:not(.chat *)){margin-top:22px;padding-top:2px;border-top:1px solid var(--line)}

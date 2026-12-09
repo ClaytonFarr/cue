@@ -148,6 +148,19 @@ try{
   ab('open',base);wait('!!document.querySelector(".needs [data-ask]")');
   ck(ev('return [...document.querySelectorAll(".needs [data-ask]")].some(b=>b.dataset.ask==="ask-research")'),'the returned ask is back in Needs You');
   shot('coming-back');
+  // 8b. The action row leads with what settles the ask; See Evidence and Open Work come last, as links.
+  openAsk('ask-research');
+  const row=()=>ev('return [...document.querySelectorAll(".chips.actions button")].map(b=>b.innerText.trim())');
+  const r0=row();
+  ck(r0[0]==='Answer'&&JSON.stringify(r0.slice(-3))===JSON.stringify(['Not Right?','See Evidence','Open Work']),'an open question leads with Answer; See Evidence and Open Work come last');
+  click('Answer');ck(ev('return document.activeElement?.id')==='cue-draft'&&ev('return document.querySelector("#cue-draft").placeholder')==='Write your answer','Answer puts you in the box, which asks for your answer');
+  click('‹ Home');wait('!!document.querySelector(\'[data-ask="ask-comments"]\')');openAsk('ask-comments');
+  ck(JSON.stringify(row().slice(0,2))===JSON.stringify(['Yes','No'])&&ev('return document.querySelector("#cue-draft").placeholder')==='Or answer in your own words','a yes/no question offers Yes and No first');
+  shot('answers-yes-no');
+  click('No');wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===1');
+  ck((()=>{const d=get('cue/directions').directions.filter(d=>d.ask==='ask-comments');return d.length===1&&d[0].text==='No'&&d[0].legs.length===1&&d[0].legs[0].destination==='T-preview-wait';})(),'an answer button sends its word, as a reply, to the work that asked');
+  ck(!row().includes('Yes')&&!row().includes('Answer')&&ev('return document.querySelector("#cue-draft").placeholder').startsWith('Reply about '),'once an answer has gone, the ask offers no second answer; Send a Correction changes it');
+  ab('open',base);wait('!!document.querySelector(".hero")');
   // 9. A settled ask is read-only: it says how it ended, offers no parking or correction, and its box is Puck's.
   // A reply being written when the ask settles stays in view, so nothing typed after it goes to Puck by mistake.
   openAsk('ask-copy');type('#cue-draft','Unsent words.');
