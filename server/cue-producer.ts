@@ -25,7 +25,7 @@ export const CUE_STOP_QUESTION = 'It stopped with an error. Retry it, or give it
 export type CueProducerPorts = {
   /** Newest completed report per work thread, newest thread first, bounded. Excludes Puck conversations. */
   reports: () => Promise<CueReport[]>;
-  /** Sends the prompt to a one-shot Puck reading and returns its complete reply text; called only for unflagged reports. */
+  /** Sends the prompt to a one-shot Puck reading and returns its complete reply text; called for every report except stops. */
   interpret: (prompt: string) => Promise<string>;
   /** Last interpreted message per thread. Saved only after a run's writes finish. */
   cursor: { read: () => Record<string, string>; write: (next: Record<string, string>) => void };
@@ -37,19 +37,23 @@ export type CueProduced = { read: number; asks: { id: string; subject: string; r
 /**
  * Size, not count, bounds a reading (decided 2026-12-07: a count of 12 was arbitrary). One Puck call gets at most
  * CUE_READ_CHARS of report text, about 15k tokens: the prompt stays small and one failed reading loses little. Total
- * cost does not depend on it, because every new unflagged report is read either way, so a catch-up reads all of them in
- * as many consecutive calls as the budget needs. Puck gets only the end of each report, at most CUE_REPORT_CHARS from
- * a paragraph start, because a report states what it needs from the person at its end (decided 2026-12-08: the start
- * cost tokens and invited asks about settled context).
+ * cost does not depend on it, because every new report except a stop is read either way, so a catch-up reads all of them in
+ * as many consecutive calls as the budget needs. Puck gets at most CUE_REPORT_CHARS of each report: its opening
+ * paragraph, clipped, because a report leads with its recommendation, then its end from a paragraph start, where it
+ * states what it needs from the person (decided 2026-12-09; before, only the end).
  */
 export const CUE_READ_CHARS = 60_000;
 export const CUE_REPORT_CHARS = 4_000;
 const fit = (whole: string) => {
-  // Suggested replies are the agent's guesses at the person's answer, not a question; they only use up the budget.
-  const text = body(whole);
+  // Suggested replies are the agent's guesses at the person's answer, not a question; they only use up the budget, and
+  // so do link and image addresses: an image keeps its description, a link its text.
+  const text = body(whole).replace(/!\[([^\]]*)\]\((?:[^()]|\([^)]*\))*\)/g, '[image: $1]').replace(/\[([^\]]*)\]\((?:[^()]|\([^)]*\))*\)/g, '$1');
   if (text.length <= CUE_REPORT_CHARS) return text;
-  const tail = text.slice(text.length - CUE_REPORT_CHARS), cut = tail.indexOf('\n\n');
-  return `[earlier part omitted]\n${cut >= 0 && cut < CUE_REPORT_CHARS / 2 ? tail.slice(cut + 2) : tail}`;
+  // The opening paragraph too, because a report leads with its recommendation (decided 2026-12-09), then the end.
+  const opening = clip(paragraphs(text)[0] ?? '', CUE_REPORT_CHARS / 5);
+  const room = CUE_REPORT_CHARS - opening.length;
+  const tail = text.slice(text.length - room), cut = tail.indexOf('\n\n');
+  return `${opening}\n[middle omitted]\n${cut >= 0 && cut < room / 2 ? tail.slice(cut + 2) : tail}`;
 };
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 
@@ -87,13 +91,20 @@ export function cueFlaggedAsk(report: CueReport, status: string): Proposal {
 }
 type Proposal = { report: CueReport; subject: string; question: string; summary: string; blocking: string | null; dueAt: number | null };
 
+/**
+ * How an ask is written (decided 2026-12-09, Clayton's review of the "D, A or C?" ask): it stands alone, leads with the
+ * recommendation and its reason, names and explains each option in one line with its main tradeoff, scans, and reads
+ * well aloud, because Talk reads asks. It never points at text Cue does not show ("below", "option D"). The summary is
+ * plain lines, one idea each; the ask page keeps the line breaks.
+ */
 export function cueProducerPrompt(reports: CueReport[], record: Pick<CueRecord, 'asks'> & Partial<Pick<CueRecord, 'directions'>>, delivered: Set<string> = new Set()) {
   const open = (thread: string) => record.asks.find(a => a.state !== 'resolved' && a.sources.some(s => s.thread === thread));
   const list = reports.map((r, i) => {
     const prior = open(r.thread);
     // The last direction this work was sent, so a reply that still needs me after it is an ask again, not "unchanged".
     const sent = (record.directions ?? []).flatMap(d => d.legs).filter(l => l.destination === r.thread && delivered.has(l.operation)).at(-1);
-    return [`<report n="${i + 1}" project="${r.project?.name ?? 'none'}" thread="${r.title.replace(/"/g, "'")}">`,
+    const flag = r.asking?.trim();
+    return [`<report n="${i + 1}" project="${r.project?.name ?? 'none'}" thread="${r.title.replace(/"/g, "'")}"${flag ? ` waiting-on-me="${flag.replace(/"/g, "'")}"` : ''}>`,
       fit(r.text),
       prior ? `<already-open-ask>${prior.question}</already-open-ask>` : '',
       prior && sent ? `<my-direction-to-it>${sent.text}</my-direction-to-it>` : '',
@@ -101,10 +112,15 @@ export function cueProducerPrompt(reports: CueReport[], record: Pick<CueRecord, 
   }).join('\n\n');
   return `Cue ask reading. Do not run tools, change anything, or message any thread. Reply with JSON only.
 
-Each report below is the newest completed message from one of my work threads. For each report, decide whether it asks ME a question or needs a decision from me right now. Only count a question the report states or plainly requires; never invent one. Progress, completed work and questions the agent will answer itself are not asks. If an already-open ask is shown and the report changes it, give the updated ask; if the report leaves it unchanged, give nothing for that report. If my direction to it is also shown, the report may answer that direction: when the report still needs a decision from me after it, even the same question again, give the ask.
+Each report is the newest completed message from one of my work threads. For each report, decide whether it asks ME a question or needs a decision from me right now. Only count a question the report states or plainly requires; never invent one. Progress, completed work and questions the agent will answer itself are not asks. A report marked waiting-on-me waits on me: always give its ask, even when an already-open ask is shown and the report leaves it unchanged. Otherwise, if an already-open ask is shown and the report changes it, give the updated ask; if the report leaves it unchanged, give nothing for that report. If my direction to it is also shown, the report may answer that direction: when the report still needs a decision from me after it, even the same question again, give the ask.
+
+Write each ask so I can decide from it alone, quickly, on a screen or read aloud:
+- question: one short question that makes sense without the report. Name the options by what they are, never by a letter or number alone. When I choose between options, end with them as \"…: name, name or name?\", each name at most four words.
+- summary: plain lines separated by \\n, one idea each, at most 6 lines. Line 1: what the report recommends and why, in one sentence; with no recommendation, the fact the decision turns on. Then, for a choice, one line per option: \"Name: what it means for me; its main cost or risk.\" Then, if needed, one line on what is still unknown. Use the report's numbers (cost, time, size). Never write \"below\", \"above\", \"as shown\" or anything I cannot see here. No Markdown, no list marks, no file paths, links or code unless the decision is about them; spell out symbols so it reads well aloud.
+- blocking: the work that has stopped and cannot go on until I answer, in a few words. null when the work is not stopped, or when it would only restate the decision.
 
 Reply exactly in this shape, with at most one ask per report:
-{"asks":[{"report":1,"subject":"2-5 word topic","question":"the decision, as one short question","summary":"what I need to know to answer, in 1-3 plain sentences","blocking":"the work that waits on my answer, or null","dueAt":"YYYY-MM-DD only if the report states that date, else null"}]}
+{"asks":[{"report":1,"subject":"2-5 word topic","question":"the decision, as one short question","summary":"line 1\\nline 2","blocking":"the stopped work, or null","dueAt":"YYYY-MM-DD only if the report states that date, else null"}]}
 
 ${list}`;
 }
@@ -125,7 +141,10 @@ export function cueParseInterpretation(reply: string, reports: CueReport[]): Pro
     if (!Number.isInteger(n) || n < 1 || n > reports.length || seen.has(n)) return fail(502, "Puck's reading named a report it was not given; nothing was saved");
     seen.add(n);
     const report = reports[n - 1];
-    const subject = str(a.subject, 80), question = str(a.question, 400), summary = str(a.summary, 2000);
+    // Lines, one idea each: list marks and blank lines a model adds anyway go.
+    const lines = typeof a.summary === 'string' ? a.summary.split('\n').map((l: string) => l.trim().replace(/^(?:[-*\u2022]|\d+[.)])\s+/, '')).filter(Boolean).join('\n') : a.summary;
+    // At most 6 lines, clipped rather than refused: a long summary must not fail the whole reading.
+    const subject = str(a.subject, 80), question = str(a.question, 400), summary = str(typeof lines === 'string' ? clip(lines.split('\n').slice(0, 6).join('\n'), 2000) : lines, 2000);
     const blocking = a.blocking === null || a.blocking === undefined ? null : str(a.blocking, 200);
     if (!subject || !question || !summary || (a.blocking != null && !blocking)) return fail(502, "Puck's reading left out a subject, question or summary; nothing was saved");
     // A due date counts only when the report states that exact date; age or guesses never make an ask pressing.
@@ -139,29 +158,40 @@ export function cueParseInterpretation(reply: string, reports: CueReport[]): Pro
 }
 
 /**
- * Turns new reports into grounded asks through the same service checks as the browser: flagged work directly, with no
- * model; unflagged work through one Puck reading. Flagged asks are written and marked read first, so a failed reading
- * never holds them back.
+ * Turns new reports into grounded asks through the same service checks as the browser. One Puck reading writes every
+ * ask, flagged ones too (decided 2026-12-09: an ask from the reply's first paragraph and last sentence pointed at text
+ * Cue does not show, \"D, A or C?\" with \"option D below\"). A flagged report always becomes an ask: when the reading
+ * leaves it out or fails, it is built from the flag and the reply with no model, so a failed reading never holds it back.
+ * A stop needs no reading.
  */
 export async function cueProduce(service: CueService, ports: CueProducerPorts): Promise<CueProduced> {
   const cursor = ports.cursor.read();
   const reports = (await ports.reports()).filter(r => r.stopped || cursor[r.thread] !== r.message);
   const result: CueProduced = { read: reports.length, asks: [], skipped: [] };
   if (!reports.length) return result;
-  const flagged = reports.filter(r => r.asking?.trim());
-  const unflagged = reports.filter(r => !r.asking?.trim());
+  const stopped = reports.filter(r => r.stopped);
+  const read = reports.filter(r => !r.stopped);
+  const flagged = read.filter(r => r.asking?.trim());
   const done = (list: CueReport[]) => {
     const skipped = new Set(result.skipped.map(s => s.thread));
     for (const r of list) if (!skipped.has(r.thread)) cursor[r.thread] = r.message;
     ports.cursor.write(cursor);
   };
-  await cueWrite(service, flagged.map(r => cueFlaggedAsk(r, r.asking!)), result, cursor);
-  done(flagged);
-  if (unflagged.length) {
+  await cueWrite(service, stopped.map(r => cueFlaggedAsk(r, r.asking ?? '')), result, cursor);
+  done(stopped);
+  if (!read.length) return result;
+  let proposals: Proposal[];
+  try {
     const first = await service.read();
-    await cueWrite(service, cueParseInterpretation(await ports.interpret(cueProducerPrompt(unflagged, first.record, await ports.delivered?.() ?? new Set())), unflagged), result, cursor);
-    done(unflagged);
+    proposals = cueParseInterpretation(await ports.interpret(cueProducerPrompt(read, first.record, await ports.delivered?.() ?? new Set())), read);
+  } catch (e) {
+    await cueWrite(service, flagged.map(r => cueFlaggedAsk(r, r.asking!)), result, cursor);
+    done(flagged);
+    throw e;
   }
+  const given = new Set(proposals.map(p => p.report));
+  await cueWrite(service, [...proposals, ...flagged.filter(r => !given.has(r)).map(r => cueFlaggedAsk(r, r.asking!))], result, cursor);
+  done(read);
   return result;
 }
 
@@ -469,8 +499,8 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
     for (const w of fresh) if (Date.parse(w.updatedAt) < since) state.seen[w.thread] = w.signal;
     fresh = fresh.filter(w => Date.parse(w.updatedAt) >= since);
   }
-  // Flagged work costs no reading, so it all goes first, into the first batch, where it is written before any reading:
-  // a failed reading then holds back only unflagged work.
+  // Flagged work goes first, so a failed reading still writes the first batch's flagged asks without a model; flagged
+  // work that spills into a later batch waits for the next run (I: needs more than about 15 long flagged reports).
   fresh.sort((a, b) => Number(Boolean(b.asking?.trim())) - Number(Boolean(a.asking?.trim())));
   const quiet = (waiting: number): CueCaughtUp => ({ read: 0, asks: [], skipped: [], checked: work.length, waiting, first, failures: state.failures });
   // After a failure the gap doubles, up to 16 times, so a broken reading cannot call Puck every few minutes.
@@ -500,8 +530,8 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
           if (!r || (!w.stopped && (!r.text || state.cursor[w.thread] === r.message))) { state.seen[w.thread] = w.signal; continue; }
           item = { work: w, report: { thread: w.thread, title: w.title, project: w.project, asking: w.asking ?? null, ...(w.stopped ? { stopped: true, stoppedAt: w.finishedAt ?? null } : {}), ...r } };
         }
-        // Flagged reports cost no reading, so only unflagged ones count against a reading's size.
-        const chars = item.report.asking?.trim() ? 0 : fit(item.report.text).length;
+        // A stop costs no reading; every other report counts against a reading's size.
+        const chars = item.report.stopped ? 0 : fit(item.report.text).length;
         if (batch.length && size + chars > CUE_READ_CHARS) { held = item; break; }
         batch.push(item);
         size += chars;

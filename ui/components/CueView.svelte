@@ -481,14 +481,14 @@
           <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
-          <p class="body summary">{current.summary}</p>
+          <div class="body summary">{#each current.summary.split('\n').filter(Boolean) as line}<p>{line}</p>{/each}</div>
           <!-- A settled ask is read-only: the helper refuses parking or answering it, so the page says how it ended instead. -->
           {#if current.state === 'resolved'}<p class="reason">Done {day(current.updatedAt)} · {outcomeText(current)}</p>
           {:else}
           {#if current.blocking}<p class="reason">Waiting on this answer: {current.blocking}</p>{/if}
           {#if current.dueAt !== null}<p class="reason">External due date: {stamp(current.dueAt)}</p>{/if}
           {/if}
-          {#if current.state !== 'resolved' && (current.pending || stale(current))}<section class="hold" role="status"><p>Evidence changed. Your draft is retained; direction is on hold.</p>{#if current.pending}<p>{current.pending.summary}</p><button disabled={busy} onclick={() => change({ kind: 'review', id: current.id })}>Review Update</button>{:else}<p>A new source-grounded readout is needed before answering.</p>{/if}</section>{/if}
+          {#if current.state !== 'resolved' && (current.pending || stale(current))}<section class="hold" role="status"><p>Evidence changed. Your draft is retained; direction is on hold.</p>{#if current.pending}<p>{current.pending.summary.replace(/\n+/g, ' ')}</p><button disabled={busy} onclick={() => change({ kind: 'review', id: current.id })}>Review Update</button>{:else}<p>A new source-grounded readout is needed before answering.</p>{/if}</section>{/if}
           <!-- What settles the ask comes first (Clayton's review 2026-12-09): its answers (the options its question names, or
                Yes and No), else Answer, which puts you in the box; then setting it aside or saying it is wrong. See Evidence and Open Work only add to the decision, so they
                are quiet links at the end. Answering in your own words is the box below. -->
@@ -617,8 +617,8 @@
       <!-- A source's transcript is one step under the summary: its back link stands where the heading was, so "Evidence" shows once. -->
       <p class="crumb" style={cueProjectStyle(es?.project?.id)}><span class="mk">{es?.project?.name ?? 'Personal'}</span>{es?.title ?? ''}</p>{#if evidence && current}<button class="text-btn ev-back" onclick={backToSummary}>‹ Evidence</button>{:else}<h2>Evidence</h2>{/if}
       {#if !evidence && current}<div class="ev-summary">
-        {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending} {current.pending.summary}{/if}</p>{/if}
-        <p class="ev-body">{current.summary}</p>
+        {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending} {current.pending.summary.replace(/\n+/g, ' ')}{/if}</p>{/if}
+        <div class="ev-body">{#each current.summary.split('\n').filter(Boolean) as line}<p>{line}</p>{/each}</div>
         <dl class="ev">
           <dt>Question</dt><dd>{current.question}</dd>
           {#if current.blocking}<dt>Waiting on it</dt><dd>{current.blocking}</dd>{/if}
@@ -665,6 +665,9 @@
   .ev-summary { flex:1; min-height:0; overflow:auto; padding-bottom:20px; font-size:14px; }
   .ev-summary h3 { margin:22px 0 6px; font-size:12px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:var(--mute); }
   .ev-body { margin:8px 0 0; font-size:15px; overflow-wrap:anywhere; }
+  /* An ask's summary is lines, one idea each (the recommendation, then one line per option): one block each. */
+  .summary > p, .ev-body > p { margin: 0; }
+  .summary > p + p, .ev-body > p + p { margin-top: 6px; }
   .ev-changed { margin:12px 0 0; padding:8px 12px; border-left:3px solid var(--alert); background:color-mix(in srgb,var(--alert) 8%,transparent); }
   .ev { display:grid; grid-template-columns:minmax(0,38%) minmax(0,1fr); margin:14px 0 0; }
   .ev dt,.ev dd { margin:0; padding:7px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }

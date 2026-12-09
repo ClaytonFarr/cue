@@ -18,7 +18,7 @@ function setup(reports: CueReport[]) {
   });
   let saved: Record<string, string> = {};
   const prompts: string[] = [];
-  let reply = '';
+  let reply = '{"asks":[]}';
   const ports = {
     reports: async () => reports,
     interpret: async (p: string) => { prompts.push(p); return reply; },
@@ -218,14 +218,15 @@ test('a catch-up reads every new report, in consecutive calls that each stay wit
   assert.equal(w.puck(), calls, 'every report was marked read');
 });
 
-test('Puck gets only the end of a long report, from a paragraph start, never its opening', async () => {
-  const opening = `Context first. ${'y'.repeat(CUE_READ_CHARS)}`;
-  const w = watcher([{ id: 'T-a', daysAgo: 1, text: `${opening}\n\n${'z'.repeat(CUE_REPORT_CHARS * 3 / 4)}\n\nShip it on Friday?` }]);
+test('Puck gets the opening of a long report, clipped, and its end from a paragraph start', async () => {
+  const opening = `I recommend the installer. ${'y'.repeat(CUE_READ_CHARS)}`;
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: `${opening}\n\n${'x'.repeat(CUE_REPORT_CHARS)}\n\n${'z'.repeat(CUE_REPORT_CHARS / 2)}\n\nShip it on Friday?` }]);
   await w.run();
-  assert.doesNotMatch(w.prompts[0], /Context first\./);
-  assert.match(w.prompts[0], /\[earlier part omitted\]\nz/, 'the kept part starts at a paragraph');
+  assert.match(w.prompts[0], /I recommend the installer\./, 'the recommendation leads the report');
+  assert.match(w.prompts[0], /\[middle omitted\]\nz/, 'the kept end starts at a paragraph');
+  assert.doesNotMatch(w.prompts[0], /x{10}/);
   assert.match(w.prompts[0], /Ship it on Friday\?/);
-  assert.doesNotMatch(w.prompts[0], /y{10}/);
+  assert.doesNotMatch(w.prompts[0], new RegExp(`y{${CUE_REPORT_CHARS / 5}}`), 'the opening is clipped');
   assert.ok(w.prompts[0].length < CUE_REPORT_CHARS + 4000);
 });
 
@@ -287,12 +288,11 @@ test('catch-up passes received legs through, so Puck sees the direction that wor
   assert.match(w.prompts[1], /<my-direction-to-it>Use option 1\.<\/my-direction-to-it>/);
 });
 
-test('flagged work becomes an ask with no Puck call: its closing question, its opening, its title', async () => {
+test('without a reading, flagged work still becomes an ask: its closing question, its opening, its title', async () => {
   const text = '**Result:** the export leaks 2 private comments.\n\nI checked all 40 threads.\n\nShould I drop private comments from the export?\n\n<suggested-replies>\nYes, drop them\n</suggested-replies>';
   const t = setup([{ ...report('T-a', 'M-a1', text), asking: 'Drop private comments?' }, { ...report('T-b', 'M-b1', 'Done. Nothing else needed.'), asking: 'Approve the export?' }]);
-  t.answer('must not be read');
-  const r = await cueProduce(t.service, t.ports);
-  assert.equal(t.prompts.length, 0, 'no Puck call');
+  t.answer('not JSON');
+  await assert.rejects(cueProduce(t.service, t.ports));
   const asks = (await t.service.read()).record.asks;
   const a = asks.find(x => x.sources[0].thread === 'T-a')!, b = asks.find(x => x.sources[0].thread === 'T-b')!;
   assert.equal(a.question, 'Should I drop private comments from the export?');
@@ -300,20 +300,25 @@ test('flagged work becomes an ask with no Puck call: its closing question, its o
   assert.equal(b.question, 'Approve the export?', 'without a closing question, the status Amp shows is the question');
   assert.equal(a.blocking, null); assert.equal(a.dueAt, null);
   assert.deepEqual((await t.service.read()).record.subjects.map(s => s.title).sort(), ['Thread T-a', 'Thread T-b']);
-  assert.equal(r.asks.length, 2);
+  assert.equal(asks.length, 2);
   assert.deepEqual(t.cursor(), { 'T-a': 'M-a1', 'T-b': 'M-b1' });
 });
 
-test('only unflagged replies are read, in one reading; flagged ones cost nothing', async () => {
-  const t = setup([{ ...report('T-a', 'M-a1', 'Flagged. Ship it?'), asking: 'Ship it?' }, report('T-b', 'M-b1', 'Unflagged. Which buyer group next?'), report('T-c', 'M-c1', 'Progress: 3 of 5 done.')]);
-  t.answer({ asks: [ask(1)] });
+test('one reading writes every ask, flagged ones too; a flagged report the reading leaves out still becomes an ask', async () => {
+  const t = setup([{ ...report('T-a', 'M-a1', 'I recommend the installer (option D below). Which option should I build: D, A or C?'), asking: 'Which download option?' }, report('T-b', 'M-b1', 'Unflagged. Which buyer group next?'), report('T-c', 'M-c1', 'Progress: 3 of 5 done.'), { ...report('T-d', 'M-d1', 'Ready. Tag it?'), asking: 'Tag it?' }]);
+  t.answer({ asks: [ask(1, { question: 'Which Mac download: one-line installer, signed DMG or notarized DMG?', summary: 'It recommends the one-line installer: free and no macOS prompt.\n- One-line installer: one Terminal line; the script is not written yet.\n\n2) Notarized DMG: opens normally; 99 dollars a year.' }), ask(2)] });
   await cueProduce(t.service, t.ports);
   assert.equal(t.prompts.length, 1);
-  assert.match(t.prompts[0], /Which buyer group next\?/);
+  assert.match(t.prompts[0], /waiting-on-me="Which download option\?"/, 'the reading knows the work waits, so it always gives that ask');
+  assert.match(t.prompts[0], /Never write \\?"below\\?"/);
   assert.match(t.prompts[0], /3 of 5 done/, 'a reply without a question mark is still read: it may ask for a decision in plain words');
-  assert.doesNotMatch(t.prompts[0], /Flagged\. Ship/);
-  const asks = (await t.service.read()).record.asks;
-  assert.deepEqual(asks.map(a => a.sources[0].thread).sort(), ['T-a', 'T-b'], 'report 1 of the reading is T-b, not T-a');
+  const asks = (await t.service.read()).record.asks, of = (th: string) => asks.find(a => a.sources[0].thread === th);
+  assert.equal(of('T-a')!.question, 'Which Mac download: one-line installer, signed DMG or notarized DMG?');
+  assert.equal(of('T-a')!.summary, 'It recommends the one-line installer: free and no macOS prompt.\nOne-line installer: one Terminal line; the script is not written yet.\nNotarized DMG: opens normally; 99 dollars a year.', 'lines kept, list marks and blank lines gone');
+  assert.equal(of('T-b')!.question, 'Change checkout before the launch?');
+  assert.equal(of('T-c'), undefined);
+  assert.equal(of('T-d')!.question, 'Tag it?', 'left out by the reading, the flag still makes it an ask without a model');
+  assert.deepEqual(t.cursor(), { 'T-a': 'M-a1', 'T-b': 'M-b1', 'T-c': 'M-c1', 'T-d': 'M-d1' });
 });
 
 test('the closing question is the last sentence of the reply, without list or quote marks', () => {
@@ -332,15 +337,14 @@ test('the closing question is the last sentence of the reply, without list or qu
   assert.equal(cueClosingQuestion('Done.\n\nShall I open the [Preview](https://x.dev "amp-portal") for `main`?'), 'Shall I open the Preview for main?');
 });
 
-test('catch-up: flagged work costs no Puck call, and a flag after a new turn is an ask again', async () => {
+test('catch-up: flagged work is an ask, and a flag after a new turn revises it', async () => {
   const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Ready. Publish now?' }]);
   w.flag('T-a', 'Publish now?');
   const r = await w.run();
-  assert.equal(w.puck(), 0);
+  assert.equal(w.puck(), 1, 'one reading writes it');
   assert.equal(r.asks.length, 1);
   w.finish('T-a', '2', 'Fixed the typo. Publish now?'); w.later(CUE_GAP_MS);
   await w.run();
-  assert.equal(w.puck(), 0);
   assert.equal((await w.service.read()).record.asks.length, 1, 'the newer report revises the same ask');
   assert.ok((await w.service.read()).record.asks[0].pending, 'the revision waits for review');
 });
@@ -473,7 +477,7 @@ test('catch-up settles before reading, and reads afresh a reply the work finishe
   await w.run();
   const asks = (await w.service.read()).record.asks;
   assert.deepEqual(asks.map(a => [a.state, a.question]), [['resolved', 'Publish now?'], ['open', 'Announce it too?']]);
-  assert.equal(w.puck(), 0, 'flagged work costs no reading');
+  assert.equal(w.puck(), 3, 'one reading per catch-up that found new work, none for settling');
 });
 
 test('re-reading a reply that was already a settled ask raises nothing and is not read again', async () => {
@@ -599,4 +603,15 @@ test('the answer check settles only on whole words: never words in the ask’s o
   assert.equal(state1('T-c'), 'resolved', 'a short quote that is the whole message counts');
   assert.equal(asks.find(a => a.sources[0].thread === 'T-c')!.outcome, 'Settled: you answered it in Puck: "No"');
   assert.equal(state?.checked[id('T-d')], undefined);
+});
+
+test('a flagged reply with an open ask still gets its ask from the reading, never the bare fallback over it', async () => {
+  const t = setup([{ ...report('T-a', 'M-a1', 'Which should I build: D, A or C?'), asking: 'Which option?' }]);
+  t.answer({ asks: [ask(1, { question: 'Which Mac download: installer, signed DMG or notarized DMG?' })] });
+  await cueProduce(t.service, t.ports);
+  t.live.set('T-a/M-a2', JSON.stringify([{ type: 'text', text: 'Still waiting. Which should I build: D, A or C?' }]));
+  (t.ports as any).reports = async () => [{ ...report('T-a', 'M-a2', 'Still waiting. Which should I build: D, A or C?'), asking: 'Which option?' }];
+  await cueProduce(t.service, t.ports);
+  assert.match(t.prompts[1], /even when an already-open ask is shown and the report leaves it unchanged/);
+  assert.match(t.prompts[1], /<already-open-ask>Which Mac download/);
 });
