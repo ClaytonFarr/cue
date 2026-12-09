@@ -1,9 +1,10 @@
 #!/bin/sh
-# One command to install the client on this Mac, and one to update it (README).
+# Installs the client on this Mac from a checkout, and updates it (README).
 #   pnpm mac:install   checks the tools, then sets up the helper, builds the Mac app and opens it. Safe to run again.
 #   pnpm mac:update    pulls main into this checkout, then the same steps.
+# The one-line install (scripts/install.sh) gets the tools, then runs `install` from Cue's own checkout, ~/.cue/live.
 # While the app is open, the helper then follows origin/main by itself (Settings > Updates: Automatic or Ask). Run
-# mac:update to get what that does not cover: the launcher, the job files and the Mac app.
+# the one-line install or mac:update to get what that does not cover: the launcher, the job files and the Mac app.
 set -eu
 # Settings are CUE_*, such as CUE_INSTANCE; the older AMC_* names still work, and a CUE_ name wins (server/env.ts).
 for V in $(env | sed -n 's/^CUE_\([A-Z0-9_]*\)=.*/\1/p'); do eval "if [ \"\${CUE_$V+x}\" ]; then export AMC_$V=\"\$CUE_$V\"; fi"; done
@@ -105,14 +106,19 @@ step() {
 }
 step "Installing dependencies…" pnpm install --frozen-lockfile --config.confirmModulesPurge=false
 # Cue can't keep its records without this native module; stop here rather than open an app that can't load Home.
-node -e 'new (require("better-sqlite3"))(":memory:").close()' ||
+# A checkout installed under another Node (a Node upgrade, or the one-line install's private Node before this Mac's
+# Node fitted) keeps a module built for that Node, and pnpm install leaves it: rebuild it once for this Node.
+SQLITE='new (require("better-sqlite3"))(":memory:").close()'
+node -e "$SQLITE" 2>/dev/null || step "Rebuilding the database module for Node $(node -v)…" pnpm rebuild better-sqlite3
+node -e "$SQLITE" ||
   die "better-sqlite3 did not install for Node $(node -v). Use Node 24 (nvm install), then: rm -rf node_modules && pnpm mac:install"
 APP=$(sh shell/mac/build.sh --print-dest)
 BIN="$APP/Contents/MacOS/Cue"
 # Quit the app first: quitting it (SIGTERM) stops its helper, whose own update watcher would otherwise deploy into
 # the same checkout and state at the same time as this install. Opening it again at the end starts the new build.
 # Only the app itself is quit: a window-only copy (--no-helper) has other arguments.
-QUIT=""
+# CUE_REOPEN: the one-line install (scripts/install.sh) already quit the app, so a failure reopens it too.
+QUIT="${AMC_REOPEN:-}"
 for P in $(pgrep -fx "$BIN" || true); do kill "$P" 2>/dev/null || true; QUIT=1; done
 for _ in $(seq 1 40); do pgrep -fx "$BIN" >/dev/null || break; sleep 0.5; done
 # A second app would start the server while the first one still stops it.
@@ -167,8 +173,9 @@ Cue is installed and open.
               Find it with Spotlight. To keep it in the Dock: Control-click its icon there › Options › Keep in Dock.
   Background: Cue runs a small local service while the app is open, and stops it when you quit.
               You can close Terminal.
-  Update:     Cue does not check by itself. Use Check Now in Settings › Updates (or turn on Check Every),
-              or in this folder: pnpm mac:update
+  Update:     Cue does not check by itself. Use Check Now in Settings › Updates (or turn on Check Every).
+              When Cue asks for the install command, run it again:
+              /bin/bash -c "\$(curl -fsSL https://raw.githubusercontent.com/ClaytonFarr/cue/main/scripts/install.sh)"
   Uninstall:  quit Cue, then: rm -rf "$APP" "$CUE_DIR"
 DONE
     fi

@@ -8,6 +8,8 @@ export const BASE = import.meta.env.BASE_URL;
 export const FAKE_PREVIEW = import.meta.env.VITE_AMC_PREVIEW === true;
 /** Chrome's on-device voice: set by `pnpm dev` off a Mac and by the orb's account helper (server/main.ts). */
 export const BROWSER_SPEECH = import.meta.env.VITE_AMC_BROWSER_SPEECH === true;
+/** The one-line install, which also repairs and updates the Mac app (scripts/install.sh, README). */
+export const INSTALL_COMMAND = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ClaytonFarr/cue/main/scripts/install.sh)"';
 
 /** Reads started at page load, before the view that uses them mounts; its first call takes the answer instead of asking again. */
 const early = new Map<string, { at: number; answer: Promise<unknown> }>();

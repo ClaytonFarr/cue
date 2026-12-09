@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ago, api, store } from '../lib/api.ts';
+  import { ago, api, store, INSTALL_COMMAND } from '../lib/api.ts';
   import { chatMenu, projectMenu, type MenuItem } from '../lib/actions.ts';
   import { showError } from '../lib/dialog.svelte.ts';
   import AddProject from './AddProject.svelte';
@@ -48,7 +48,7 @@
     onclose: () => void;
   } = $props();
 
-  /** Version 3 writes the app identity for the launcher's force-quit watch; both update only with mac:update. */
+  /** Version 3 writes the app identity for the launcher's force-quit watch; both update only with the install command (scripts/install.sh) or mac:update. */
   const SHELL_VERSION = 3;
   const shell = (window as any).amcShell as { version: number } | undefined;
   const macUpdate = $derived(
@@ -282,7 +282,7 @@
         </div>
       {/if}
       {#if macUpdate}
-        <details data-keep="live:mac-update"><summary>Run pnpm mac:update</summary><p class="why">This version changes {macUpdate}, which updates only with <code>pnpm mac:update</code> in the folder you installed from.</p></details>
+        <details data-keep="live:mac-update"><summary>Run the install command again</summary><p class="why">This version changes {macUpdate}, which updates only when you run the install command again in Terminal:</p><pre>{INSTALL_COMMAND}</pre></details>
       {/if}
     </div>
   {/if}
@@ -357,6 +357,7 @@
   .update .why { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--text-s); color: var(--muted); }
   .live summary { padding: var(--sp-1) var(--sp-2); color: var(--danger); font-size: var(--text-s); cursor: pointer; }
   .live .why { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--text-s); color: var(--muted); }
+  .update pre { margin: 0 var(--sp-2) var(--sp-1); font-size: 11px; white-space: pre-wrap; word-break: break-all; user-select: all; }
   .live pre { margin: 0 var(--sp-2) var(--sp-1); max-height: 160px; overflow: auto; font-size: 11px; white-space: pre-wrap; word-break: break-word; }
   .loading { display: flex; flex-direction: column; gap: 14px; padding: var(--sp-5) var(--sp-2); }
   .loading span { height: 10px; border-radius: 5px; background: var(--hover); animation: pulse 1.4s ease-in-out infinite; }

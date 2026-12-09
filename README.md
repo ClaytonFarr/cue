@@ -114,17 +114,38 @@ What Cue adds on top.
 
 ## Getting Started
 
-Cue is not published as a downloadable app yet. You can build it from source as a desktop Mac app. You will need an [Amp](https://ampcode.com/) account (a free account should work too).
+Cue is a Mac app. You will need an [Amp](https://ampcode.com/) account (a free account should work too) and macOS 26.2 or later.
 
-### Run the Mac App
+### Install the Mac App
 
-You need:
+Paste this line in Terminal:
 
-- macOS 26.2 or later, and the Xcode Command Line Tools: `xcode-select --install`
-- **Node 24. Check it first with `node -v`**: many Macs have an older Node, and Cue does not install with Node 20 or 23. Node 22.14 or later in 22.x, 25 and 26 also work. Why: the database module (better-sqlite3) ships ready-built only for Node 22, 24, 25 and 26, and Talk's WebRTC library needs 22.14 or later. To get Node 24, install it from [nodejs.org](https://nodejs.org/), with Homebrew (`brew install node@24 && brew link --overwrite --force node@24`), or run `nvm install` in the cloned folder (it reads `.nvmrc`; then run `nvm use` there in each new Terminal window).
-- pnpm 9.15.9 (`pnpm -v` in the cloned folder shows yours): `corepack enable pnpm`. Run it again after you change Node. If `corepack` is not found (Node 25 and later do not include it), run `npm install -g pnpm@9.15.9`. Add `sudo` if either reports a permission error.
-- The [Amp CLI](https://ampcode.com/install), signed in: `amp login`
-- Optional, for voice: an Apple Silicon Mac and `uv` (`brew install uv`). First use downloads about 1.5 GB of speech models.
+```sh copy Copy Install Command
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ClaytonFarr/cue/main/scripts/install.sh)"
+```
+
+It checks what Cue needs and gets what is missing:
+
+- Apple's Command Line Tools: it opens Apple's installer, and you run the line again when that finishes.
+- Node and pnpm: it uses your Mac's Node when it is 24, 25, 26 or 22.14 or later in 22.x. Otherwise it puts a private Node 24 in `~/.cue/node` that only Cue uses. Your Mac's own Node, PATH and shell setup don't change.
+- The Amp CLI and its sign-in: it asks before it runs [Amp's installer](https://ampcode.com/install), then runs `amp login`. Amp's installer may add `~/.local/bin` to your shell profile.
+- `uv`, for voice: it asks before it runs [uv's installer](https://docs.astral.sh/uv/), which may also add `~/.local/bin` to your shell profile. Cue works without it. Voice needs an Apple Silicon Mac, and the first call downloads about 1.5 GB of speech models.
+
+Then it downloads Cue into `~/.cue/live`, builds the app, opens it, and ends with a summary. Cue is `Cue.app` in the Applications folder in your home folder (`~/Applications`, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal. You don't manage a copy of the repo; Cue keeps its own.
+
+**Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
+
+**Update.** Cue doesn't check for updates unless you turn it on in Settings › Updates › Check Every. Check Now there updates at any time. When the foot of Work shows "Update ready", press Apply. When it says to run the install command, paste the same line again: some parts of Cue, such as the Mac app itself, update only that way.
+
+**If something fails.** The installer says what failed and which log to read, usually `~/.cue/logs/install.log`, whose end it shows. Fix what it names and run the line again; it is safe to run at any time. Once Cue is running, its log is `~/.cue/logs/server.log`.
+
+**Uninstall.** Quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. Voice models are in `~/.cache/huggingface/hub`. Cue may keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it. The Amp CLI and `uv` stay; remove them as their sites describe.
+
+Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)).
+
+### Develop
+
+You need Node 24 (or 22.14 or later in 22.x, 25 or 26; not 20 or 23, because better-sqlite3 ships ready-built only for 22, 24, 25 and 26), pnpm 9.15.9 (`corepack enable pnpm`, or `npm install -g pnpm@9.15.9` on Node 25 and later), the Xcode Command Line Tools and the signed-in Amp CLI. To install the Mac app from a clone instead of the line above:
 
 ```sh copy Copy Commands
 git clone https://github.com/ClaytonFarr/cue cue
@@ -132,21 +153,9 @@ cd cue
 pnpm mac:install
 ```
 
-The installer checks your tools first and lists anything missing before it changes anything. Then it builds the app, opens it, and ends with a summary of where the app is and how to update and uninstall. Cue is `Cue.app` in the Applications folder in your home folder (`~/Applications`, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal.
+`pnpm mac:update` in the clone pulls `main` and installs again. Both ways install the same Cue, from `~/.cue/live`.
 
-**Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
-
-**Update.** Cue doesn't check for updates unless you turn it on in Settings › Updates › Check Every. Check Now there, or `pnpm mac:update` in the cloned folder, still updates at any time. When the foot of Work shows "Update ready", press Apply.
-
-**If something fails.** The installer says what failed and which log to read, usually `~/.cue/logs/install.log`, whose end it shows. Fix what it names and run `pnpm mac:install` again; it is safe to run again at any time. Once Cue is running, its log is `~/.cue/logs/server.log`.
-
-**Uninstall.** Quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. Voice models are in `~/.cache/huggingface/hub`. Cue may keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it.
-
-Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)).
-
-### Develop
-
-On your own machine, with Node and pnpm as listed above:
+To run the client without the Mac app:
 
 ```sh copy Copy Commands
 pnpm install

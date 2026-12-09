@@ -422,7 +422,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); margi
 .boot h1[tabindex]:focus { outline: none; }
 .boot h1 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-medium); letter-spacing: -0.01em; text-wrap: balance; }
 .boot p { margin: 0; max-width: 420px; color: var(--muted); text-wrap: balance; }
-.boot .command { padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-m); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-m); user-select: all; }
+.boot .command { padding: var(--sp-1) var(--sp-3); border-radius: var(--radius-m); background: var(--code-bg); font-family: var(--mono); font-size: var(--text-m); user-select: all; overflow-wrap: anywhere; }
 /* Opening: Cue's name over the pulse, so it's clear what is loading (ui/index.html draws the same before the app's code arrives). */
 .boot .mark { font-size: var(--text-l); font-weight: var(--weight-medium); letter-spacing: -0.01em; color: var(--fg); }
 .boot .actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); }

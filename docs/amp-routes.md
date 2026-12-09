@@ -37,7 +37,7 @@ Route says whether the call is public (CLI) or private (Unpublished). **Public o
 | `amp -ox` | CLI | Start a chat in an orb, with or without a project | `server/amp/cli.ts` | Is public (CLI) |
 | `amp -x` | CLI | Start a chat on the Mac runner, in a chosen folder | `server/amp/cli.ts` | Is public (CLI) |
 | `amp account list` | CLI | The signed-in user's ID | `server/amp/cli.ts` | Is public (CLI) |
-| `amp login` | CLI | Sign In with Amp, while signed out or after Couldn't Reconnect: the device link and code it prints without a terminal | `server/sign-in.ts` | Is public (CLI) |
+| `amp login` | CLI | Sign In with Amp, while signed out or after Couldn't Reconnect: the device link and code it prints without a terminal; the one-line install, in Terminal, when the CLI is signed out | `server/sign-in.ts`, `scripts/install.sh` | Is public (CLI) |
 | `amp runner list` | CLI | Find the Mac runner | `server/runner.ts`, `server/install.ts`, smoke test | Is public (CLI) |
 | `amp runner dirs list` | CLI | Folders the runner serves (New Chat) | `server/amp/cli.ts`, `server/install.ts` | Is public (CLI) |
 | `amp runner dirs add` | CLI | Add a folder to the runner | `server/amp/cli.ts` | Is public (CLI) |
