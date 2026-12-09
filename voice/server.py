@@ -226,7 +226,7 @@ class Call:
             if msg.type in ("devices", "diag"):
                 self.event(f"page_{msg.type}", msg.data or {})
             if msg.type == "set-mode" and (msg.data or {}).get("mode") in ("condensed", "verbatim"):
-                self.backend.set_mode(msg.data["mode"])
+                await self.backend.set_mode(msg.data["mode"])
                 self.event("puck_mode", {"mode": msg.data["mode"]})
                 self.send(self.status())
 

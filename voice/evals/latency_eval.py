@@ -2,9 +2,9 @@
 
 Runs the real call pipeline (pipeline.build: Silero VAD, Smart Turn, Parakeet, the speech adapter and Kokoro) on
 recorded utterances, fed at real time. Only the agent is a stand-in: it answers `--agent` seconds after the turn
-reaches it, as one message, so the rest of the chain is measured on its own. A short reply is spoken as written;
-`--long` gives one that the condensed mode sends to the real renderer (Sonnet through the Claude Agent SDK), which
-works only when this Mac is signed in to Claude. Real calls: evals/call_timings.py reads their logs.
+reaches it, as one message, so the rest of the chain is measured on its own. In `--mode condensed`
+every reply goes to the real renderer (Sonnet through the Claude Agent SDK), which works only when this Mac is signed
+in to Claude; `--long` gives a reply long enough that the renderer summarizes it. Real calls: evals/call_timings.py reads their logs.
 
   cd voice && .venv/bin/python evals/latency_eval.py                       # macOS `say` utterances
   cd voice && .venv/bin/python evals/latency_eval.py --mode condensed --long   # the renderer streams

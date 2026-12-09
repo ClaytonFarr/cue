@@ -99,36 +99,42 @@ class Calls(unittest.IsolatedAsyncioTestCase):
 
     async def test_condense_sees_full_filtered_reply_and_falls_back_without_truncation(self):
         inputs = []
+        made = []
         class Renderer:
-            fail = False
+            how = "ok"  # read when it replies, so a renderer started ahead behaves as the test now says
             def __init__(self, model, prompt):
                 self._client = self
                 self.assert_prompt = prompt
+                made.append(self)
+            async def _ensure(self): pass
             async def disconnect(self): pass
             async def reply(self, text):
                 inputs.append(text)
-                yield "partial" if self.fail else "Choose option B; approval is required."
-                if self.fail: raise RuntimeError("renderer failed")
+                if Renderer.how == "late":
+                    yield "Choose option B, "
+                    yield "then"
+                    raise RuntimeError("renderer failed")
+                yield "partial" if Renderer.how == "fail" else "Choose option B; approval is required."
+                if Renderer.how == "fail": raise RuntimeError("renderer failed")
         written = "First detail. Second detail. Third detail. Fourth detail.\n```python\nSECRET\n```\nDecision: choose option B. Approval is required."
         backend = puck.PuckBackend("fake")
         with patch.dict(sys.modules, {"brain": types.SimpleNamespace(ClaudeBackend=Renderer)}):
             self.assertEqual(await render(backend, written), "Choose option B; approval is required.")
             self.assertIn("Approval is required.", inputs[0])
             self.assertNotIn("SECRET", inputs[0])
-            Renderer.fail = True
+            # The next answer's renderer is already started, and each renderer serves one answer.
+            self.assertIsNotNone(backend._spare)
+            self.assertEqual(len(made), 2)
+            Renderer.how = "fail"
             self.assertEqual(await render(backend, written), puck.spoken_text(written))
             # A renderer that fails after speech began says where the rest is, never stops mid-summary silently.
-            class Late(Renderer):
-                async def reply(self, text):
-                    yield "Choose option B, "
-                    yield "then"
-                    raise RuntimeError("renderer failed")
-            with patch.dict(sys.modules, {"brain": types.SimpleNamespace(ClaudeBackend=Late)}):
-                pieces = [p async for p in backend.render_stream(written)]
+            Renderer.how = "late"
+            pieces = [p async for p in backend.render_stream(written)]
             self.assertEqual(pieces, ["Choose option B, ", "The rest is in the chat."])
-            backend.set_mode("verbatim")
+            await backend.set_mode("verbatim")
+            self.assertIsNone(backend._spare)  # Full Reply keeps no idle renderer
             self.assertEqual(await render(backend, written), puck.spoken_text(written))
-            self.assertEqual(len(inputs), 2)  # Verbatim does not call a model
+            self.assertEqual(len(inputs), 3)  # Verbatim does not call a model
             await backend.close()
 
     async def test_condense_speaks_each_answer_before_the_agent_goes_idle(self):
@@ -143,21 +149,22 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             yield "Summary, "
             yield f"of {len(text.split())} words."
         backend.render_stream = render_stream
-        long = " ".join(["word"] * (puck.SHORT_WORDS + 1)) + "."
+        backend._start_spare = lambda: None
         for event in [{"type": "text", "text": "Progress."}, {"type": "message_end", "tools": True},
                       {"type": "text", "text": "First "}, {"type": "text", "text": "answer."}, {"type": "message_end"}]:
             ws.incoming.put_nowait(event)
         responses = backend.responses()
         self.assertEqual(await anext(responses), "Progress.")  # progress before a tool is read as written
-        # A short answer is spoken as written, at once: condensing it would only add the renderer's wait.
-        self.assertEqual(await asyncio.wait_for(anext(responses), 1), "First answer.")  # no "done" yet
-        ws.incoming.put_nowait({"type": "text", "text": long})
+        # Every finished answer goes to the renderer, short ones too: it decides how much to keep, not a word count.
+        first = await asyncio.wait_for(anext(responses), 1)  # no "done" yet
+        self.assertEqual([p async for p in first], ["Summary, ", "of 2 words."])
+        ws.incoming.put_nowait({"type": "text", "text": "Second answer."})
         ws.incoming.put_nowait({"type": "message_end"})
         ws.incoming.put_nowait({"type": "done"})
-        streamed = await anext(responses)  # a long answer is condensed while it is spoken
-        self.assertEqual([p async for p in streamed], ["Summary, ", f"of {puck.SHORT_WORDS + 1} words."])
+        streamed = await anext(responses)  # condensed while it is spoken
+        self.assertEqual([p async for p in streamed], ["Summary, ", "of 2 words."])
         self.assertIsNone(await anext(responses))  # idle comes only with "done"
-        self.assertEqual(rendered, [long])
+        self.assertEqual(rendered, ["First answer.", "Second answer."])
         await responses.aclose()
         await backend.close()
 
@@ -321,7 +328,7 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             await backend.submit("hello")
             await backend.submit("thanks")
             self.assertEqual([m["text"] for m in ws.sent[1:]], ["hello", "thanks"])
-            backend.set_mode("verbatim")
+            await backend.set_mode("verbatim")
             self.assertEqual(len(ws.sent), 3)
             for event in [{"type": "thread", "thread": "T-new"}, {"type": "text", "text": "A full "},
                           {"type": "text", "text": "utterance without punctuation"}, {"type": "message_end"}]:

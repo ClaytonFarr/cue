@@ -1,7 +1,7 @@
 """Where each turn of a real call spent its time, from the call's session log (~/.cue/logs/voice/session-*.jsonl).
 
 For each turn, seconds from the end of speech (Silero's stop, minus its 0.2 s wait) to: the end of the turn (Smart
-Turn), the chat receiving it, the agent's first text, the end of its answer, the condenser's first words (long
+Turn), the chat receiving it, the agent's first text, the end of its answer, the condenser's first words (condensed
 answers only) and the first spoken audio. Logs from before 2026-12-09 have only the turn, the chat and the audio.
 
 Each call also gets a start line: seconds from the Talk click until the voice process was ready, and until the call
