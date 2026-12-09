@@ -60,5 +60,17 @@ try{
   ev('await new Promise(r=>setTimeout(r,900))');ab('open',base);wait('!!document.querySelector(".hero")');openWork();
   ck(has('Older scope question'),'the unarchived chat is back in Work');
   shot('work-after');
+
+  // Delete, after the confirmation: gone at once and after a reload; a refused delete comes back with a message.
+  const del=t=>{pick(t,'Delete');wait('!!document.querySelector(".actions button.danger")');ev('document.querySelector(".actions button.danger").click()');};
+  del('Older scope question');
+  ck(soon(`!${row('Older scope question')}`),'Delete hides the chat within 150 ms of confirming');
+  ev('await new Promise(r=>setTimeout(r,900))');ab('open',base);wait('!!document.querySelector(".hero")');openWork();
+  ck(!has('Older scope question'),'after a reload the deleted chat stays gone');
+  del('Research connection error');
+  ck(soon(`!${row('Research connection error')}`),'Delete hides a chat at once even when Amp will refuse');
+  wait(`!!${row('Research connection error')} && !!document.querySelector(".toast")`);
+  ck(ev('return document.querySelector(".toast").textContent.includes("Couldn\'t delete “Research connection error”. It\'s back where it was.")'),'a refused delete brings the chat back and says so');
+  shot('delete-refused');
   console.log('actions: all passed');
 }finally{try{ab('close');}catch{}}

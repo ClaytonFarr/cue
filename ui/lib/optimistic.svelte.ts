@@ -1,7 +1,7 @@
 import { showError } from './dialog.svelte.ts';
 
 /**
- * Thread changes shown before Amp confirms them. Archive, unarchive and rename go through the Amp CLI, which
+ * Thread changes shown before Amp confirms them. Archive, unarchive, rename and delete go through the Amp CLI, which
  * takes about 0.4 s, so Work, the chat header and Settings show the result at once. A failure undoes it and says so. An entry stays until
  * Amp's own lists agree (`settle`), so a refresh that started before the change cannot bring the old state back.
  */

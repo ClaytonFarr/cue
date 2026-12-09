@@ -38,7 +38,6 @@ export const amp = {
   addLabel: (thread: string, label: string) => internal('updateThread', { thread, labels: { add: [label] } }),
   markRead: (threadID: string) => internal('markThreadRead', { threadID }),
   markUnread: (threadID: string) => internal('markThreadUnread', { threadID }),
-  remove: (thread: string) => internal('deleteThread', { thread }),
   threads: (o: { limit: number; offset?: number; includeArchived?: boolean; threadIDs?: string[] }) =>
     internal<{ threads: any[] }>('listThreads', { offset: 0, includeArchived: false, ...o }),
   /** The model picker's list: top models, summaries, Staff Pick, efforts (docs/capability-map.md, Threads). */

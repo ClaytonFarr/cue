@@ -410,7 +410,7 @@ route('POST', '/chats/(T-[\\w-]+)/rename', async (req, _r, m) => {
 route('POST', '/chats/(T-[\\w-]+)/pin', async (req, _r, m) => amp.update(m[1], { pinned: Boolean((await readJSON(req)).pinned) }));
 route('POST', '/chats/(T-[\\w-]+)/unread', (_q, _r, m) => amp.markUnread(m[1]));
 route('POST', '/chats/(T-[\\w-]+)/unarchive', (_q, _r, m) => threads.unarchive(m[1]));
-route('POST', '/chats/(T-[\\w-]+)/delete', (_q, _r, m) => amp.remove(m[1]));
+route('POST', '/chats/(T-[\\w-]+)/delete', (_q, _r, m) => threads.remove(m[1]));
 
 route('GET', '/puck', () => puckConversations());
 /**

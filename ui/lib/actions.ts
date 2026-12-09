@@ -33,7 +33,11 @@ export function chatMenu(c: { id: string; title: string; pinned: boolean; kind?:
       danger: true,
       run: async () => {
         const ok = await confirmAction({ title: `Delete ${what}?`, body: `“${c.title}” will be deleted. This cannot be undone.`, action: 'Delete', danger: true });
-        if (ok) await done(api(`chats/${c.id}/delete`, {})).then(() => o.onremoved?.());
+        if (!ok) return;
+        // Shown at once, like Archive; a refusal brings it back with a message.
+        const deleted = hideThread(c.id, () => api(`chats/${c.id}/delete`, {}), `Couldn't delete “${c.title}”. It's back where it was.`);
+        o.onremoved?.();
+        await deleted.then(o.onchange);
       },
     },
   ];

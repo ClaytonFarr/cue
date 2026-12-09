@@ -5,6 +5,7 @@
   import ChatView from './ChatView.svelte';
   import Icon from './Icon.svelte';
   import { schedulesOn } from '../lib/schedules.svelte.ts';
+  import { changed } from '../lib/optimistic.svelte.ts';
 
   /** A Space: its orchestrator chat, with an inner list of its child threads (as in Amp's app). */
   let { space, child, title, pinned, sourceMessage, onchild, onchange, onremoved, onwork, workOpen = false }: {
@@ -35,7 +36,8 @@
     const t = setInterval(load, 15000);
     return () => clearInterval(t);
   });
-  const active = $derived(threads.filter((t) => !t.archived));
+  // A chat archived or deleted here leaves the list at once, as in Work.
+  const active = $derived(threads.filter((t) => !t.archived && !changed.gone[t.id]));
   // As in Amp's Space panel: the Space's own threads, each with the threads started from it folded under it.
   const families = $derived.by(() => {
     const out: { t: any; kids: any[] }[] = [];
