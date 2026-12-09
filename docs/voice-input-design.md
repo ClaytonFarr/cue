@@ -113,3 +113,13 @@ Not verified (I): a real microphone and speakers in the installed Mac app, deliv
 - Live words while dictating, which needs a streaming model.
 - A list of keyboard shortcuts.
 - Talk about one ask on Home.
+
+### Talk: proposed, waiting on Clayton (2026-12-09)
+
+- **First-call checklist:** a call with setup left (mic not allowed, models not downloaded, or their first load) shows a short list instead of Talk mode: Microphone, Voice models (bytes and a bar), Getting ready (seconds), with a small Puck above. When all are done Puck grows into Talk mode and only then says Listening. Warm calls skip it. Cancel is the one control.
+- **Opening from Home and the header:** Cue writes the first spoken line from Home's ranked asks (how many need him, the top ask's project and question, "take that, or go somewhere else?"), spoken within about a second, and sends the same text as the call's first visible line in Puck's chat, so Puck follows up with his own instructions. The alternative, Puck writing it, costs 4 to 10 s (O, Clayton's retest: agent's first text 4.1 and 9.9 s).
+
+### Talk: direction, not built (Clayton, 2026-12-09)
+
+- **Focus view as a working surface:** project color and big topic titles to read at a glance, and room for visual aids the voice cannot carry (a diff, a chart, the options), shown only when they support what is being said.
+- **Minimized mode:** the voice keeps running while he uses the app, and Puck navigates for him: he opens and focuses the chat or ask under discussion, so voice and screen stay on the same thing.
