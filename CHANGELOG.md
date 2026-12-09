@@ -6,24 +6,27 @@ What you can now do in Cue, and what works better, one entry per day, newest fir
 
 ### Added
 
-- Cue is available under the MIT license.
-- Home lists work that finished since you looked, with its status.
-- When an agent stops with an error, its work shows under Needs You so you can retry it or give it new direction.
-- You can pause, resume or delete a schedule from the chat or Space it runs in.
-- In Chrome, you can talk hands-free with a chat, a Space or Puck, with speech handled on your device.
+- Cue is open source under the MIT license.
+- **Finished Since You Looked** shows results you haven't opened.
+- Agents that stop with an error show under **Needs You**.
+- A chat or Space lets you pause, resume or delete its schedules.
 
 ### Better
 
-- What needs you shows at once when you reload or restart Cue. Before, a reload could take 21 seconds.
-- Work opens as a panel from Home, the rail or any chat or Space, and closes once you pick something. Before, it was a sidebar.
-- A chat or Space opens its schedules in place of the conversation. Before, schedules had their own page.
-- When you reply on Home, your words go unchanged to the work that needs you. Before, Puck rewrote them and could split them across work.
-- A call fills the window with Puck, the topic and what Puck is saying. Before, it was a small bar.
+- **Needs You** loads faster after a reload or restart.
+- **Work** opens from **Home** and from any chat or Space.
+- A chat or Space shows its schedules, instead of a separate page.
+- Replies reach your work in your words, instead of **Puck**'s.
+- **Talk** fills the window, with **Puck** and what he says.
+- **Talk** works in Chrome as well as in the Mac app.
+- **Talk** on a Mac answers sooner.
+- Dictation in Chrome offers an opt-in More Accurate mode.
 
 ### Fixed
 
-- Installing stops at once unless you have Node 22.14 or a later 22, or Node 24 or later. Before, Node 20 could fail partway through.
-- When this computer isn't signed in to Amp, you can sign in from your browser. Before, Cue said your saved work was unavailable.
-- Work you archived or already answered in Amp leaves Needs You. Before, it stayed there.
-- Home says when it couldn't check your work and offers Try Now. Before, it could say nothing needs you after a failed check.
-- When Amp refuses a request, Home still loads your work. Before, a raw error filled Home.
+- Install names the Node you need, instead of failing partway.
+- Sign-in shows when you're signed out, instead of an error.
+- Work you archived or answered in Amp leaves **Needs You**.
+- **Home** says when a check failed and offers Try Now.
+- **Home** still loads your work when Amp refuses a request.
+- **Talk** in a Space on a Mac speaks the agent's posts.
