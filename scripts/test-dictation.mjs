@@ -165,6 +165,45 @@ test('first use: Cancel during the download stops it and records nothing', async
   assert.equal(dictation.active, false);
 });
 
+test('first use: Talk during the download ends it cleanly; a denied mic stops the wait', async (t) => {
+  const h = setup(t);
+  h.warm(() => response({ state: 'starting', downloading: true }));
+  await h.d.start(); await turn(); await turn();
+  assert.equal(h.d.downloading, true);
+  await h.d.stop(); // what Talk does before it starts a call
+  assert.equal(h.d.downloading, false);
+  assert.equal(dictation.active, false);
+  const pending = deferred();
+  h.permission(pending);
+  const d = h.make();
+  void d.start(); await turn(); await turn();
+  assert.equal(d.downloading, true);
+  pending.resolve(Promise.reject(new Error('Permission denied')));
+  await turn(); await turn();
+  assert.equal(d.downloading, false);
+  assert.match(d.error, /Permission denied/);
+  h.warm(() => response({ state: 'ready' }));
+  await h.advance(6000); await turn(); await turn();
+  assert.equal(d.recording, false);
+  assert.equal(h.tracks.length, 1); // only the first composer's mic was ever opened
+});
+
+test('first use: a take stopped before the download is known keeps waiting through Talk', async (t) => {
+  const h = setup(t), first = deferred();
+  let ready = false, warms = 0;
+  // The first warm reply is late, so the take stops before the page knows a download runs.
+  h.warm(() => ++warms === 1 ? first.promise : response(ready ? { state: 'ready' } : { state: 'starting', downloading: true }));
+  h.transcribe(() => ready ? response({ text: 'kept' }) : response({ state: 'starting', downloading: true }, 503));
+  await h.d.start();
+  const stopping = h.d.stop(); await turn(); await turn(); await turn();
+  assert.equal(h.d.downloading, true);
+  const talk = h.d.stop(); // what Talk does first
+  ready = true;
+  await h.advance(2000); await turn();
+  await Promise.all([stopping, talk]);
+  assert.deepEqual(h.inserted, ['kept']);
+});
+
 test('late mic permission is stopped after cancel/destroy, without acquiring another composer', async (t) => {
   const h = setup(t), pending = deferred();
   h.permission(pending);

@@ -257,7 +257,7 @@
       <button class="dict-btn" onmousedown={(e) => e.preventDefault()} onclick={discard} title="Discard this take. Your draft stays (Esc)">{recording.canRetry ? 'Discard' : 'Cancel'}</button>
       <span class="record-state" role="status">
         {#if recording.recording}<span class="rec-dot" aria-hidden="true" style:transform="scale({1 + Math.min(1, recording.level * 5) * 0.6})"></span>Recording <span class="clock">{clock(recording.elapsed)}</span>
-        {:else if 'downloading' in recording && recording.downloading}Downloading voice · about 1.5 GB, only once · <span class="clock">{clock(recording.elapsed)}</span>
+        {:else if 'downloading' in recording && recording.downloading}Downloading voice · about 1.5 GB, only once{#if !recording.transcribing} · <span class="clock">{clock(recording.elapsed)}</span>{/if}
         {:else if recording.preparing}{BROWSER_SPEECH ? 'Starting dictation…' : 'Starting the mic…'}
         {:else if recording.transcribing}{BROWSER_SPEECH ? 'Finishing…' : recording.readiness === 'starting' ? 'Loading voice, then transcribing…' : 'Transcribing…'}{/if}
       </span>

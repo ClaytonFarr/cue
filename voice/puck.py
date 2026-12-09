@@ -161,7 +161,8 @@ class PuckBackend:
                 # while the person kept talking: each spoken turn steers the running agent, so it never went idle.
                 if message:
                     self.last_full = message
-                    rendered = await self.render(message) if self.mode == "condensed" and not event.get("tools") else spoken_text(message)
+                    condense = self.mode == "condensed" and not event.get("tools") and not event.get("verbatim")
+                    rendered = await self.render(message) if condense else spoken_text(message)
                     message = ""
                     if rendered:
                         yield rendered

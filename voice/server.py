@@ -467,6 +467,7 @@ def app(bridge: str, port: int) -> web.Application:
 
     async def begin(_a):
         seen()  # the models just loaded for a call that the page is setting up
+        idle["warm_until"] = time.monotonic() + WARM_SECS  # a prewarm, or a call that never came, still keeps them
 
     a.on_startup.append(begin)
     a.on_shutdown.append(stop)

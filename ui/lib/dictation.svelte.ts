@@ -151,7 +151,7 @@ export function createDictation(ontext: (text: string) => void) {
       for (;;) {
         await wait(abort.signal);
         const { data } = await request('warm', abort.signal);
-        if (!current(id)) return;
+        if (!current(id) || !state.downloading) return; // cancelled, or failed (such as a denied mic)
         if (data.state === 'ready') break;
         if (data.state === 'error') throw new Error(data.error ?? 'The voice process failed to start');
         if (Date.now() - since > 2 * START_TIMEOUT) throw new Error('The speech models did not download in 30 minutes');
@@ -161,6 +161,7 @@ export function createDictation(ontext: (text: string) => void) {
       return;
     }
     // Ready: record now, as the click asked. start() resets this take and takes the mic again.
+    if (inCall()) return failed(new Error('The call is using the mic'));
     busy(false);
     void start();
   }
@@ -383,7 +384,8 @@ export function createDictation(ontext: (text: string) => void) {
   }
 
   async function stop() {
-    if (state.preparing) { reset(); return; }
+    // A download the mic started ends here; a stopped take waiting for it keeps waiting, and Talk waits with it.
+    if (state.preparing || (state.downloading && !state.transcribing)) { reset(); return; }
     const rec = recorder;
     if (rec && state.recording && rec.state !== 'inactive') {
       // Await the final dataavailable/stop pair; concurrent stops share this wait.

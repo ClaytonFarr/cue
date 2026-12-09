@@ -125,6 +125,26 @@ test('Space: the agent\'s new post is the spoken answer, not its transcript, bef
   assert.deepEqual(spoken(), ['Yes, I hear you.', 'One more thing.']);
   await h.message({ type: 'close' });
 });
+test('Space: older posts in any feed event are never read; a post made during a reconnect is', async () => {
+  const h = harness('project-puck');
+  const post = (id: string, type: string, text: string) => ({ messageId: id, author: { type }, content: [{ type: 'text', text }] });
+  // The full feed came on connect; a later event held only one new post, and it is the one the socket keeps.
+  h.socket.log = [{ method: 'space_chat', params: { messages: [post('P-old', 'agent', 'Old answer.')] } }];
+  (h.socket as any).spaceChat = { method: 'space_chat', params: { messages: [post('P-new', 'user', 'Hi.')] } };
+  await h.message({ type: 'hello', protocol: 2, kind: 'space', thread: 'T-selected' });
+  await h.message({ type: 'say', text: 'Are you there?' });
+  h.event({ method: 'space_chat', params: { messages: [{ ...post('P-old', 'agent', 'Old answer.'), reactions: { '👍': ['U-1'] } }] } });
+  const spoken = () => h.ws.output.filter(x => x.type === 'text').map(x => x.text);
+  assert.deepEqual(spoken(), []);
+  // The socket dropped; the answer was posted meanwhile and arrives as the kept feed before amc_reset.
+  (h.socket as any).spaceChat = { method: 'space_chat', params: { messages: [post('P-gap', 'agent', 'Posted while you were away.')] } };
+  h.event({ method: 'amc_reset', params: {} });
+  h.event({ method: 'amc_resumed', params: {} });
+  h.event({ method: 'amc_resumed', params: {} });
+  assert.deepEqual(spoken(), ['Posted while you were away.']);
+  assert.ok(h.ws.output.some(x => x.type === 'message_end' && x.messageId === 'P-gap' && x.verbatim === true));
+  await h.message({ type: 'close' });
+});
 test('archived chat refused at hello before opening or sending', async () => {
   const h = harness();
   h.metadata.archived = true;

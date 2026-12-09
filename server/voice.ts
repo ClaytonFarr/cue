@@ -352,7 +352,8 @@ export class Bridge {
       const s = this.deps.threadSocket(this.id);
       if (!this.busy) {
         this.seen = new Set(s.log.map((e) => e.params?.messageId ?? e.params?.message?.messageId).filter(Boolean));
-        if (s.spaceChat) this.feed(s.spaceChat.params, false);
+        // Every feed event since connect: the latest one alone can hold only the newest posts.
+        for (const e of [...s.log, ...(s.spaceChat ? [s.spaceChat] : [])]) if (e.method === 'space_chat') this.feed(e.params, false);
         this.seenPosts = new Set(this.posts.keys());
         this.blocks.clear(); this.emitted.clear(); this.ended.clear();
         this.any = false;
@@ -413,6 +414,8 @@ export class Bridge {
       return;
     }
     if (this.space() && e.method === 'space_chat') return this.feed(e.params, true);
+    // A reconnect gets the feed before amc_reset, while the subscription drops events: read it again, new posts only.
+    if (this.space() && e.method === 'amc_resumed') { const f = this.deps.threadSocket(this.id).spaceChat; if (f) this.feed(f.params, true); }
     if (!this.busy) return;
     const p = e.params ?? {};
     // A reconnect replays the thread between amc_reset and amc_resumed. The replay is skipped: text already spoken
@@ -486,7 +489,8 @@ export class Bridge {
       const text = (post.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text ?? '').join('\n\n').trim();
       if (!text) continue;
       this.out({ type: 'text', text, messageId: post.messageId });
-      this.out({ type: 'message_end', messageId: post.messageId, tools: false });
+      // A post is already the agent's answer to members: read as written, never condensed again.
+      this.out({ type: 'message_end', messageId: post.messageId, tools: false, verbatim: true });
     }
   }
 

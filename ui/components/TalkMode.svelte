@@ -162,10 +162,12 @@
   h1 { margin: var(--sp-1) 0 0; font-size: clamp(28px, 4.2vw, 48px); line-height: 1.1; font-weight: var(--weight-medium); text-wrap: balance; }
   .note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--text-s); }
   .stage { display: flex; align-items: center; justify-content: center; min-height: 0; width: 100%; padding: var(--sp-4) 0; }
-  .figure { height: 100%; max-height: 62vh; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 95%; transition: opacity .3s; }
+  .figure { height: min(100%, 85vw); max-height: 62vh; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 95%; transition: opacity .3s; }
   /* The eye layer covers the image's own box: a box wider than the image would draw the eyes beside it. */
   .figure :global(.live-puck), .figure :global(.live-puck-body) { height: 100%; width: fit-content; }
-  .figure :global(img.puck) { height: 100%; width: auto; max-width: 80vw; object-fit: contain; display: block; }
+  /* No max-width: it would letterbox the image inside its box, and the eyes would land above his head. The figure's
+     height cap keeps a tall, narrow window from making him wider than it (every avatar is about as wide as tall, or less). */
+  .figure :global(img.puck) { height: 100%; width: auto; display: block; }
   .now { text-align: center; width: min(760px, 100%); min-height: 7.5em; }
   .state { margin: 0; font-size: clamp(22px, 3vw, 32px); font-weight: var(--weight-medium); color: var(--fg); }
   .detail { margin: var(--sp-2) auto 0; max-width: 520px; color: var(--muted); text-wrap: balance; }
