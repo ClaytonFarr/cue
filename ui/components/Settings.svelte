@@ -212,16 +212,16 @@
     {#if prefs && upd}
       <section class="group" aria-labelledby="updates-heading">
         <h2 id="updates-heading">Updates</h2>
-        <div class="item">
-          <div class="set">
-            <label for="install">Install Updates</label>
-            <select id="install" value={prefs.updates} onchange={(e) => save({ updates: e.currentTarget.value as 'auto' | 'ask' })}><option value="auto">Automatically</option><option value="ask">When I Apply</option></select>
-          </div>
-          <p class="note">Cue checks GitHub for updates only when you press Check Now, run <code>pnpm mac:update</code>, or choose a time in Check Every. It installs them itself, with no Terminal; the sidebar says when one also needs <code>pnpm mac:update</code>.</p>
-        </div>
         <div class="item set">
           <label for="every">Check Every</label>
           <select id="every" value={prefs.checkEverySecs} onchange={(e) => save({ checkEverySecs: Number(e.currentTarget.value) })}>{#each withValue(EVERY, prefs.checkEverySecs) as [n, t] (n)}<option value={n}>{t}</option>{/each}</select>
+        </div>
+        <div class="item">
+          <div class="set">
+            <label for="install">Install Updates</label>
+            <select id="install" value={prefs.updates} onchange={(e) => save({ updates: e.currentTarget.value as 'auto' | 'ask' })}><option value="auto">Automatically</option><option value="ask">Manually</option></select>
+          </div>
+          <p class="note">Cue checks GitHub when you press Check Now, or at the time you choose above. When an update is ready, an Apply button appears here.</p>
         </div>
         {#if prefs.updates === 'auto'}
           <div class="item set">

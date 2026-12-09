@@ -242,7 +242,16 @@
       if (workOpen && !t?.closest('.menu, dialog') && !(drawerEl?.contains(t) && t?.matches('input, textarea'))) closeWork();
     }
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') (e.preventDefault(), toggleWork(true));
+    // Cmd+, opens Settings, as in Mac apps. The Mac app's Settings… menu item sends the same through amc-shell-shortcut.
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ',') (e.preventDefault(), openSettings());
   };
+  /** Not behind an open confirmation: it would change the page under the question. */
+  const openSettings = () => !document.querySelector('dialog[open]') && (closeWork(), view !== 'settings' && go('settings'));
+  $effect(() => {
+    const onshell = (e: Event) => (e as CustomEvent<{ id: string }>).detail?.id === 'settings' && openSettings();
+    window.addEventListener('amc-shell-shortcut', onshell);
+    return () => window.removeEventListener('amc-shell-shortcut', onshell);
+  });
   const onpointerdown = (e: PointerEvent) => workOpen && !inside(e.target) && closeWork();
 
   const all = $derived(data ? [...data.pinned, ...data.projects.flatMap((p: any) => [...p.spaces, ...p.chats]), ...data.spaces, ...data.recent] : []);

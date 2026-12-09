@@ -440,7 +440,7 @@
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
 {#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
 {#snippet pulse()}<span class="pulse small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
-<!-- Home's status line, in one place under Talk whatever it says, so nothing moves when it changes: getting the saved
+<!-- Home's status line, in one place under Talk (Agenda: in the header, under the day) whatever it says, so nothing moves when it changes: getting the saved
      record, a check for updates while one runs (after a check that worked, nothing), a failed check until one works, or
      finished work still to be read. It carries every caveat (README, No false all-clears), so the area below can say
      "You're all set" once a check has answered. -->
@@ -464,7 +464,7 @@
       <!-- Home's frame shows at once, in the theme's own layout, so nothing moves when the asks arrive; only they wait for the saved record. -->
       {:else}<div class="home-scroll"><div class="stage">
         {#if look.frame === 'board'}<section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}</div></section>
-        {:else if look.frame === 'slots'}<section class="home f-slots"><div class="hero h-greeting"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })}</small></p><div class="greet-side">{@render talk()}{@render puckImage()}</div></div>{@render status()}</section>
+        {:else if look.frame === 'slots'}<section class="home f-slots"><div class="hero h-greeting"><div class="greet-main"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })}</small></p>{@render status()}</div><div class="greet-side">{@render talk()}{@render puckImage()}</div></div></section>
         {:else}<section class="home"><div class="hero">{@render puckImage()}{@render talk()}{@render status()}</div></section>{/if}
       </div></div>{/if}
     {:else if selected}
@@ -521,8 +521,8 @@
         </section>
       {:else if look.frame === 'slots'}
         <section class="home f-slots">
-          <div class="hero h-greeting"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })} · {@render pri()}</small></p><div class="greet-side">{@render talk()}{@render puckImage()}</div></div>
-          {@render status()}{#if !open.length}<div class="needs">{@render quiet()}</div>{/if}
+          <div class="hero h-greeting"><div class="greet-main"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })} · {@render pri()}</small></p>{@render status()}</div><div class="greet-side">{@render talk()}{@render puckImage()}</div></div>
+          {#if !open.length}<div class="needs">{@render quiet()}</div>{/if}
           {#if open.some(top)}<div class="slot now needs"><h3>Now</h3><div class="items pressing">{#each ordered.filter(top) as a (a.id)}{#if cards.includes(a)}{@render tc(a)}{:else}{@render ar(a)}{/if}{/each}</div></div>{/if}
           {#if open.some(a => !top(a))}<div class="slot"><h3>Any Time</h3><div class="items ask-rows">{#each ordered.filter(a => !top(a)) as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if finished.length}<div class="slot since"><h3>Finished Since You Looked</h3><div class="items">{#each finished as w (w.id)}{@render fr(w)}{/each}</div></div>{/if}

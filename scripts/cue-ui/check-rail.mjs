@@ -41,6 +41,8 @@ try{
   ab('press','Escape');ck(!open() && ev('return document.activeElement===document.querySelector(".deck .work-toggle")'),'Escape closes Work and returns focus to the Work button');
   ab('press','Meta+b');wait('!!document.querySelector("#work.drawer")');ck(opened(),'Cmd+B opens Work');
   ab('press','Meta+b');ck(!open(),'Cmd+B again closes Work');
+  ab('press','Meta+,');wait('new URLSearchParams(location.search).get("settings")==="1"');ck(ev('return !!document.querySelector("#updates-heading, #appearance-heading")'),'Cmd+, opens Settings');
+  ev('history.back()');wait('!!document.querySelector(".deck .work-toggle")');
   // The rail's Work (below Boxes): a toggle for the drawer, never a current section.
   const railWork=()=>ev('const b=document.querySelector("nav.rail .work");return [b.getAttribute("aria-expanded"),b.hasAttribute("aria-current")]');
   ab('click','nav.rail .work');wait('!!document.querySelector("#work.drawer")');ck(JSON.stringify(railWork())==='["true",false]','the rail\'s Work opens Work, expanded and never current');

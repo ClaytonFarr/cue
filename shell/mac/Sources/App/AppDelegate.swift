@@ -353,6 +353,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     menu(name, [
       item("About \(name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
       .separator(),
+      item("Settings…", #selector(openSettings), ","),
+      .separator(),
       item("Hide \(name)", #selector(NSApplication.hide(_:)), "h"),
       item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
       item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
@@ -393,4 +395,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
   @objc func reloadPage() { (NSApp.keyWindow?.contentView as? WKWebView ?? mainView).reload() }
   @objc func showMain() { show() }
+  /// Cmd+, : the page opens Settings (App.svelte). It also handles the key itself, so this only fires when the page lets it through.
+  @objc func openSettings() {
+    show()
+    mainView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('amc-shell-shortcut', { detail: { id: 'settings' } }))")
+  }
 }

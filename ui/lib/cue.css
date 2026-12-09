@@ -506,7 +506,10 @@ section.cue .status:where(:not(.chat *)){min-height:18px;line-height:18px}
 section.cue .sync:where(:not(.chat *)){display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 8px;margin:0;font-size:12px;line-height:18px;color:var(--mute);text-wrap:balance}
 /* No asks: "You're all set" sits where the asks would, below the hero. */
 section.cue .quiet-home:where(:not(.chat *)){margin-top:48px}
-section.cue .f-slots>.status:where(:not(.chat *)){margin:10px 0 4px}
+/* Agenda: the status line sits in the header, under the day and priority, so it never crowds the first row. */
+section.cue .h-greeting .greet-main:where(:not(.chat *)){flex:1;min-width:0}
+section.cue .h-greeting .status:where(:not(.chat *)){margin-top:6px}
+section.cue .h-greeting .sync:where(:not(.chat *)){justify-content:flex-start}
 section.cue .f-slots .needs .quiet-state:where(:not(.chat *)){padding:40px 0 8px}
 section.cue .quiet-state .text-btn:where(:not(.chat *)){margin-top:6px;text-decoration:underline}
 section.cue .quiet-h:where(:not(.chat *)),section.cue .quiet-sub:where(:not(.chat *)){text-wrap:balance}
@@ -542,10 +545,8 @@ section.cue .cols.stack .cell::before{padding-bottom:8px}
 section.cue .f-board .b-hero:where(:not(.chat *)){justify-content:center}
 section.cue .f-board .b-hero .puck:where(:not(.chat *)){height:clamp(150px,26vh,230px)}
 section.cue .f-board .tile h2:where(:not(.chat *)){margin-bottom:10px}
-/* Agenda: less above Now, a little more under each group, and no rule under the last one. */
-section.cue .f-slots>.status:where(:not(.chat *)){margin:2px 0 0}
+/* Agenda: a little more under each group, and no rule under the last one. */
 section.cue .f-slots .slot:where(:not(.chat *)){padding:16px 0 20px}
-section.cue .f-slots>.status+.slot:where(:not(.chat *)){padding-top:6px}
 section.cue .f-slots>.slot:last-child:where(:not(.chat *)){border-bottom:0}
 /* Bento with two featured asks: both take the full width beside the hero, so no tile is left empty. */
 section.cue .f-board .tc:nth-of-type(2):last-of-type:where(:not(.chat *)){grid-column:span 2}
