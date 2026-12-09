@@ -253,7 +253,7 @@
   };
   const sumGroups = (a: CueAsk) => {
     const out: (SumLine | SumLine[])[] = [];
-    for (const l of sumLines(a)) { const last = out.at(-1); if (l.kind === 'opt' || l.kind === 'note') Array.isArray(last) ? last.push(l) : out.push([l]); else out.push(l); }
+    for (const l of sumLines(a)) { const last = out.at(-1); if (l.kind === 'opt') Array.isArray(last) ? last.push(l) : out.push([l]); else out.push(l); }
     return out;
   };
   /** The option the ask recommends, as its question names it, else null. */
@@ -468,10 +468,11 @@
 </script>
 
 {#snippet sum(a: CueAsk)}{@const rec = recommended(a)}
-  <!-- In the summary's own order; consecutive option and note lines form one labelled list. -->
-  {#each sumGroups(a) as g}{#if Array.isArray(g)}<dl class="opts">{#each g as l}<dt class:note={l.kind === 'note'}>{cap(l.name)}{#if rec && same(rec, l.name)}<small><span class="sr">, </span>Recommended</small>{/if}</dt><dd>{l.kind === 'rec' ? '' : l.text}</dd>{/each}</dl>
+  <!-- In the summary's own order; consecutive option lines form one labelled list, and the note follows on its own. -->
+  {#each sumGroups(a) as g}{#if Array.isArray(g)}<dl class="opts">{#each g as l}<dt>{cap(l.name)}{#if rec && same(rec, l.name)}<small><span class="sr">, </span>Recommended</small>{/if}</dt><dd>{'text' in l ? l.text : ''}</dd>{/each}</dl>
   {:else if g.kind === 'rec'}<p class="rec"><span class="by">{g.by === 'work' ? 'The work recommends' : 'Puck suggests'}</span> <span class="nm">{cap(g.name)}</span>{g.why ? ` · ${g.why}` : ''}</p>
-  {:else if g.kind !== 'opt' && g.kind !== 'note'}<p>{g.text}</p>{/if}{/each}
+  {:else if g.kind === 'note'}<p class="note">Note: {g.text}</p>
+  {:else if g.kind !== 'opt'}<p>{g.text}</p>{/if}{/each}
 {/snippet}
 {#snippet tc(a: CueAsk, lead = false)}{@const s = subject(a.subject)}<button class="tc ask-card" data-ask={a.id} class:lead style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="tc-h"><span class="tc-p">{s?.project?.name ?? 'Personal'}</span><span class="tc-t">{s?.title ?? 'Unavailable Subject'}{#if fresh(a)} <span class="new">New</span>{/if}</span><span class="tc-q">{a.question}</span></span><span class="tc-b"><span class="tc-w">{waitText(a)}</span></span></button>{/snippet}
 {#snippet ar(a: CueAsk)}{@const s = subject(a.subject)}<button class="ar ask-row" data-ask={a.id} style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if fresh(a)} <span class="new">New</span>{/if} · {a.question}</span>{#if waitText(a)}<span class="w" class:due={pressing(a)} class:age={!a.blocking && a.dueAt === null}>{waitText(a)}</span>{/if}</button>{/snippet}
@@ -536,11 +537,11 @@
                are quiet links at the end. Answering in your own words is the box below. -->
           <div class="chips actions">
             {#if offered}
-              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
+              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
               {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
             {/if}
             {#if current.state === 'parked'}<button class="btn" disabled={busy} onclick={() => change({ kind: 'resume', id: current.id }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Bring Back Now</button>
-            {:else if current.state !== 'resolved'}<button class="btn" disabled={busy} title="Park until you bring it back" onclick={() => change({ kind: 'park', id: current.id, until: null }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Not Now</button>{/if}
+            {:else if current.state !== 'resolved'}<button class="btn later" disabled={busy} title="Park until you bring it back" onclick={() => change({ kind: 'park', id: current.id, until: null }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Not Now</button>{/if}
             {#if current.state !== 'resolved'}<button class="text-btn" onclick={() => say('Correcting an ask comes with direction. Until then, say what is wrong in Puck.')}>Not Right?</button><span class="spacer"></span>{/if}
             <button class="text-btn aux" onclick={() => openPane('evidence', null)}>See Evidence</button>
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openWork(current.sources[0])}>Open Work</button>{/if}
@@ -714,11 +715,14 @@
   .rec .by { color: var(--mute); }
   .rec .nm { color: var(--ink); }
   /* Options: a label column and one short line each, so they scan as a list and read as one line aloud. */
-  .opts { display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: 6px 16px; margin-bottom: 0; }
+  /* The choices get the most room: the eye goes from the question straight to them; the recommendation and note sit close. */
+  .summary > .opts, .ev-body > .opts { margin: 20px 0; }
+  .opts { display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: 12px 16px; }
   .opts:first-child { margin-top: 0; }
+  .opts:last-child { margin-bottom: 0; }
+  .note { color: var(--mute); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .opts dt { color: var(--ink); max-width: 14em; }
-  .opts dt.note { color: var(--mute); }
   .opts dt small { display: block; font-size: 12px; color: var(--mute); }
   .opts dd { margin: 0; }
   @container (max-width: 480px) { .opts { grid-template-columns: 1fr; gap: 0 } .opts dd { margin-bottom: 8px } }

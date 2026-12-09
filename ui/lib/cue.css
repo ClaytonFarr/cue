@@ -552,8 +552,8 @@ section.cue .f-slots>.slot:last-child:where(:not(.chat *)){border-bottom:0}
 section.cue .f-board .tc:nth-of-type(2):last-of-type:where(:not(.chat *)){grid-column:span 2}
 /* A band's label stands clear of the boxed rows under it, as a project's name does. */
 section.cue .cols>.band:where(:not(.chat *)){padding-bottom:8px}
-/* Ask actions (Clayton's review 2026-12-08): See Evidence, Open Work and Not Now are outlined buttons that read as
-   clickable in every theme; Not Right? is the tertiary text link. The box's Send stays the page's one filled control. */
+/* Ask actions (Clayton's reviews 2026-12-08 and 12-09): answers are buttons; Not Now is a quiet button (below);
+   Not Right?, See Evidence and Open Work are text links. The box's Send stays the page's one filled control. */
 section.cue :is(.actions,.side) .btn:where(:not(.chat *)){border-color:color-mix(in srgb,var(--ink) 28%,var(--panel));background:var(--panel);color:var(--ink)}
 section.cue :is(.actions,.side) .btn:hover:not(:disabled):where(:not(.chat *)){border-color:var(--ink);background:var(--soft)}
 section.cue .actions .text-btn:where(:not(.chat *)){padding:0 4px;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
@@ -570,6 +570,12 @@ section.cue .actions .text-btn.aux:hover:where(:not(.chat *)){text-decoration:un
 /* An answer sends, so it is filled like Send, in every controls style (so after the borderless rules, which tie with it). */
 section.cue .actions .btn.answer:where(:not(.chat *)){border-color:var(--ink);background:var(--ink);color:var(--bg)}
 section.cue .actions .btn.answer:hover:not(:disabled):where(:not(.chat *)){border-color:var(--ink);background:color-mix(in srgb,var(--ink) 85%,var(--panel))}
+/* With a recommendation (Clayton's review 2026-12-09): it is the one filled answer; the other options are outlined in ink,
+   clearly secondary; Not Now is a step lower, a quiet button. :root lifts these over every controls style. */
+:root section.cue .actions .btn.option:where(:not(.chat *)){border-color:var(--ink);background:var(--panel);color:var(--ink);font-weight:inherit}
+:root section.cue .actions .btn.option:hover:not(:disabled):where(:not(.chat *)){background:var(--soft)}
+:root section.cue .actions .btn.later:where(:not(.chat *)){border-color:transparent;background:transparent;color:var(--mute);font-weight:400}
+:root section.cue .actions .btn.later:hover:not(:disabled):where(:not(.chat *)){box-shadow:none;border-color:transparent;background:var(--soft);color:var(--ink)}
 /* Where the ask sits on the page rather than in a card (Swiss, Editorial), a rule sets it apart from Next. */
 section.cue .nx-row:where(:not(.chat *)){display:flex;justify-content:flex-end}
 :root:is([data-cue-ask=rule],[data-cue-ask=bar]) section.cue .nx-row:where(:not(.chat *)){margin-top:22px;padding-top:2px;border-top:1px solid var(--line)}
