@@ -44,8 +44,8 @@ try{
   ck(get('cue/directions').directions.length===0,"text sent from What's in Play reaches no work thread");
   ab('open',base);wait('!!document.querySelector(".hero")');openAsk('ask-pricing');
   ck(ev('return document.querySelector("#cue-draft").value')===words,'the ask draft is untouched');
-  click('Open Work');ev('await new Promise(r=>setTimeout(r,300))');
-  ck(ev('return document.activeElement?.id')==='cue-work-back','Open Work puts focus on its named Back button');
+  click('Details');wait("!!document.querySelector('.side .evidence-view')");click('Open the whole chat','.side');ev('await new Promise(r=>setTimeout(r,300))');
+  ck(ev('return document.activeElement?.id')==='cue-work-back','Open the whole chat puts focus on its named Back button');
   ev('document.activeElement.click()');wait('!!document.querySelector("#cue-draft")');
   split2();
   ev('document.querySelector(".leg-text").focus();document.querySelector(".leg-text").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
@@ -116,18 +116,11 @@ try{
   const again=await post('api/cue/direction',{id:all[1].id,ask:'ask-pricing',text:all[1].text,corrects:d1.id,legs:all[1].legs.map(l=>({destination:l.destination,text:l.text}))});
   const now2=get('cue/directions').directions.filter(d=>d.ask==='ask-pricing');
   ck(again.status===200&&now2.length===2&&JSON.stringify(now2[1].legs.map(l=>[l.operation,l.state]))===JSON.stringify(all[1].legs.map(l=>[l.operation,'received'])),'sending the same direction again adds no direction and no leg');
-  // 5b. Evidence opens on a summary; the transcript is one step deeper in the same sheet, and back returns to the summary.
-  click('See Evidence');wait('!!document.querySelector(".ev-summary")');
-  shot('evidence-summary');
-  // textContent: the sheet's headings are uppercased by CSS (fc80119), which innerText would apply.
-  const sum=ev('return document.querySelector(".ev-summary").textContent');
-  ck(/Checkout charges \$249/.test(sum)&&/Sources/.test(sum)&&/so far/.test(sum)&&ev('return !document.querySelector(".side .evidence-view")'),'evidence opens on a short summary with sources and what was directed so far, no transcript yet');
-  click('Reading layout evidence · Exact source message','.ev-summary');wait("!!document.querySelector('.side .evidence-view')");
-  ck(ev('return document.activeElement?.classList.contains("ev-back")&&!document.querySelector(".ev-summary")'),'a source opens its transcript in the same sheet, focus on ‹ Evidence');
+  // 5b. Details opens straight on the conversation the ask came from, its message marked, under one line of who asked.
+  click('Details');wait("!!document.querySelector('.side .evidence-view')");
+  ck(/^Asked by \S/.test(ev('return document.querySelector(".side .asked")?.innerText??""'))&&ev('return !document.querySelector(".ev-summary")'),'Details opens on the conversation under one Asked by line, with no summary step');
   ck(ev('return document.querySelectorAll(".side article.assistant.source").length===1&&!/Inspect Source Message/.test(document.querySelector(".side").innerText)'),'the transcript marks the one source message and offers no link that moves it');
   shot('evidence-transcript');
-  click('‹ Evidence');wait('!!document.querySelector(".ev-summary")');
-  ck(ev('return document.activeElement?.classList.contains("ev-source")'),'‹ Evidence returns to the summary with focus on that source');
   ab('press','Escape');wait('!document.querySelector(".side")');
   // 6. Narrow width: no sideways overflow in the receipts.
   ab('set','viewport','390','844','2');ev('await new Promise(r=>setTimeout(r,300))');
@@ -148,11 +141,12 @@ try{
   ab('open',base);wait('!!document.querySelector(".needs [data-ask]")');
   ck(ev('return [...document.querySelectorAll(".needs [data-ask]")].some(b=>b.dataset.ask==="ask-research")'),'the returned ask is back in Needs You');
   shot('coming-back');
-  // 8b. The action row leads with what settles the ask; See Evidence and Open Work come last, as links.
+  // 8b. The action row leads with what settles the ask; Decide Later and Already Handled follow, and Details comes last.
   openAsk('ask-research');
   const row=()=>ev('return [...document.querySelectorAll(".chips.actions button")].map(b=>b.innerText.trim())');
   const r0=row();
-  ck(r0[0]==='Answer'&&JSON.stringify(r0.slice(-3))===JSON.stringify(['Not Right?','See Evidence','Open Work']),'an open question leads with Answer; See Evidence and Open Work come last');
+  ck(r0[0]==='Answer'&&JSON.stringify(r0.slice(-3))===JSON.stringify(['Decide Later','Already Handled','Details']),'an open question leads with Answer; Decide Later, Already Handled and Details follow');
+  ck(ev('return [...document.querySelectorAll(".summary b")].map(b=>b.textContent).join("|")')==='small teams'&&!/\*\*/.test(ev('return document.querySelector(".summary").textContent')),'a phrase the reading marks with ** shows in bold, without the marks');
   click('Answer');ck(ev('return document.activeElement?.id')==='cue-draft'&&ev('return document.querySelector("#cue-draft").placeholder')==='Write your answer','Answer puts you in the box, which asks for your answer');
   click('‹ Home');wait('!!document.querySelector(\'[data-ask="ask-comments"]\')');openAsk('ask-comments');
   ck(JSON.stringify(row().slice(0,2))===JSON.stringify(['Yes','No'])&&ev('return document.querySelector("#cue-draft").placeholder')==='Or answer in your own words','a yes/no question offers Yes and No first');
@@ -172,8 +166,12 @@ try{
   ab('open',base);wait('!!document.querySelector(".ur.outcome")');
   ev('[...document.querySelectorAll(".ur.outcome")].find(b=>b.innerText.includes("Launch Copy")).click()');wait('!!document.querySelector(".subject h1")');
   const page=ev('return document.querySelector(".subject").innerText');
-  ck(/Done today · You replied in its work\./.test(page)&&!/Not Now|Not Right\?|Send a Correction/.test(page),'a settled ask says how it ended and offers no parking, Not Right? or correction');
+  ck(/Done today · You replied in its work\./.test(page)&&!/Decide Later|Already Handled|Send a Correction/.test(page),'a settled ask says how it ended and offers no parking, closing or correction');
   ck(ev('return !document.querySelector("#cue-draft")&&!!document.querySelector("#cue-home")'),'a settled ask\'s box goes to Puck, not to its work');
   shot('settled-ask');
+  // 10. Already Handled closes an ask in Cue only: no direction goes to its work, and Done says you marked it handled.
+  ab('open',base);wait('!!document.querySelector(".hero")');openAsk('ask-research');
+  const nd=get('cue/directions').directions.length;click('Already Handled');wait('!!document.querySelector(".reason")?.innerText.startsWith("Done")');
+  ck(/You marked it handled\./.test(ev('return document.querySelector(".reason").innerText'))&&get('cue/directions').directions.length===nd&&get('cue').record.asks.find(a=>a.id==='ask-research')?.state==='resolved','Already Handled resolves the ask in Cue, sends nothing, and says you marked it handled');
   console.log('ALL PASS');
 }finally{try{ab('close')}catch{}}

@@ -131,7 +131,9 @@
   const waitText = (a: CueAsk) => a.blocking ? `Blocking ${a.blocking}` : a.dueAt !== null ? `Due ${day(a.dueAt)}` : now - a.openedAt >= 3 * 86400000 ? `Open since ${day(a.openedAt)}` : '';
   // Home's Done rows: a settled ask says how only when it ended without your answer in its work, which is the usual case;
   // an answer given elsewhere names where, and the ask itself quotes it.
-  const doneNote = (a: CueAsk) => { const o = (a.outcome ?? '').replace(/^Settled:\s*/, '').replace(/\.$/, ''); const elsewhere = /^you answered it in (.+?): "/.exec(o); return /^you replied|^the work replied/.test(o) ? '' : /^its work was archived/.test(o) ? 'Work archived or gone' : elsewhere ? `Answered in ${elsewhere[1]}` : o; };
+  /** Already Handled closes an ask in Cue only (decided 2026-12-09); the work is not told. */
+  const HANDLED = 'You marked it handled.';
+  const doneNote = (a: CueAsk) => { const o = (a.outcome ?? '').replace(/^Settled:\s*/, '').replace(/\.$/, ''); const elsewhere = /^you answered it in (.+?): "/.exec(o); return /^you replied|^the work replied/.test(o) ? '' : /^You marked it handled/.test(o) ? 'Already handled' : /^its work was archived/.test(o) ? 'Work archived or gone' : elsewhere ? `Answered in ${elsewhere[1]}` : o; };
   const dayWord = (t: number) => { const d = day(t); return d[0].toUpperCase() + d.slice(1); };
   /** A moment on the ask and its evidence, in the same day words and to the minute: "Today, 5:39 AM". */
   const stamp = (t: number) => `${dayWord(t)}, ${new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
@@ -245,14 +247,15 @@
       let m = /^(Work recommends|Puck suggests):\s*(.+)$/.exec(l);
       if (m) {
         // The name is one of the question's options when it is ("Node 24.1" before "Node 24"), else up to a full stop.
-        const rest = m[2], by = m[1].startsWith('Work') ? 'work' as const : 'puck' as const;
+        // A name already stands out, so bold around it is dropped.
+        const rest = m[2].replace(/^\*\*([^*]+)\*\*/, '$1'), by = m[1].startsWith('Work') ? 'work' as const : 'puck' as const;
         const o = [...opts].sort((x, y) => y.length - x.length).find(x => rest.toLowerCase().startsWith(`${x.toLowerCase()}.`) || same(rest, x));
         if (o) return { kind: 'rec', by, name: o, why: rest.slice(o.length + 1).trim() };
         const n = /^(.+?)\.(?:\s+(.*))?$/.exec(rest);
         return { kind: 'rec', by, name: (n?.[1] ?? rest).trim(), why: (n?.[2] ?? '').trim() };
       }
       if ((m = /^Note:\s*(.+)$/.exec(l))) return { kind: 'note', name: 'Note', text: m[1] };
-      if ((m = /^([^:]{1,40}):\s+(.+)$/.exec(l)) && opts.some(o => same(o, m![1]))) return { kind: 'opt', name: m[1].trim(), text: m[2] };
+      if ((m = /^(?:\*\*)?([^:*]{1,40})(?:\*\*)?:\s+(.+)$/.exec(l)) && opts.some(o => same(o, m![1]))) return { kind: 'opt', name: m[1].trim(), text: m[2] };
       return { kind: 'text', name: '', text: l };
     });
   };
@@ -261,6 +264,9 @@
     for (const l of sumLines(a)) { const last = out.at(-1); if (l.kind === 'opt') Array.isArray(last) ? last.push(l) : out.push([l]); else out.push(l); }
     return out;
   };
+  /** The reading marks at most one deciding phrase per line with **…** (decided 2026-12-09). Unpaired marks show as text. */
+  const boldParts = (t: string) => { const p = t.split('**'); return p.length % 2 ? p : [t]; };
+  const unbold = (t: string) => t.replace(/\*\*/g, '');
   /** The option the ask recommends, as its question names it, else null. */
   const recommended = (a: CueAsk) => { const r = sumLines(a).find(l => l.kind === 'rec'); return r ? answers(a.question).find(o => same(o, r.name)) ?? null : null; };
   /**
@@ -423,7 +429,7 @@
     try { split = JSON.parse(store.get(`cue:split:${a.id}`) ?? 'null'); } catch { split = null; }
     await tick(); subjectHeading?.focus({ preventScroll: true });
   }
-  // Evidence opens on its summary (evidence = null); a source's transcript is one step deeper in the same sheet.
+  // Details opens on the conversation an ask came from, its message marked.
   async function openPane(next: 'overview' | 'evidence', source?: CueSource | null) {
     if (!pane) returnFocus = document.activeElement as HTMLElement;
     pane = next;
@@ -434,17 +440,6 @@
     // narrow evidence also covers the page, so focus moves to its first control.
     if (next === 'overview') side?.focus({ preventScroll: true });
     else if (narrow) side?.querySelector('button')?.focus();
-  }
-  let sourceOpener: string | null = null;
-  async function showSource(source: CueSource) {
-    sourceOpener = `${source.thread}:${source.message}`;
-    evidence = source;
-    await tick(); (side?.querySelector('.ev-back') as HTMLElement | null)?.focus({ preventScroll: true });
-  }
-  async function backToSummary() {
-    evidence = null;
-    await tick();
-    (side?.querySelector(`[data-source="${sourceOpener}"]`) as HTMLElement | null ?? side?.querySelector('button') as HTMLElement | null)?.focus({ preventScroll: true });
   }
   async function closePane() {
     pane = null;
@@ -472,12 +467,13 @@
   });
 </script>
 
+{#snippet rich(t: string)}{#each boldParts(t) as p, i}{#if i % 2}<b>{p}</b>{:else}{p}{/if}{/each}{/snippet}
 {#snippet sum(a: CueAsk)}{@const rec = recommended(a)}
   <!-- In the summary's own order; consecutive option lines form one labelled list, and the note follows on its own. -->
-  {#each sumGroups(a) as g}{#if Array.isArray(g)}<dl class="opts">{#each g as l}<dt>{cap(l.name)}{#if rec && same(rec, l.name)}<small><span class="sr">, </span>Recommended</small>{/if}</dt><dd>{'text' in l ? l.text : ''}</dd>{/each}</dl>
-  {:else if g.kind === 'rec'}<p class="rec"><span class="by">{g.by === 'work' ? 'The work recommends' : 'Puck suggests'}</span> <span class="nm">{cap(g.name)}</span>{g.why ? ` · ${g.why}` : ''}</p>
-  {:else if g.kind === 'note'}<p class="note">Note: {g.text}</p>
-  {:else if g.kind !== 'opt'}<p>{g.text}</p>{/if}{/each}
+  {#each sumGroups(a) as g}{#if Array.isArray(g)}<dl class="opts">{#each g as l}<dt>{cap(l.name)}{#if rec && same(rec, l.name)}<small><span class="sr">, </span>Recommended</small>{/if}</dt><dd>{@render rich('text' in l ? l.text : '')}</dd>{/each}</dl>
+  {:else if g.kind === 'rec'}<p class="rec"><span class="by">{g.by === 'work' ? 'The work recommends' : 'Puck suggests'}</span> <span class="nm">{cap(unbold(g.name))}</span>{#if g.why}{' · '}{@render rich(g.why)}{/if}</p>
+  {:else if g.kind === 'note'}<p class="note">Note: {@render rich(g.text)}</p>
+  {:else if g.kind !== 'opt'}<p>{@render rich(g.text)}</p>{/if}{/each}
 {/snippet}
 {#snippet tc(a: CueAsk, lead = false)}{@const s = subject(a.subject)}<button class="tc ask-card" data-ask={a.id} class:lead style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="tc-h"><span class="tc-p">{s?.project?.name ?? 'Personal'}</span><span class="tc-t">{s?.title ?? 'Unavailable Subject'}{#if fresh(a)} <span class="new">New</span>{/if}</span><span class="tc-q">{a.question}</span></span><span class="tc-b"><span class="tc-w">{waitText(a)}</span></span></button>{/snippet}
 {#snippet ar(a: CueAsk)}{@const s = subject(a.subject)}<button class="ar ask-row" data-ask={a.id} style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if fresh(a)} <span class="new">New</span>{/if} · {a.question}</span>{#if waitText(a)}<span class="w" class:due={pressing(a)} class:age={!a.blocking && a.dueAt === null}>{waitText(a)}</span>{/if}</button>{/snippet}
@@ -536,22 +532,25 @@
           {#if current.blocking}<p class="reason">Waiting on this answer: {current.blocking}</p>{/if}
           {#if current.dueAt !== null}<p class="reason">External due date: {stamp(current.dueAt)}</p>{/if}
           {/if}
-          {#if current.state !== 'resolved' && (current.pending || stale(current))}<section class="hold" role="status"><p>Evidence changed. Your draft is retained; direction is on hold.</p>{#if current.pending}<p>{current.pending.summary.replace(/\n+/g, ' ')}</p><button disabled={busy} onclick={() => change({ kind: 'review', id: current.id })}>Review Update</button>{:else}<p>A new source-grounded readout is needed before answering.</p>{/if}</section>{/if}
+          {#if current.state !== 'resolved' && (current.pending || stale(current))}<section class="hold" role="status"><p>Evidence changed. Your draft is retained; direction is on hold.</p>{#if current.pending}<p>{unbold(current.pending.summary).replace(/\n+/g, ' ')}</p><button disabled={busy} onclick={() => change({ kind: 'review', id: current.id })}>Review Update</button>{:else}<p>A new source-grounded readout is needed before answering.</p>{/if}</section>{/if}
           <!-- What settles the ask comes first (Clayton's review 2026-12-09): its answers (the options its question names, or
-               Yes and No), else Answer, which puts you in the box; then setting it aside or saying it is wrong. See Evidence and Open Work only add to the decision, so they
-               are quiet links at the end. Answering in your own words is the box below. -->
+               Yes and No), else Answer, which puts you in the box; then Decide Later and Already Handled. Details only adds to the decision, so it
+               is a quiet link at the end. Answering in your own words is the box below. -->
           <div class="chips actions">
             {#if offered}
               {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
               {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
             {/if}
-            {#if current.state === 'parked'}<button class="btn" disabled={busy} onclick={() => change({ kind: 'resume', id: current.id }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Bring Back Now</button>
-            {:else if current.state !== 'resolved'}<button class="btn later" disabled={busy} title="Park until you bring it back" onclick={() => change({ kind: 'park', id: current.id, until: null }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Not Now</button>{/if}
-            {#if current.state !== 'resolved'}<button class="text-btn" onclick={() => say('Correcting an ask comes with direction. Until then, say what is wrong in Puck.')}>Not Right?</button><span class="spacer"></span>{/if}
-            <button class="text-btn aux" onclick={() => openPane('evidence', null)}>See Evidence</button>
-            {#if current.sources[0]}<button class="text-btn aux" onclick={() => openWork(current.sources[0])}>Open Work</button>{/if}
+            <!-- The quiet actions and Details wrap as one group, so they never split across lines. An ask whose return time
+                 has passed is back, so it offers Decide Later again, not Bring Back Now. -->
+            <span class="rest">
+            {#if parkedNow(current)}<button class="btn" disabled={busy} onclick={() => change({ kind: 'resume', id: current.id }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Bring Back Now</button>
+            {:else if current.state !== 'resolved'}<button class="btn later" disabled={busy} title="Set it aside until you bring it back; the work is not told" onclick={() => change({ kind: 'park', id: current.id, until: null }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Decide Later</button>{/if}
+            {#if current.state !== 'resolved' && !current.pending && !stale(current)}<button class="btn later" disabled={busy} title="Close it in Cue: you answered it elsewhere, already did it, or it no longer applies. The work is not told." onclick={() => change({ kind: 'resolve', id: current.id, outcome: HANDLED }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Already Handled</button>{/if}
+            <span class="spacer"></span>
+            {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
-          {#if current.state === 'parked'}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
+          {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
           <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
           </div></div>
           {#if ordered.find(a => a.id !== current.id && subject(a.subject))}{@const n = ordered.find(a => a.id !== current.id && subject(a.subject))!}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
@@ -636,7 +635,7 @@
   {#if toast}<div class="toast" role="status">{toast}</div>{/if}
   <!-- What's in Play covers Cue's content area from the top (the prototype's #over); the rail stays beside it, and the dock
        and its input stay live above it for comments. -->
-  {#if pane}<aside bind:this={side} class="side" class:over={pane === 'overview'} style={pane === 'evidence' && current ? cueProjectStyle(subject(current.subject)?.project?.id) : undefined} aria-label={pane === 'overview' ? "What's in Play" : 'Evidence'} tabindex="-1">
+  {#if pane}<aside bind:this={side} class="side" class:over={pane === 'overview'} style={pane === 'evidence' && current ? cueProjectStyle(subject(current.subject)?.project?.id) : undefined} aria-label={pane === 'overview' ? "What's in Play" : 'Details'} tabindex="-1">
     {#if pane === 'overview'}<div class="overview">
       <!-- The prototype's map: Current Priorities, then one column per project, bands by what is yours, running, completed and parked. -->
       <div class="sheet-head"><h2>What's in Play</h2><span class="spacer"></span><button class="sh-x" aria-label="Close" title="Close" onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></div>
@@ -661,25 +660,17 @@
       {#if workRead}<p class="cov detail">In Progress comes from Amp: {workRead.coverage.loaded} conversations loaded · Limit {workRead.coverage.limit} · Partial account view · Observed {new Date(workRead.observedAt).toLocaleTimeString()} · <button class="text-btn" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}>Browse in Work</button></p>{/if}
       {#if snapshot?.unavailable.subjects.length}<p role="status" class="cov">{snapshot.unavailable.subjects.length} saved subjects are unavailable under current source access. Their private history remains stored.</p>{/if}
     </div>
-    {:else}{@const es = current ? subject(current.subject) : null}<header class="sheet-head" style={cueProjectStyle(es?.project?.id)}>{#if narrow}<button class="sh-back" onclick={closePane}>‹ Back to {es?.title ?? 'Home'}</button>{/if}<span class="spacer"></span><button class="sh-x" aria-label={narrow ? 'Close Evidence' : 'Close'} onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></header>
-      <!-- A source's transcript is one step under the summary: its back link stands where the heading was, so "Evidence" shows once. -->
-      <p class="crumb" style={cueProjectStyle(es?.project?.id)}><span class="mk">{es?.project?.name ?? 'Personal'}</span>{es?.title ?? ''}</p>{#if evidence && current}<button class="text-btn ev-back" onclick={backToSummary}>‹ Evidence</button>{:else}<h2>Evidence</h2>{/if}
-      {#if !evidence && current}<div class="ev-summary">
-        {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending} {current.pending.summary.replace(/\n+/g, ' ')}{/if}</p>{/if}
-        <div class="ev-body">{@render sum(current)}</div>
-        <dl class="ev">
-          <dt>Question</dt><dd>{current.question}</dd>
-          {#if current.blocking}<dt>Waiting on it</dt><dd>{current.blocking}</dd>{/if}
-          {#if current.dueAt !== null}<dt>External due date</dt><dd>{stamp(current.dueAt)}</dd>{/if}
-          <dt>Open since</dt><dd>{stamp(current.openedAt)}</dd>
-        </dl>
-        <h3>Sources</h3>
-        <ul class="ev-sources">{#each [...current.sources, ...(current.pending?.sources ?? [])] as s (`${s.thread}:${s.message}`)}<li><button class="text-btn ev-source" data-source="{s.thread}:{s.message}" onclick={() => showSource(s)}>{titles[s.thread] ?? workName(s.thread)} · Exact source message</button>{#if current.pending?.sources.includes(s)}<small>New, not yet reviewed</small>{/if}</li>{/each}</ul>
-        {#if askDirections.length}<h3>{es?.title ?? 'This subject'}, so far</h3>
-          <ol class="ev-log">{#each askDirections as d (d.id)}<li><time>{stamp(d.createdAt)}</time>“{d.text}” · {legSummary(d)}</li>{/each}</ol>{/if}
-        {#if current.sources[0]}<p class="ev-open"><button class="btn" onclick={() => openWork(current.sources[0])}>Open Work</button></p>{/if}
-      </div>{/if}{/if}
-    {#if pane === 'evidence' && evidence}<div class="source-heading"><span>{titles[evidence.thread] ?? 'Source conversation'}{evidence.message ? ' · Exact source message' : ''}</span><button class="btn" onclick={() => openWork(evidence!)}>Open Work</button></div><div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}{#await views.chat() then { default: ChatView }}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} />{:catch}{@render unopened()}{/await}{/key}</div>{/if}
+    {:else}{@const es = current ? subject(current.subject) : null}<header class="sheet-head" style={cueProjectStyle(es?.project?.id)}>{#if narrow}<button class="sh-back" onclick={closePane}>‹ Back to {es?.title ?? 'Home'}</button>{/if}<span class="spacer"></span><button class="sh-x" aria-label={narrow ? 'Close Details' : 'Close'} onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></header>
+      <!-- Details is the conversation the ask came from, its message marked (decided 2026-12-09: a summary tab repeated the
+           card). One line above it says what the card does not: which work asked, what started that work, and when. -->
+      <p class="crumb" style={cueProjectStyle(es?.project?.id)}><span class="mk">{es?.project?.name ?? 'Personal'}</span>{es?.title ?? ''}</p><h2>Details</h2>
+      {#if current?.sources[0] && evidence}{@const src = current.sources[0]}{@const by = workRead?.work.find(x => x.id === src.thread)?.startedBy}{@const starter = by ? workRead?.work.find(x => x.id === by) : null}{@const space = by ? (starter?.title ?? titles[by] ?? null) : null}
+        <!-- The line names the work that asked, even after a thread link in the transcript opened another chat here. -->
+        <p class="asked">Asked by <b>{titles[src.thread] ?? workName(src.thread)}</b>{#if space}{' · '}started from {space}{/if}{' · '}{stamp(current.openedAt)}</p>
+        <p class="asked-links">{#if evidence.thread !== src.thread}<button class="text-btn" onclick={() => evidence = src}>‹ Back to the ask's chat</button>{:else}<button class="text-btn" onclick={() => openWork(src)}>Open the whole chat</button>{/if}{#if by && space}<button class="text-btn" onclick={() => window.dispatchEvent(new CustomEvent('amc-open', { detail: { id: by, space: starter?.kind === 'space' } }))}>Open {space}</button>{/if}</p>
+        {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending?.sources[0] && current.pending.sources[0].message !== evidence.message} <button class="text-btn" onclick={() => evidence = current.pending!.sources[0]}>Show the new message</button>{/if}</p>{/if}
+      {/if}{/if}
+    {#if pane === 'evidence' && evidence}<div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}{#await views.chat() then { default: ChatView }}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} />{:catch}{@render unopened()}{/await}{/key}</div>{/if}
   </aside>{/if}
 </section>
 
@@ -698,9 +689,6 @@
   .detail { color:var(--muted); font-size:12px; }
   /* Evidence is the prototype's #sheet: a fixed-width paper beside the ask, marked by the project's colour. */
   .side { flex:none; width:clamp(310px,34vw,510px); min-width:0; display:flex; flex-direction:column; padding:22px 26px 0; border-left:3px solid var(--project,var(--line)); background:var(--panel); animation:sheet-in .22s ease-out; }
-  .side .source-heading { flex-wrap:nowrap; padding:10px 0 12px; border-bottom:1px solid var(--line); font-size:13px; color:var(--mute); }
-  .side .source-heading > span { min-width:0; }
-  .side .source-heading > button { flex:none; }
   /* The prototype's sheet is a block box whose margins collapse; this flex column does not, so the head keeps none. */
   .side .sheet-head { margin-bottom:0; }
   /* The source line already names the conversation; the transcript's own title would repeat it. */
@@ -710,18 +698,22 @@
   .side > h2 { margin:10px 0 2px; font:500 20px/1.5 var(--cue-display); letter-spacing:-.01em; }
   @keyframes sheet-in { from { transform:translateX(20px); } }
   .evidence-view,.work-view { flex:1; min-height:0; }
-  .ev-summary { flex:1; min-height:0; overflow:auto; padding-bottom:20px; font-size:14px; }
-  .ev-summary h3 { margin:22px 0 6px; font-size:12px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; color:var(--mute); }
-  .ev-body { margin:8px 0 0; font-size:15px; overflow-wrap:anywhere; }
   /* An ask's summary is lines, one idea each (the recommendation, then one line per option): one block each. */
-  .summary > p, .ev-body > p { margin: 0; }
-  .summary > * + *, .ev-body > * + * { margin-top: 8px; }
-  .summary, .ev-body { container-type: inline-size; }
+  .summary > p { margin: 0; }
+  .summary > * + * { margin-top: 8px; }
+  .summary { container-type: inline-size; }
   .rec .by { color: var(--mute); }
+  .summary b { color: var(--ink); font-weight: 600; }
+  .actions .rest { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .asked { margin: 4px 0 8px; font-size: 13px; color: var(--mute); }
+  .asked b { color: var(--ink); font-weight: 500; }
+  .asked-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 10px; font-size: 13px; }
+  .asked-links .text-btn { padding: 0; color: var(--ink); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+  .asked-links .text-btn:hover { text-decoration-color: currentColor; }
   .rec .nm { color: var(--ink); }
   /* Options: a label column and one short line each, so they scan as a list and read as one line aloud. */
   /* The choices get the most room: the eye goes from the question straight to them; the recommendation and note sit close. */
-  .summary > .opts, .ev-body > .opts { margin: 20px 0; }
+  .summary > .opts { margin: 20px 0; }
   .opts { display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: 12px 16px; }
   .opts:first-child { margin-top: 0; }
   .opts:last-child { margin-bottom: 0; }
@@ -732,19 +724,8 @@
   .opts dd { margin: 0; }
   @container (max-width: 480px) { .opts { grid-template-columns: 1fr; gap: 0 } .opts dd { margin-bottom: 8px } }
   .ev-changed { margin:12px 0 0; padding:8px 12px; border-left:3px solid var(--alert); background:color-mix(in srgb,var(--alert) 8%,transparent); }
-  .ev { display:grid; grid-template-columns:minmax(0,38%) minmax(0,1fr); margin:14px 0 0; }
-  .ev dt,.ev dd { margin:0; padding:7px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
-  .ev dt { padding-right:12px; color:var(--mute); }
-  .ev-sources,.ev-log { list-style:none; margin:0; padding:0; }
-  .ev-sources li,.ev-log li { padding:6px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
-  /* A source is a link into its conversation, so it looks like one; Open Work is a button, as on the ask. */
-  .ev-sources .text-btn { white-space:normal; text-align:left; color:var(--ink); text-decoration:underline; text-decoration-color:color-mix(in srgb,currentColor 45%,transparent); text-underline-offset:4px; }
-  .ev-sources .text-btn:hover { text-decoration-color:currentColor; }
-  .ev-open { margin:18px 0 0; }
-  .ev-sources small,.ev-log time { display:block; font-size:12px; color:var(--mute); }
-  .ev-back { align-self:flex-start; margin-top:10px; }
   .work-view { display:flex; flex-direction:column; }
-  .work-heading,.source-heading { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; padding:12px 20px; font-size:12px; overflow-wrap:anywhere; }
+  .work-heading { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; padding:12px 20px; font-size:12px; overflow-wrap:anywhere; }
   .error { margin:12px 24px; padding:12px; border:1px solid var(--rule-strong); }
   :global([data-cue-panel='rule']) .side { border-color:var(--fg); }
   :global([data-cue-panel='page']) .side { border-color:var(--fg); background:var(--bg); }

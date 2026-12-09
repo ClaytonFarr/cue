@@ -120,7 +120,8 @@ Write each ask the way you would say it aloud to a colleague who has not read th
   First line, when the report recommends an option: \"Work recommends: <name>. <why, in a few words>.\" When it recommends none but its own facts make one clearly better: \"Puck suggests: <name>. <why>.\" Otherwise the one fact the decision turns on.
   Then, for a choice, one line per option in the question's order: \"<name>: <what it means for me>; <its main cost or risk>.\"
   Then, only if it changes the decision, one line: \"Note: <what>.\"
-  Use the report's numbers. Never write \"below\", \"above\", \"as shown\" or anything I cannot see here. No Markdown, no list marks, no file paths, links or code unless the decision is about them; spell out symbols so it reads well aloud.
+  In a line, wrap at most one phrase in **…**: the fact or cost the choice turns on. Not an option's name, which already stands out; most lines need none.
+  Use the report's numbers. Never write \"below\", \"above\", \"as shown\" or anything I cannot see here. No other Markdown, no list marks, no file paths, links or code unless the decision is about them; spell out symbols so it reads well aloud.
 - blocking: the work that has stopped and cannot go on until I answer, in a few words. null when the work is not stopped, or when it would only restate the decision.
 
 Reply exactly in this shape, with at most one ask per report:

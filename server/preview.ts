@@ -91,7 +91,7 @@ let outage = { from: 0, until: 0 };
 const cueFixtures = [
   { id: 'pricing', project: 'Product', title: 'Annual Pricing', question: 'Change checkout before the launch?', summary: 'Checkout charges $249. The launch draft says $290. Billing needs to verify tax before the price changes; copy can proceed separately.', blocking: 'Launch checkout verification', thread: 'T-preview-client' },
   { id: 'copy', project: 'Marketing', title: 'Launch Copy', question: 'Keep the launch copy ready but unpublished?', summary: 'The copy can be prepared while Billing checks the tax. Publishing is a separate decision.', blocking: null, thread: 'T-preview-field' },
-  { id: 'research', project: 'Studio', title: 'Buyer Research', question: 'Which buyer group should the next interviews cover?', summary: 'The first five interviews are complete. We can focus on small teams or independent operators next.', blocking: 'Recruiting the next interview group', thread: 'T-preview-studio' },
+  { id: 'research', project: 'Studio', title: 'Buyer Research', question: 'Which buyer group should the next interviews cover?', summary: 'The first five interviews are complete. We can focus on **small teams** or independent operators next.', blocking: 'Recruiting the next interview group', thread: 'T-preview-studio' },
   { id: 'comments', project: 'Field Notes', title: 'Private Reviewer Comments', question: 'Include private reviewer comments in the export?', summary: 'This older concern is still unresolved. The export excludes private comments unless you explicitly choose otherwise.', blocking: null, thread: 'T-preview-wait' },
 ];
 const day = (d: number, h: number) => { const t = new Date(); t.setDate(t.getDate() + d); t.setHours(h, 0, 0, 0); return t.toISOString(); };

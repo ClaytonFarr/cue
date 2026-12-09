@@ -47,7 +47,7 @@ try {
   ev('const e=document.querySelector("#cue-draft");e.value="Keep this unsent while inspecting the evidence.";e.dispatchEvent(new Event("input",{bubbles:true}));e.focus();e.setSelectionRange(4,18,"backward");const s=document.querySelector(".subject-scroll");s.scrollTop=s.scrollHeight;');
   const state=()=>ev('const e=document.querySelector("#cue-draft"),s=document.querySelector(".subject-scroll");return {text:e.value,start:e.selectionStart,end:e.selectionEnd,direction:e.selectionDirection,scroll:s.scrollTop};');
   const before=state();ck(before.scroll>0,'long subject exercises nonzero scroll and a backward selection');
-  role('See Evidence');wait('!!document.querySelector(".ev-summary .ev-source")');ab('click','.ev-summary .ev-source');wait("document.querySelector('.side .column')?.dataset.complete==='1'");role('Close');
+  role('Details');wait("document.querySelector('.side .column')?.dataset.complete==='1'");role('Close');
   ck(JSON.stringify(before)===JSON.stringify(state()),'evidence Close preserves the long subject draft, backward selection and nonzero scroll');
   capture('long-subject-return');role('‹ Home');
   ab('click','.deck .work-toggle');wait('!!document.querySelector("#work.drawer")');role('Project actions for Product');ab('find','role','menuitem','click','--name','Rename','--exact');

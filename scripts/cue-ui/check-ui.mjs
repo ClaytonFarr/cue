@@ -26,7 +26,7 @@ try {
     ab('fill','#cue-draft','Wait for the tax check; keep the copy unpublished.');
     check(noOverflow(),`${id}/${mode} subject does not overflow`);screenshot(`${id}-${mode}-subject`);
     role("What's in Play");ev('await Promise.all(document.querySelector(".side.over").getAnimations().map(a=>a.finished));');check(noOverflow(),`${id}/${mode} overview fits`);check(ev('const e=document.querySelector(".side.over");return getComputedStyle(e).opacity==="1" && document.activeElement?.closest(".side.over")!==null'),`${id}/${mode} overview is opaque and holds focus`);screenshot(`${id}-${mode}-overview`);role('Close');
-    role('See Evidence');wait('!!document.querySelector(".ev-summary .ev-source")');ab('click','.ev-summary .ev-source');wait("document.querySelector('.side .column')?.dataset.complete==='1'");
+    role('Details');wait("document.querySelector('.side .column')?.dataset.complete==='1'");
     check(ev('return document.querySelectorAll(".side textarea").length===0 && document.querySelector("#cue-draft").value==="Wait for the tax check; keep the copy unpublished."'),'evidence is read-only and retains the named draft');
     check(noOverflow(),`${id}/${mode} evidence fits`);screenshot(`${id}-${mode}-evidence`);role('Close');role('‹ Home');
   }
@@ -37,21 +37,22 @@ try {
   ev('const r=await fetch("/api/cue-preview/incoming",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw Error(await r.text());');
   wait('!!document.querySelector(".hold")');
   const after=draft();check(JSON.stringify(before)===JSON.stringify(after),'incoming evidence retains text, selection, scroll and focus');
-  check(ev('return document.querySelector(".subject h1").textContent==="Change checkout before the launch?"'),'incoming evidence does not silently replace the active question');screenshot('incoming-held');
-  role('See Evidence');role('Open Work');wait('!!document.querySelector(".work-view .composer textarea")');
+  check(ev('return document.querySelector(".subject h1").textContent==="Change checkout before the launch?"'),'incoming evidence does not silently replace the active question');
+  check(ev('return ![...document.querySelectorAll(".actions button")].some(b=>b.innerText.trim()==="Already Handled")'),'Already Handled is not offered while new evidence waits for review');screenshot('incoming-held');
+  role('Details');role('Open the whole chat');wait('!!document.querySelector(".work-view .composer textarea")');
   ab('fill','.work-view .composer textarea','A separate Work follow-up, not the Cue direction.');
   role('← Back to Annual Pricing');
-  check(JSON.stringify(draft())===JSON.stringify(after),'Open Work has a separate draft and returns to the Cue selection and focus');
-  role('Not Now');wait('document.querySelector(".reason")?.parentElement.textContent.includes("Parked until")');role('‹ Home');
+  check(JSON.stringify(draft())===JSON.stringify(after),'Open the whole chat has a separate draft and returns to the Cue selection and focus');
+  role('Decide Later');wait('document.querySelector(".reason")?.parentElement.textContent.includes("Parked until")');role('‹ Home');
   check(ev('return ![...document.querySelectorAll(".ask-card")].some(e=>e.textContent.includes("Annual Pricing"))'),'indefinitely parked ask leaves Needs You, not unresolved history');
   role("What's in Play");ab('click','.overview-row[data-ask="ask-pricing"]');wait('!!document.querySelector("#cue-draft")');
   check(ev('return document.querySelector("#cue-draft").value==="Keep the annual price unchanged until tax is verified."'),'parked subject recovers its own draft');
   role('Bring Back Now');role('‹ Home');
   ab('set','viewport','390','844','2');settled();check(noOverflow(),'390px Home has no horizontal overflow');screenshot('narrow-home');
-  ab('click','.ask-card[data-ask="ask-pricing"]');role('See Evidence');
+  ab('click','.ask-card[data-ask="ask-pricing"]');role('Details');
   check(ev('return document.activeElement?.textContent.includes("Back to Annual Pricing") && !!document.querySelector(".primary[inert]")'),'narrow evidence moves keyboard focus to named return and inerts the primary surface');
   check(noOverflow(),'390px evidence has no horizontal overflow');screenshot('narrow-evidence');ab('press','Escape');
-  check(ev('return !document.querySelector(".side") && document.activeElement.textContent==="See Evidence"'),'Escape restores focus to the evidence opener');
+  check(ev('return !document.querySelector(".side") && document.activeElement.textContent==="Details"'),'Escape restores focus to the Details opener');
   ev('localStorage.setItem("amc-cue-appearance:/", "null")');ab('open',base);wait('!!document.querySelector(".hero")');check(true,'malformed appearance preference cannot prevent startup');
   fs.writeFileSync(`${dir}/results.json`,JSON.stringify({checks},null,2));
   console.log(`${checks.length} UI assertions passed; screenshots: ${dir}`);
