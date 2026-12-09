@@ -312,6 +312,8 @@ test('one reading writes every ask, flagged ones too; a flagged report the readi
   assert.match(t.prompts[0], /waiting-on-me="Which download option\?"/, 'the reading knows the work waits, so it always gives that ask');
   assert.match(t.prompts[0], /Never write \\?"below\\?"/);
   assert.match(t.prompts[0], /3 of 5 done/, 'a reply without a question mark is still read: it may ask for a decision in plain words');
+  assert.match(t.prompts[0], /"Work recommends: <name>\. [\s\S]*"Puck suggests: <name>\./, 'whose recommendation it is, in words the page can show');
+  assert.match(t.prompts[0], /letters or numbers only when they run in order with none skipped/);
   const asks = (await t.service.read()).record.asks, of = (th: string) => asks.find(a => a.sources[0].thread === th);
   assert.equal(of('T-a')!.question, 'Which Mac download: one-line installer, signed DMG or notarized DMG?');
   assert.equal(of('T-a')!.summary, 'It recommends the one-line installer: free and no macOS prompt.\nOne-line installer: one Terminal line; the script is not written yet.\nNotarized DMG: opens normally; 99 dollars a year.', 'lines kept, list marks and blank lines gone');

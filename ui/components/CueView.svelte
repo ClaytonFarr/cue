@@ -226,11 +226,47 @@
     return last.endsWith('?') && !/\sor\s/i.test(last) && !/\b(who|whom|whose|what|which|where|when|why|how)\b/i.test(last) ? ['Yes', 'No'] : [];
   };
   /**
+   * An ask's summary, read as the reading writes it (decided 2026-12-09): "Work recommends: name. why." (or "Puck
+   * suggests:" when the report gives none), one "name: line" per option its question names, and "Note: …". Any other
+   * line, such as a summary written before or without a model, shows as plain text.
+   */
+  type SumLine = { kind: 'rec'; by: 'work' | 'puck'; name: string; why: string } | { kind: 'opt' | 'note' | 'text'; name: string; text: string };
+  // "macOS installer" and "iPhone app" keep their case.
+  const cap = (t: string) => t && /^[a-z][a-z]/.test(t) ? t[0].toUpperCase() + t.slice(1) : t;
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const sumLines = (a: CueAsk): SumLine[] => {
+    const opts = answers(a.question);
+    return a.summary.split('\n').filter(Boolean).map((l): SumLine => {
+      let m = /^(Work recommends|Puck suggests):\s*(.+)$/.exec(l);
+      if (m) {
+        // The name is one of the question's options when it is ("Node 24.1" before "Node 24"), else up to a full stop.
+        const rest = m[2], by = m[1].startsWith('Work') ? 'work' as const : 'puck' as const;
+        const o = [...opts].sort((x, y) => y.length - x.length).find(x => rest.toLowerCase().startsWith(`${x.toLowerCase()}.`) || same(rest, x));
+        if (o) return { kind: 'rec', by, name: o, why: rest.slice(o.length + 1).trim() };
+        const n = /^(.+?)\.(?:\s+(.*))?$/.exec(rest);
+        return { kind: 'rec', by, name: (n?.[1] ?? rest).trim(), why: (n?.[2] ?? '').trim() };
+      }
+      if ((m = /^Note:\s*(.+)$/.exec(l))) return { kind: 'note', name: 'Note', text: m[1] };
+      if ((m = /^([^:]{1,40}):\s+(.+)$/.exec(l)) && opts.some(o => same(o, m![1]))) return { kind: 'opt', name: m[1].trim(), text: m[2] };
+      return { kind: 'text', name: '', text: l };
+    });
+  };
+  const sumGroups = (a: CueAsk) => {
+    const out: (SumLine | SumLine[])[] = [];
+    for (const l of sumLines(a)) { const last = out.at(-1); if (l.kind === 'opt' || l.kind === 'note') Array.isArray(last) ? last.push(l) : out.push([l]); else out.push(l); }
+    return out;
+  };
+  /** The option the ask recommends, as its question names it, else null. */
+  const recommended = (a: CueAsk) => { const r = sumLines(a).find(l => l.kind === 'rec'); return r ? answers(a.question).find(o => same(o, r.name)) ?? null : null; };
+  /**
    * The answer buttons the open ask shows now: none once it is settled, held for new evidence, already answered (a reply
    * that went or may still go), or while a correction is being written; Send a Correction covers a change of mind.
    */
   const offered = $derived(!current || current.state === 'resolved' || current.pending || stale(current) || correcting
     || askDirections.some(d => d.legs.some(l => l.state !== 'cancelled')) ? null : answers(current.question));
+  // With a recommendation, it leads as the one filled button and the other options are secondary (Clayton, 2026-12-09).
+  const pick = $derived(current ? recommended(current) : null);
+  const orderedAnswers = $derived(offered && pick ? [pick, ...offered.filter(o => o !== pick)] : offered);
   /** An answer button sends its option to the work that asked, as a reply; words already in the box go with it, after it. */
   function answer(option: string) {
     if (!current) return;
@@ -431,6 +467,12 @@
   });
 </script>
 
+{#snippet sum(a: CueAsk)}{@const rec = recommended(a)}
+  <!-- In the summary's own order; consecutive option and note lines form one labelled list. -->
+  {#each sumGroups(a) as g}{#if Array.isArray(g)}<dl class="opts">{#each g as l}<dt class:note={l.kind === 'note'}>{cap(l.name)}{#if rec && same(rec, l.name)}<small><span class="sr">, </span>Recommended</small>{/if}</dt><dd>{l.kind === 'rec' ? '' : l.text}</dd>{/each}</dl>
+  {:else if g.kind === 'rec'}<p class="rec"><span class="by">{g.by === 'work' ? 'The work recommends' : 'Puck suggests'}</span> <span class="nm">{cap(g.name)}</span>{g.why ? ` · ${g.why}` : ''}</p>
+  {:else if g.kind !== 'opt' && g.kind !== 'note'}<p>{g.text}</p>{/if}{/each}
+{/snippet}
 {#snippet tc(a: CueAsk, lead = false)}{@const s = subject(a.subject)}<button class="tc ask-card" data-ask={a.id} class:lead style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="tc-h"><span class="tc-p">{s?.project?.name ?? 'Personal'}</span><span class="tc-t">{s?.title ?? 'Unavailable Subject'}{#if fresh(a)} <span class="new">New</span>{/if}</span><span class="tc-q">{a.question}</span></span><span class="tc-b"><span class="tc-w">{waitText(a)}</span></span></button>{/snippet}
 {#snippet ar(a: CueAsk)}{@const s = subject(a.subject)}<button class="ar ask-row" data-ask={a.id} style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if fresh(a)} <span class="new">New</span>{/if} · {a.question}</span>{#if waitText(a)}<span class="w" class:due={pressing(a)} class:age={!a.blocking && a.dueAt === null}>{waitText(a)}</span>{/if}</button>{/snippet}
 {#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if doneNote(a)}{' · '}{doneNote(a)}{/if}</span><span class="when">{dayWord(a.updatedAt)}</span></button>{/snippet}
@@ -481,7 +523,7 @@
           <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
-          <div class="body summary">{#each current.summary.split('\n').filter(Boolean) as line}<p>{line}</p>{/each}</div>
+          <div class="body summary">{@render sum(current)}</div>
           <!-- A settled ask is read-only: the helper refuses parking or answering it, so the page says how it ended instead. -->
           {#if current.state === 'resolved'}<p class="reason">Done {day(current.updatedAt)} · {outcomeText(current)}</p>
           {:else}
@@ -494,7 +536,7 @@
                are quiet links at the end. Answering in your own words is the box below. -->
           <div class="chips actions">
             {#if offered}
-              {#each offered as o (o)}<button class="btn answer" disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
+              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
               {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
             {/if}
             {#if current.state === 'parked'}<button class="btn" disabled={busy} onclick={() => change({ kind: 'resume', id: current.id }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Bring Back Now</button>
@@ -618,7 +660,7 @@
       <p class="crumb" style={cueProjectStyle(es?.project?.id)}><span class="mk">{es?.project?.name ?? 'Personal'}</span>{es?.title ?? ''}</p>{#if evidence && current}<button class="text-btn ev-back" onclick={backToSummary}>‹ Evidence</button>{:else}<h2>Evidence</h2>{/if}
       {#if !evidence && current}<div class="ev-summary">
         {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending} {current.pending.summary.replace(/\n+/g, ' ')}{/if}</p>{/if}
-        <div class="ev-body">{#each current.summary.split('\n').filter(Boolean) as line}<p>{line}</p>{/each}</div>
+        <div class="ev-body">{@render sum(current)}</div>
         <dl class="ev">
           <dt>Question</dt><dd>{current.question}</dd>
           {#if current.blocking}<dt>Waiting on it</dt><dd>{current.blocking}</dd>{/if}
@@ -667,7 +709,19 @@
   .ev-body { margin:8px 0 0; font-size:15px; overflow-wrap:anywhere; }
   /* An ask's summary is lines, one idea each (the recommendation, then one line per option): one block each. */
   .summary > p, .ev-body > p { margin: 0; }
-  .summary > p + p, .ev-body > p + p { margin-top: 6px; }
+  .summary > * + *, .ev-body > * + * { margin-top: 8px; }
+  .summary, .ev-body { container-type: inline-size; }
+  .rec .by { color: var(--mute); }
+  .rec .nm { color: var(--ink); }
+  /* Options: a label column and one short line each, so they scan as a list and read as one line aloud. */
+  .opts { display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: 6px 16px; margin-bottom: 0; }
+  .opts:first-child { margin-top: 0; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .opts dt { color: var(--ink); max-width: 14em; }
+  .opts dt.note { color: var(--mute); }
+  .opts dt small { display: block; font-size: 12px; color: var(--mute); }
+  .opts dd { margin: 0; }
+  @container (max-width: 480px) { .opts { grid-template-columns: 1fr; gap: 0 } .opts dd { margin-bottom: 8px } }
   .ev-changed { margin:12px 0 0; padding:8px 12px; border-left:3px solid var(--alert); background:color-mix(in srgb,var(--alert) 8%,transparent); }
   .ev { display:grid; grid-template-columns:minmax(0,38%) minmax(0,1fr); margin:14px 0 0; }
   .ev dt,.ev dd { margin:0; padding:7px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
