@@ -110,6 +110,14 @@ step "Setting up Cue's background service…" env AMC_REPO_URL="$ORIGIN" pnpm in
 step "Building the Mac app…" sh shell/mac/build.sh
 APP=$(sh shell/mac/build.sh --print-dest)
 BIN="$APP/Contents/MacOS/Cue"
+# Test copies installed before 2026-12-09 put their app in <home>/Applications, where Spotlight can't find it. It
+# now lives in ~/Applications: quit and remove the old one, so only one app owns this copy's service.
+OLDTEST="$CUE_DIR/Applications/${APP##*/}"
+if [ -n "${AMC_INSTANCE:-}" ] && [ "$OLDTEST" != "$APP" ] && [ -d "$OLDTEST" ]; then
+  for P in $(pgrep -fx "$OLDTEST/Contents/MacOS/Cue" || true); do kill "$P" 2>/dev/null || true; done
+  for _ in $(seq 1 40); do pgrep -fx "$OLDTEST/Contents/MacOS/Cue" >/dev/null || break; sleep 0.5; done
+  rm -rf "$OLDTEST"
+fi
 
 # Reopen the app so the new build runs. Quitting it (SIGTERM) stops the helper; opening it starts the helper again,
 # and the helper its runner. Only the app itself is quit: a window-only copy (--no-helper) has other arguments.
@@ -131,10 +139,11 @@ for _ in $(seq 1 60); do
 
 Cue is installed and open, as a separate test copy ("${APP##*/}").
   App:        $APP
-              Open it again with: open "$APP"
+              That is the Applications folder in your home folder (~/Applications), not the main one.
+              Find it with Spotlight, or open it again with: open "$APP"
   Background: Cue runs a small local service while the app is open, and stops it when you quit.
               You can close Terminal.
-  Update:     in this folder: CUE_INSTANCE=$AMC_INSTANCE CUE_HOME="$CUE_DIR" CUE_LIVE_PORT=$PORT CUE_RUNNER_ID=$AMC_RUNNER_ID pnpm mac:update
+  Update:     in this folder: CUE_INSTANCE=$AMC_INSTANCE${AMC_HOME:+ CUE_HOME="$CUE_DIR"} CUE_LIVE_PORT=$PORT CUE_RUNNER_ID=$AMC_RUNNER_ID pnpm mac:update
   Uninstall:  quit the app, then: rm -rf "$APP" "$CUE_DIR"
 DONE
     else
@@ -142,6 +151,7 @@ DONE
 
 Cue is installed and open.
   App:        $APP
+              That is the Applications folder in your home folder (~/Applications), not the main one.
               Find it with Spotlight. To keep it in the Dock: Control-click its icon there › Options › Keep in Dock.
   Background: Cue runs a small local service while the app is open, and stops it when you quit.
               You can close Terminal.

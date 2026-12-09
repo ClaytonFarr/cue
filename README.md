@@ -134,7 +134,7 @@ cd cue
 pnpm mac:install
 ```
 
-The installer checks your tools first and tells you what is missing. Then it builds `~/Applications/Cue.app`, opens it, and ends with a short summary: where the app is, how to update and how to uninstall. Each step's output goes to `~/.cue/logs/install.log`, replaced on each run; `CUE_VERBOSE=1` shows it in Terminal instead. Run it again at any time to repair the install.
+The installer checks your tools first and tells you what is missing. Then it builds `Cue.app` in the Applications folder in your home folder (`~/Applications`, not the main `/Applications`), opens it, and ends with a short summary: where the app is, how to update and how to uninstall. Each step's output goes to `~/.cue/logs/install.log`, replaced on each run; `CUE_VERBOSE=1` shows it in Terminal instead. Run it again at any time to repair the install.
 
 Cue is a normal Mac app: find it with Spotlight, and keep it in the Dock if you like. While it is open it runs a small local service, which stops when you quit, so you can close Terminal. To uninstall, quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. If you used voice, the speech models are in `~/.cache/huggingface/hub`. Cue may also keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it.
 

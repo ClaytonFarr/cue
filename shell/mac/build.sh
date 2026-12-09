@@ -4,7 +4,8 @@
 #   pnpm shell:mac --no-install   build into shell/mac/.build only
 #   sh shell/mac/build.sh --print-dest   print where the app installs, and stop
 # With CUE_INSTANCE (another copy on this Mac, such as a test install): its own app name, bundle ID, job
-# labels, home and page (CUE_LIVE_PORT), installed in its home's Applications folder.
+# labels, home and page (CUE_LIVE_PORT). It installs to ~/Applications as "Cue <instance>.app", where Spotlight finds
+# it, or to <home>/Applications when CUE_HOME names another home (scripts/test-mac-install.sh).
 # The app is signed ad hoc for this Mac only (local, unsigned build).
 set -eu
 # Settings are CUE_*, such as CUE_INSTANCE; the older AMC_* names still work, and a CUE_ name wins (server/env.ts).
@@ -22,7 +23,8 @@ INSTANCE="${AMC_INSTANCE:-}"
 if [ -n "$INSTANCE" ]; then
   case "$INSTANCE" in *[!a-z0-9-]*) echo "CUE_INSTANCE: lowercase letters, digits and dashes only" >&2; exit 64 ;; esac
   AHOME="${AMC_HOME:-$HOME/.cue-$INSTANCE}"
-  NAME="Cue $INSTANCE"; ID="$ID.$INSTANCE"; APPS="$AHOME/Applications"
+  NAME="Cue $INSTANCE"; ID="$ID.$INSTANCE"
+  [ -z "${AMC_HOME:-}" ] || APPS="$AHOME/Applications"
   APP_ENV="<key>LSEnvironment</key><dict><key>AMC_INSTANCE</key><string>$INSTANCE</string><key>AMC_HOME</key><string>$AHOME</string><key>AMC_SHELL_URL</key><string>http://127.0.0.1:${AMC_LIVE_PORT:?CUE_LIVE_PORT is required with CUE_INSTANCE}/</string></dict>"
 fi
 if [ -n "$NO_INSTALL" ]; then DEST=".build/$NAME.app"; else DEST="${AMC_SHELL_INSTALL_DIR:-$APPS}/$NAME.app"; fi
