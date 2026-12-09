@@ -190,7 +190,8 @@ class Call:
         self.backend = PuckBackend(self.bridge, mode=self.data.get("mode") or "condensed",
                                    thread=self.data.get("thread") or None, on_thread=self._on_thread,
                                    kind=self.data.get("kind") or "puck", title=self.data.get("title") or "",
-                                   new_chat=self.data.get("newChat"), on_event=self.event)
+                                   new_chat=self.data.get("newChat"), on_event=self.event,
+                                   opening=self.data.get("opening"))
         self.brain = FrontBrain(self.backend, on_event=self.event)
         transport = SmallWebRTCTransport(webrtc_connection=self.conn,
                                          params=TransportParams(audio_in_enabled=True, audio_out_enabled=True))
@@ -209,7 +210,13 @@ class Call:
             self.event("client_ready", {"s": round(time.monotonic() - begun, 2)})  # from the call's start to live
             self.state = "listening"
             frames = [RTVIServerMessageFrame(data=self.status())]
-            if self.data.get("greet", False):
+            opening = self.data.get("opening")
+            if isinstance(opening, str) and opening.strip():
+                # Cue's line about what is on deck (Talk on Home): spoken at once, never sent as a turn.
+                line = opening.strip()[:600]
+                self.event("greeting", {"text": line})
+                frames.append(TTSSpeakFrame(line, append_to_context=False))
+            elif self.data.get("greet", False):
                 line = "Listening."
                 self.event("greeting", {"text": line})
                 frames.append(TTSSpeakFrame(line, append_to_context=False))

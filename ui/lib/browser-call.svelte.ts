@@ -114,6 +114,8 @@ class Session {
   /** The first turn's create request; later turns wait for it, so one call makes one chat. */
   creating: Promise<void> | null = null;
   engine: 'parakeet' | 'chrome' = 'chrome';
+  /** Cue's opening line, until the first spoken turn carries it to Puck. */
+  opening: string | null = null;
   constructor(readonly models: TurnWorker) {}
 }
 let session: Session | null = null;
@@ -154,7 +156,7 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean):
         show(s);
       },
       onquiet: () => { s.hearing = false; show(s); },
-      onturn: (text) => { s.hearing = false; s.chrome?.mark(); say(s, text).catch((e) => failTurn(s, e)); },
+      onturn: (text) => { s.hearing = false; s.chrome?.mark(); say(s, text, [], true).catch((e) => failTurn(s, e)); },
       onerror: (e) => { s.hearing = false; failTurn(s, e); },
     });
     session = s;
@@ -166,6 +168,7 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean):
     s.engine = engine;
     s.mic.enabled = !call.muted;
     call.state = 'listening';
+    if (target.opening) { s.opening = target.opening; void reply(s, target.opening); }
     return true;
   } catch (error) {
     if (session?.models === models) endBrowserCall(); else models.stop();
@@ -199,14 +202,27 @@ function failTurn(s: Session, error: unknown) {
 }
 
 /** Sends one turn through the chat's normal routes; a new conversation is created by its first turn. */
-async function say(s: Session, text: string, attachments: Attachment[] = []) {
-  if (text) call.lines = [...call.lines.slice(-49), { who: 'you', text, at: Date.now() }];
+async function say(s: Session, spoken: string, attachments: Attachment[] = [], byVoice = false) {
+  if (spoken) call.lines = [...call.lines.slice(-49), { who: 'you', text: spoken, at: Date.now() }];
+  let text = spoken;
+  // Taken now, so a second turn during the first one's send does not carry it again; a failed send puts it back.
+  const opening = byVoice ? s.opening : null;
+  if (opening) { text = `${spoken}\n\n${openedNote(opening)}`; s.opening = null; }
+  try {
+    await send(s, spoken, text, attachments);
+  } catch (e) {
+    if (opening && s === session && !s.opening) s.opening = opening;
+    throw e;
+  }
+}
+
+async function send(s: Session, spoken: string, text: string, attachments: Attachment[]) {
   if (s.creating) await s.creating.catch(() => {});
   // The chat's history must be here before the snapshot, or an older identical message would look new.
   for (let i = 0; s.thread && !s.thread.loaded && i < 100 && s === session; i++) await new Promise((r) => setTimeout(r, 100));
   if (s !== session) return;
   s.seen = new Set((s.thread ? said(s.thread) : []).filter((m) => m.role === 'user').map((m) => m.id));
-  s.pending = text || null;
+  s.pending = spoken || null;
   show(s);
   const target = call.target!;
   if (!call.thread) {
@@ -221,6 +237,9 @@ async function say(s: Session, text: string, attachments: Attachment[] = []) {
     await api(`chats/${call.thread}/send`, { text, attachments: wire(attachments), steer: settings.sendBehavior === 'steer' });
   }
 }
+
+/** The same note as the Mac bridge's `openedNote` (server/voice.ts), so Puck follows on from Cue's opening. */
+const openedNote = (opening: string) => `(Said on a voice call in Cue, started from Home. Cue opened with: "${opening}" Your reply is read aloud to me.)`;
 
 /** Typed while the call is on: the same send, with no spoken line. Resolves with the chat it went to. */
 export async function sendTypedToBrowserCall(text: string, files: Attachment[]) {

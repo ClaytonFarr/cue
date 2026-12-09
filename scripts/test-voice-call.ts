@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { Bridge, WAV_MAX, voiceWss, transcribeVoice, typedVoice, TYPED_MAX, VOICE_NOTE } from '../server/voice.ts';
+import { Bridge, WAV_MAX, voiceWss, transcribeVoice, typedVoice, TYPED_MAX, VOICE_NOTE, openedNote } from '../server/voice.ts';
 // The first spoken turn of a call carries the voice note after his words; later turns and typed input do not.
 const noted = (text: string) => `${text}\n\n${VOICE_NOTE}`;
 import fs from 'node:fs';
@@ -71,6 +71,19 @@ for (const kind of ['new', 'puck']) for (const first of ['typed', 'say']) {
     assert.equal(h.counts().cancels, 0);
   });
 }
+test('a call Cue opened tells Puck what it said, on the first spoken turn only', async () => {
+  const h = harness();
+  const opening = 'Hi. One thing needs you in Field Notes: Ship it? Want to take that, or go somewhere else?';
+  await h.message({ type: 'hello', protocol: 2, kind: 'puck', opening });
+  await h.message({ type: 'say', text: 'Yes, that one' });
+  const created = h.api.find(x => x.endpoint === '/puck')!;
+  assert.equal(created.body.text, `Yes, that one\n\n${openedNote(opening)}`);
+  assert.ok(!created.body.text.includes(VOICE_NOTE));
+  const bad = harness();
+  await bad.message({ type: 'hello', protocol: 2, kind: 'puck', opening: 'x'.repeat(601) });
+  assert.ok(bad.ws.output.some(x => x.type === 'error' && /opening/.test(x.error)));
+  await h.message({ type: 'close' });
+});
 test('typed errors retain request ID without creating or cancelling work', async () => {
   const h = harness();
   await h.message({ type: 'hello', protocol: 2, kind: 'new' });

@@ -15,7 +15,9 @@ export type Line = { who: 'you' | 'puck'; text: string; at: number };
 export type Mode = 'condensed' | 'verbatim';
 export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: string | null; title: string; newChat?: { where: string; dir?: string; project?: string; model?: string; effort?: string; fast?: boolean };
   /** The project it belongs to, for Talk mode's colour and label, when the Work list does not name it. */
-  project?: { id: string; name: string } };
+  project?: { id: string; name: string };
+  /** Cue's first spoken line (Talk on Home: what is on deck); Puck's chat sees it with the first turn. */
+  opening?: string };
 export const callLabels: Record<CallState, string> = { idle: '', preparing: 'Getting ready', connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', speaking: 'Speaking', working: 'Working', error: 'Call failed' };
 
 export const call = $state({
@@ -39,8 +41,10 @@ export const call = $state({
   downloading: false,
   /** The first download's bytes so far and in all, from the helper; null when it does not know. */
   download: null as { bytes: number; total: number } | null,
-  /** This start downloaded the models, so loading them takes longer than usual (about 20 s, not 3 s). */
+  /** This start downloaded the models, so loading them takes longer than usual (about 15 s, not 3 s). */
   firstRun: false,
+  /** The mic step of a start: none (the app already had it), asking (macOS's prompt is up) or allowed. */
+  micPrompt: 'none' as 'none' | 'asking' | 'allowed',
   /** Talk mode, the full-window view of the call (ui/components/TalkMode.svelte). Every call opens it; Minimize keeps the call. */
   focus: false,
 });
@@ -132,11 +136,17 @@ async function micAllowed() {
   // Named mics mean the page already has the permission (labels need it), so a warm call opens no extra stream.
   try { if ((await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === 'audioinput' && d.label)) return; } catch {}
   try { if ((await navigator.permissions.query({ name: 'microphone' as PermissionName })).state === 'granted') return; } catch {}
+  // The step shows only when the mic takes a moment, which is macOS's prompt: a permission the page simply could
+  // not see (WebKit after a relaunch) opens at once and shows no checklist.
+  const asking = setTimeout(() => (call.micPrompt = 'asking'), 400);
   try {
     (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop());
+    if (call.micPrompt === 'asking') call.micPrompt = 'allowed';
   } catch (e: any) {
     if (e?.name !== 'NotAllowedError') throw e;
     throw new Error('Cue cannot use the microphone. Allow it in System Settings › Privacy & Security › Microphone, then call again.');
+  } finally {
+    clearTimeout(asking);
   }
 }
 
@@ -174,6 +184,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
   call.state = 'preparing';
   call.downloading = call.firstRun = false;
   call.download = null;
+  call.micPrompt = 'none';
   call.focus = true;
   working = userTalking = botTalking = false;
   clearTimeout(botPause);
@@ -308,6 +319,7 @@ export async function endCall() {
   client = null;
   if (call.state !== 'error') call.state = 'idle', call.focus = false;
   call.muted = false;
+  call.micPrompt = 'none';
   meter = null;
   void meterContext?.suspend().catch(() => {}); // startCall resumes it
   if (BROWSER_SPEECH) await browserCall().then((b) => b.endBrowserCall(), () => {});
@@ -368,4 +380,4 @@ export function prewarmVoice() {
   void api('voice/start', { prewarm: true }).catch(() => {});
 }
 /** The call's state in a few words, the same in Talk mode, the floating bar and the composer. */
-export const callStatus = () => call.error || (call.muted ? 'Muted' : call.state === 'preparing' && call.downloading ? 'Downloading speech models' : callLabels[call.state]);
+export const callStatus = () => call.error || (call.muted ? 'Muted' : call.micPrompt === 'asking' ? 'Allow the microphone' : call.state === 'preparing' && call.downloading ? 'Downloading speech models' : callLabels[call.state]);

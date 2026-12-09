@@ -3,6 +3,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH, INSTALL_COMMAND } from '../lib/api.ts';
   import { prewarmVoice, startCall } from '../lib/voice.svelte.ts';
+  import { talkOpening } from '../lib/talk-opening.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
@@ -69,7 +70,11 @@
     if (onAsk) return say('Talking about one ask comes with direction. Talk on Home calls Puck.');
     if (FAKE_PREVIEW) return say('Voice is off in this preview. In the app, Talk starts a call with Puck.');
     // The call shows in the floating call bar, which opens its Puck conversation; Cue stays where it is.
-    await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck' }), from);
+    // Puck opens with what is on deck, in Home's order (Clayton, 2026-12-09); Cue writes it, so it comes at once.
+    const working = (workRead?.work ?? []).filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && w.state && !['idle', 'error'].includes(w.state)).length;
+    // Before Home has read the asks it cannot say what is on deck: that call opens as any other.
+    const opening = snapshot && talkOpening(ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, question: a.question })), working);
+    await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening: opening || undefined }), from);
   }
   const themeIds = Object.keys(CUE_THEMES);
   let strip = $state<HTMLElement>();

@@ -41,8 +41,9 @@ _PIECE_END = re.compile(r"[,;:.!?](?=\s)")
 
 class PuckBackend:
     def __init__(self, url, mode="condensed", thread=None, on_thread=None,
-                 kind="puck", title="", new_chat=None, on_event=None):
+                 kind="puck", title="", new_chat=None, on_event=None, opening=None):
         self.url, self.mode, self.thread = url, mode, thread
+        self.opening = opening[:600] if isinstance(opening, str) else None  # the bridge's limit
         self.kind, self.title, self.new_chat = kind, title, new_chat
         self.on_thread = on_thread
         self._on_event = on_event or (lambda name, data: None)
@@ -71,7 +72,8 @@ class PuckBackend:
                 self._ws = await self._session.ws_connect(self.url, heartbeat=20,
                     params={"key": os.environ.get("AMC_VOICE_KEY", "")})
                 await self._write({"type": "hello", "protocol": PROTOCOL, "kind": self.kind,
-                    "thread": self.thread, "title": self.title, "newChat": self.new_chat, "mode": self.mode})
+                    "thread": self.thread, "title": self.title, "newChat": self.new_chat, "mode": self.mode,
+                    **({"opening": self.opening} if self.opening else {})})
                 ready = await self._read()
                 if ready.get("type") != "ready":
                     raise RuntimeError(ready.get("error", "Voice bridge not ready"))

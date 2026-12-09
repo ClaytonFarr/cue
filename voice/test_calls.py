@@ -376,6 +376,17 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(backend.closed)
         self.assertEqual(backend.cancelled, 1)
 
+    async def test_hello_carries_cues_opening_to_the_bridge(self):
+        ws = FakeSocket()
+        class Session:
+            async def ws_connect(self, *a, **kw): return ws
+            async def close(self): pass
+        with patch.object(aiohttp, "ClientSession", Session, create=True):
+            backend = puck.PuckBackend("fake", opening="Hi. Nothing needs you right now.")
+            await backend.warm()
+            self.assertEqual(ws.sent[0]["opening"], "Hi. Nothing needs you right now.")
+            await backend.close()
+
     async def test_hello_submission_and_new_thread(self):
         ws = FakeSocket()
         class Session:

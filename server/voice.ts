@@ -270,6 +270,8 @@ route('PATCH', '/voice/offer', forward);
  *  that its answer is heard, not read (2026-12-09: Puck said "I can't hear you" and that no call was running). Amp
  *  shows it in the chat; typed input in a call never gets it. */
 export const VOICE_NOTE = '(Said on a voice call in Cue. Your reply is read aloud to me.)';
+/** The first turn's note on a call Cue opened (Talk on Home): what Cue already said, so Puck follows on from it. */
+export const openedNote = (opening: string) => `(Said on a voice call in Cue, started from Home. Cue opened with: "${opening}" Your reply is read aloud to me.)`;
 
 export class Bridge {
   private id = '';
@@ -351,6 +353,7 @@ export class Bridge {
       if (m.protocol !== PROTOCOL) throw new Error(`The voice process speaks bridge version ${m.protocol}, this server ${PROTOCOL}. Update the client, then call again.`);
       if (this.target) throw new Error('Already connected');
       if (!['puck', 'chat', 'space', 'new'].includes(m.kind)) throw new Error('Invalid call target');
+      if (m.opening !== undefined && (typeof m.opening !== 'string' || m.opening.length > 600)) throw new Error('Invalid opening');
       if (m.thread && !/^T-[\w-]+$/.test(m.thread)) throw new Error('Invalid thread');
       if (!m.thread && !['new', 'puck'].includes(m.kind)) throw new Error('A thread is required');
       this.target = m;
@@ -363,7 +366,7 @@ export class Bridge {
       if (typeof m.text !== 'string' || (!m.text.trim() && !(m.typed && m.attachments?.length))) throw new Error('Empty message');
       // After the words, so a new chat's title (its first line) stays his.
       const note = !m.typed && !this.noted;
-      const text = note ? `${m.text}\n\n${VOICE_NOTE}` : m.text;
+      const text = note ? `${m.text}\n\n${this.target.opening ? openedNote(this.target.opening) : VOICE_NOTE}` : m.text;
       if (!this.id) {
         const created = await this.deps.api(this.target.kind === 'puck' ? '/puck' : '/chats', { ...this.target.newChat, attachments: m.typed ? (m.attachments ?? []) : [], text });
         if (note) this.noted = true;

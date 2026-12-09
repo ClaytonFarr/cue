@@ -21,7 +21,7 @@ export type DemoState = {
   /** With Sample Data on, the sample world this state's asks come from (the default: a normal day). */
   level?: SampleLevel;
   /** A call shown in Talk mode, without a microphone or the voice process: End and Mute work, nothing is heard or sent. */
-  call?: Partial<Pick<typeof call, 'state' | 'downloading' | 'download' | 'firstRun' | 'lines' | 'error' | 'target' | 'thread'>>;
+  call?: Partial<Pick<typeof call, 'state' | 'downloading' | 'download' | 'firstRun' | 'micPrompt' | 'lines' | 'error' | 'target' | 'thread'>>;
 };
 
 const KEY = 'amc:demo', DEV = 'amc:demo-dev';
@@ -91,8 +91,9 @@ export const DEMO_STATES: DemoState[] = [
   { id: 'work-failed', group: 'Work Drawer', label: "Work Didn't Load", answer: p => p === 'sidebar' || p === 'coordinator' ? fail(502, { error: "Work didn't load (demo)" }) : undefined },
   { id: 'schedules-show', group: 'Schedules', label: 'Show Schedules', answer: (p, m) => m === 'GET' && !sampleOn() ? scheduleAnswer(p) : undefined },
   { id: 'schedules-failed', group: 'Schedules', label: "Schedules Didn't Load", answer: p => p === 'automations' ? fail(502, { error: "Schedules didn't load (demo)" }) : undefined },
-  { id: 'talk-download', group: 'Talk Mode', label: 'First Call Downloading', call: { state: 'preparing', downloading: true, download: { bytes: 1_210_000_000, total: 2_840_000_000 }, target: { kind: 'puck', thread: null, title: 'Puck' } } },
-  { id: 'talk-loading', group: 'Talk Mode', label: 'First Call Loading', call: { state: 'preparing', firstRun: true, target: { kind: 'puck', thread: null, title: 'Puck' } } },
+  { id: 'talk-mic', group: 'Talk Mode', label: 'First Call Asking for the Mic', call: { state: 'preparing', micPrompt: 'asking', downloading: true, firstRun: true, download: { bytes: 140_000_000, total: 2_840_000_000 }, target: { kind: 'puck', thread: null, title: 'Puck' } } },
+  { id: 'talk-download', group: 'Talk Mode', label: 'First Call Downloading', call: { state: 'preparing', micPrompt: 'allowed', downloading: true, firstRun: true, download: { bytes: 1_210_000_000, total: 2_840_000_000 }, target: { kind: 'puck', thread: null, title: 'Puck' } } },
+  { id: 'talk-loading', group: 'Talk Mode', label: 'First Call Loading', call: { state: 'preparing', micPrompt: 'allowed', firstRun: true, target: { kind: 'puck', thread: null, title: 'Puck' } } },
   { id: 'talk-listen', group: 'Talk Mode', label: 'Listening', call: { state: 'listening', target: { kind: 'puck', thread: 'T-preview-puck', title: 'Puck' }, thread: 'T-preview-puck', lines: TALK_LINES } },
   { id: 'talk-speak', group: 'Talk Mode', label: 'Speaking', call: { state: 'speaking', target: { kind: 'puck', thread: 'T-preview-puck', title: 'Puck' }, thread: 'T-preview-puck', lines: [...TALK_LINES, { who: 'you', text: 'What is waiting on me in Field Notes?', at: 3 }, { who: 'puck', text: 'One thing in Field Notes waits on you: whether the comment export includes private reviewer comments. The export is ready either way.', at: 4 }] } },
   { id: 'talk-work', group: 'Talk Mode', label: 'Working in a Project Chat', call: { state: 'working', target: { kind: 'chat', thread: 'T-preview-field', title: 'Comment export boundaries', project: { id: 'demo-field-notes', name: 'Field Notes' } }, thread: 'T-preview-field', lines: [{ who: 'you', text: 'Leave the private comments out and run the export again.', at: 1 }] } },

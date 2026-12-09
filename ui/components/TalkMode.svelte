@@ -54,6 +54,24 @@
   $effect(() => { if (call.state === 'preparing') since = Date.now(); });
   const waited = $derived(Math.max(0, Math.round((now - since) / 1000)));
   const gb = (n: number) => (n / 1e9).toFixed(1);
+  // A start with setup left (macOS's mic prompt, or the first download and the models' first load after it) shows a short checklist
+  // with a small Puck; when all of it is done he grows into Talk mode and only then listens (Clayton, 2026-12-09).
+  const setup = $derived(live && (call.state === 'preparing' || call.state === 'connecting') && (call.firstRun || call.micPrompt !== 'none'));
+  // Each step's own clock: the load's starts when the download ends.
+  let stepSince = $state(Date.now());
+  $effect(() => { void call.downloading; void call.firstRun; stepSince = Date.now(); });
+  const stepClock = $derived.by(() => { const w = Math.max(0, Math.round((now - stepSince) / 1000)); return `${Math.floor(w / 60)}:${String(w % 60).padStart(2, '0')}`; });
+  type Step = { name: string; state: 'done' | 'current' | 'next'; text: string; bar?: number };
+  const steps = $derived.by(() => {
+    const list: Step[] = [];
+    if (call.micPrompt !== 'none') list.push({ name: 'Microphone', state: call.micPrompt === 'allowed' ? 'done' : 'current', text: call.micPrompt === 'allowed' ? 'Allowed' : 'macOS is asking: choose Allow' });
+    if (call.firstRun) list.push(call.downloading
+      ? { name: 'Voice models', state: 'current', text: `${call.download ? `${gb(call.download.bytes)} of ${gb(call.download.total)} GB` : 'About 2.8 GB'} · ${stepClock}`, bar: call.download ? call.download.bytes / call.download.total : undefined }
+      : { name: 'Voice models', state: 'done', text: 'Downloaded, once' });
+    list.push(call.downloading ? { name: 'Getting ready', state: 'next', text: '' }
+      : { name: 'Getting ready', state: 'current', text: call.firstRun ? `About 15 seconds, this time only · ${stepClock}` : 'A few seconds' });
+    return list;
+  });
   const clockText = $derived(`${Math.floor(waited / 60)}:${String(waited % 60).padStart(2, '0')}`);
 
   // Chrome voice reports a failed read-aloud as an error while the call goes on: only a call that stopped has ended.
@@ -64,13 +82,13 @@
   const listening = $derived(live && !call.muted && (call.state === 'listening' || call.state === 'hearing'));
   const word = $derived(call.error && !live ? 'Ended'
     : call.muted ? 'Muted'
-    : call.state === 'preparing' ? (call.downloading ? 'Downloading' : call.firstRun ? 'Loading' : 'Starting')
+    : call.state === 'preparing' ? 'Starting'
     : call.state === 'connecting' ? 'Connecting'
     : call.state === 'working' ? 'Working'
     : reduced && talking ? 'Speaking' // with reduced motion his mouth stays still, so the word says it
     : '');
   // Screen readers still hear every state.
-  const status = $derived(word || (talking ? 'Puck is talking' : 'Listening')); // hearing too: a change per utterance would talk over the call
+  const status = $derived(setup ? 'Setting up Talk' : word || (talking ? 'Puck is talking' : 'Listening')); // hearing too: a change per utterance would talk over the call
 
   // Puck's motion follows the call: he breathes while listening, leans in while you talk, sways while he works, and
   // talks with his mouth while he speaks, with a little bounce. With reduced motion he stays still.
@@ -92,7 +110,7 @@
     else { const b = Math.sin(s * 1.7) * 0.012; sx = 1 - b / 2; sy = 1 + b; }
     // He sways around his middle, so his centre never leaves the window's centre; the squash keeps his feet down.
     figure.style.transform = `translateY(${(y - 45).toFixed(2)}%) rotate(${r.toFixed(2)}deg) translateY(45%) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
-    figure.style.opacity = call.state === 'preparing' || call.state === 'connecting' || call.error ? '0.55' : '1';
+    figure.style.opacity = (call.state === 'preparing' || call.state === 'connecting') && !setup || call.error ? '0.55' : '1';
   }
   // Focus comes back to where it was when Talk mode closes.
   const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -108,47 +126,54 @@
   const mouth = () => (call.state === 'speaking' && !call.muted ? Math.min(1, Math.max(0, level - 0.25) * 2.2) : 0);
 </script>
 
-<div class="talk-mode" bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={cueProjectStyle(project?.id)} class:has-project={Boolean(project)}
+<div class="talk-mode" bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={cueProjectStyle(project?.id)} class:has-project={Boolean(project)} class:setting-up={setup}
   onkeydown={(e) => {
     // Keys stop here: Home's Space (Talk) and Escape (close a pane) must not act behind Talk mode.
     if (e.key === 'Escape' || e.key === ' ') e.stopPropagation();
     if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('dialog'))) { e.preventDefault(); minimize(); }
   }}>
-  <header>
+  <header class:hidden={setup}>
     {#if where}<p class="where">{where}</p>{/if}
     <h1>{heading}</h1>
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
   </header>
 
-  <div class="stage"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} mouth={reduced ? undefined : mouth} /></div></div>
+  <div class="stage" class:setup><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} mouth={reduced ? undefined : mouth} /></div></div></div>
 
   <div class="now">
     <p class="visually-hidden" role="status" aria-live="polite">{status}</p>
-    {#if word}<p class="state">{word}</p>{/if}
-    {#if call.error && !live}
+    {#if setup}
+      <p class="setup-title">Setting up Talk, once</p>
+      <ol class="steps">
+        {#each steps as step (step.name)}
+          <li class={step.state}><span class="mark" aria-hidden="true">{#if step.state === 'done'}<Icon name="check" size={12} />{/if}</span>
+            <span><span class="name">{step.name}</span>{#if step.text}<span class="text" class:clock={step.state === 'current'}>{step.text}</span>{/if}
+              {#if step.bar !== undefined}<span class="bar" aria-hidden="true"><span style="width: {Math.round(step.bar * 100)}%"></span></span>{/if}</span></li>
+        {/each}
+      </ol>
+    {:else if word}<p class="state">{word}</p>{/if}
+    {#if !setup}{#if call.error && !live}
       <p class="detail error" role="alert">{call.error}</p>
-    {:else if call.state === 'preparing' && call.downloading}
-      <p class="detail">Voice models, only once · {call.download ? `${gb(call.download.bytes)} of ${gb(call.download.total)} GB` : 'about 2.8 GB'} · <span class="clock">{clockText}</span></p>
-    {:else if call.state === 'preparing' && call.firstRun}
-      <p class="detail">Voice models · about 20 s the first time · <span class="clock">{clockText}</span></p>
     {:else if call.state === 'preparing' && waited >= 3}
       <p class="detail clock">{clockText}</p>
     {:else if call.error}
       <p class="detail error" role="alert">{call.error}</p>
     {:else if listening}
       <div class="ear" class:hearing={call.state === 'hearing'} aria-hidden="true">{#each Array(5) as _}<span></span>{/each}</div>
-    {/if}
+    {/if}{/if}
   </div>
 
   <footer>
-    {#if live}
+    {#if setup}
+      <button onclick={() => endCall()}>Cancel</button>
+    {:else if live}
       <button class="round" aria-pressed={call.muted} aria-label={call.muted ? 'Unmute' : 'Mute'} title={call.muted ? 'Unmute' : 'Mute'} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} size={20} /></button>
       {#if call.state === 'speaking'}<button class="round" aria-label="Stop Talking" title="Stop Talking" onclick={stopSpeaking}><Icon name="stop" size={20} /></button>{/if}
       <button class="end" onclick={() => endCall()}><Icon name="hangup" size={20} />End</button>
       <button class="min" title="The call goes on in the corner (Esc)" onclick={minimize}>Minimize</button>
     {:else}
       <button onclick={minimize}>Close</button>
-      {#if target && !pretending()}<button class="primary" onclick={(e) => { const t = target, from = e.currentTarget; if (t) void requestVoice('talk', () => startCall(t), from); }}>Call Again</button>{/if}
+      {#if target && !pretending()}<button class="primary" onclick={(e) => { const t = target, from = e.currentTarget; if (t) void requestVoice('talk', () => startCall({ ...t, opening: undefined }), from); }}>Call Again</button>{/if}
     {/if}
   </footer>
 </div>
@@ -174,6 +199,26 @@
   /* No max-width: it would letterbox the image inside its box, and the eyes would land above his head. The figure's
      height cap keeps a tall, narrow window from making him wider than it (every avatar is about as wide as tall, or less). */
   .figure :global(img.puck) { height: 100%; width: auto; display: block; }
+  header.hidden { visibility: hidden; }
+  /* Setup: Puck waits small just above the checklist, then grows into place. */
+  .grow { height: 100%; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 100%; transition: transform .7s cubic-bezier(.2, .8, .2, 1); }
+  .stage.setup .grow { transform: translateY(-20vh) scale(.32); }
+  .now { transition: transform .7s cubic-bezier(.2, .8, .2, 1); }
+  .setting-up .now { transform: translateY(-20vh); }
+  @media (prefers-reduced-motion: reduce) { .now { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .grow { transition: none; } }
+  .setup-title { margin: 0 0 var(--sp-3); font-size: var(--text-l, 18px); font-weight: var(--weight-medium); }
+  .steps { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: var(--sp-2); width: max-content; max-width: 100%; text-align: left; }
+  .steps li { display: grid; grid-template-columns: 18px 1fr; gap: var(--sp-2); align-items: start; }
+  .steps li > span:last-child { display: grid; }
+  .steps .name { font-size: var(--text-m); }
+  .steps .text { color: var(--muted); font-size: var(--text-s); }
+  .steps .next .name { color: var(--muted); }
+  .mark { width: 16px; height: 16px; margin-top: 3px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--rule-strong); display: inline-flex; align-items: center; justify-content: center; }
+  .steps .current .mark { box-shadow: inset 0 0 0 2px var(--accent); }
+  .steps .done .mark { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
+  .bar { display: block; width: 220px; height: 3px; margin-top: 6px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 12%, transparent); }
+  .bar span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
   .now { text-align: center; width: min(760px, 100%); min-height: 7.5em; }
   .state { margin: 0; font-size: clamp(22px, 3vw, 32px); font-weight: var(--weight-medium); color: var(--fg); }
   .detail { margin: var(--sp-2) auto 0; max-width: 520px; color: var(--muted); text-wrap: balance; }
