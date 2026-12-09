@@ -405,7 +405,7 @@ route('POST', '/chats/(T-[\\w-]+)/retry', (_q, _r, m) => threadSocket(m[1]).call
 route('POST', '/chats/(T-[\\w-]+)/rename', async (req, _r, m) => {
   const { title } = await readJSON<{ title: string }>(req);
   if (!title?.trim()) throw httpError(400, 'Empty title');
-  return amp.update(m[1], { title: title.trim().slice(0, 256) });
+  return threads.rename(m[1], title.trim().slice(0, 256));
 });
 route('POST', '/chats/(T-[\\w-]+)/pin', async (req, _r, m) => amp.update(m[1], { pinned: Boolean((await readJSON(req)).pinned) }));
 route('POST', '/chats/(T-[\\w-]+)/unread', (_q, _r, m) => amp.markUnread(m[1]));

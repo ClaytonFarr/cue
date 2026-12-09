@@ -37,6 +37,20 @@ try{
   shot('archive-refused');
   ev('document.querySelector(".toast button")?.click()');
 
+  // Rename: the new title shows at once and stays after a reload; a refused rename puts the old title back with a message.
+  const rename=(t,to)=>{pick(t,'Rename');wait('!!document.querySelector("#work input.rename")');
+    ev(`const i=document.querySelector("#work input.rename");i.value=${S(to)};i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))`);};
+  rename('Buyer research','Buyer interviews');
+  ck(soon(`!!${row('Buyer interviews')}`),'Rename shows the new title within 150 ms');
+  ev('await new Promise(r=>setTimeout(r,900))');ab('open',base);wait('!!document.querySelector(".hero")');openWork();
+  ck(has('Buyer interviews') && !has('Buyer research'),'after a reload Work shows the new title');
+  rename('Research connection error','Renamed by mistake');
+  ck(soon(`!!${row('Renamed by mistake')}`),'a rename shows at once even when Amp will refuse');
+  wait(`!!${row('Research connection error')} && !!document.querySelector(".toast")`);
+  ck(ev('return document.querySelector(".toast").textContent.includes("Couldn\'t rename “Research connection error”.") && !document.querySelector("#work").textContent.includes("Renamed by mistake")'),'a refused rename puts the old title back and says so');
+  shot('rename-refused');
+  ev('document.querySelector(".toast button")?.click()');
+
   // Unarchive in Settings > Archived: shown as restored at once, and the chat is back in Work.
   ab('open',base+'?settings=1');wait('!!document.querySelector("#tab-archived")');ab('click','#tab-archived');
   wait('[...document.querySelectorAll(".archived li")].some(l=>l.textContent.includes("Older scope question"))');

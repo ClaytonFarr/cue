@@ -2,7 +2,7 @@
   import { ago, api, store, INSTALL_COMMAND } from '../lib/api.ts';
   import { chatMenu, projectMenu, type MenuItem } from '../lib/actions.ts';
   import { showError } from '../lib/dialog.svelte.ts';
-  import { changed, settle } from '../lib/optimistic.svelte.ts';
+  import { changed, retitleThread, settle, titleOf } from '../lib/optimistic.svelte.ts';
   import AddProject from './AddProject.svelte';
   import AddSpace from './AddSpace.svelte';
   import { prefetch } from '../lib/thread.svelte.ts';
@@ -103,8 +103,8 @@
     menu = {
       x: e.clientX,
       y: r.bottom + 2,
-      items: chatMenu(c, {
-        onrename: () => ((renaming = c.id), (renameText = c.title)),
+      items: chatMenu({ ...c, title: titleOf(c) }, {
+        onrename: () => ((renaming = c.id), (renameText = titleOf(c))),
         onchange,
       }),
     };
@@ -140,8 +140,9 @@
     if (renaming !== c.id) return;
     const t = renameText.trim();
     renaming = null;
-    if (!t || t === c.title) return;
-    await api(`chats/${c.id}/rename`, { title: t }).catch((e) => showError(e.message));
+    if (!t || t === titleOf(c)) return;
+    // Shown at once; the CLI call takes about 0.4 s, and a refusal restores the old title with a message.
+    await retitleThread(c.id, t, () => api(`chats/${c.id}/rename`, { title: t }), `Couldn't rename “${titleOf(c)}”.`);
     onchange();
   }
 
@@ -161,7 +162,7 @@
     cardTimer = setTimeout(() => (card = null), 60);
   }
   const itemCard = (c: Item) => ({
-    title: c.title,
+    title: titleOf(c),
     meta: ago(c.updatedAt),
     lines: [
       c.spaceName ? { icon: 'space' as const, text: c.spaceName } : null,
@@ -201,7 +202,7 @@
     {:else}
       <button class="row item" data-id={c.id} class:selected={c.id === selected} class:unread={c.unread && c.id !== selected} onclick={() => ((card = null), onopen(c.id, c.kind))} onpointerenter={(e) => (prefetch(c.id), hover(e, () => itemCard(c)))} onpointerleave={unhover} oncontextmenu={(e) => ((card = null), contextMenu(e, c))}>
         {#if c.kind === 'space' || nested}<span class="lead">{#if c.kind === 'space'}<span class="diamond" aria-label="Space"></span>{/if}</span>{/if}
-        <span class="label">{c.title}</span>
+        <span class="label">{titleOf(c)}</span>
         {#if working(c)}<span class="meta work" aria-label="Working"><span class="spinner"></span></span>
         {:else if c.unread && c.id !== selected}<span class="unread-dot" aria-label="Unread"></span>
         {:else}<span class="meta">{ago(c.updatedAt)}</span>{/if}

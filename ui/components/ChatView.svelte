@@ -4,6 +4,7 @@
   import BrowserReadAloud from './BrowserReadAloud.svelte';
   import { fillChipTitles, markdown, suggestedReplies, threadInfo, imageSrc, ICON_THREAD } from '../lib/markdown.ts';
   import { chatMenu, type MenuItem } from '../lib/actions.ts';
+  import { changed, retitleThread } from '../lib/optimistic.svelte.ts';
   import { wire, type Attachment } from '../lib/files.ts';
   import Composer, { composerSettings, voiceDraftFiles, voiceDraftErrors } from './Composer.svelte';
   import { call, endCall, inCall } from '../lib/voice.svelte.ts';
@@ -77,13 +78,11 @@
     const v = renameText.trim();
     renaming = false;
     if (!v || v === title) return;
-    try {
-      await api(`chats/${id}/rename`, { title: v });
-      localTitle = v;
-      onchange?.();
-    } catch (e: any) {
-      error = e.message;
-    }
+    // Shown at once; the CLI call takes about 0.4 s, and a refusal restores the old title with a message.
+    const before = localTitle, old = title;
+    localTitle = v;
+    if (await retitleThread(id, v, () => api(`chats/${id}/rename`, { title: v }), `Couldn't rename “${old}”.`)) onchange?.();
+    else if (localTitle === v) localTitle = before;
   }
   let t = $state<ThreadState | null>(null);
   let text = $state('');
@@ -255,7 +254,7 @@
   $effect(() => {
     if (!fallbackTitle) threadInfo(id).then((i) => i?.title && (knownTitle = i.title));
   });
-  const title = $derived(localTitle || t?.title || fallbackTitle || knownTitle || 'Chat');
+  const title = $derived(localTitle || changed.titles[id]?.title || t?.title || fallbackTitle || knownTitle || 'Chat');
 
   // What is on screen at its foot: the Space's posts, or the transcript. A change while scrolled up lights the dot.
   let lastTail = '';
