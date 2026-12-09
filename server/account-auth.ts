@@ -26,7 +26,8 @@ export const usesOwnCliLogin = () => ownLogin;
 export function useOwnCliLogin() { if (LOCAL_AUTH && ownLoginAllowed) ownLogin = true; return ownLogin; }
 export function setSavedKeyReader(read: () => string | null) { reloadSaved = read; }
 /** Only what the CLI needs to find the person's own login: no environment key, no other secrets or settings. */
-const OWN_ENV = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'];
+const OWN_ENV = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
+  'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'];
 function ownCliEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const k of OWN_ENV) if (process.env[k] !== undefined) env[k] = process.env[k];
@@ -62,7 +63,7 @@ let renewing: Promise<boolean> | undefined;
  * confirms it names the same person. Never another account, and never an access token's pinned session.
  */
 export function renewLocalSession(): Promise<boolean> {
-  if (!LOCAL_AUTH || stopped || !reloadSaved || !userID || /^sgamp_/.test(credential ?? '')) return Promise.resolve(false);
+  if (!LOCAL_AUTH || !ownLoginAllowed || stopped || !reloadSaved || !userID || /^sgamp_/.test(credential ?? '')) return Promise.resolve(false);
   renewing ??= (async () => {
     try {
       await runOwnCli(RENEW_ARGS);
@@ -88,12 +89,27 @@ export async function ownLoginCurrent() {
   accountToken();
   const saved = reloadSaved?.() ?? null;
   if (saved === credential) return;
-  const { id } = saved ? await identityOf(saved).catch(() => ({ status: 0, id: null })) : { id: null };
+  if (!saved) { stopAccountAuth('the Amp CLI is now signed out'); throw unavailable(); }
+  // One check per saved token: a check of an older token never vouches for a newer one.
+  if (checkingSaved?.saved !== saved) {
+    const p = identityOf(saved).catch(() => null);
+    const entry = { saved, p };
+    checkingSaved = entry;
+    void p.finally(() => { if (checkingSaved === entry) checkingSaved = undefined; });
+  }
+  const r = await checkingSaved!.p;
   if (stopped) throw unavailable();
-  if (saved && id === userID) { credential = saved; return; }
-  stopAccountAuth('the Amp CLI is now signed in as someone else, or signed out');
-  throw unavailable();
+  // Amp answered with another person, or refused the saved login: the CLI would act for someone else, or no one.
+  if (r && ((r.status === 200 && r.id && r.id !== userID) || r.status === 401 || r.status === 403)) {
+    stopAccountAuth('the Amp CLI is now signed in as someone else, or signed out');
+    throw unavailable();
+  }
+  // Amp couldn't answer (offline, or a server error): not a refusal. Hold this one call and keep the session.
+  if (!r || r.status !== 200 || r.id !== userID) throw Object.assign(new Error('Account CLI failed'), { status: 502 });
+  // Take it only if it is still what the CLI saved (a renewal may have taken a newer one meanwhile).
+  if (reloadSaved?.() === saved) credential = saved;
 }
+let checkingSaved: { saved: string; p: Promise<{ status: number; id: string | null } | null> } | undefined;
 let ready = false;
 let stopped = false;
 let starting: Promise<void> | undefined;

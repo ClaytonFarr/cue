@@ -471,6 +471,18 @@ test("with the person's own CLI login, a saved login that now names someone else
     await assert.rejects(cli(['environment']), /authentication unavailable/);
     assert.throws(accountToken);
   `, localMode);
+  // Amp can't be reached while the saved login changed (the CLI renewed it): that call fails, the session stays.
+  await run(localSource + `
+    await initializeLocalAuth();
+    await cli(['session']);
+    fs.writeFileSync(process.env.AMC_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-owner-rotated'}));
+    globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
+    await assert.rejects(cli(['environment']), /Account CLI failed/);
+    assert.equal(accountToken(), 'fake-owner-key');
+    globalThis.fetch = async () => Response.json({ ok: true, result: { id: 'user_owner' } });
+    await cli(['session']);
+    assert.equal(accountToken(), 'fake-owner-rotated');
+  `, localMode);
   // An environment key never falls back to the saved login.
   await run(`
     await initializeLocalAuth();

@@ -12,7 +12,8 @@ const SERVICE = process.env.AMC_KEYCHAIN_SERVICE ?? 'cue';
 /** The item's name before the client was renamed Cue (2026-12-08). Read when the new item is missing, then copied. */
 const LEGACY_SERVICE = process.env.AMC_KEYCHAIN_SERVICE ? null : 'amp-malleable-client';
 const ACCOUNT = 'access-token';
-const SECRETS = process.env.AMC_CLI_SECRETS ?? path.join(os.homedir(), '.local/share/amp/secrets.json');
+// Where the CLI keeps its login: it follows XDG_DATA_HOME, as Cue's own-login CLI calls pass it on (account-auth.ts).
+const SECRETS = process.env.AMC_CLI_SECRETS ?? path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'amp/secrets.json');
 if (!/^[\w.-]+$/.test(SERVICE)) throw new Error('AMC_KEYCHAIN_SERVICE: letters, digits, dot, dash and underscore only');
 
 function keychainToken(service = SERVICE): string | null {
