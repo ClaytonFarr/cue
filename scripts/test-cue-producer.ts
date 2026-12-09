@@ -509,8 +509,8 @@ test('a failed look skips settling and still produces flagged asks', async () =>
 });
 
 test('an ask answered in another thread settles, quoting the words; earlier, ungrounded or old words never settle it', async () => {
-  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'One new contract role: Yaqeen UX/UI Researcher. It needs your interest decision.' }]);
-  w.answer({ asks: [ask(1, { subject: 'Yaqeen contract', question: 'Are you interested in the Yaqeen UX/UI Researcher contract?' })] });
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'One new contract role: Larkspur UX Researcher. It needs your interest decision.' }]);
+  w.answer({ asks: [ask(1, { subject: 'Larkspur contract', question: 'Are you interested in the Larkspur UX Researcher contract?' })] });
   const heard: string[] = [];
   let check = '{"answered":[]}';
   const reading = w.ports.interpret;
@@ -521,43 +521,43 @@ test('an ask answered in another thread settles, quoting the words; earlier, ung
   await w.run();
   assert.equal(heard.length, 0, 'no open ask before the reading, so no check');
   const a = (await w.service.read()).record.asks[0];
-  // As with Yaqeen: the reply finished an hour before Cue raised the ask, and he declined in a Puck chat in between.
+  // As with the contract-role ask seen live: the reply finished an hour before Cue raised the ask, and he declined in a Puck chat in between.
   const replied = a.openedAt - 3_600_000;
   (w.ports as any).look = async () => new Map([['T-a', { gone: false, answeredAt: null, latest: { message: a.sources[0].message, at: iso(replied) } }]]);
   said = [
-    { thread: 'T-p', title: 'Job leads summary', message: 'M-p0', at: replied - 60_000, text: 'Skip the Yaqeen-style roles from last week.' },
-    { thread: 'T-p', title: 'Job leads summary', message: 'M-p1', at: replied + 60_000, text: "Okay, let's pass on the Yagin one for the reason you mentioned." },
+    { thread: 'T-p', title: 'Leads roundup', message: 'M-p0', at: replied - 60_000, text: 'Skip the Larkspur-style roles from last week.' },
+    { thread: 'T-p', title: 'Leads roundup', message: 'M-p1', at: replied + 60_000, text: "Okay, let's pass on the Larkspar one for the reason you mentioned." },
   ];
   // A quote that is not his words is dropped, so the ask stays.
-  check = JSON.stringify({ answered: [{ ask: 1, said: 1, quote: 'I decline the Yaqeen contract' }] });
+  check = JSON.stringify({ answered: [{ ask: 1, said: 1, quote: 'I decline the Larkspur contract' }] });
   w.later(60_000); await w.run();
   assert.equal(heard.length, 1, 'a new ask is checked at once');
   assert.equal(asked[0], replied, 'only words after the reply the ask came from');
-  assert.doesNotMatch(heard[0], /Yaqeen-style/, 'words from before the question are never shown');
-  assert.match(heard[0], /pass on the Yagin one/);
+  assert.doesNotMatch(heard[0], /Larkspur-style/, 'words from before the question are never shown');
+  assert.match(heard[0], /pass on the Larkspar one/);
   assert.equal((await w.service.read()).record.asks[0].state, 'open');
   // Nothing new said: no reading, however often it checks.
   w.later(CUE_GAP_MS); await w.run();
   w.later(CUE_GAP_MS); await w.run();
   assert.equal(heard.length, 1);
   // A failed check waits for the gap instead of calling Puck on every check.
-  said.push({ thread: 'T-q', title: 'FIX THE MONEY', message: 'M-q0', at: replied + 90_000, text: 'Hello?' });
+  said.push({ thread: 'T-q', title: 'SORT THE BUDGET', message: 'M-q0', at: replied + 90_000, text: 'Hello?' });
   check = 'not JSON';
   w.later(CUE_GAP_MS); await w.run();
   w.later(60_000); await w.run();
   assert.equal(heard.length, 2);
   assert.equal((await w.service.read()).record.asks[0].state, 'open');
   // He says it again, and Puck quotes his own words.
-  said.push({ thread: 'T-q', title: 'FIX THE MONEY', message: 'M-q1', at: replied + 120_000, text: 'No, I already passed on the Yaqeen one.' });
-  check = JSON.stringify({ answered: [{ ask: 1, said: 3, quote: '“I already passed on the yaqeen one”' }] });
+  said.push({ thread: 'T-q', title: 'SORT THE BUDGET', message: 'M-q1', at: replied + 120_000, text: 'No, I already passed on the Larkspur one.' });
+  check = JSON.stringify({ answered: [{ ask: 1, said: 3, quote: '“I already passed on the larkspur one”' }] });
   w.later(CUE_GAP_MS); await w.run();
   assert.equal(heard.length, 2, 'after a failure the next check waits two gaps');
   w.later(CUE_GAP_MS); await w.run();
   assert.equal(heard.length, 3);
-  assert.match(heard[2], /Yagin[\s\S]*Hello\?/, 'after a failed check, the words it missed are read again');
+  assert.match(heard[2], /Larkspar[\s\S]*Hello\?/, 'after a failed check, the words it missed are read again');
   const done = (await w.service.read()).record.asks[0];
   assert.equal(done.state, 'resolved');
-  assert.equal(done.outcome, 'Settled: you answered it in FIX THE MONEY: "I already passed on the yaqeen one"');
+  assert.equal(done.outcome, 'Settled: you answered it in SORT THE BUDGET: "I already passed on the larkspur one"');
   w.later(CUE_GAP_MS); await w.run();
   assert.equal(heard.length, 3, 'no open asks, no check');
 });
@@ -619,22 +619,22 @@ test('a flagged reply with an open ask still gets its ask from the reading, neve
 });
 
 test('on a first look, an ask the person already answered elsewhere settles in the same catch-up, dated from its reply', async () => {
-  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'One new contract role: Yaqeen. It needs your interest decision.' }]);
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'One new contract role: Larkspur. It needs your interest decision.' }]);
   const replied = NOW - DAY;
   const heard: string[] = [];
   let reading = '';
   (w.ports as any).interpret = async (p: string) => {
-    if (p.startsWith('Cue answer check')) { heard.push(p); return JSON.stringify({ answered: [{ ask: 1, said: 1, quote: "let's pass on the Yagin one" }] }); }
-    reading = p; return JSON.stringify({ asks: [ask(1, { question: 'Are you interested in the Yaqeen contract?' })] });
+    if (p.startsWith('Cue answer check')) { heard.push(p); return JSON.stringify({ answered: [{ ask: 1, said: 1, quote: "let's pass on the Larkspar one" }] }); }
+    reading = p; return JSON.stringify({ asks: [ask(1, { question: 'Are you interested in the Larkspur contract?' })] });
   };
   (w.ports as any).look = async (threads: string[]) => new Map(threads.map(t => [t, { gone: false, answeredAt: null, latest: { message: 'M-T-a-1', at: iso(replied) } }]));
-  (w.ports as any).said = async (since: number) => [{ thread: 'T-p', title: 'Job leads summary', message: 'M-p1', at: replied + 3_600_000, text: "Okay, let's pass on the Yagin one." }].filter(s => s.at > since);
+  (w.ports as any).said = async (since: number) => [{ thread: 'T-p', title: 'Leads roundup', message: 'M-p1', at: replied + 3_600_000, text: "Okay, let's pass on the Larkspar one." }].filter(s => s.at > since);
   await w.run();
   assert.ok(reading, 'the reading made the ask');
   assert.equal(heard.length, 1, 'and the answer check ran in the same catch-up');
   const [a] = (await w.service.read()).record.asks;
   assert.equal(a.state, 'resolved');
-  assert.match(a.outcome!, /Job leads summary/);
+  assert.match(a.outcome!, /Leads roundup/);
 });
 
 test('a new decision after a settled ask gets its own subject and title; the settled one keeps its own', async () => {
@@ -659,13 +659,13 @@ test('a new decision after a settled ask gets its own subject and title; the set
 test('a question never reads "?:", and a list that repeats the choices already asked goes', async () => {
   const t = setup([report('T-a', 'M-a1', 'q?'), report('T-b', 'M-b1', 'q?'), report('T-c', 'M-c1', 'q?'), report('T-d', 'M-d1', 'q?')]);
   t.answer({ asks: [
-    ask(1, { question: 'Should we drop the IDeaS contract role or keep it?: drop it or keep it?' }),
+    ask(1, { question: 'Should we drop the Northwind contract role or keep it?: drop it or keep it?' }),
     ask(2, { question: 'Should the Mac app change its bundle ID?: keep old ID or rename ID?' }),
-    ask(3, { question: 'IDeaS contract role: drop it or keep it?' }),
+    ask(3, { question: 'Northwind contract role: drop it or keep it?' }),
     ask(4, { question: 'Should the regex use (?:x) or (x)?' }),
   ] });
   await cueProduce(t.service, t.ports);
   const q = (await t.service.read()).record.asks.map(a => a.question).sort();
-  assert.deepEqual(q, ['IDeaS contract role: drop it or keep it?', 'Should the Mac app change its bundle ID: keep old ID or rename ID?', 'Should the regex use (?:x) or (x)?', 'Should we drop the IDeaS contract role or keep it?']);
-  assert.match(cueProducerPrompt([report('T-a', 'M-a1', 'q?')], { asks: [] }), /IDeaS contract role: drop it or keep it\?", not/);
+  assert.deepEqual(q, ['Northwind contract role: drop it or keep it?', 'Should the Mac app change its bundle ID: keep old ID or rename ID?', 'Should the regex use (?:x) or (x)?', 'Should we drop the Northwind contract role or keep it?']);
+  assert.match(cueProducerPrompt([report('T-a', 'M-a1', 'q?')], { asks: [] }), /Northwind contract role: drop it or keep it\?", not/);
 });
