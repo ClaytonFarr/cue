@@ -121,8 +121,8 @@ Cue is not published as a downloadable app yet. You can build it from source as 
 You need:
 
 - macOS 26.2 or later, and the Xcode Command Line Tools: `xcode-select --install`
-- Node 24. Node 22.14 or later in 22.x, 25 and 26 also work; 20 and 23 do not. `node -v` shows yours. If you need a new one, either run `nvm install` in the cloned folder (it reads `.nvmrc`; then run `nvm use` there in each new Terminal window), or install Node 24 from [nodejs.org](https://nodejs.org/).
-- pnpm 9.15.9 (`pnpm -v` in the cloned folder shows yours): `corepack enable pnpm`. If `corepack` is not found (Node 25 and later do not include it), run `npm install -g pnpm@9.15.9`. Add `sudo` if either reports a permission error.
+- **Node 24. Check it first with `node -v`**: many Macs have an older Node, and Cue does not install with Node 20 or 23. Node 22.14 or later in 22.x, 25 and 26 also work. Why: the database module (better-sqlite3) ships ready-built only for Node 22, 24, 25 and 26, and Talk's WebRTC library needs 22.14 or later. To get Node 24, install it from [nodejs.org](https://nodejs.org/), with Homebrew (`brew install node@24 && brew link --overwrite --force node@24`), or run `nvm install` in the cloned folder (it reads `.nvmrc`; then run `nvm use` there in each new Terminal window).
+- pnpm 9.15.9 (`pnpm -v` in the cloned folder shows yours): `corepack enable pnpm`. Run it again after you change Node. If `corepack` is not found (Node 25 and later do not include it), run `npm install -g pnpm@9.15.9`. Add `sudo` if either reports a permission error.
 - The [Amp CLI](https://ampcode.com/install), signed in: `amp login`
 - Optional, for voice: an Apple Silicon Mac and `uv` (`brew install uv`). First use downloads about 1.5 GB of speech models.
 
