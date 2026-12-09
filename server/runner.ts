@@ -3,7 +3,7 @@ import { jobInfo, loadJob } from './supervisor.ts';
 
 /**
  * The Mac runner (docs/build-plan.md, "Runner"). New Chat on the Mac runs on the client's own runner
- * (`amc-<LocalHostName>`), a launchd job the helper starts, so it runs while the Mac app is open: the app stops every job
+ * (`cue-<LocalHostName>`; `amc-<LocalHostName>` on a Mac installed before the rename), a launchd job the helper starts, so it runs while the Mac app is open: the app stops every job
  * when it quits; launchd restarts it when it crashes. Decided 2026-12-09 (owner): always this runner; the choice of
  * Amp's app runner (Settings > This Mac) is gone.
  */

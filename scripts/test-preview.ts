@@ -76,7 +76,7 @@ test('owner-only HTTP, CSRF, WS/HMR and fake-only contracts', { timeout: 30000 }
   const origin = `https://${host}`;
   const headers: Record<string, string> = { Host: host, 'X-Amp-User-ID': 'user_test', 'X-Amp-Authenticated': 'amp-user=yes, workspace-member=no, collaborator=yes' };
   const child = spawn(process.execPath, ['scripts/preview.mjs'], {
-    env: { PATH: process.env.PATH, PORT: String(port), PUBLIC_URL: origin, AMC_PREVIEW_OWNER_ID: 'user_test', AMP_API_KEY: 'test-must-not-be-inherited' },
+    env: { PATH: process.env.PATH, PORT: String(port), PUBLIC_URL: origin, CUE_PREVIEW_OWNER_ID: 'user_test', AMP_API_KEY: 'test-must-not-be-inherited' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
@@ -96,7 +96,7 @@ test('owner-only HTTP, CSRF, WS/HMR and fake-only contracts', { timeout: 30000 }
   }
   assert.equal((await request('/api/status')).status, 200);
   const coordinator = JSON.parse((await request('/api/coordinator')).body);
-  const readScope = (await request('/api/coordinator')).headers['x-amc-recovery-scope'];
+  const readScope = (await request('/api/coordinator')).headers['x-cue-recovery-scope'];
   assert.deepEqual(JSON.parse(String(readScope)), ['user_test', 'personal', coordinator.helperId, '/']);
   assert.deepEqual(coordinator.scope, { kind: 'personal', ownerId: 'user_test' });
   assert.equal(coordinator.coverage.complete, false);
@@ -190,9 +190,9 @@ test('a real-account helper with a built UI serves only the build, behind the sa
   const port = (allocator.address() as import('node:net').AddressInfo).port;
   await new Promise<void>(r => allocator.close(() => r()));
   const headers = { Host: 'helper.test', 'X-Amp-User-ID': 'user_test', 'X-Amp-Authenticated': 'amp-user=yes, collaborator=yes' };
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, AMC_HOME: home, PORT: String(port), AMC_MODE: 'dev', AMC_RUNNER_ID: 'test',
-    AMC_PORTAL_ORIGIN: 'https://helper.test', AMC_PORTAL_OWNER_ID: 'user_test', AMC_AMP_BIN: '/nonexistent-amp', AMC_UI_DIR: ui,
-    AMC_ACCOUNT_AUTH: '1', AMC_ACCOUNT_HOME: home, AMC_ACCOUNT_ACCESS_TOKEN: 'fake-explicit-key' };
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, CUE_HOME: home, PORT: String(port), CUE_MODE: 'dev', CUE_RUNNER_ID: 'test',
+    CUE_PORTAL_ORIGIN: 'https://helper.test', CUE_PORTAL_OWNER_ID: 'user_test', CUE_AMP_BIN: '/nonexistent-amp', CUE_UI_DIR: ui,
+    CUE_ACCOUNT_AUTH: '1', CUE_ACCOUNT_HOME: home, CUE_ACCOUNT_ACCESS_TOKEN: 'fake-explicit-key' };
   const noNetwork = 'data:text/javascript,' + encodeURIComponent(`globalThis.fetch = async (url, init) => {
     if (url === 'https://ampcode.com/api/internal?getUserInfo' && init.headers.Authorization === 'Bearer fake-explicit-key') return Response.json({ ok: true, result: { id: 'user_test' } });
     if (url === 'https://ampcode.com/api/internal?getAgentSettings') return Response.json({ ok: true, result: { settings: [] } });
@@ -248,11 +248,11 @@ for (const account of [false, true]) test(`real helper gates every dispatcher (f
   await new Promise<void>(r => allocator.close(() => r()));
   const origin = 'https://helper.test';
   const headers = { Host: 'helper.test', 'X-Amp-User-ID': 'user_test', 'X-Amp-Authenticated': 'amp-user=yes, collaborator=yes' };
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, AMC_HOME: home, PORT: String(port),
-    AMC_MODE: 'dev', AMC_RUNNER_ID: 'test', AMC_PORTAL_ORIGIN: origin,
-    AMC_PORTAL_OWNER_ID: 'user_test', AMP_API_KEY: 'synthetic-not-a-credential', AMC_AMP_BIN: '/nonexistent-amp' };
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, CUE_HOME: home, PORT: String(port),
+    CUE_MODE: 'dev', CUE_RUNNER_ID: 'test', CUE_PORTAL_ORIGIN: origin,
+    CUE_PORTAL_OWNER_ID: 'user_test', AMP_API_KEY: 'synthetic-not-a-credential', CUE_AMP_BIN: '/nonexistent-amp' };
   if (account) {
-    Object.assign(env, { AMC_ACCOUNT_AUTH: '1', AMC_ACCOUNT_HOME: home, AMC_ACCOUNT_ACCESS_TOKEN: 'fake-explicit-key' });
+    Object.assign(env, { CUE_ACCOUNT_AUTH: '1', CUE_ACCOUNT_HOME: home, CUE_ACCOUNT_ACCESS_TOKEN: 'fake-explicit-key' });
   }
   // Block fetch calls too; the separate upstream counter checks proxy dispatch.
   const noNetwork = 'data:text/javascript,' + encodeURIComponent(`globalThis.fetch = async (url, init) => {
@@ -280,7 +280,7 @@ for (const account of [false, true]) test(`real helper gates every dispatcher (f
     : 'microphone=(), camera=()');
   const clientEnv = /import.meta.env = (\{[^\n]+?\});/.exec((await request('/lib/api.ts')).body);
   assert(clientEnv, 'Vite must provide the client environment');
-  assert.equal(JSON.parse(clientEnv[1]).VITE_AMC_BROWSER_SPEECH, account);
+  assert.equal(JSON.parse(clientEnv[1]).VITE_CUE_BROWSER_SPEECH, account);
   const settings = await request('/api/settings');
   assert.equal(settings.status, 200);
   // The real-account helper still admits only top-level cross-site opens.
@@ -336,9 +336,9 @@ for (const account of [false, true]) test(`real helper gates every dispatcher (f
   const tokenCheck = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
     'import assert from "node:assert/strict"; import {token,freshToken,tokenSource} from "./server/token.ts"; for(const fn of [token,freshToken,tokenSource]) assert.throws(fn,/disabled during portal verification|authentication unavailable/);'], { env, stdio: 'pipe' });
   assert.equal((await once(tokenCheck, 'exit'))[0], 0, 'token fallback must reject even supplied synthetic credentials');
-  const { AMC_PORTAL_ORIGIN: _origin, AMC_PORTAL_OWNER_ID: _owner, AMC_ACCOUNT_AUTH: _auth, AMC_ACCOUNT_HOME: _home, AMC_ACCOUNT_ACCESS_TOKEN: _token, ...localEnv } = env;
-  for (const invalid of [{ PUBLIC_URL: origin }, { AMC_PORTAL_ORIGIN: '' }, { AMC_PORTAL_OWNER_ID: 'user_test' },
-    { ...env, AMC_MODE: 'live' }, { ...env, AMC_BASE: '/nested/' }]) {
+  const { CUE_PORTAL_ORIGIN: _origin, CUE_PORTAL_OWNER_ID: _owner, CUE_ACCOUNT_AUTH: _auth, CUE_ACCOUNT_HOME: _home, CUE_ACCOUNT_ACCESS_TOKEN: _token, ...localEnv } = env;
+  for (const invalid of [{ PUBLIC_URL: origin }, { CUE_PORTAL_ORIGIN: '' }, { CUE_PORTAL_OWNER_ID: 'user_test' },
+    { ...env, CUE_MODE: 'live' }, { ...env, CUE_BASE: '/nested/' }]) {
     const failed = spawnSync(process.execPath, ['--import', 'tsx', 'server/main.ts'], { env: { ...localEnv, ...invalid, PORT: '0' }, timeout: 3000, stdio: 'pipe' });
     assert.equal(failed.status, 1, 'incomplete or unsafe portal configuration must fail before listening');
   }
@@ -355,7 +355,7 @@ for (const [mode, speech] of [['dev', process.platform !== 'darwin'], ['preview'
   allocator.listen(0, '127.0.0.1'); await once(allocator, 'listening');
   const port = (allocator.address() as import('node:net').AddressInfo).port;
   await new Promise<void>(r => allocator.close(() => r()));
-  const env = { PATH: process.env.PATH, HOME: home, AMC_HOME: home, PORT: String(port), AMC_MODE: mode, AMC_RUNNER_ID: 'test', AMC_AMP_BIN: '/nonexistent-amp' };
+  const env = { PATH: process.env.PATH, HOME: home, CUE_HOME: home, PORT: String(port), CUE_MODE: mode, CUE_RUNNER_ID: 'test', CUE_AMP_BIN: '/nonexistent-amp' };
   const child = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = '';
   child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
@@ -370,7 +370,7 @@ for (const [mode, speech] of [['dev', process.platform !== 'darwin'], ['preview'
   }
   const clientEnv = /import.meta.env = (\{[^\n]+?\});/.exec((await get('/lib/api.ts')).body);
   assert(clientEnv, 'Vite must provide the client environment');
-  assert.equal(JSON.parse(clientEnv[1]).VITE_AMC_BROWSER_SPEECH, speech);
+  assert.equal(JSON.parse(clientEnv[1]).VITE_CUE_BROWSER_SPEECH, speech);
   // No policy header: Chrome's defaults allow the microphone and on-device recognition for the page itself.
   assert.equal((await get('/')).headers['permissions-policy'], undefined);
 });

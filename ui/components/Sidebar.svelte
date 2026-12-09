@@ -51,7 +51,7 @@
 
   /** Version 3 writes the app identity for the launcher's force-quit watch; both update only with the install command (scripts/install.sh) or mac:update. */
   const SHELL_VERSION = 3;
-  const shell = (window as any).amcShell as { version: number } | undefined;
+  const shell = (window as any).cueShell as { version: number } | undefined;
   const macUpdate = $derived(
     [shell && shell.version < SHELL_VERSION ? 'the Mac app' : null, live?.update?.launcherChanged ? 'the launcher' : null].filter(Boolean).join(' and '),
   );

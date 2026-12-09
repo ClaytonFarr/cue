@@ -8,13 +8,13 @@ import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, accountFetch, in
 export type TokenSource = 'keychain' | 'cli' | 'env' | 'account';
 
 /** The Keychain item and the CLI's saved-key file; both can be pointed elsewhere for tests. */
-const SERVICE = process.env.AMC_KEYCHAIN_SERVICE ?? 'cue';
+const SERVICE = process.env.CUE_KEYCHAIN_SERVICE ?? 'cue';
 /** The item's name before the client was renamed Cue (2026-12-08). Read when the new item is missing, then copied. */
-const LEGACY_SERVICE = process.env.AMC_KEYCHAIN_SERVICE ? null : 'amp-malleable-client';
+const LEGACY_SERVICE = process.env.CUE_KEYCHAIN_SERVICE ? null : 'amp-malleable-client';
 const ACCOUNT = 'access-token';
 // Where the CLI keeps its login: it follows XDG_DATA_HOME, as Cue's own-login CLI calls pass it on (account-auth.ts).
-const SECRETS = process.env.AMC_CLI_SECRETS ?? path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'amp/secrets.json');
-if (!/^[\w.-]+$/.test(SERVICE)) throw new Error('AMC_KEYCHAIN_SERVICE: letters, digits, dot, dash and underscore only');
+const SECRETS = process.env.CUE_CLI_SECRETS ?? path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'amp/secrets.json');
+if (!/^[\w.-]+$/.test(SERVICE)) throw new Error('CUE_KEYCHAIN_SERVICE: letters, digits, dot, dash and underscore only');
 
 function keychainToken(service = SERVICE): string | null {
   try {

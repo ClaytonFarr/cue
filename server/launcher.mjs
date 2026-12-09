@@ -12,15 +12,15 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const HOME = process.env.AMC_HOME ?? path.join(os.homedir(), '.cue');
+const HOME = process.env.CUE_HOME ?? path.join(os.homedir(), '.cue');
 const BUILDS = path.join(HOME, 'builds');
 const STATE = path.join(HOME, 'state', 'launcher.json');
 const PORT = Number(process.env.PORT ?? 4317);
-const START_TIMEOUT_MS = Number(process.env.AMC_START_TIMEOUT_MS ?? 30_000);
-const STABLE_MS = Number(process.env.AMC_STABLE_MS ?? 10_000);
+const START_TIMEOUT_MS = Number(process.env.CUE_START_TIMEOUT_MS ?? 30_000);
+const STABLE_MS = Number(process.env.CUE_STABLE_MS ?? 10_000);
 const TRIES = 2;
 /** While a fallback runs, current gets another try after this long, then 4 times longer each time (a slow start can be transient). */
-const RETRY_CURRENT_MS = Number(process.env.AMC_RETRY_CURRENT_MS ?? 15 * 60_000);
+const RETRY_CURRENT_MS = Number(process.env.CUE_RETRY_CURRENT_MS ?? 15 * 60_000);
 
 const log = (s) => console.log(`${new Date().toISOString()} launcher: ${s}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -86,7 +86,7 @@ function portBusy() {
 let child = null;
 let stopping = false;
 const APP_PID = path.join(HOME, 'state', 'app.pid');
-const instance = process.env.AMC_INSTANCE ?? '';
+const instance = process.env.CUE_INSTANCE ?? '';
 if (!/^[a-z0-9-]*$/.test(instance)) throw new Error('invalid CUE_INSTANCE');
 const prefix = `com.cue${instance ? `.${instance}` : ''}`;
 const domain = `gui/${os.userInfo().uid}`;
@@ -184,9 +184,9 @@ while (!stopping) {
   const reason = fallbackFrom ? fs.readFileSync(mark(fallbackFrom, '.start-failed'), 'utf8').trim() : null;
   writeState({ running: id, fallbackFrom, reason, previous: last });
   log(`start ${id}${fallbackFrom ? ` (fallback: ${fallbackFrom} failed to start)` : ''}`);
-  const env = { ...process.env, AMC_MODE: 'live', PORT: String(PORT) };
-  delete env.AMC_FALLBACK_FROM;
-  if (fallbackFrom) env.AMC_FALLBACK_FROM = fallbackFrom;
+  const env = { ...process.env, CUE_MODE: 'live', PORT: String(PORT) };
+  delete env.CUE_FALLBACK_FROM;
+  if (fallbackFrom) env.CUE_FALLBACK_FROM = fallbackFrom;
   const startedAt = Date.now();
   child = spawn(process.execPath, [path.join(BUILDS, id, 'server.mjs')], { cwd: HOME, env, stdio: ['ignore', 'pipe', 'pipe'] });
   // Pass the server's output through to this job's log, and keep its end for the failure reason.

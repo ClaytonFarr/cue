@@ -24,7 +24,7 @@ export class CoordinatorRecovery {
   private writable = true;
   private stopped = false;
   constructor(read: CoordinatorRead, private onerror: (message: string) => void) {
-    this.key = `amc:coordinator:v1:${JSON.stringify([BASE, new URLSearchParams(location.search).get('embedded') === '1', read.helperId, read.scope.kind, read.scope.ownerId])}`;
+    this.key = `cue:coordinator:v1:${JSON.stringify([BASE, new URLSearchParams(location.search).get('embedded') === '1', read.helperId, read.scope.kind, read.scope.ownerId])}`;
     try {
       const raw = localStorage.getItem(this.key);
       if (raw) {

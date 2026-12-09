@@ -12,7 +12,7 @@
  */
 import { BASE } from './api.ts';
 
-const KEY = 'amc:sample';
+const KEY = 'cue:sample';
 export function sampleOn() { try { return sessionStorage.getItem(KEY) === '1'; } catch { return false; } }
 export function setSample(on: boolean) {
   try { if (on) sessionStorage.setItem(KEY, '1'); else sessionStorage.removeItem(KEY); } catch { /* Storage denied: Live Data only. */ }

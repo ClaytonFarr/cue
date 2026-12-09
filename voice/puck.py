@@ -71,7 +71,7 @@ class PuckBackend:
             self._session = aiohttp.ClientSession()
             try:
                 self._ws = await self._session.ws_connect(self.url, heartbeat=20,
-                    params={"key": os.environ.get("AMC_VOICE_KEY", "")})
+                    params={"key": os.environ.get("CUE_VOICE_KEY") or os.environ.get("AMC_VOICE_KEY", "")})
                 await self._write({"type": "hello", "protocol": PROTOCOL, "kind": self.kind,
                     "thread": self.thread, "title": self.title, "newChat": self.new_chat, "mode": self.mode,
                     **({"opening": self.opening} if self.opening else {}),

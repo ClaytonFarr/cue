@@ -458,7 +458,7 @@
     const info = await threadInfo(tid);
     if (tid === id && message && message === sourceMessage) located = null;
     if (onopenthread) onopenthread(tid, info?.title ?? tid, message);
-    else window.dispatchEvent(new CustomEvent('amc-open', { detail: { id: tid, space: Boolean(info?.space), message } }));
+    else window.dispatchEvent(new CustomEvent('cue-open', { detail: { id: tid, space: Boolean(info?.space), message } }));
   }
 
   /**

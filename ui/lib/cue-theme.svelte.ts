@@ -1,7 +1,7 @@
 import { BASE } from './api.ts';
 import { CUE_COLORS, CUE_PROJECT_COLORS, CUE_THEMES, cueGround, cueRoles } from './cue-themes.ts';
 export { CUE_THEMES } from './cue-themes.ts';
-const key = `amc-cue-appearance:${BASE}`;
+const key = `cue-appearance:${BASE}`;
 const saved = (() => { try { const v = JSON.parse(localStorage.getItem(key) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } })();
 export const cueTheme = $state({ id: Object.hasOwn(CUE_THEMES, saved.id) ? saved.id as string : 'spotlight', appearance: ['light','dark'].includes(saved.appearance) ? saved.appearance as string : 'auto' });
 export function applyCueTheme() {
@@ -29,7 +29,7 @@ export function applyCueTheme() {
  * closes it. It lasts only for this page, so Cue never opens with it (decided 2026-12-08: it had been saved in the
  * browser and reopened on every load once left without Done). The old saved value is removed.
  */
-try { localStorage.removeItem(`amc-cue-theme-bar:${BASE}`); } catch { /* Optional browser state. */ }
+try { localStorage.removeItem(`cue-theme-bar:${BASE}`); } catch { /* Optional browser state. */ }
 export const cueBar = $state({ open: false });
 export function setCueBar(open: boolean) { cueBar.open = open; }
 export function setCueTheme(id: string, appearance = cueTheme.appearance) {

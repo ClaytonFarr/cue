@@ -140,7 +140,7 @@ if (process.argv[2] === '--crash-journal') {
     for(const stage of ['reserved','claimed','bound','received']) {
       const dir=directory();const prepared=new CoordinatorJournal(dir,scope);prepared.acknowledgeBoundary();prepared.close();
       const request=input(null);
-      const child=fork(fileURLToPath(import.meta.url),['--crash-journal'],{execArgv:['--import','tsx'],env:{PATH:process.env.PATH,HOME:process.env.HOME,AMC_HOME:path.join(dir,'unconnected-home'),AMC_RUNNER_ID:'journal-test'},stdio:['ignore','pipe','pipe','ipc']});
+      const child=fork(fileURLToPath(import.meta.url),['--crash-journal'],{execArgv:['--import','tsx'],env:{PATH:process.env.PATH,HOME:process.env.HOME,CUE_HOME:path.join(dir,'unconnected-home'),CUE_RUNNER_ID:'journal-test'},stdio:['ignore','pipe','pipe','ipc']});
       try {
         await once(child,'message');
         const result=once(child,'message');child.send({stage,directory:dir,input:request});
@@ -165,7 +165,7 @@ if (process.argv[2] === '--crash-journal') {
       const results=await Promise.all(peers.map(w=>once(w,'message').then(([r])=>r)));
       assert(results.every(r=>r.blocked),'all foreign worker contexts fail closed');
     } finally {await Promise.all(peers.map(w=>w.terminate()));}
-    const child=fork(fileURLToPath(import.meta.url),['--crash-journal'],{execArgv:['--import','tsx'],env:{PATH:process.env.PATH,HOME:process.env.HOME,AMC_HOME:path.join(dir,'unconnected-home'),AMC_RUNNER_ID:'journal-test'},stdio:['ignore','pipe','pipe','ipc']});
+    const child=fork(fileURLToPath(import.meta.url),['--crash-journal'],{execArgv:['--import','tsx'],env:{PATH:process.env.PATH,HOME:process.env.HOME,CUE_HOME:path.join(dir,'unconnected-home'),CUE_RUNNER_ID:'journal-test'},stdio:['ignore','pipe','pipe','ipc']});
     try {
       await once(child,'message');
       const result=once(child,'message');child.send({stage:'claimed',directory:dir,input:request});
@@ -181,7 +181,7 @@ if (process.argv[2] === '--crash-journal') {
 
   test('simultaneous fresh helper startup has one owner; kill releases its OS lock and corruption fails closed', async () => {
     const dir=directory();
-    const children=Array.from({length:4},()=>fork(fileURLToPath(import.meta.url),['--crash-journal'],{execArgv:['--import','tsx'],env:{PATH:process.env.PATH,HOME:process.env.HOME,AMC_HOME:path.join(dir,'unconnected-home'),AMC_RUNNER_ID:'journal-test'},stdio:['ignore','pipe','pipe','ipc']}));
+    const children=Array.from({length:4},()=>fork(fileURLToPath(import.meta.url),['--crash-journal'],{execArgv:['--import','tsx'],env:{PATH:process.env.PATH,HOME:process.env.HOME,CUE_HOME:path.join(dir,'unconnected-home'),CUE_RUNNER_ID:'journal-test'},stdio:['ignore','pipe','pipe','ipc']}));
     try {
       await Promise.all(children.map(c=>once(c,'message')));
       const request=input();

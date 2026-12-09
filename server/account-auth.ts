@@ -4,8 +4,8 @@ import path from 'node:path';
 import { PATHS } from './config.ts';
 
 /** Opt-in transport lifecycle. This does not open the portal's account routes. */
-export const ACCOUNT_AUTH = process.env.AMC_ACCOUNT_AUTH !== undefined;
-export const LOCAL_AUTH = process.env.AMC_LOCAL_AUTH !== undefined;
+export const ACCOUNT_AUTH = process.env.CUE_ACCOUNT_AUTH !== undefined;
+export const LOCAL_AUTH = process.env.CUE_LOCAL_AUTH !== undefined;
 export const VERIFIED_AUTH = ACCOUNT_AUTH || LOCAL_AUTH;
 let credential: string | undefined;
 let userID: string | undefined;
@@ -45,7 +45,7 @@ export const RENEW_ARGS = ['threads', 'search', 'archived:false', '--json', '--l
 /** Runs the CLI with the person's own login, output discarded. Any call lets the CLI renew a short-lived session. */
 export function runOwnCli(args: string[], timeoutMs = 20_000): Promise<number | null> {
   return new Promise(resolve => {
-    const p = spawn(process.env.AMC_AMP_BIN ?? 'amp', args, { env: ownCliEnv(), stdio: 'ignore' });
+    const p = spawn(process.env.CUE_AMP_BIN ?? 'amp', args, { env: ownCliEnv(), stdio: 'ignore' });
     const t = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
     p.on('error', () => { clearTimeout(t); resolve(null); });
     p.on('close', code => { clearTimeout(t); resolve(code); });
@@ -149,7 +149,7 @@ export function stopAccountAuth(reason?: string) {
   // The orb portal helper is supervised: exiting lets the supervisor start a fresh process, which verifies the same
   // configured credential and owner again before it serves anything (replacement stays restart-only). Without this,
   // a stopped helper refused every request until someone restarted it by hand.
-  if (ACCOUNT_AUTH && process.env.AMC_EXIT_ON_STOP === '1') setTimeout(() => process.exit(75), 500).unref();
+  if (ACCOUNT_AUTH && process.env.CUE_EXIT_ON_STOP === '1') setTimeout(() => process.exit(75), 500).unref();
   // The Mac app's helper (LOCAL_AUTH, run by the launcher, or by scripts/dev.mjs for pnpm dev): after a refusal mid-session (a revoked key, or `amp login`
   // as someone else) it restarts, so the next start verifies whatever key this computer now has. Exit 0 is a restart
   // to the launcher, and never within its 10-second start check, which would count against the build.
@@ -208,7 +208,7 @@ export function trackAccountChild(child: ChildProcess) {
 
 function isolatedEnv(token: string): NodeJS.ProcessEnv {
   const home = LOCAL_AUTH ? localHome : process.env.HOME;
-  if (!home || !path.isAbsolute(home) || (!LOCAL_AUTH && process.env.AMC_ACCOUNT_HOME !== home)) throw unavailable();
+  if (!home || !path.isAbsolute(home) || (!LOCAL_AUTH && process.env.CUE_ACCOUNT_HOME !== home)) throw unavailable();
   return {
     HOME: home, PATH: process.env.PATH ?? '',
     XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'),
@@ -237,9 +237,9 @@ export function initializeAccountAuth(localCredential?: string): Promise<void> {
     let why: AccountFailure = 'unconfirmed';
     try {
       if (ACCOUNT_AUTH === LOCAL_AUTH) throw unavailable();
-      const owner = ACCOUNT_AUTH ? process.env.AMC_PORTAL_OWNER_ID : undefined;
-      const supplied = ACCOUNT_AUTH ? process.env.AMC_ACCOUNT_ACCESS_TOKEN : localCredential;
-      if (!supplied?.trim() || (ACCOUNT_AUTH ? process.env.AMC_ACCOUNT_AUTH !== '1' || !owner || !/^user_[A-Za-z0-9]+$/.test(owner) : process.env.AMC_LOCAL_AUTH !== '1')) throw unavailable();
+      const owner = ACCOUNT_AUTH ? process.env.CUE_PORTAL_OWNER_ID : undefined;
+      const supplied = ACCOUNT_AUTH ? process.env.CUE_ACCOUNT_ACCESS_TOKEN : localCredential;
+      if (!supplied?.trim() || (ACCOUNT_AUTH ? process.env.CUE_ACCOUNT_AUTH !== '1' || !owner || !/^user_[A-Za-z0-9]+$/.test(owner) : process.env.CUE_LOCAL_AUTH !== '1')) throw unavailable();
       if (ACCOUNT_AUTH) isolatedEnv(supplied);
       // `amp account list` names the environment override, not its authenticated user.
       why = 'unreachable';

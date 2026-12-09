@@ -68,7 +68,7 @@
       busy = null;
     }
   }
-  const openThread = (a: Automation) => window.dispatchEvent(new CustomEvent('amc-open', { detail: { id: a.threadId, space: false, inSpace: id } }));
+  const openThread = (a: Automation) => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id: a.threadId, space: false, inSpace: id } }));
 </script>
 
 <div class="sv" bind:this={root}>

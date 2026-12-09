@@ -6,7 +6,7 @@ import { freshToken, tokenSource } from '../token.ts';
 import { VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, ownLoginCurrent } from '../account-auth.ts';
 
 /** Supported route: the Amp CLI. */
-export const AMP_BIN = process.env.AMC_AMP_BIN ?? 'amp';
+export const AMP_BIN = process.env.CUE_AMP_BIN ?? 'amp';
 
 function env() {
   if (VERIFIED_AUTH) return accountEnv();

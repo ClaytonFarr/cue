@@ -121,7 +121,7 @@
   const finished = $derived((workRead?.work ?? []).filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && w.unread === true
     && w.state === 'idle' && !w.asking && !w.startedBy && !asked.has(w.id) && w.finishedAt && Date.parse(w.finishedAt) > now - 86400000)
     .sort((a, b) => b.finishedAt!.localeCompare(a.finishedAt!)));
-  const openThread = (id: string) => window.dispatchEvent(new CustomEvent('amc-open', { detail: { id } }));
+  const openThread = (id: string) => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id } }));
   // Home offers its first ask as the reply (prototype): Tab fills it, Enter opens it.
   const suggestion = $derived(!selected && ordered[0] && subject(ordered[0].subject) ? `Start with ${subject(ordered[0].subject)!.title}` : '');
   const extra = $derived(rows.filter(top));
@@ -670,7 +670,7 @@
       {#if current?.sources[0] && evidence}{@const src = current.sources[0]}{@const by = workRead?.work.find(x => x.id === src.thread)?.startedBy}{@const starter = by ? workRead?.work.find(x => x.id === by) : null}{@const space = by ? (starter?.title ?? titles[by] ?? null) : null}
         <!-- The line names the work that asked, even after a thread link in the transcript opened another chat here. -->
         <p class="asked">Asked by <b>{titles[src.thread] ?? workName(src.thread)}</b>{#if space}{' · '}started from {space}{/if}{' · '}{stamp(current.openedAt)}</p>
-        <p class="asked-links">{#if evidence.thread !== src.thread}<button class="text-btn" onclick={() => evidence = src}>‹ Back to the ask's chat</button>{:else}<button class="text-btn" onclick={() => openWork(src)}>Open the whole chat</button>{/if}{#if by && space}<button class="text-btn" onclick={() => window.dispatchEvent(new CustomEvent('amc-open', { detail: { id: by, space: starter?.kind === 'space' } }))}>Open {space}</button>{/if}</p>
+        <p class="asked-links">{#if evidence.thread !== src.thread}<button class="text-btn" onclick={() => evidence = src}>‹ Back to the ask's chat</button>{:else}<button class="text-btn" onclick={() => openWork(src)}>Open the whole chat</button>{/if}{#if by && space}<button class="text-btn" onclick={() => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id: by, space: starter?.kind === 'space' } }))}>Open {space}</button>{/if}</p>
         {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending?.sources[0] && current.pending.sources[0].message !== evidence.message} <button class="text-btn" onclick={() => evidence = current.pending!.sources[0]}>Show the new message</button>{/if}</p>{/if}
       {/if}{/if}
     {#if pane === 'evidence' && evidence}<div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}{#await views.chat() then { default: ChatView }}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} />{:catch}{@render unopened()}{/await}{/key}</div>{/if}

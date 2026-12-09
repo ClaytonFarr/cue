@@ -19,7 +19,7 @@ import { jobInfo, jobPath, logFile, startJob, stopJob } from './supervisor.ts';
  *   agent, and only the spoken rendering changes with mode. No hidden instructions or warm-up turns.
  */
 
-export const VOICE_PORT = Number(process.env.AMC_VOICE_PORT ?? 4319);
+export const VOICE_PORT = Number(process.env.CUE_VOICE_PORT ?? 4319);
 const LABEL = `${LABEL_PREFIX}.voice`;
 /** The voice project: the live checkout's in the live app (a build folder holds no Python), else this repo's. */
 const VOICE_DIR = path.join(MODE === 'live' ? PATHS.live : APP_ROOT, 'voice');
@@ -122,7 +122,7 @@ function ensureJob() {
       program: uv,
       args: ['run', '--frozen', '--project', VOICE_DIR, 'python', 'server.py', '--port', String(VOICE_PORT), '--bridge', BRIDGE],
       cwd: VOICE_DIR,
-      env: { AMC_VOICE_KEY: key, PATH: jobPath(), HOME: process.env.HOME ?? '', AMC_HOME: PATHS.home, PYTHONUNBUFFERED: '1' },
+      env: { CUE_VOICE_KEY: key, PATH: jobPath(), HOME: process.env.HOME ?? '', CUE_HOME: PATHS.home, PYTHONUNBUFFERED: '1' },
       keepAlive: 'crash',
     });
   })()
@@ -426,8 +426,8 @@ export class Bridge {
     let attached = false;
     // Observe archive signals during open as well as subsequent reconnects, even while listening.
     this.unsub = s.subscribe((e) => {
-      if (e.method === 'amc_resumed' && e.params?.archived) this.onEvent(e);
-      else if (attached && (s.resumed || e.method === 'amc_reset')) this.onEvent(e);
+      if (e.method === 'cue_resumed' && e.params?.archived) this.onEvent(e);
+      else if (attached && (s.resumed || e.method === 'cue_reset')) this.onEvent(e);
     });
     await s.open();
     if (this.closed) return this.teardown();
@@ -441,19 +441,19 @@ export class Bridge {
   /** Rebuilds each text block as the UI does and sends only new text; message ends mark progress lines. */
   private onEvent(e: { method: string; params: any }) {
     if (this.closed) return;
-    if (e.method === 'amc_resumed' && e.params?.archived) {
+    if (e.method === 'cue_resumed' && e.params?.archived) {
       this.fail('archive', Object.assign(new Error('The chat was archived'), { fatal: true }));
       return;
     }
     if (this.space() && e.method === 'space_chat') return this.feed(e.params, true);
-    // A reconnect gets the feed before amc_reset, while the subscription drops events: read it again, new posts only.
-    if (this.space() && e.method === 'amc_resumed') { const f = this.deps.threadSocket(this.id).spaceChat; if (f) this.feed(f.params, true); }
+    // A reconnect gets the feed before cue_reset, while the subscription drops events: read it again, new posts only.
+    if (this.space() && e.method === 'cue_resumed') { const f = this.deps.threadSocket(this.id).spaceChat; if (f) this.feed(f.params, true); }
     if (!this.busy) return;
     const p = e.params ?? {};
-    // A reconnect replays the thread between amc_reset and amc_resumed. The replay is skipped: text already spoken
+    // A reconnect replays the thread between cue_reset and cue_resumed. The replay is skipped: text already spoken
     // is not spoken again, and text that streamed during the gap is lost (I: the replay's shape is not checked).
-    if (e.method === 'amc_reset') this.resyncing = true;
-    else if (e.method === 'amc_resumed') {
+    if (e.method === 'cue_reset') this.resyncing = true;
+    else if (e.method === 'cue_resumed') {
       this.resyncing = false;
       // The turn ended while the socket was down. Only a turn that was posted and seen running can end.
       if (this.sent && this.running && this.deps.threadSocket(this.id).agentState === 'idle') this.done();

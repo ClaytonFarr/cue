@@ -24,7 +24,7 @@ export type DemoState = {
   call?: Partial<Pick<typeof call, 'state' | 'downloading' | 'download' | 'firstRun' | 'micPrompt' | 'lines' | 'error' | 'target' | 'thread' | 'focus'>>;
 };
 
-const KEY = 'amc:demo', DEV = 'amc:demo-dev';
+const KEY = 'cue:demo', DEV = 'cue:demo-dev';
 const ok = (body: unknown, delay?: number) => ({ status: 200, body, delay });
 const fail = (status: number, body: unknown, delay?: number) => ({ status, body, delay });
 

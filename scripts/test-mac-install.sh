@@ -11,9 +11,9 @@
 #   sh scripts/test-mac-install.sh        (about 4 min; needs what the README's "Run the Mac App" lists)
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-unset CUE_SHELL_INSTALL_DIR CUE_SHELL_URL CUE_INSTANCE CUE_HOME CUE_LIVE_PORT CUE_RUNNER_ID CUE_REPO_URL AMC_SHELL_INSTALL_DIR AMC_SHELL_URL AMC_INSTANCE AMC_HOME AMC_LIVE_PORT AMC_RUNNER_ID AMC_REPO_URL
+unset CUE_SHELL_INSTALL_DIR CUE_SHELL_URL CUE_INSTANCE CUE_HOME CUE_LIVE_PORT CUE_RUNNER_ID CUE_REPO_URL CUE_SHELL_INSTALL_DIR CUE_SHELL_URL CUE_INSTANCE CUE_HOME CUE_LIVE_PORT CUE_RUNNER_ID CUE_REPO_URL
 # The real path (/private/tmp), as the running app's process shows it.
-T=$(cd "$(mktemp -d /tmp/amc-install-test.XXXXXX)" && pwd -P)
+T=$(cd "$(mktemp -d /tmp/cue-install-test.XXXXXX)" && pwd -P)
 R=""
 DOM="gui/$(id -u)"
 FAILS=0
@@ -36,8 +36,8 @@ usual > "$T/usual-before"
 spid() { launchctl print "$DOM/com.cue.server" 2>/dev/null | sed -n 's/^\tpid = //p'; }
 SP0=$(spid); CUR0=$(readlink "$HOME/.cue/builds/current" || true)
 
-# Copy settings: AMC_INSTANCE gives the copy its own labels, home default and Mac app (docs/build-plan.md, Test copies).
-envof() { echo "AMC_INSTANCE=test$1$R AMC_HOME=$T/home-$1 AMC_LIVE_PORT=$2 AMC_RUNNER_ID=amc-test$1$R"; }
+# Copy settings: CUE_INSTANCE gives the copy its own labels, home default and Mac app (docs/build-plan.md, Test copies).
+envof() { echo "CUE_INSTANCE=test$1$R CUE_HOME=$T/home-$1 CUE_LIVE_PORT=$2 CUE_RUNNER_ID=cue-test$1$R"; }
 PA=$(port); PB=$(port)
 EA=$(envof a "$PA"); EB=$(envof b "$PB")
 app() { echo "$T/home-$1/Applications/Cue test$1$R.app"; }
@@ -113,15 +113,15 @@ git -C "$ROOT" read-tree HEAD && git -C "$ROOT" add -A
 TREE=$(git -C "$ROOT" write-tree)
 unset GIT_INDEX_FILE
 X=$(git -C "$ROOT" -c user.name=test -c user.email=test@example.com commit-tree "$TREE" -p HEAD -m "test: working tree")
-# Code without AMC_INSTANCE would install under the usual copy's job labels and restart its jobs.
-git -C "$ROOT" show "$X:server/config.ts" | grep -q AMC_INSTANCE || { echo "the tested code has no AMC_INSTANCE; stopping" >&2; exit 1; }
+# Code without CUE_INSTANCE would install under the usual copy's job labels and restart its jobs.
+git -C "$ROOT" show "$X:server/config.ts" | grep -q CUE_INSTANCE || { echo "the tested code has no CUE_INSTANCE; stopping" >&2; exit 1; }
 git init -q --bare "$T/origin.git"
 git -C "$ROOT" push -q "$T/origin.git" "$X:refs/heads/main"
 git -C "$T/origin.git" symbolic-ref HEAD refs/heads/main
 
 echo "== A: an existing copy, set up with the separate steps"
 git clone -q "$T/origin.git" "$T/a"
-(cd "$T/a" && env $EA AMC_REPO_URL="$T/origin.git" sh -c 'pnpm install --frozen-lockfile --silent && pnpm install-app && pnpm shell:mac') > "$T/a-steps.log" 2>&1 || { tail -30 "$T/a-steps.log"; exit 1; }
+(cd "$T/a" && env $EA CUE_REPO_URL="$T/origin.git" sh -c 'pnpm install --frozen-lockfile --silent && pnpm install-app && pnpm shell:mac') > "$T/a-steps.log" 2>&1 || { tail -30 "$T/a-steps.log"; exit 1; }
 check "A: the separate steps set up a copy" test "$(health "$PA")" = 200
 sleep 2
 check "A: an app-less install has no pid file and keeps running" sh -c "test ! -e '$T/home-a/state/app.pid' && test '$(health "$PA")' = 200"
@@ -231,7 +231,7 @@ git -C "$T/b" checkout -q main
 L1=$(shasum "$T/home-b/launcher.mjs")
 (cd "$T/b" && env -i HOME="$HOME" PATH=/usr/bin:/bin $EB sh scripts/mac.sh install) > "$T/refuse-tools.log" 2>&1 && ST=0 || ST=$?
 check "a missing tool stops the install before any change" sh -c "test $ST != 0 && grep -q 'node' '$T/refuse-tools.log' && test \"\$(shasum '$T/home-b/launcher.mjs')\" = '$L1'"
-(cd "$T/b" && env AMC_INSTANCE=x sh scripts/mac.sh install) > "$T/refuse-instance.log" 2>&1 && ST=0 || ST=$?
+(cd "$T/b" && env CUE_INSTANCE=x sh scripts/mac.sh install) > "$T/refuse-instance.log" 2>&1 && ST=0 || ST=$?
 check "a test copy without its own port and runner ID stops" sh -c "test $ST != 0 && grep -q 'CUE_LIVE_PORT' '$T/refuse-instance.log'"
 
 usual > "$T/usual-after"

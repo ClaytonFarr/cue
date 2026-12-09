@@ -7,7 +7,7 @@
  * start it open when `reopened(key)`. A scroll container has `data-keep-scroll="<key>"`; its children with
  * `data-anchor="<key>"` let the position come back by content, not pixels, since content above can change height.
  */
-const KEY = 'amc:reload-place';
+const KEY = 'cue:reload-place';
 type Spot = { top: number; atEnd: boolean; anchor: string | null; offset: number };
 type Place = { url: string; at: number; open: string[]; scroll: Record<string, Spot> };
 

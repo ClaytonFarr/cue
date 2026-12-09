@@ -70,16 +70,17 @@ from front import FrontBrain
 from pipeline import Config, Recorder, build
 from puck import PuckBackend
 
-HOME = Path(os.environ.get("AMC_HOME", Path.home() / ".cue"))
+# AMC_* names: an older helper (until its new build goes live) starts this code with the names from before the rename.
+HOME = Path(os.environ.get("CUE_HOME") or os.environ.get("AMC_HOME") or Path.home() / ".cue")
 LOG_DIR = HOME / "logs" / "voice"
 STATE = HOME / "state" / "voice-greetings.json"
-HOLD_SECS = max(1.0, float(os.environ.get("AMC_VOICE_HOLD_SECS", 5)))
+HOLD_SECS = max(1.0, float(os.environ.get("CUE_VOICE_HOLD_SECS", 5)))
 # After a call or a dictation the models stay loaded this long, so the next one starts at once (about 2 GB meanwhile).
-WARM_SECS = max(1.0, float(os.environ.get("AMC_VOICE_WARM_SECS", 600)))
+WARM_SECS = max(1.0, float(os.environ.get("CUE_VOICE_WARM_SECS", 600)))
 # A start with no call or dictation (Home opening, the pointer on Talk) keeps them this long only (2026-12-09: Clayton
 # saw the engine still running long after his call; every visit to Home kept about 2 GB for 10 minutes).
-PREWARM_SECS = min(WARM_SECS, max(1.0, float(os.environ.get("AMC_VOICE_PREWARM_SECS", 180))))
-KEEP_CALLS = int(os.environ.get("AMC_VOICE_KEEP_CALLS", 5))
+PREWARM_SECS = min(WARM_SECS, max(1.0, float(os.environ.get("CUE_VOICE_PREWARM_SECS", 180))))
+KEEP_CALLS = int(os.environ.get("CUE_VOICE_KEEP_CALLS", 5))
 loaded = False
 STARTED = time.monotonic()  # this process's start, for the call log's start timings
 LOAD_SECS = None  # how long the models took to load
@@ -399,7 +400,7 @@ def app(bridge: str, port: int) -> web.Application:
 
     async def typed(req):
         import hmac
-        key = os.environ.get("AMC_VOICE_KEY", "")
+        key = os.environ.get("CUE_VOICE_KEY") or os.environ.get("AMC_VOICE_KEY", "")
         if not key or not hmac.compare_digest(req.headers.get("X-Voice-Key", ""), key):
             return web.json_response({"error": "forbidden"}, status=403)
         data = await req.json()
@@ -501,8 +502,8 @@ def app(bridge: str, port: int) -> web.Application:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--port", type=int, default=int(os.environ.get("AMC_VOICE_PORT", 4319)))
-    p.add_argument("--bridge", default=os.environ.get("AMC_VOICE_BRIDGE", "ws://127.0.0.1:4317/voice/puck"))
+    p.add_argument("--port", type=int, default=int(os.environ.get("CUE_VOICE_PORT", 4319)))
+    p.add_argument("--bridge", default=os.environ.get("CUE_VOICE_BRIDGE", "ws://127.0.0.1:4317/voice/puck"))
     a = p.parse_args()
     prune_logs()
     preload()

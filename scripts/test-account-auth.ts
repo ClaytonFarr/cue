@@ -20,7 +20,7 @@ if (process.argv[2] === 'account') {
 } else if (process.argv[2] === 'environment') console.log(JSON.stringify(process.env));
 else if (process.argv[2] === 'selected-owner') {
   let saved;
-  try { saved = JSON.parse(fs.readFileSync(process.env.AMC_CLI_SECRETS || path.join(process.env.HOME,'.local/share/amp/secrets.json'),'utf8'))['apiKey@https://ampcode.com/']; } catch {}
+  try { saved = JSON.parse(fs.readFileSync(process.env.CUE_CLI_SECRETS || path.join(process.env.HOME,'.local/share/amp/secrets.json'),'utf8'))['apiKey@https://ampcode.com/']; } catch {}
   console.log((key || saved) === 'fake-owner-key' ? 'user_owner' : 'user_other');
 }
 else if (process.argv[2] === 'session') {
@@ -88,7 +88,7 @@ async function run(code: string, overrides: Record<string, string | undefined> =
         assert.equal(url, 'https://ampcode.com/api/internal?getUserInfo');
         assert.equal(init.redirect, 'error');
         assert.deepEqual(JSON.parse(init.body), { method: 'getUserInfo', params: {} });
-        const key = process.env.AMC_ACCOUNT_ACCESS_TOKEN;
+        const key = process.env.CUE_ACCOUNT_ACCESS_TOKEN;
         assert.equal(init.headers.Authorization, 'Bearer ' + key);
         return Response.json({ ok: true, result: key === 'fake-malformed' ? {} : { id: key === 'fake-wrong-owner' ? 'user_other' : 'user_owner' } });
       };
@@ -99,10 +99,10 @@ async function run(code: string, overrides: Record<string, string | undefined> =
     banner: {js:"import {createRequire as __createRequire} from 'node:module';const require=__createRequire(import.meta.url);"},
   });
   const env = {
-    ...helperEnvironment({ PATH: process.env.PATH, AMC_ACCOUNT_ACCESS_TOKEN: 'fake-owner-key', AMC_PORTAL_OWNER_ID: 'user_owner', AMC_PORTAL_ORIGIN: 'https://helper.test' }, dir, path.join(dir, 'state')),
-    AMC_AMP_BIN: fakeCLI, AMC_PK_KEY: 'fake-publishable-key', AMC_RUNNER_ID: 'fake-runner',
-    AMP_API_KEY: 'fake-ambient-key', UNRELATED_SECRET: 'fake-unrelated', AMC_EXIT_ON_STOP: undefined, ...overrides,
-    ...(overrides.AMC_LOCAL_AUTH ? { AMC_CLI_SECRETS: path.join(dir, 'external-secrets.json') } : {}),
+    ...helperEnvironment({ PATH: process.env.PATH, CUE_ACCOUNT_ACCESS_TOKEN: 'fake-owner-key', CUE_PORTAL_OWNER_ID: 'user_owner', CUE_PORTAL_ORIGIN: 'https://helper.test' }, dir, path.join(dir, 'state')),
+    CUE_AMP_BIN: fakeCLI, CUE_PK_KEY: 'fake-publishable-key', CUE_RUNNER_ID: 'fake-runner',
+    AMP_API_KEY: 'fake-ambient-key', UNRELATED_SECRET: 'fake-unrelated', CUE_EXIT_ON_STOP: undefined, ...overrides,
+    ...(overrides.CUE_LOCAL_AUTH ? { CUE_CLI_SECRETS: path.join(dir, 'external-secrets.json') } : {}),
   };
   const result = spawnSync(process.execPath, [outfile], { cwd: root, env, encoding: 'utf8', timeout: 15000 });
   assert.equal(result.error, undefined);
@@ -113,25 +113,25 @@ async function run(code: string, overrides: Record<string, string | undefined> =
 }
 
 test('launcher excludes ambient auth, hooks and unrelated configuration', () => {
-  const env = helperEnvironment({ PATH: '/bin', AMP_API_KEY: 'fake-ambient', NODE_OPTIONS: '--require evil', AMC_SHAPER: '1', AMC_ACCOUNT_ACCESS_TOKEN: 'fake-explicit' }, '/isolated', '/state');
+  const env = helperEnvironment({ PATH: '/bin', AMP_API_KEY: 'fake-ambient', NODE_OPTIONS: '--require evil', CUE_SHAPER: '1', CUE_ACCOUNT_ACCESS_TOKEN: 'fake-explicit' }, '/isolated', '/state');
   assert.equal(env.AMP_API_KEY, undefined);
   assert.equal(env.NODE_OPTIONS, undefined);
-  assert.equal(env.AMC_SHAPER, undefined);
-  assert.equal(env.AMC_ACCOUNT_ACCESS_TOKEN, 'fake-explicit');
+  assert.equal(env.CUE_SHAPER, undefined);
+  assert.equal(env.CUE_ACCOUNT_ACCESS_TOKEN, 'fake-explicit');
   assert.equal(env.HOME, '/isolated');
 });
 
 test('missing, wrong, malformed owner/configuration fails closed without fallback', async () => {
   for (const overrides of [
-    { AMC_ACCOUNT_ACCESS_TOKEN: undefined }, { AMC_ACCOUNT_ACCESS_TOKEN: 'fake-wrong-owner' },
-    { AMC_ACCOUNT_ACCESS_TOKEN: 'fake-malformed' }, { AMC_PORTAL_OWNER_ID: '' },
-    { AMC_ACCOUNT_AUTH: '' }, { AMC_ACCOUNT_HOME: '/not-the-home' },
+    { CUE_ACCOUNT_ACCESS_TOKEN: undefined }, { CUE_ACCOUNT_ACCESS_TOKEN: 'fake-wrong-owner' },
+    { CUE_ACCOUNT_ACCESS_TOKEN: 'fake-malformed' }, { CUE_PORTAL_OWNER_ID: '' },
+    { CUE_ACCOUNT_AUTH: '' }, { CUE_ACCOUNT_HOME: '/not-the-home' },
   ]) await run(`
     await assert.rejects(initializeAccountAuth(), /authentication unavailable/);
     assert.throws(freshToken, /authentication unavailable/);
     await assert.rejects(cli(['environment']), /authentication unavailable/);
     await assert.rejects(authFetch('https://ampcode.com/api/internal'), /authentication unavailable/);
-    process.env.AMC_ACCOUNT_ACCESS_TOKEN = 'fake-replacement';
+    process.env.CUE_ACCOUNT_ACCESS_TOKEN = 'fake-replacement';
     await assert.rejects(initializeAccountAuth(), /authentication unavailable/);
   `, overrides);
 });
@@ -163,7 +163,7 @@ test('same explicit identity for CLI and rich HTTP; replacement requires restart
   for (const key of ['fake-owner-key', 'fake-replacement']) await run(`
     assert.throws(accountToken);
     await Promise.all([initializeAccountAuth(), initializeAccountAuth()]);
-    const key = process.env.AMC_ACCOUNT_ACCESS_TOKEN;
+    const key = process.env.CUE_ACCOUNT_ACCESS_TOKEN;
     assert.equal(accountToken(), key);
     assert.equal(tokenSource(), 'account');
     assert.equal(await currentUserId(), 'user_owner');
@@ -172,8 +172,8 @@ test('same explicit identity for CLI and rich HTTP; replacement requires restart
     assert.equal(child.HOME, process.env.HOME);
     assert.equal(child.XDG_STATE_HOME, process.env.HOME + '/.local/state');
     assert.equal(child.UNRELATED_SECRET, undefined);
-    assert.equal(child.AMC_ACCOUNT_ACCESS_TOKEN, undefined);
-    process.env.AMC_ACCOUNT_ACCESS_TOKEN = 'fake-changed-in-process';
+    assert.equal(child.CUE_ACCOUNT_ACCESS_TOKEN, undefined);
+    process.env.CUE_ACCOUNT_ACCESS_TOKEN = 'fake-changed-in-process';
     assert.equal(freshToken(), key);
     let calls = 0;
     const rich = { recentThreads: [{ id: 'T-fake', pinned: true, executor: { type: 'runner' } }], sourceThreadAncestors: { 'T-fake': ['T-parent'] } };
@@ -190,7 +190,7 @@ test('same explicit identity for CLI and rich HTTP; replacement requires restart
     assert.equal(calls, 1);
     stopAccountAuth();
     assert.throws(accountToken);
-  `, { AMC_ACCOUNT_ACCESS_TOKEN: key });
+  `, { CUE_ACCOUNT_ACCESS_TOKEN: key });
 });
 
 test('HTTP refusal confirmed by the identity check is terminal, cancels concurrent work and never retries mutations', async () => {
@@ -294,7 +294,7 @@ test('SIGTERM during startup aborts the stalled identity request', { timeout: 15
     const timer = setInterval(() => {}, 1000);
     init.signal.addEventListener('abort', () => { clearInterval(timer); fs.writeFileSync(${JSON.stringify(aborted)}, 'aborted'); reject(new Error('aborted')); });
   });`);
-  const env = { ...helperEnvironment({ PATH: process.env.PATH, AMC_ACCOUNT_ACCESS_TOKEN: 'fake-owner-key', AMC_PORTAL_OWNER_ID: 'user_owner', AMC_PORTAL_ORIGIN: 'https://helper.test' }, home, home), AMC_RUNNER_ID: 'fake-runner', PORT: '0' };
+  const env = { ...helperEnvironment({ PATH: process.env.PATH, CUE_ACCOUNT_ACCESS_TOKEN: 'fake-owner-key', CUE_PORTAL_OWNER_ID: 'user_owner', CUE_PORTAL_ORIGIN: 'https://helper.test' }, home, home), CUE_RUNNER_ID: 'fake-runner', PORT: '0' };
   const child = spawn(process.execPath, ['--import', stalled, '--import', 'tsx', 'server/main.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => { if (child.exitCode === null) child.kill(); });
   for (let i = 0; !fs.existsSync(started); i++) {
@@ -312,7 +312,7 @@ test('dedicated launcher removes fresh HOME after credential-free startup reject
   const bin = path.join(parentHome, 'bin');
   fs.mkdirSync(bin);
   fs.copyFileSync(fakeCLI, path.join(bin, 'amp'));
-  const env = { HOME: parentHome, PATH: `${bin}:${process.env.PATH}`, PORT: '0', AMC_PORTAL_ORIGIN: 'https://helper.test', AMC_PORTAL_OWNER_ID: 'user_owner', AMP_API_KEY: 'fake-ambient-key' };
+  const env = { HOME: parentHome, PATH: `${bin}:${process.env.PATH}`, PORT: '0', CUE_PORTAL_ORIGIN: 'https://helper.test', CUE_PORTAL_OWNER_ID: 'user_owner', AMP_API_KEY: 'fake-ambient-key' };
   const child = spawn(process.execPath, ['scripts/account-helper.mjs'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = '';
   child.stdout.on('data', d => logs += d);
@@ -393,11 +393,11 @@ test('terminal stop during an actor call leaves no idle timer after release', as
   `);
 });
 
-const localMode = { AMC_ACCOUNT_AUTH:undefined, AMC_PORTAL_ORIGIN:undefined, AMC_PORTAL_OWNER_ID:undefined, AMC_ACCOUNT_HOME:undefined, AMC_LOCAL_AUTH:'1', AMP_API_KEY:undefined };
+const localMode = { CUE_ACCOUNT_AUTH:undefined, CUE_PORTAL_ORIGIN:undefined, CUE_PORTAL_OWNER_ID:undefined, CUE_ACCOUNT_HOME:undefined, CUE_LOCAL_AUTH:'1', AMP_API_KEY:undefined };
 const localSource = `
   const fs = await import('node:fs');
   const path = await import('node:path');
-  fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-owner-key'}));
+  fs.writeFileSync(process.env.CUE_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-owner-key'}));
 `;
 
 test("verified local owner: the CLI uses the person's own login, and a saved login naming someone else ends the session", async () => {
@@ -409,8 +409,8 @@ test("verified local owner: the CLI uses the person's own login, and a saved log
     const own = JSON.parse(await cli(['environment']));
     assert.equal(own.AMP_API_KEY,undefined);
     assert.equal(own.HOME,process.env.HOME);
-    assert.equal(own.AMC_CLI_SECRETS,undefined);
-    assert.equal(own.AMC_ACCOUNT_ACCESS_TOKEN,undefined);
+    assert.equal(own.CUE_CLI_SECRETS,undefined);
+    assert.equal(own.CUE_ACCOUNT_ACCESS_TOKEN,undefined);
     assert.equal(own.UNRELATED_SECRET,undefined);
     let calls=0;
     globalThis.fetch=async (url,init)=>{
@@ -419,7 +419,7 @@ test("verified local owner: the CLI uses the person's own login, and a saved log
     };
     const rich=await amp.threads({limit:1});assert.equal(rich.threads[0].executor.type,'runner');assert.equal(calls,1);
     // amp login as someone else: neither the CLI nor a request acts for them; the session ends.
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-changed-owner'}));
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-changed-owner'}));
     globalThis.fetch=async (url,init)=>{
       assert.equal(url,'https://ampcode.com/api/internal?getUserInfo');
       return Response.json({ok:true,result:{id:'user_other'}});
@@ -436,7 +436,7 @@ test("verified local owner: the CLI uses the person's own login, and a saved log
     assert.equal(before.AMP_API_KEY,'fake-owner-key');
     assert.equal(before.XDG_DATA_HOME,path.join(before.HOME,'.local/share'));
     assert.equal(fs.statSync(before.HOME).mode & 0o777,0o700);
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-changed-owner'}));
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-changed-owner'}));
     assert.equal(freshToken(),'fake-owner-key');
     assert.equal(JSON.parse(await cli(['environment'])).AMP_API_KEY,'fake-owner-key');
   `,{ ...localMode, AMP_API_KEY: 'fake-owner-key' });
@@ -476,7 +476,7 @@ test("with the person's own CLI login, a saved login that now names someone else
     await initializeLocalAuth();
     await cli(['session']);
     // The person runs amp login as someone else: the next CLI call must not act for that account.
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-other-login'}));
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-other-login'}));
     globalThis.fetch = async (url, init) => Response.json({ ok: true, result: { id: 'user_other' } });
     await assert.rejects(cli(['environment']), /authentication unavailable/);
     assert.throws(accountToken);
@@ -485,7 +485,7 @@ test("with the person's own CLI login, a saved login that now names someone else
   await run(localSource + `
     await initializeLocalAuth();
     await cli(['session']);
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-owner-rotated'}));
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-owner-rotated'}));
     globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
     await assert.rejects(cli(['environment']), /Account CLI failed/);
     assert.equal(accountToken(), 'fake-owner-key');
@@ -502,9 +502,9 @@ test("with the person's own CLI login, a saved login that now names someone else
   // The CLI rewrites its saved login when it renews: a file caught half-written fails that one call, not the session.
   await run(localSource + `
     await initializeLocalAuth();
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS, '{"apiKey@https://ampc');
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS, '{"apiKey@https://ampc');
     await assert.rejects(cli(['session']), /Account CLI failed/);
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-owner-key'}));
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-owner-key'}));
     assert.equal(JSON.parse(await cli(['session'])).home, process.env.HOME);
   `, localMode);
   // Amp refuses the key and the CLI's renewal saves nothing new: the session ends, and no call or request goes on.
@@ -520,7 +520,7 @@ test("with the person's own CLI login, a saved login that now names someone else
   await run(localSource + `
     await initializeLocalAuth();
     await cli(['session']);
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-owner-expired'}));
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-owner-expired'}));
     fs.writeFileSync(path.join(process.env.HOME, 'renew-to'), 'fake-owner-renewed');
     globalThis.fetch = async (url, init) => {
       const auth = init.headers.get ? init.headers.get('Authorization') : init.headers.Authorization;
@@ -538,7 +538,7 @@ test("with the person's own CLI login, a saved login that now names someone else
 
 test('local restart selects and verifies replacement instead of inheriting the previous owner', async () => {
   await run(localSource + `
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-replacement'}));
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-replacement'}));
     globalThis.fetch=async(url,init)=>{
       assert.equal(url,'https://ampcode.com/api/internal?getUserInfo');assert.equal(init.redirect,'error');
       assert.equal(init.headers.Authorization,'Bearer fake-replacement');
@@ -571,7 +571,7 @@ test('local identity failure/redirect/body bounds and stalled cancellation never
 test('local refusal never adopts a replaced credential; rejects late HTTP bodies and child completions', async () => {
   for(const status of [401,403]) await run(localSource + `
     await initializeLocalAuth();
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-other-owner'}));
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-other-owner'}));
     let body;let reads=0;
     globalThis.fetch=async(url,init)=>{
       assert.equal(init.headers.get('Authorization'),'Bearer fake-owner-key');reads++;
@@ -604,7 +604,7 @@ test('local identity deadline terminates a stalled body without establishing a c
 
 test('local actor epoch preserves history and renewal, rejects late events and never replays mutations', async () => {
   await run(localSource + actorSetup.replace('await initializeAccountAuth();','await initializeLocalAuth();') + `
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-other-owner'}));
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-other-owner'}));
     let issued;
     globalThis.fetch=async(url,init)=>{issued=init.headers.get('Authorization');return Response.json({wsToken:'fake-same-owner-actor'})};
     await renew();assert.equal(issued,'Bearer fake-owner-key');
@@ -636,13 +636,13 @@ test('verified local HTTP/WS/SSE enforce one epoch through refusal, including he
     });
     let release;route('GET','/held-epoch',()=>new Promise(r=>release=r));
     const initial=await get('/api/settings');assert.equal(initial.status,200);
-    const tuple=JSON.parse(initial.headers['x-amc-recovery-scope']);assert.equal(tuple[0],'user_owner');
+    const tuple=JSON.parse(initial.headers['x-cue-recovery-scope']);assert.equal(tuple[0],'user_owner');
     const st=JSON.parse((await get('/api/status')).body);assert.deepEqual(st.authentication,{ownerId:'user_owner',credentialPolicy:'restart-only'});
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-other-owner'}));
-    assert.equal((await get('/api/settings')).headers['x-amc-recovery-scope'],initial.headers['x-amc-recovery-scope']);
+    fs.writeFileSync(process.env.CUE_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-other-owner'}));
+    assert.equal((await get('/api/settings')).headers['x-cue-recovery-scope'],initial.headers['x-cue-recovery-scope']);
     const ws=new BrowserSocket('ws://127.0.0.1:'+port+'/ws?thread=T-fake');let frames=[];
     ws.on('message',raw=>frames.push(JSON.parse(raw.toString())));await once(ws,'open');
-    while(!frames.some(f=>f.type==='events' && f.events.some(e=>e.method==='amc_resumed')))await new Promise(r=>setTimeout(r,5));
+    while(!frames.some(f=>f.type==='events' && f.events.some(e=>e.method==='cue_resumed')))await new Promise(r=>setTimeout(r,5));
     const stream=await new Promise(resolve=>http.get({host:'127.0.0.1',port,path:'/api/events'},resolve));let events='';stream.on('data',c=>events+=c);
     const ended=once(stream,'end');
     const pending=get('/api/held-epoch');while(!release)await new Promise(r=>setTimeout(r,5));
@@ -682,10 +682,10 @@ test('authenticated coordinator HTTP reservations reauthorize discovery and neve
     });
     const op={id:'operation-http-00001',topic:'topic-http-00000001',recipient:'T-original',text:'Preserve 17 findings, not the 3 private comments.',source:{thread:'T-source',message:'M-source-exact'}};
     try {
-      delete process.env.AMC_COORDINATOR_OPERATIONS;
+      delete process.env.CUE_COORDINATOR_OPERATIONS;
       assert.equal((await request('GET','coordinator/operations')).status,501);
       assert.equal((await request('GET','coordinator')).body.conversations[0].id,'T-original','current owner Puck remains discoverable');
-      process.env.AMC_COORDINATOR_OPERATIONS='1';
+      process.env.CUE_COORDINATOR_OPERATIONS='1';
       const initial=await request('GET','coordinator/operations');assert.equal(initial.status,200);assert.equal(initial.body.dispatchEnabled,false);assert.equal(initial.body.boundaryAcknowledged,false);
       const reserve=value=>request('POST','coordinator/operations',{generation:initial.body.generation,reservation:value});
       assert.equal((await request('POST','coordinator/operations',{generation:'stale',reservation:op})).status,409);
@@ -712,7 +712,7 @@ test('authenticated coordinator HTTP reservations reauthorize discovery and neve
 
 test('verified coordinator adapter pins actor identity, reconciles exact user receipts and never replays ambiguous effects', async () => {
   await run(localSource + `
-    await initializeLocalAuth();process.env.AMC_COORDINATOR_OPERATIONS='1';
+    await initializeLocalAuth();process.env.CUE_COORDINATOR_OPERATIONS='1';
     noteThreads([{id:'T-original',messageCount:1,v:17},{id:'T-drop',messageCount:1,v:19},{id:'T-source',messageCount:1,v:4}]);
     let role='user', wrong=false, creations=0, streaming=true, sourceMissing=false, denied=false, sourceDenied=false, identityRefused=false, sourceRole='user', receiptMissing=false;
     globalThis.fetch=async(url,init)=>{

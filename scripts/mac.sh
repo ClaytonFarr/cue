@@ -7,17 +7,17 @@
 # the one-line install or mac:update to get what that does not cover: the launcher, the job files and the Mac app.
 set -eu
 # Settings are CUE_*, such as CUE_INSTANCE; the older AMC_* names still work, and a CUE_ name wins (server/env.ts).
-for V in $(env | sed -n 's/^CUE_\([A-Z0-9_]*\)=.*/\1/p'); do eval "if [ \"\${CUE_$V+x}\" ]; then export AMC_$V=\"\$CUE_$V\"; fi"; done
+for V in $(env | sed -n 's/^AMC_\([A-Z0-9_]*\)=.*/\1/p'); do eval "if [ -z \"\${CUE_$V+x}\" ]; then export CUE_$V=\"\$AMC_$V\"; fi"; done
 cd "$(dirname "$0")/.."
 CMD="${1:-}"
 case "$CMD" in install | update) ;; *) echo "usage: sh scripts/mac.sh install|update" >&2; exit 64 ;; esac
 die() { echo "mac:$CMD: $*" >&2; exit 1; }
 
 # A test copy (CUE_INSTANCE) must not share the usual copy's port or runner ID (docs/build-plan.md, Test copies).
-if [ -n "${AMC_INSTANCE:-}" ] && { [ -z "${AMC_LIVE_PORT:-}" ] || [ -z "${AMC_RUNNER_ID:-}" ]; }; then
+if [ -n "${CUE_INSTANCE:-}" ] && { [ -z "${CUE_LIVE_PORT:-}" ] || [ -z "${CUE_RUNNER_ID:-}" ]; }; then
   die "CUE_INSTANCE needs its own CUE_LIVE_PORT and CUE_RUNNER_ID"
 fi
-PORT="${AMC_LIVE_PORT:-4317}"
+PORT="${CUE_LIVE_PORT:-4317}"
 
 # Before any change: everything the README's "Run the Mac App" lists.
 M=""
@@ -33,7 +33,7 @@ if command -v node >/dev/null 2>&1; then
 else miss "node 24, or 22.14 or later in 22.x"; fi
 command -v pnpm >/dev/null 2>&1 || miss "pnpm: npm install -g pnpm@9.15.9"
 if command -v amp >/dev/null 2>&1; then
-  grep -q 'apiKey@' "${AMC_CLI_SECRETS:-$HOME/.local/share/amp/secrets.json}" 2>/dev/null ||
+  grep -q 'apiKey@' "${CUE_CLI_SECRETS:-$HOME/.local/share/amp/secrets.json}" 2>/dev/null ||
     miss "an Amp sign-in: amp login"
 else miss "the amp CLI: https://ampcode.com/install"; fi
 ORIGIN=$(git remote get-url origin 2>/dev/null || true)
@@ -55,7 +55,7 @@ fi
 # Renamed from amp-malleable-client on 2026-12-08: move an existing install of the usual copy to ~/.cue once.
 # The old app is quit and its jobs stopped first, so nothing writes to the old home while it moves.
 OLD="$HOME/.amp-malleable-client"; NEW="$HOME/.cue"
-if [ -z "${AMC_INSTANCE:-}" ] && [ -z "${AMC_HOME:-}" ] && [ -d "$OLD" ]; then
+if [ -z "${CUE_INSTANCE:-}" ] && [ -z "${CUE_HOME:-}" ] && [ -d "$OLD" ]; then
   [ ! -d "$NEW/live/.git" ] || die "$OLD and $NEW both hold an install; remove one of them, then run this again"
   OLDAPP="$HOME/Applications/Amp Client.app"
   OLDBIN="$OLDAPP/Contents/MacOS/AmpClient"
@@ -92,7 +92,7 @@ fi
 
 # Each step's output goes to a log; the person sees one line per step, and the log's end only when a step fails.
 # CUE_VERBOSE=1 shows everything, as before.
-CUE_DIR="${AMC_HOME:-$HOME/.cue${AMC_INSTANCE:+-$AMC_INSTANCE}}"
+CUE_DIR="${CUE_HOME:-$HOME/.cue${CUE_INSTANCE:+-$CUE_INSTANCE}}"
 mkdir -p "$CUE_DIR/logs"
 LOG="$CUE_DIR/logs/install.log"
 : > "$LOG"
@@ -100,7 +100,7 @@ step() {
   MSG="$1"; shift
   echo "$MSG"
   WHAT=$(echo "$MSG" | sed 's/…$//')
-  if [ -n "${AMC_VERBOSE:-}" ]; then "$@" || die "$WHAT failed"; return; fi
+  if [ -n "${CUE_VERBOSE:-}" ]; then "$@" || die "$WHAT failed"; return; fi
   # No input either: a question nobody can see would wait forever.
   "$@" < /dev/null >> "$LOG" 2>&1 || { tail -40 "$LOG" >&2; die "$WHAT failed; the full output is in $LOG"; }
 }
@@ -118,7 +118,7 @@ BIN="$APP/Contents/MacOS/Cue"
 # the same checkout and state at the same time as this install. Opening it again at the end starts the new build.
 # Only the app itself is quit: a window-only copy (--no-helper) has other arguments.
 # CUE_REOPEN: the one-line install (scripts/install.sh) already quit the app, so a failure reopens it too.
-QUIT="${AMC_REOPEN:-}"
+QUIT="${CUE_REOPEN:-}"
 for P in $(pgrep -fx "$BIN" || true); do kill "$P" 2>/dev/null || true; QUIT=1; done
 for _ in $(seq 1 40); do pgrep -fx "$BIN" >/dev/null || break; sleep 0.5; done
 # A second app would start the server while the first one still stops it.
@@ -129,14 +129,14 @@ trap reopen EXIT
 # Test copies installed before 2026-12-09 put their app in <home>/Applications, where Spotlight can't find it. It
 # now lives in ~/Applications: quit and remove the old one, so only one app owns this copy's service.
 OLDTEST="$CUE_DIR/Applications/${APP##*/}"
-if [ -n "${AMC_INSTANCE:-}" ] && [ "$OLDTEST" != "$APP" ] && [ -d "$OLDTEST" ]; then
+if [ -n "${CUE_INSTANCE:-}" ] && [ "$OLDTEST" != "$APP" ] && [ -d "$OLDTEST" ]; then
   for P in $(pgrep -fx "$OLDTEST/Contents/MacOS/Cue" || true); do kill "$P" 2>/dev/null || true; done
   for _ in $(seq 1 40); do pgrep -fx "$OLDTEST/Contents/MacOS/Cue" >/dev/null || break; sleep 0.5; done
   rm -rf "$OLDTEST"
 fi
 # The launcher marks a build .start-ok once it has run 10 s; only a mark made after this point counts (below).
 mkdir -p "$CUE_DIR/state"; STARTED="$CUE_DIR/state/update-started"; touch "$STARTED"
-step "Setting up Cue's background service…" env AMC_REPO_URL="$ORIGIN" pnpm install-app
+step "Setting up Cue's background service…" env CUE_REPO_URL="$ORIGIN" pnpm install-app
 step "Building the Mac app…" sh shell/mac/build.sh
 echo "Opening Cue…"
 open -n -g "$APP"
@@ -152,7 +152,7 @@ for _ in $(seq 1 75); do
   # The new build answers, and the launcher has counted its start as good since this update began (it ran 10 s).
   if echo "$S" | grep -q '\.server: running$' && [ "$RUNNING" = "$WANT" ] && [ "$CUE_DIR/builds/$WANT/.start-ok" -nt "$STARTED" ]; then
     echo "$S" >> "$LOG"
-    if [ -n "${AMC_INSTANCE:-}" ]; then
+    if [ -n "${CUE_INSTANCE:-}" ]; then
       cat <<DONE
 
 Cue is installed and open, as a separate test copy ("${APP##*/}").
@@ -161,7 +161,7 @@ Cue is installed and open, as a separate test copy ("${APP##*/}").
               Find it with Spotlight, or open it again with: open "$APP"
   Background: Cue runs a small local service while the app is open, and stops it when you quit.
               You can close Terminal.
-  Update:     in this folder: CUE_INSTANCE=$AMC_INSTANCE${AMC_HOME:+ CUE_HOME="$CUE_DIR"} CUE_LIVE_PORT=$PORT CUE_RUNNER_ID=$AMC_RUNNER_ID pnpm mac:update
+  Update:     in this folder: CUE_INSTANCE=$CUE_INSTANCE${CUE_HOME:+ CUE_HOME="$CUE_DIR"} CUE_LIVE_PORT=$PORT CUE_RUNNER_ID=$CUE_RUNNER_ID pnpm mac:update
   Uninstall:  quit the app, then: rm -rf "$APP" "$CUE_DIR"
 DONE
     else

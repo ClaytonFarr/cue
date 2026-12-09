@@ -13,7 +13,7 @@ export const THEMES = [
 
 /** index.html applies this before the first paint, so the page does not flash Amp's default theme. Keyed by base
  *  path (the page's path), so a preview on the same origin does not overwrite the live app's. */
-const KEY = `amc-theme:${BASE}`;
+const KEY = `cue-theme:${BASE}`;
 
 /** This Mac's choice (null follows Amp) and the theme chosen in Amp (undefined until Amp has answered once). */
 export const theme = $state<{ override: string | null; amp: string | null | undefined }>({ override: null, amp: undefined });

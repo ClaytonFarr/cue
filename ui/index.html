@@ -9,8 +9,24 @@
     <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <script>
+      // Browser storage from before the rename to Cue (amc:…, amc-…) moves to its Cue name once, before any code reads it.
+      for (const s of [localStorage, sessionStorage]) try {
+        for (const k of Object.keys(s)) {
+          const m = /^amc(?:-cue)?([:-])/.exec(k);
+          if (!m) continue;
+          const to = 'cue' + m[1] + k.slice(m[0].length);
+          if (s.getItem(to) === null) s.setItem(to, s.getItem(k));
+          s.removeItem(k);
+        }
+      } catch {}
+      // A Mac app built before the rename (until pnpm mac:update) names its bridge amcShell and its shortcut event
+      // amc-shell-shortcut; the page uses the Cue names.
+      if (window.amcShell && !window.cueShell) {
+        window.cueShell = window.amcShell;
+        addEventListener('amc-shell-shortcut', (e) => dispatchEvent(new CustomEvent('cue-shell-shortcut', { detail: e.detail })));
+      }
       // The last theme shown at this base path (ui/lib/theme.svelte.ts), before the first paint.
-      try { document.documentElement.dataset.theme = localStorage.getItem('amc-theme:' + location.pathname) || 'theme-0'; } catch {}
+      try { document.documentElement.dataset.theme = localStorage.getItem('cue-theme:' + location.pathname) || 'theme-0'; } catch {}
     </script>
     <style>
       /* Until the app's code arrives (slow in development, where modules load one by one): the system's light or dark

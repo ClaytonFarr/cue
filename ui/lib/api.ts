@@ -5,9 +5,9 @@ import { sampleOn } from './sample-data.ts';
 /** Base-relative calls, so the same UI works as the live app ("/") and as a preview ("/preview/<draft>/"). */
 export const BASE = import.meta.env.BASE_URL;
 /** Set only by the isolated Linux preview entry point, never by the live helper. */
-export const FAKE_PREVIEW = import.meta.env.VITE_AMC_PREVIEW === true;
+export const FAKE_PREVIEW = import.meta.env.VITE_CUE_PREVIEW === true;
 /** Chrome's on-device voice: set by `pnpm dev` off a Mac and by the orb's account helper (server/main.ts). */
-export const BROWSER_SPEECH = import.meta.env.VITE_AMC_BROWSER_SPEECH === true;
+export const BROWSER_SPEECH = import.meta.env.VITE_CUE_BROWSER_SPEECH === true;
 /** The one-line install, which also repairs and updates the Mac app (scripts/install.sh, README). */
 export const INSTALL_COMMAND = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ClaytonFarr/cue/main/scripts/install.sh)"';
 
@@ -47,7 +47,7 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(e => { throw Object.assign(e, { unreachable: true }); });
-  const scope = r.headers.get('X-AMC-Recovery-Scope');
+  const scope = r.headers.get('X-Cue-Recovery-Scope');
   const j = await r.json().catch(() => ({}));
   if (scope && (r.ok || accessScope() !== null)) acceptScope(scope);
   if (j.code === 'ACCOUNT_ACCESS_UNAVAILABLE') refuseAccess('Cue lost its connection to your Amp account.', 'connection');
@@ -67,7 +67,7 @@ export function wsUrl(path: string) {
 const EMBED = new URLSearchParams(location.search).get('embedded') === '1' ? ':embedded' : '';
 const protectedKey = (key: string) => /^(compose:|compose-previous:|puck:new$|shaper:text$|models:list$|sidebar:collapsed$|cue:split:|schedules:last$)/.test(key);
 function storageKey(key: string) {
-  const prefix = `amc:${BASE}${EMBED}:`;
+  const prefix = `cue:${BASE}${EMBED}:`;
   if (!protectedKey(key)) return prefix + key;
   const scope = accessScope();
   return scope ? `${prefix}scoped:v1:${JSON.stringify([scope, key])}` : null;
@@ -94,15 +94,15 @@ export const store = {
   clearProtected(scope: string | null) {
     try {
       if (!scope) return;
-      const prefix = `amc:${BASE}${EMBED}:`;
+      const prefix = `cue:${BASE}${EMBED}:`;
       const [owner, kind, helper] = JSON.parse(scope);
-      const coordinatorKey = `amc:coordinator:v1:${JSON.stringify([BASE, Boolean(EMBED), helper, kind, owner])}`;
+      const coordinatorKey = `cue:coordinator:v1:${JSON.stringify([BASE, Boolean(EMBED), helper, kind, owner])}`;
       for (const key of Object.keys(localStorage)) {
         if (!key.startsWith(`${prefix}scoped:v1:`)) continue;
         try { if (JSON.parse(key.slice(`${prefix}scoped:v1:`.length))[0] === scope) localStorage.removeItem(key); } catch { /* Unattributed data is not ours to delete. */ }
       }
       localStorage.removeItem(coordinatorKey);
-      sessionStorage.removeItem('amc:reload-place');
+      sessionStorage.removeItem('cue:reload-place');
     } catch { /* Storage can be denied. In-memory/DOM isolation does not depend on it. */ }
   },
 };

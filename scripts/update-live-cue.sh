@@ -16,9 +16,9 @@ cd "$live"
 pnpm install --frozen-lockfile --silent
 # A new folder each time: the running helper keeps serving its own build until the restart.
 out="$live/dist/$(git rev-parse --short HEAD)-$(date +%s)"
-AMC_BROWSER_SPEECH=1 AMC_BUILD_OUT="$out" node scripts/build.mjs
+CUE_BROWSER_SPEECH=1 CUE_BUILD_OUT="$out" node scripts/build.mjs
 cd "$main"
 amp orb service start account-portal --cwd "$live" --portal --title 'Cue - real account' \
-  --command "AMC_PORTAL_OWNER_ID=$AMP_USER_ID AMC_UI_DIR=$out/ui node scripts/account-helper.mjs"
+  --command "CUE_PORTAL_OWNER_ID=$AMP_USER_ID CUE_UI_DIR=$out/ui node scripts/account-helper.mjs"
 find "$live/dist" -mindepth 1 -maxdepth 1 ! -path "$out" -exec rm -rf {} +
 echo "live Cue runs $(git -C "$live" log --oneline -1)"

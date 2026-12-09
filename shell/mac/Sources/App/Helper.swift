@@ -4,15 +4,15 @@ import Darwin
 
 /// Another copy on this Mac, such as a test install (server/config.ts, INSTANCE); empty for the usual copy.
 /// Its app gets it from LSEnvironment in Info.plist (build.sh).
-let amcInstance = ProcessInfo.processInfo.environment["AMC_INSTANCE"] ?? ""
-private let instanceSuffix = amcInstance.isEmpty ? "" : ".\(amcInstance)"
+let cueInstance = ProcessInfo.processInfo.environment["CUE_INSTANCE"] ?? ""
+private let instanceSuffix = cueInstance.isEmpty ? "" : ".\(cueInstance)"
 
 /// The client's home outside Git (server/config.ts, PATHS.home).
-let amcHome = ProcessInfo.processInfo.environment["AMC_HOME"]
-  ?? NSHomeDirectory() + "/.cue" + (amcInstance.isEmpty ? "" : "-\(amcInstance)")
+let cueHome = ProcessInfo.processInfo.environment["CUE_HOME"]
+  ?? NSHomeDirectory() + "/.cue" + (cueInstance.isEmpty ? "" : "-\(cueInstance)")
 
 /// The job file the helper's install writes (server/supervisor.ts, `startJob`). It says what the job runs.
-func jobSpecPath(_ label: String) -> String { "\(amcHome)/launchd/\(label).plist" }
+func jobSpecPath(_ label: String) -> String { "\(cueHome)/launchd/\(label).plist" }
 
 /// The local helper lives with the app (docs: intent, Swift Mac shell). When the app opens, it starts the server
 /// job from its job file; the server starts the runner (server/runner.ts) and, on a call, the voice job. launchd
@@ -27,9 +27,9 @@ enum Helper {
   /// Shared with the launcher: app startup cannot adopt jobs while a dead owner's shutdown is in progress.
   /// flock releases automatically even when either process is killed; never unlink this lock file.
   static func ownershipLock() -> Int32? {
-    do { try FileManager.default.createDirectory(atPath: "\(amcHome)/state", withIntermediateDirectories: true) }
+    do { try FileManager.default.createDirectory(atPath: "\(cueHome)/state", withIntermediateDirectories: true) }
     catch { return nil }
-    let fd = open("\(amcHome)/state/app.lock", O_CREAT | O_RDWR, 0o600)
+    let fd = open("\(cueHome)/state/app.lock", O_CREAT | O_RDWR, 0o600)
     guard fd >= 0 else { return nil }
     guard flock(fd, LOCK_EX) == 0 else { close(fd); return nil }
     return fd
@@ -53,7 +53,7 @@ enum Helper {
         .trimmingCharacters(in: .whitespacesAndNewlines)
       ps.waitUntilExit()
       guard ps.terminationStatus == 0, !start.isEmpty else { return notes + ["could not read app start time"] }
-      let state = URL(fileURLWithPath: "\(amcHome)/state", isDirectory: true)
+      let state = URL(fileURLWithPath: "\(cueHome)/state", isDirectory: true)
       try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
       let data = try JSONSerialization.data(withJSONObject: ["pid": getpid(), "start": start])
       try data.write(to: state.appendingPathComponent("app.pid"), options: .atomic)
@@ -88,7 +88,7 @@ enum Helper {
       usleep(200_000)
     }
     let left = jobs()
-    if left.isEmpty { try? FileManager.default.removeItem(atPath: "\(amcHome)/state/app.pid") }
+    if left.isEmpty { try? FileManager.default.removeItem(atPath: "\(cueHome)/state/app.pid") }
     return ["stopped: \(all.joined(separator: ", "))" + (left.isEmpty ? "" : "; STILL LOADED: \(left.joined(separator: ", "))")]
   }
 
@@ -124,7 +124,7 @@ enum Helper {
       let end = Date().addingTimeInterval(10)
       while managedByApp(label), Date() < end { usleep(100_000) }
     }
-    try? FileManager.default.removeItem(atPath: "\(amcHome)/state/shell-login-items-off")
+    try? FileManager.default.removeItem(atPath: "\(cueHome)/state/shell-login-items-off")
     return notes
   }
 

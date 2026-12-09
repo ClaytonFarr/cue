@@ -33,7 +33,7 @@ export async function handleApi(req: http.IncomingMessage, res: http.ServerRespo
       // After a write (done or failed), the next sidebar read starts fresh rather than sharing one begun before it.
       const written = () => { if (req.method !== 'GET') sidebarChanged(); };
       try {
-        if (VERIFIED_AUTH) res.setHeader('X-AMC-Recovery-Scope', JSON.stringify([accountUserId(), 'personal', coordinatorIdentity(PATHS.state), BASE]));
+        if (VERIFIED_AUTH) res.setHeader('X-Cue-Recovery-Scope', JSON.stringify([accountUserId(), 'personal', coordinatorIdentity(PATHS.state), BASE]));
         const out = await r.fn(req, res, m);
         written();
         if (VERIFIED_AUTH) accountToken();
@@ -171,7 +171,7 @@ route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131
 route('POST', '/cue/catch-up', async req => cueCatchUpNow((await readJSON(req, 1024))?.now === true));
 // Whether the next catch-up is the first look, so Home can say so while it runs.
 route('GET', '/cue/catch-up', () => ({ first: cueFirstLook() }));
-// Direction on an ask. Sending is on unless AMC_CUE_SENDING=0 (then planning and sending return 501).
+// Direction on an ask. Sending is on unless CUE_SENDING=0 (then planning and sending return 501).
 route('GET', '/cue/directions', () => cueDirections().view());
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));
@@ -621,9 +621,9 @@ wss.on('connection', async (ws, req) => {
   // Same tick as each check: the log so far, then every later event, with no gap or duplicate.
   // While the server (re)connects, events are held back: the full log that follows has them.
   const unsub = s.subscribe((e) => {
-    if (e.method === 'amc_preview') send({ type: 'events', events: s.preview, partial: true });
-    else if (e.method === 'amc_reset') send({ type: 'reset' });
-    else if (e.method === 'amc_resumed') send({ type: 'events', events: s.log });
+    if (e.method === 'cue_preview') send({ type: 'events', events: s.preview, partial: true });
+    else if (e.method === 'cue_reset') send({ type: 'reset' });
+    else if (e.method === 'cue_resumed') send({ type: 'events', events: s.log });
     else if (s.resumed) send({ type: 'event', event: e });
   });
   ws.on('close', () => {

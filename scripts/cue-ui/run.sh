@@ -22,7 +22,7 @@ reset() {
     [ -s "$state/cue-ui-upstream-port" ] && break; sleep 1
   done
   for q in $pid $(pgrep -P "$pid"); do tr '\0' '\n' < /proc/$q/environ 2>/dev/null | sed -n 's|^PUBLIC_URL=https://\([^/]*\).*|\1|p'; done | head -1 > "$state/cue-ui-upstream-host"
-  for q in $pid $(pgrep -P "$pid"); do tr '\0' '\n' < /proc/$q/environ 2>/dev/null | sed -n 's|^AMC_PREVIEW_OWNER_ID=||p'; done | head -1 > "$state/cue-ui-upstream-owner"
+  for q in $pid $(pgrep -P "$pid"); do tr '\0' '\n' < /proc/$q/environ 2>/dev/null | sed -n 's|^CUE_PREVIEW_OWNER_ID=||p'; done | head -1 > "$state/cue-ui-upstream-owner"
   for f in port host owner; do [ -s "$state/cue-ui-upstream-$f" ] || { echo "could not read the preview's $f" >&2; return 1; }; done
   for i in $(seq 30); do curl -sf "http://127.0.0.1:$(cat "$state/cue-ui-upstream-port")/healthz" >/dev/null && return; sleep 1; done
   echo "fixture preview did not answer after reset" >&2; return 1

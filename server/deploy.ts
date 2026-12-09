@@ -154,7 +154,7 @@ export async function startCheck(dir: string, timeoutMs = 20_000): Promise<strin
   const port = await freePort();
   const p = spawn(process.execPath, [path.join(dir, 'server.mjs')], {
     cwd: PATHS.home,
-    env: { ...process.env, AMC_MODE: 'live', AMC_LAST_GOOD: '1', PORT: String(port), AMC_FALLBACK_FROM: '' },
+    env: { ...process.env, CUE_MODE: 'live', CUE_LAST_GOOD: '1', PORT: String(port), CUE_FALLBACK_FROM: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';
@@ -250,7 +250,7 @@ export function check(opts: { force?: boolean; retry?: boolean; prepare?: boolea
       const id = `${sha.slice(0, 8)}-${Date.now().toString(36)}`;
       out = path.join(PATHS.builds, id);
       fs.mkdirSync(PATHS.builds, { recursive: true });
-      const b = await run('pnpm', ['run', 'build'], PATHS.live, { AMC_BUILD_OUT: out });
+      const b = await run('pnpm', ['run', 'build'], PATHS.live, { CUE_BUILD_OUT: out });
       if (b.code !== 0) throw new Error(`Build failed:\n${tail(b.out)}`);
       step('Start check');
       const bad = await startCheck(out);
@@ -394,7 +394,7 @@ function launcherChanged(): boolean {
   if (MODE !== 'live' || LAST_GOOD) return false;
   if (launcherSeen?.sha === deploy.sha) return launcherSeen.changed;
   // Installs from before verified-account mode (2026-12-08) need new job files: `pnpm mac:update` writes them.
-  let changed = Boolean(process.env.AMC_HOME) && !process.env.AMC_LOCAL_AUTH;
+  let changed = Boolean(process.env.CUE_HOME) && !process.env.CUE_LOCAL_AUTH;
   try {
     const installed = fs.readFileSync(path.join(PATHS.home, 'launcher.mjs'), 'utf8');
     const want = execFileSync('git', ['-C', PATHS.live, 'show', `${deploy.sha}:server/launcher.mjs`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });

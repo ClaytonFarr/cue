@@ -1,5 +1,5 @@
 [project]
-name = "amc-voice"
+name = "cue-voice"
 version = "0.0.0"
 description = "Puck voice for Cue: local speech-to-text, turn-taking and voice (docs/voice-input-design.md)"
 requires-python = ">=3.12,<3.13"

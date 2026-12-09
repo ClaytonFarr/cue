@@ -11,7 +11,7 @@ const settled=()=>ev('await new Promise(r=>requestAnimationFrame(()=>requestAnim
 const screenshot=name=>{settled();ab('screenshot',`${dir}/${name}.png`);};
 // Settings > Appearance owns theme and mode (b2d97bb); Home then reloads with them.
 const setTheme=(id,mode)=>{ab('open',base+'?settings=1');wait('!!document.querySelector("select#theme")');ab('select','select#theme',id);ab('click',`.seg label:has(input[value="${mode}"])`);
-  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .composer")');const t=ev('return JSON.parse(localStorage.getItem("amc-cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
+  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .composer")');const t=ev('return JSON.parse(localStorage.getItem("cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
 const checks=[];
 const check=(value,name)=>{assert.ok(value,name);checks.push(name);console.log('PASS '+name);};
 const draft=()=>ev(`const e=document.querySelector('#cue-draft'),s=document.querySelector('.subject-scroll');return {text:e.value,start:e.selectionStart,end:e.selectionEnd,direction:e.selectionDirection,scroll:s.scrollTop,focus:document.activeElement===e};`);
@@ -53,7 +53,7 @@ try {
   check(ev('return document.activeElement?.textContent.includes("Back to Annual Pricing") && !!document.querySelector(".primary[inert]")'),'narrow evidence moves keyboard focus to named return and inerts the primary surface');
   check(noOverflow(),'390px evidence has no horizontal overflow');screenshot('narrow-evidence');ab('press','Escape');
   check(ev('return !document.querySelector(".side") && document.activeElement.textContent==="Details"'),'Escape restores focus to the Details opener');
-  ev('localStorage.setItem("amc-cue-appearance:/", "null")');ab('open',base);wait('!!document.querySelector(".hero")');check(true,'malformed appearance preference cannot prevent startup');
+  ev('localStorage.setItem("cue-appearance:/", "null")');ab('open',base);wait('!!document.querySelector(".hero")');check(true,'malformed appearance preference cannot prevent startup');
   fs.writeFileSync(`${dir}/results.json`,JSON.stringify({checks},null,2));
   console.log(`${checks.length} UI assertions passed; screenshots: ${dir}`);
 } finally {ab('close');}

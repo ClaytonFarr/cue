@@ -12,7 +12,7 @@ the mic was allowed, the call's code loaded and the mic opened, and the voice pr
   python3 voice/evals/call_timings.py                 # the newest call
   python3 voice/evals/call_timings.py --all           # the last five calls
   python3 voice/evals/call_timings.py --events        # also each turn event, to see why a turn was sent twice
-  AMC_HOME=~/.cue-test python3 voice/evals/call_timings.py
+  CUE_HOME=~/.cue-test python3 voice/evals/call_timings.py   # a test copy
 """
 
 import argparse
@@ -81,7 +81,7 @@ def main():
     p.add_argument("--all", action="store_true")
     p.add_argument("--events", action="store_true")
     a = p.parse_args()
-    logs = Path(os.environ.get("AMC_HOME", Path.home() / ".cue")).expanduser() / "logs" / "voice"
+    logs = Path(os.environ.get("CUE_HOME") or os.environ.get("AMC_HOME") or Path.home() / ".cue").expanduser() / "logs" / "voice"
     files = sorted(logs.glob("session-*.jsonl"))
     if not files:
         raise SystemExit(f"No call logs in {logs}")

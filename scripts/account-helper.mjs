@@ -7,12 +7,12 @@ import { fileURLToPath } from 'node:url';
 
 export function helperEnvironment(parent, home, state) {
   const env = {
-    HOME: home, AMC_ACCOUNT_HOME: home, AMC_HOME: state,
-    PATH: parent.PATH ?? '', NODE_ENV: 'development', AMC_MODE: 'dev', AMC_ACCOUNT_AUTH: '1', AMC_EXIT_ON_STOP: '1',
+    HOME: home, CUE_ACCOUNT_HOME: home, CUE_HOME: state,
+    PATH: parent.PATH ?? '', NODE_ENV: 'development', CUE_MODE: 'dev', CUE_ACCOUNT_AUTH: '1', CUE_EXIT_ON_STOP: '1',
     XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'),
     XDG_STATE_HOME: path.join(home, '.local/state'), XDG_CACHE_HOME: path.join(home, '.cache'),
   };
-  for (const key of ['PORT', 'PUBLIC_URL', 'AMC_PORTAL_ORIGIN', 'AMC_PORTAL_OWNER_ID', 'AMC_ACCOUNT_ACCESS_TOKEN', 'AMC_CUE_SENDING', 'AMC_UI_DIR']) {
+  for (const key of ['PORT', 'PUBLIC_URL', 'CUE_PORTAL_ORIGIN', 'CUE_PORTAL_OWNER_ID', 'CUE_ACCOUNT_ACCESS_TOKEN', 'CUE_SENDING', 'CUE_UI_DIR']) {
     if (parent[key] !== undefined) env[key] = parent[key];
   }
   return env;

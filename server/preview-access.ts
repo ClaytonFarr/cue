@@ -18,7 +18,7 @@ export function previewTarget(req: IncomingMessage, origin: URL): URL | null {
  * Only the fixture preview sets it, together with its own frame-ancestors policy.
  */
 export function previewAccess(publicURL: string | undefined, owner: string | undefined, { framed = false } = {}) {
-  if (!publicURL || !owner || !/^user_[A-Za-z0-9]+$/.test(owner)) throw new Error('Preview requires PUBLIC_URL and AMC_PREVIEW_OWNER_ID');
+  if (!publicURL || !owner || !/^user_[A-Za-z0-9]+$/.test(owner)) throw new Error('Preview requires PUBLIC_URL and CUE_PREVIEW_OWNER_ID');
   const url = new URL(publicURL);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
     throw new Error('PUBLIC_URL must be an HTTPS origin');

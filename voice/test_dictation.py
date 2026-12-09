@@ -168,7 +168,7 @@ class HandlerTests(unittest.IsolatedAsyncioTestCase):
         self.stt.__dict__.update(wav)
         self.stt.transcribe = AsyncMock(return_value="hello")
         namespace = definitions("server.py", {"app"}, {
-            "web": web, "time": self.clock, "os": types.SimpleNamespace(_exit=self.exit, environ={"AMC_VOICE_KEY": "test-key"}),
+            "web": web, "time": self.clock, "os": types.SimpleNamespace(_exit=self.exit, environ={"CUE_VOICE_KEY": "test-key"}),
             "asyncio": types.SimpleNamespace(Task=asyncio.Task, create_task=asyncio.create_task,
                 shield=asyncio.shield, timeout=asyncio.timeout, get_running_loop=lambda: self.loop),
             "SmallWebRTCRequestHandler": Mock, "HOLD_SECS": 5, "WARM_SECS": 60,

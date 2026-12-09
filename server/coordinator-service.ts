@@ -140,7 +140,7 @@ export function cueKnowledge() {
 }
 
 /**
- * Direction to work threads (live sending approved 2026-12-08). On unless AMC_CUE_SENDING=0. Each leg is an
+ * Direction to work threads (live sending approved 2026-12-08). On unless CUE_SENDING=0. Each leg is an
  * operation in its own journal under the helper's state; it goes only to a work conversation the account owns
  * (never Puck, a Space or an archived one), as a user message with the journal's message ID, and counts as received
  * only once that message is in the work's history. The words go as written; no model plans them.
@@ -176,7 +176,7 @@ function workThread(id: string, ownerId: string, fresh = false) {
 }
 function cueSending() {
   if (sending !== undefined) return sending;
-  if (process.env.AMC_CUE_SENDING === '0') return sending = null;
+  if ((process.env.CUE_SENDING ?? process.env.CUE_CUE_SENDING) === '0') return sending = null;
   const ownerId = accountUserId();
   const check = () => { accountToken(); if (accountUserId() !== ownerId) throw Object.assign(new Error('Cue scope changed'), { status: 403 }); };
   let journal: CoordinatorJournal;
@@ -325,7 +325,7 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
 export function coordinatorOperations() {
   if (!VERIFIED_AUTH) throw Object.assign(new Error('Coordinator scope is not verified'), {status:503});
   accountToken();
-  if (process.env.AMC_COORDINATOR_OPERATIONS !== '1') throw Object.assign(new Error('Coordinator operation recovery is not enabled'), {status:501});
+  if (process.env.CUE_COORDINATOR_OPERATIONS !== '1') throw Object.assign(new Error('Coordinator operation recovery is not enabled'), {status:501});
   if (root) return root;
   const ownerId = accountUserId();
   let journal: CoordinatorJournal;

@@ -1,5 +1,5 @@
 // Builds the client into one folder: ui/ (static), server.mjs (bundled server), and its own last-good launcher.
-// Output: $AMC_BUILD_OUT, or dist/.
+// Output: $CUE_BUILD_OUT, or dist/.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -8,11 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { build as esbuild } from 'esbuild';
 import { build as viteBuild } from 'vite';
 
+// A helper from before the rename to Cue deploys this with AMC_* names (AMC_BUILD_OUT): they count when the CUE_
+// name is unset, as in server/env.ts.
+for (const [k, v] of Object.entries(process.env)) if (k.startsWith('AMC_') && process.env[`CUE_${k.slice(4)}`] === undefined) process.env[`CUE_${k.slice(4)}`] = v;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.resolve(root, process.env.AMC_BUILD_OUT ?? 'dist');
+const out = path.resolve(root, process.env.CUE_BUILD_OUT ?? 'dist');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
+delete process.env.CUE_BASE;
 delete process.env.AMC_BASE;
 await viteBuild({
   configFile: path.join(root, 'vite.config.ts'),
@@ -21,7 +25,7 @@ await viteBuild({
   logLevel: 'warn',
   build: { outDir: path.join(out, 'ui'), emptyOutDir: true },
   // Chrome's on-device voice only in a browser copy that asks for it (the orb's live Cue); the Mac app keeps Mac voice.
-  define: { 'import.meta.env.VITE_AMC_BROWSER_SPEECH': process.env.AMC_BROWSER_SPEECH === '1' },
+  define: { 'import.meta.env.VITE_CUE_BROWSER_SPEECH': process.env.CUE_BROWSER_SPEECH === '1' },
 });
 
 await esbuild({
@@ -33,7 +37,7 @@ await esbuild({
   target: 'node20',
   // Native/platform binaries load from the checkout's node_modules, not the server bundle.
   external: ['vite', 'bufferutil', 'utf-8-validate', '@anthropic-ai/claude-agent-sdk', 'better-sqlite3'],
-  banner: { js: "import { createRequire as __amcRequire } from 'node:module'; const require = __amcRequire(import.meta.url);" },
+  banner: { js: "import { createRequire as __cueRequire } from 'node:module'; const require = __cueRequire(import.meta.url);" },
   logLevel: 'warning',
 });
 
@@ -56,7 +60,7 @@ fs.writeFileSync(
   `#!/bin/sh
 # Starts this build on its own port, without the live app's server. Use it when the live app is broken.
 cd "$(dirname "$0")"
-export AMC_MODE=live AMC_LAST_GOOD=1 PORT=4316 PATH="${process.execPath.replace(/\/node$/, '')}:$PATH"
+export CUE_MODE=live CUE_LAST_GOOD=1 PORT=4316 PATH="${process.execPath.replace(/\/node$/, '')}:$PATH"
 (sleep 1.5; open http://127.0.0.1:4316/) &
 exec node server.mjs
 `,

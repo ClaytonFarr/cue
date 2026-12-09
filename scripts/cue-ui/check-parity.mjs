@@ -17,11 +17,11 @@ const capture=name=>{ev('await new Promise(r=>requestAnimationFrame(()=>requestA
 const fits=()=>ev('return document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll("main")].every(m=>m.scrollLeft===0) && [...document.querySelectorAll(".home,.subject-scroll,.side")].filter(e=>e.getClientRects().length).every(e=>e.scrollWidth<=e.clientWidth+1);');
 // Settings > Appearance owns theme and mode (b2d97bb); Home then reloads with them.
 const setTheme=(id,mode)=>{ab('open',base+'?settings=1');wait('!!document.querySelector("select#theme")');ab('select','select#theme',id);ab('click',`.seg label:has(input[value="${mode}"])`);
-  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .composer")');const t=ev('return JSON.parse(localStorage.getItem("amc-cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
+  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .composer")');const t=ev('return JSON.parse(localStorage.getItem("cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
 const results=[];const ck=(x,name)=>{assert.ok(x,name);results.push(name);console.log('PASS '+name);};
 const toast=()=>ev('return document.querySelector(".toast")?.textContent??""');
 try {
-  ab('open',base);ab('set','viewport','1280','900','2');ev('localStorage.removeItem("amc-cue-theme-bar:/");');ab('open',base);wait('!!document.querySelector(".hero")');
+  ab('open',base);ab('set','viewport','1280','900','2');ev('localStorage.removeItem("cue-theme-bar:/");');ab('open',base);wait('!!document.querySelector(".hero")');
   ck(ev('return !document.querySelector(".themebar") && document.querySelector(".puck").getAttribute("src").length>0 && document.querySelector(".puck").naturalWidth>0'),'Home shows the Puck art and no theme bar by default');
   ck(ev('const f=document.querySelector(".dock .composer");return [".ctools .trigger","#cue-home",".cmic",".cgo.talk"].every(s=>f.querySelector(s)) && f.querySelector(".cgo").textContent.trim()==="Talk"'),'Home uses the shared composer: model menu, field, mic and Talk');
   ck(ev('return document.querySelector(".work-toggle path").getAttribute("d")==="M6 9.5h12M6 14.5h7"'),'Work toggle uses the prototype menu glyph');
@@ -40,7 +40,7 @@ try {
   ck(ev('return document.querySelector(".tb-strip input:checked").value')!==before,'ArrowRight steps the theme');
   capture('themebar-on');
   ab('click','.tb-done');ck(ev('return !document.querySelector(".themebar")'),'Done turns the theme bar off');
-  ev('localStorage.setItem("amc-cue-theme-bar:/","1")');ab('open',base);wait('!!document.querySelector(".hero")');ck(ev('return !document.querySelector(".themebar") && localStorage.getItem("amc-cue-theme-bar:/")===null'),'Cue never opens with the theme bar, even with an old saved value, and removes that value');
+  ev('localStorage.setItem("cue-theme-bar:/","1")');ab('open',base);wait('!!document.querySelector(".hero")');ck(ev('return !document.querySelector(".themebar") && localStorage.getItem("cue-theme-bar:/")===null'),'Cue never opens with the theme bar, even with an old saved value, and removes that value');
   const over=()=>ev('return !!document.querySelector(".side.over")');
   ab('click','.play');wait('!!document.querySelector(".side.over")');ev('await Promise.all(document.querySelector(".side.over").getAnimations().map(a=>a.finished));');
   ck(ev('const s=document.querySelector(".side.over").getBoundingClientRect(),c=document.querySelector("section.cue").getBoundingClientRect(),r=document.querySelector("nav.rail").getBoundingClientRect();return s.top===c.top && Math.abs(s.left-r.right)<1 && s.right===c.right'),"What's in Play covers Cue's content area from its top, beside the rail");

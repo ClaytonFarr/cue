@@ -17,7 +17,7 @@ const capture=name=>{ev('await new Promise(r=>requestAnimationFrame(()=>requestA
 const fits=()=>ev('return document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll("main")].every(m=>m.scrollLeft===0) && [...document.querySelectorAll(".home,.subject-scroll,.side")].filter(e=>e.getClientRects().length).every(e=>e.scrollWidth<=e.clientWidth+1);');
 // Settings > Appearance owns theme and mode (b2d97bb); Home then reloads with them.
 const setTheme=(id,mode)=>{ab('open',base+'?settings=1');wait('!!document.querySelector("select#theme")');ab('select','select#theme',id);ab('click',`.seg label:has(input[value="${mode}"])`);
-  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .composer")');const t=ev('return JSON.parse(localStorage.getItem("amc-cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
+  ab('open',base);wait('!!document.querySelector(".stage .home") && !!document.querySelector(".dock .composer")');const t=ev('return JSON.parse(localStorage.getItem("cue-appearance:/"))');assert.equal(`${t.id}/${t.appearance}`,`${id}/${mode}`);ev('await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));');};
 const results=[];const ck=(x,name)=>{assert.ok(x,name);results.push(name);console.log('PASS '+name);};
 try {
   for(const a of (await get()).record.asks)if(a.state==='parked')await change({kind:'resume',id:a.id});

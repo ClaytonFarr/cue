@@ -24,7 +24,7 @@ process.on('SIGTERM', () => { stopping = true; child?.kill('SIGTERM'); });
 function start() {
   child = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], {
     cwd: path.resolve(import.meta.dirname, '..'),
-    env: { AMC_HOME: path.join(os.homedir(), '.cue-dev'), ...process.env, AMC_LOCAL_AUTH: '1' },
+    env: { CUE_HOME: path.join(os.homedir(), '.cue-dev'), ...process.env, CUE_LOCAL_AUTH: '1' },
     stdio: 'inherit',
   });
   child.on('exit', (code, signal) => {

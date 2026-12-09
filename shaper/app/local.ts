@@ -41,12 +41,12 @@ export const localPreview: PreviewTarget = {
         env: {
           PATH: jobPath(),
           HOME: process.env.HOME ?? '',
-          AMC_MODE: 'preview',
+          CUE_MODE: 'preview',
           PORT: String(d.port),
-          AMC_BASE: base(d),
-          AMC_DRAFT_ID: d.id,
-          AMC_HOME: PATHS.home,
-          ...(INSTANCE && { AMC_INSTANCE: INSTANCE }),
+          CUE_BASE: base(d),
+          CUE_DRAFT_ID: d.id,
+          CUE_HOME: PATHS.home,
+          ...(INSTANCE && { CUE_INSTANCE: INSTANCE }),
         },
         keepAlive: 'crash',
       });
@@ -69,7 +69,7 @@ export const localHost: Host = {
     const steps: [string[], Record<string, string>][] = [
       [['install', '--frozen-lockfile', '--prefer-offline'], {}],
       [['run', 'check'], {}],
-      [['run', 'build'], { AMC_BUILD_OUT: path.join(folder, 'dist/check') }],
+      [['run', 'build'], { CUE_BUILD_OUT: path.join(folder, 'dist/check') }],
     ];
     for (const [args, env] of steps) {
       const r = await run('pnpm', args, folder, env);

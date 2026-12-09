@@ -29,7 +29,7 @@
   const params = new URLSearchParams(location.search);
   /** Inside another page's frame: the app keeps its own drafts and history apart. */
   const embedded = params.get('embedded') === '1';
-  if (!embedded) window.name = 'amc-main';
+  if (!embedded) window.name = 'cue-main';
 
   /** What the main pane shows; kept in the URL, so a reload after a deploy reopens it, and Back and Forward move between views. */
   type View = 'cue' | 'new' | 'chat' | 'space' | 'puck' | 'coordinator' | 'settings' | 'boxes';
@@ -59,7 +59,7 @@
   async function reconnect(auto = true) {
     reconnectFailed = signingIn = false;
     // Try Again starts over: no reloads counted yet, and no sign-in left running that would hold the helper back.
-    if (!auto) { sessionStorage.removeItem('amc:reconnected'); void fetch(`${BASE}api/sign-in`, { method: 'DELETE' }).catch(() => {}); }
+    if (!auto) { sessionStorage.removeItem('cue:reconnected'); void fetch(`${BASE}api/sign-in`, { method: 'DELETE' }).catch(() => {}); }
     for (const end = Date.now() + 60_000; Date.now() < end; ) {
       await new Promise(r => setTimeout(r, 2000));
       try {
@@ -72,11 +72,11 @@
           // passed, so it reloads at most once a minute, and after three reloads in five minutes it stops on Couldn't
           // Reconnect rather than reload in a loop.
           let recent: number[] = [];
-          try { const saved = JSON.parse(sessionStorage.getItem('amc:reconnected') ?? '[]'); if (Array.isArray(saved)) recent = saved.filter(t => Date.now() - t < 300_000); } catch { /* Start counting again. */ }
+          try { const saved = JSON.parse(sessionStorage.getItem('cue:reconnected') ?? '[]'); if (Array.isArray(saved)) recent = saved.filter(t => Date.now() - t < 300_000); } catch { /* Start counting again. */ }
           if (auto && recent.length >= 3) break;
           const wait = auto && recent.length ? recent[recent.length - 1] + 60_000 - Date.now() : 0;
           if (wait > 0) await new Promise(r => setTimeout(r, wait));
-          sessionStorage.setItem('amc:reconnected', JSON.stringify([...recent, Date.now()]));
+          sessionStorage.setItem('cue:reconnected', JSON.stringify([...recent, Date.now()]));
           return location.reload();
         }
       } catch { /* The helper is restarting. */ }
@@ -241,15 +241,15 @@
       if (workOpen && !t?.closest('.menu, dialog') && !(drawerEl?.contains(t) && t?.matches('input, textarea'))) closeWork();
     }
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') (e.preventDefault(), toggleWork(true));
-    // Cmd+, opens Settings, as in Mac apps. The Mac app's Settings… menu item sends the same through amc-shell-shortcut.
+    // Cmd+, opens Settings, as in Mac apps. The Mac app's Settings… menu item sends the same through cue-shell-shortcut.
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ',') (e.preventDefault(), openSettings());
   };
   /** Not behind an open confirmation: it would change the page under the question. */
   const openSettings = () => !document.querySelector('dialog[open]') && (closeWork(), view !== 'settings' && go('settings'));
   $effect(() => {
     const onshell = (e: Event) => (e as CustomEvent<{ id: string }>).detail?.id === 'settings' && openSettings();
-    window.addEventListener('amc-shell-shortcut', onshell);
-    return () => window.removeEventListener('amc-shell-shortcut', onshell);
+    window.addEventListener('cue-shell-shortcut', onshell);
+    return () => window.removeEventListener('cue-shell-shortcut', onshell);
   });
   const onpointerdown = (e: PointerEvent) => workOpen && !inside(e.target) && closeWork();
 
@@ -344,8 +344,8 @@
       open(d.id, d.space ? 'space' : 'chat', false, d.message);
     };
     window.addEventListener('focus', onFocus);
-    window.addEventListener('amc-open', onOpen);
-    return () => (clearInterval(t), window.removeEventListener('focus', onFocus), window.removeEventListener('amc-open', onOpen));
+    window.addEventListener('cue-open', onOpen);
+    return () => (clearInterval(t), window.removeEventListener('focus', onFocus), window.removeEventListener('cue-open', onOpen));
   });
 
   // Reload when the served UI changes (after a deploy whose built UI differs), so the page runs the new UI. A docs-only

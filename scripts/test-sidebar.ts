@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const home = (process.env.AMC_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-sidebar-test-')));
+const home = (process.env.CUE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-sidebar-test-')));
 process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
 const { amp } = await import('../server/amp/internal.ts');
 const { spaceThreads } = await import('../server/sidebar.ts');

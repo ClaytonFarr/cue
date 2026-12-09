@@ -19,7 +19,7 @@ import { jobPath, LABEL_PREFIX, loadJob, restartJob, startJob, unloadJob } from 
 
 // Renamed from amp-malleable-client on 2026-12-08: scripts/mac.sh stops the old install and moves it first.
 // Without that, this would start a second server and runner beside the old ones.
-if (!process.env.AMC_HOME && !INSTANCE && fs.existsSync(path.join(os.homedir(), '.amp-malleable-client', 'live', '.git'))) {
+if (!process.env.CUE_HOME && !INSTANCE && fs.existsSync(path.join(os.homedir(), '.amp-malleable-client', 'live', '.git'))) {
   throw new Error('~/.amp-malleable-client holds an install from before the rename to Cue. pnpm mac:install moves it to ~/.cue; when ~/.cue holds an install too, remove one of them first.');
 }
 for (const [k, p] of Object.entries(PATHS)) if (k !== 'live') fs.mkdirSync(p, { recursive: true });
@@ -54,10 +54,13 @@ if (!fs.existsSync(path.join(PATHS.live, '.git'))) {
   if (r.code !== 0) throw new Error(r.out);
 }
 
-// The runner ID: amc- plus this Mac's LocalHostName. An older install may run under another ID (such as amc-mac,
-// from os.hostname()): the folders it serves move to the new ID, and the runner job restarts under it.
-const runnerId = newRunnerId();
+// The runner ID: cue- plus this Mac's LocalHostName. An older install may run under another ID (such as amc-mac,
+// from os.hostname()): the folders it serves move to the new ID, and the runner job restarts under it. An install from
+// before the rename keeps its amc-<LocalHostName>: its chats stay on the runner they started on, so a new ID would
+// leave them waiting for one that no longer runs.
 const oldId = installedRunnerId();
+const fresh = newRunnerId();
+const runnerId = oldId && oldId === fresh.replace(/^cue-/, 'amc-') ? oldId : fresh;
 // Read the old runner's folders strictly: a failed read must stop the install before the runner restarts. The
 // old runner must be running to answer, so a failed read restarts its job once and reads again.
 async function oldDirs(id: string): Promise<string[]> {
@@ -81,7 +84,7 @@ async function oldDirs(id: string): Promise<string[]> {
 const carried = oldId && oldId !== runnerId ? await oldDirs(oldId) : [];
 const running = async (id: string) => (await amp(['runner', 'list']).catch(() => '')).split('\n').some((l) => l.split(/\s+/)[0] === id);
 
-const env: Record<string, string> = { PATH: jobPath(), HOME: process.env.HOME ?? '', AMC_HOME: PATHS.home, ...(INSTANCE && { AMC_INSTANCE: INSTANCE }) };
+const env: Record<string, string> = { PATH: jobPath(), HOME: process.env.HOME ?? '', CUE_HOME: PATHS.home, ...(INSTANCE && { CUE_INSTANCE: INSTANCE }) };
 const ampBin = execFileSync('/bin/sh', ['-lc', 'command -v amp'], { encoding: 'utf8' }).trim();
 await startJob({
   label: `${LABEL_PREFIX}.runner`,
@@ -125,7 +128,7 @@ await startJob({
   args: [launcher],
   cwd: PATHS.home,
   // Verified-account mode: the helper checks the Amp key once at start, so Cue opens the person's own saved work.
-  env: { ...env, AMC_MODE: 'live', AMC_LOCAL_AUTH: '1', PORT: String(LIVE_PORT) },
+  env: { ...env, CUE_MODE: 'live', CUE_LOCAL_AUTH: '1', PORT: String(LIVE_PORT) },
   keepAlive: 'always',
 });
 for (let i = 0; i < 60; i++) {

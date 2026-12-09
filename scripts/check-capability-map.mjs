@@ -5,7 +5,7 @@
 // and a Calls Cue makes table in amp-routes.md that misses a call, lists one the code no longer makes, or gives a route other than SDK, API, CLI or Unpublished.
 // Warns when `amp --version` differs from the version in At a glance, and lists `amp --help` commands
 // that are new or gone since docs/amp-cli-commands.txt. `--write-cli-commands` saves the current list.
-// AMC_MAP and AMC_SERVER override the paths (used to test the check itself).
+// CUE_MAP and CUE_SERVER override the paths (used to test the check itself).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,9 +13,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MAP = process.env.AMC_MAP ?? path.join(ROOT, 'docs/capability-map.md');
-const SERVER = process.env.AMC_SERVER ?? path.join(ROOT, 'server');
-const ROUTES_DOC = process.env.AMC_ROUTES ?? path.join(ROOT, 'docs/amp-routes.md');
+const MAP = process.env.CUE_MAP ?? path.join(ROOT, 'docs/capability-map.md');
+const SERVER = process.env.CUE_SERVER ?? path.join(ROOT, 'server');
+const ROUTES_DOC = process.env.CUE_ROUTES ?? path.join(ROOT, 'docs/amp-routes.md');
 const CLI_LIST = path.join(ROOT, 'docs/amp-cli-commands.txt');
 
 const CLIENT = ['Built', 'Planned', 'Idea', 'Ask in chat', 'Open in Amp', 'Not planned', 'Not possible'];
@@ -216,7 +216,7 @@ compare("## Routes and Amp's app, by area", [...GROUPS, ...APP]);
   const glance = md.slice(start, md.indexOf('\n## ', start + 1));
   for (const want of legend) if (!glance.includes(`\n${want}\n`)) fail(`At a glance must have this legend line under its table: "${want}"`);
   // intent-and-direction.md repeats the verified counts (Using it day to day).
-  if (!process.env.AMC_MAP) {
+  if (!process.env.CUE_MAP) {
     const intent = fs.readFileSync(path.join(ROOT, 'docs/intent-and-direction.md'), 'utf8');
     for (const want of [`${t.Verified} of the ${t.Built} built rows are verified`, `The ${t.Partly} partly verified rows`])
       if (!intent.includes(want)) fail(`docs/intent-and-direction.md must say "${want}"`);
@@ -390,11 +390,11 @@ const helpCommands = (help) => {
 };
 // The CLI's output goes to a file: through a pipe, `amp --help` was cut off at about 16 KB (O, 2026-11-30).
 const run = (args) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'amc-map-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-map-'));
   const file = path.join(dir, 'out');
   const fd = fs.openSync(file, 'w');
   try {
-    execFileSync(process.env.AMC_AMP_BIN ?? 'amp', args, { timeout: 15_000, stdio: ['ignore', fd, 'ignore'] });
+    execFileSync(process.env.CUE_AMP_BIN ?? 'amp', args, { timeout: 15_000, stdio: ['ignore', fd, 'ignore'] });
     return fs.readFileSync(file, 'utf8');
   } finally {
     fs.closeSync(fd);

@@ -13,6 +13,32 @@ async function digest(payload: unknown) {
   return Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2, '0')).join('');
 }
 
+const done = (r: IDBRequest | IDBTransaction) => new Promise<void>((resolve, reject) => {
+  if (r instanceof IDBTransaction) { r.oncomplete = () => resolve(); r.onerror = r.onabort = () => reject(r.error); }
+  else { r.onsuccess = () => resolve(); r.onerror = () => reject(r.error); }
+});
+/**
+ * Before the rename to Cue the records lived in amc-coordinator-operation-identities-v1. They move once, so an intent
+ * keeps its ID; a record already in the new store stays. The old store goes only after the copy completes.
+ */
+async function carryOver(db: IDBDatabase) {
+  const OLD = 'amc-coordinator-operation-identities-v1';
+  if (!(await indexedDB.databases?.())?.some(d => d.name === OLD)) return;
+  const open = indexedDB.open(OLD);
+  await done(open);
+  const old = open.result;
+  try {
+    if (old.objectStoreNames.contains('intents')) {
+      const all = old.transaction('intents', 'readonly').objectStore('intents').getAll();
+      await done(all);
+      const tx = db.transaction('intents', 'readwrite');
+      for (const row of all.result) tx.objectStore('intents').add(row).onerror = (e) => { e.preventDefault(); e.stopPropagation(); };
+      await done(tx);
+    }
+  } finally { old.close(); }
+  indexedDB.deleteDatabase(OLD);
+}
+
 /** Not a send API. Two tabs share an immutable intent ID through an IndexedDB write transaction. */
 export class CoordinatorOperationIdentity {
   private scope = accessScope();
@@ -34,14 +60,14 @@ export class CoordinatorOperationIdentity {
     if (discovery.dispatchEnabled !== false || typeof discovery.generation !== 'string' || !Array.isArray(discovery.operations)) throw unavailable();
     if (!this.db) {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('amc-coordinator-operation-identities-v1', 1);
+        const request = indexedDB.open('cue-coordinator-operation-identities-v1', 1);
         let blocked = false;
         request.onupgradeneeded = () => { const store = request.result.createObjectStore('intents', {keyPath:'key'}); store.createIndex('scope', 'scope'); };
         request.onerror = () => reject(unavailable());
         request.onblocked = () => { blocked = true; reject(unavailable()); };
         request.onsuccess = () => { if (blocked) request.result.close(); else resolve(request.result); };
       });
-      try { this.check(); } catch (e) { db.close(); throw e; }
+      try { await carryOver(db); this.check(); } catch (e) { db.close(); throw e instanceof Error && e.message === unavailable().message ? e : unavailable(); }
       this.db = db;
       db.onversionchange = () => this.close();
     }

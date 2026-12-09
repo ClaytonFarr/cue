@@ -22,8 +22,8 @@ const code = {
  */
 const shown = <T>(load: () => Promise<T>) => () => load().catch((e) => {
   try {
-    if (Date.now() - Number(sessionStorage.getItem('amc:view-reload') ?? 0) > 60_000) {
-      sessionStorage.setItem('amc:view-reload', String(Date.now()));
+    if (Date.now() - Number(sessionStorage.getItem('cue:view-reload') ?? 0) > 60_000) {
+      sessionStorage.setItem('cue:view-reload', String(Date.now()));
       reloadKeepingPlace();
     }
   } catch { /* Storage can be denied; the view then says it could not open. */ }

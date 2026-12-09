@@ -18,7 +18,7 @@ case "$FAKE" in
   *) echo ok;;
 esac
 `, { mode: 0o755 });
-process.env.AMC_AMP_BIN = bin;
+process.env.CUE_AMP_BIN = bin;
 process.env.AMP_API_KEY = 'sgamp_user_fake';
 const { threadCommands } = await import('../server/amp/cli.ts');
 const ID = 'T-01a25b48-c9df-730d-9a65-903f48bcd194';

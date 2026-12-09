@@ -242,7 +242,7 @@
   {#if sel?.chatId && !ampChat(sel.chatId)}
     <div class="chat"><ChatRecord draftId={sel.id} {tick} /></div>
   {:else if sel?.chatId}
-    <p class="status">This draft's chat is an Amp thread. <a href={ampChat(sel.chatId)} target="amc-main">Open it</a></p>
+    <p class="status">This draft's chat is an Amp thread. <a href={ampChat(sel.chatId)} target="cue-main">Open it</a></p>
     <div class="chat"></div>
   {:else}
     <div class="chat"><p class="status">{sel ? 'Starting…' : 'Send a request to start a new draft.'}</p></div>
@@ -304,7 +304,7 @@
           <li>
             <span>{d.name}</span>
             <span class="muted">{d.state} {ago(d.endedAt)}</span>
-            {#if ampChat(d.chatId)}<a class="link" href={ampChat(d.chatId)} target="amc-main">Chat</a>{/if}
+            {#if ampChat(d.chatId)}<a class="link" href={ampChat(d.chatId)} target="cue-main">Chat</a>{/if}
             {#if d.folderError}<span class="err">Folder not removed: {d.folderError}</span> <button class="link" onclick={() => retryFolder(d.id)}>Retry</button>{/if}
           </li>
         {/each}

@@ -6,17 +6,17 @@ import { transform, build } from 'esbuild';
 import { compileModule } from 'svelte/compiler';
 
 test('draft recovery never attributes legacy text and isolates fresh owner/helper pages', async t => {
-  const bundled = await build({ stdin: { contents: `export {api,store} from './ui/lib/api.ts'; export {onAccessRefused} from './ui/lib/access.ts'; export {CoordinatorRecovery} from './ui/lib/coordinator-recovery.ts';`, resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'browser', define: { 'import.meta.env.BASE_URL': JSON.stringify('/'), 'import.meta.env.VITE_AMC_PREVIEW': 'false', 'import.meta.env.VITE_AMC_BROWSER_SPEECH': 'false' } });
+  const bundled = await build({ stdin: { contents: `export {api,store} from './ui/lib/api.ts'; export {onAccessRefused} from './ui/lib/access.ts'; export {CoordinatorRecovery} from './ui/lib/coordinator-recovery.ts';`, resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'browser', define: { 'import.meta.env.BASE_URL': JSON.stringify('/'), 'import.meta.env.VITE_CUE_PREVIEW': 'false', 'import.meta.env.VITE_CUE_BROWSER_SPEECH': 'false' } });
   let page = 0;
   const fresh = () => import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text + `\n// page ${page++}`).toString('base64')}`);
-  const data = new Map([['amc:/:compose:T-private', 'Unattributed legacy']]);
+  const data = new Map([['cue:/:compose:T-private', 'Unattributed legacy']]);
   for (const [key,value] of Object.entries({ location: { search: '' }, sessionStorage: {removeItem() {}}, localStorage: new Proxy({ getItem: key => data.get(key) ?? null, setItem: (key,value) => data.set(key,value), removeItem: key => data.delete(key) }, {ownKeys: () => [...data.keys()], getOwnPropertyDescriptor: () => ({configurable:true,enumerable:true})}) })) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis,key);
     Object.defineProperty(globalThis,key,{ configurable:true, value });
     t.after(() => { if (descriptor) Object.defineProperty(globalThis,key,descriptor); else delete globalThis[key]; });
   }
   let owner = 'owner-a', helper = 'helper-a', kind = 'personal', status = 200;
-  t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status, headers: { 'X-AMC-Recovery-Scope': JSON.stringify([owner, kind, helper, '/']) } }));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status, headers: { 'X-Cue-Recovery-Scope': JSON.stringify([owner, kind, helper, '/']) } }));
   const a = await fresh();
   assert.equal(a.store.get('compose:T-private'), null);
   a.store.set('compose:T-private', 'Must not write before verification');
@@ -42,7 +42,7 @@ test('draft recovery never attributes legacy text and isolates fresh owner/helpe
   helper = 'helper-a';
   await assert.rejects(replacement.api('settings'), /owner or helper changed/);
   replacement.store.set('compose:T-private', 'Late write');
-  assert.equal(data.get('amc:/:compose:T-private'), 'Unattributed legacy');
+  assert.equal(data.get('cue:/:compose:T-private'), 'Unattributed legacy');
   assert.equal(a.store.get('compose:T-private'), 'Private owner A');
 
   const recovery = new a.CoordinatorRecovery({scope:{kind:'personal',ownerId:owner},helperId:helper}, message => assert.fail(message));
@@ -68,7 +68,7 @@ test('draft recovery never attributes legacy text and isolates fresh owner/helpe
   assert(![...data.values()].includes('Private owner A'),'refusal purges current owner ordinary payload');
   assert.equal(b.store.get('compose:T-private'),'Private owner B','refusal preserves unrelated ordinary payload');
   assert.equal(JSON.parse(data.get(retainedB.key)).drafts['T-private'].text,'Owner B coordinator','refusal preserves unrelated coordinator payload');
-  assert.equal(data.get('amc:/:compose:T-private'),'Unattributed legacy','refusal does not claim unscoped legacy bytes');
+  assert.equal(data.get('cue:/:compose:T-private'),'Unattributed legacy','refusal does not claim unscoped legacy bytes');
   kind = 'workspace'; status = 200;
   const workspace = await fresh();
   await assert.rejects(workspace.api('settings'),/personal recovery scope/);

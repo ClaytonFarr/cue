@@ -14,7 +14,7 @@ import { CoordinatorOperations } from './coordinator-operations.ts';
 import { CueDirections } from './cue-direction.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
 
-const allow = previewAccess(process.env.PUBLIC_URL, process.env.AMC_PREVIEW_OWNER_ID, { framed: true });
+const allow = previewAccess(process.env.PUBLIC_URL, process.env.CUE_PREVIEW_OWNER_ID, { framed: true });
 const publicURL = new URL(process.env.PUBLIC_URL!);
 const server = http.createServer();
 // Vite attaches its upgrade listener to a server that never listens. Only the
@@ -23,7 +23,7 @@ const hmrServer = http.createServer();
 const vite = await createServer({
   configFile: 'vite.config.ts',
   envDir: false,
-  define: { 'import.meta.env.VITE_AMC_PREVIEW': 'true' },
+  define: { 'import.meta.env.VITE_CUE_PREVIEW': 'true' },
   server: { middlewareMode: true, allowedHosts: [publicURL.hostname], hmr: { server: hmrServer, path: '/__vite_hmr', clientPort: 443 },
     fs: { strict: true, allow: [path.resolve('ui'), path.resolve('node_modules')], deny: ['**/.git/**', '**/.amp/**', '**/.env*', '**/server/**', '**/voice/**', '**/*.{crt,pem,key}'] } },
 });
@@ -74,7 +74,7 @@ chats.set(olderPuckConversation.id, { id: olderPuckConversation.id, title: older
 ] });
 // Disposable knowledge uses the production store/service. Only source/ownership transport is fake.
 const cue = new CueService(new CueStore(path.join(process.env.HOME!, 'cue-fixture'), {
-  ownerId: process.env.AMC_PREVIEW_OWNER_ID!, kind: 'personal', helperId: `fake:${publicURL.origin}`, base: '/',
+  ownerId: process.env.CUE_PREVIEW_OWNER_ID!, kind: 'personal', helperId: `fake:${publicURL.origin}`, base: '/',
 }), {
   check: () => {}, // Every HTTP/WS request has already passed previewAccess.
   source: async source => {
@@ -85,7 +85,7 @@ const cue = new CueService(new CueStore(path.join(process.env.HOME!, 'cue-fixtur
 });
 // A new account's empty Cue record, for ?scenario=first (nothing is ever written to it).
 const firstCue = new CueService(new CueStore(path.join(process.env.HOME!, 'cue-fixture-first'), {
-  ownerId: process.env.AMC_PREVIEW_OWNER_ID!, kind: 'personal', helperId: `fake:${publicURL.origin}`, base: '/',
+  ownerId: process.env.CUE_PREVIEW_OWNER_ID!, kind: 'personal', helperId: `fake:${publicURL.origin}`, base: '/',
 }), { check: () => {}, source: async () => undefined, visit: async () => false });
 let outage = { from: 0, until: 0 };
 const cueFixtures = [
@@ -161,7 +161,7 @@ const workMessage = (thread: string, messageId: string) => chats.get(thread)?.ev
 // such as the one test-preview.ts starts, then has direction off instead of failing to start).
 let fixtureOperations: CoordinatorOperations | null | undefined;
 const openOperations = () => fixtureOperations !== undefined ? fixtureOperations : (fixtureOperations = (() => { try { return new CoordinatorOperations(new CoordinatorJournal(path.join(process.env.HOME!, 'cue-fixture', 'journal'), {
-  ownerId: process.env.AMC_PREVIEW_OWNER_ID!, kind: 'personal', helperId: `fake:${publicURL.origin}`, base: '/',
+  ownerId: process.env.CUE_PREVIEW_OWNER_ID!, kind: 'personal', helperId: `fake:${publicURL.origin}`, base: '/',
 }), {
   check: () => {},
   recipient: async thread => chats.has(thread),
@@ -192,7 +192,7 @@ const operationGeneration = crypto.randomUUID();
 const operationFixtures = new Map<string, Operation>();
 const settings = { theme: null as string | null, updates: 'ask', checkEverySecs: 0, applyAfterSecs: 60 };
 const json = (res: http.ServerResponse, status: number, data: unknown) => {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-AMC-Recovery-Scope': JSON.stringify([process.env.AMC_PREVIEW_OWNER_ID, 'personal', `fake:${publicURL.origin}`, '/']) });
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Cue-Recovery-Scope': JSON.stringify([process.env.CUE_PREVIEW_OWNER_ID, 'personal', `fake:${publicURL.origin}`, '/']) });
   res.end(JSON.stringify(data));
 };
 function refresh() { for (const res of events) res.write('event: drafts\ndata: {}\n\n'); }
@@ -256,8 +256,8 @@ server.on('request', async (req, res) => {
     if (req.method === 'GET') {
       if (p === '/health') return json(res, 200, { ok: true, fake: true });
       if (p === '/cue') return json(res, 200, scenario === 'first' ? await firstCue.read() : await cue.read());
-      if (scenario === 'first' && (p === '/coordinator' || p === '/sidebar')) return json(res, 200, p === '/sidebar' ? { pinned: [], projects: [], spaces: [], recent: [] } : { scope: { kind: 'personal', ownerId: process.env.AMC_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: [], conversations: [], coverage: { loaded: 0, limit: 200, complete: true }, observedAt: new Date().toISOString() });
-      if (p === '/coordinator') return json(res, 200, { scope: { kind: 'personal', ownerId: process.env.AMC_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: coordinatorWork, conversations: [puckConversation, olderPuckConversation], coverage: { loaded: coordinatorWork.length, limit: 200, complete: false }, observedAt: new Date().toISOString() });
+      if (scenario === 'first' && (p === '/coordinator' || p === '/sidebar')) return json(res, 200, p === '/sidebar' ? { pinned: [], projects: [], spaces: [], recent: [] } : { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: [], conversations: [], coverage: { loaded: 0, limit: 200, complete: true }, observedAt: new Date().toISOString() });
+      if (p === '/coordinator') return json(res, 200, { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: coordinatorWork, conversations: [puckConversation, olderPuckConversation], coverage: { loaded: coordinatorWork.length, limit: 200, complete: false }, observedAt: new Date().toISOString() });
       if (p === '/cue/directions') return json(res, 200, await directions.view());
       if (p === '/cue/catch-up') return json(res, 200, { first: scenario === 'first' || watch === null });
       if (p === '/coordinator/operations') return json(res, 200, {generation:operationGeneration, boundaryAcknowledged:false, dispatchEnabled:false, operations:[...operationFixtures.values()]});

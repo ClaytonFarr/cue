@@ -132,7 +132,7 @@ export class ThreadState {
 
   apply(method: string, p: any) {
     switch (method) {
-      case 'amc_resumed':
+      case 'cue_resumed':
         this.archived = Boolean(p.archived);
         return;
       case 'message_added': {

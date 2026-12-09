@@ -4,13 +4,13 @@ import UserNotifications
 import WebKit
 
 /// The page the shell shows. The helper serves it; the shell bundles no UI (docs: the shell boundary).
-let appURL = URL(string: ProcessInfo.processInfo.environment["AMC_SHELL_URL"] ?? "http://127.0.0.1:4317/")!
+let appURL = URL(string: ProcessInfo.processInfo.environment["CUE_SHELL_URL"] ?? "http://127.0.0.1:4317/")!
 
 /// The shell's log, beside the helper's logs: ~/.cue/logs/shell.log
-private let logQueue = DispatchQueue(label: "amc-shell.log")
+private let logQueue = DispatchQueue(label: "cue-shell.log")
 func shellLog(_ s: String) { logQueue.sync { writeLog(s) } } // one writer: callers run on several threads
 private func writeLog(_ s: String) {
-  let path = "\(amcHome)/logs/shell.log"
+  let path = "\(cueHome)/logs/shell.log"
   let line = "\(ISO8601DateFormatter().string(from: Date())) [\(getpid())] \(s)\n"
   if let h = FileHandle(forWritingAtPath: path) ?? (FileManager.default.createFile(atPath: path, contents: nil) ? FileHandle(forWritingAtPath: path) : nil) {
     h.seekToEndOfFile()
@@ -19,12 +19,12 @@ private func writeLog(_ s: String) {
   }
 }
 
-/// The page reaches the shell only through `window.amcShell` (docs: intent, the shell contract).
+/// The page reaches the shell only through `window.cueShell` (docs: intent, the shell contract).
 /// The page checks that it exists, so the same UI still works in a browser tab.
 let contractJS = """
 (() => {
-  const post = (m) => window.webkit.messageHandlers.amcShell.postMessage(m);
-  window.amcShell = Object.freeze({
+  const post = (m) => window.webkit.messageHandlers.cueShell.postMessage(m);
+  window.cueShell = Object.freeze({
     version: 3,
     platform: 'mac',
     openExternal: (url) => post({ op: 'openExternal', url: String(url) }),
@@ -32,7 +32,7 @@ let contractJS = """
     notify: (n) => post({ op: 'notify', title: String(n?.title ?? ''), body: String(n?.body ?? ''), url: n?.url ? String(n.url) : '' }),
     setBadge: (text) => post({ op: 'setBadge', text: text == null ? '' : String(text) }),
   });
-  // The global shortcut arrives as an event: window.addEventListener('amc-shell-shortcut', (e) => e.detail.id)
+  // The global shortcut arrives as an event: window.addEventListener('cue-shell-shortcut', (e) => e.detail.id)
 })();
 """
 
@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
       CFRunLoopWakeUp(CFRunLoopGetMain())
     }
     term?.resume()
-    // --no-helper: the window only, such as for a dev server (AMC_SHELL_URL); the jobs stay as they are.
+    // --no-helper: the window only, such as for a dev server (CUE_SHELL_URL); the jobs stay as they are.
     // Off the main thread: a start can take seconds; the window waits for /api/health meanwhile.
     if !CommandLine.arguments.contains("--no-helper") {
       starting = true
@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     let ucc = WKUserContentController()
     ucc.addUserScript(WKUserScript(source: contractJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    ucc.add(self, name: "amcShell")
+    ucc.add(self, name: "cueShell")
     config.userContentController = ucc
     config.websiteDataStore = .default()
     config.preferences.setValue(true, forKey: "developerExtrasEnabled")
@@ -313,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   // MARK: Global shortcut
 
   /// Ctrl+Option+Cmd+A from any app: show the window, or hide the app when it is already in front.
-  /// The page also gets an `amc-shell-shortcut` event, for later shortcuts such as dictation.
+  /// The page also gets an `cue-shell-shortcut` event, for later shortcuts such as dictation.
   func registerHotKey() {
     var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
     InstallEventHandler(GetApplicationEventTarget(), { _, _, ctx in
@@ -321,7 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
       Unmanaged<AppDelegate>.fromOpaque(ctx!).takeUnretainedValue().toggle()
       return noErr
     }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
-    let id = EventHotKeyID(signature: OSType(0x414D_4353), id: 1) // "AMCS"
+    let id = EventHotKeyID(signature: OSType(0x4355_4553), id: 1) // "CUES"
     let s = RegisterEventHotKey(UInt32(kVK_ANSI_A), UInt32(cmdKey | optionKey | controlKey), id, GetApplicationEventTarget(), 0, &hotKey)
     shellLog(s == noErr ? "shortcut ready: Ctrl+Opt+Cmd+A" : "shortcut failed: \(s)")
   }
@@ -329,7 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   func toggle() {
     shellLog("shortcut")
     if NSApp.isActive, main.isVisible, main.isKeyWindow { NSApp.hide(nil) } else { show() }
-    mainView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('amc-shell-shortcut', { detail: { id: 'toggle' } }))")
+    mainView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('cue-shell-shortcut', { detail: { id: 'toggle' } }))")
   }
 
   // MARK: Menus
@@ -398,6 +398,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   /// Cmd+, : the page opens Settings (App.svelte). It also handles the key itself, so this only fires when the page lets it through.
   @objc func openSettings() {
     show()
-    mainView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('amc-shell-shortcut', { detail: { id: 'settings' } }))")
+    mainView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('cue-shell-shortcut', { detail: { id: 'settings' } }))")
   }
 }

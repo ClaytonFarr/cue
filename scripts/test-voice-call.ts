@@ -156,11 +156,11 @@ test('Space: older posts in any feed event are never read; a post made during a 
   h.event({ method: 'space_chat', params: { messages: [{ ...post('P-old', 'agent', 'Old answer.'), reactions: { '👍': ['U-1'] } }] } });
   const spoken = () => h.ws.output.filter(x => x.type === 'text').map(x => x.text);
   assert.deepEqual(spoken(), []);
-  // The socket dropped; the answer was posted meanwhile and arrives as the kept feed before amc_reset.
+  // The socket dropped; the answer was posted meanwhile and arrives as the kept feed before cue_reset.
   (h.socket as any).spaceChat = { method: 'space_chat', params: { messages: [post('P-gap', 'agent', 'Posted while you were away.')] } };
-  h.event({ method: 'amc_reset', params: {} });
-  h.event({ method: 'amc_resumed', params: {} });
-  h.event({ method: 'amc_resumed', params: {} });
+  h.event({ method: 'cue_reset', params: {} });
+  h.event({ method: 'cue_resumed', params: {} });
+  h.event({ method: 'cue_resumed', params: {} });
   assert.deepEqual(spoken(), ['Posted while you were away.']);
   assert.ok(h.ws.output.some(x => x.type === 'message_end' && x.messageId === 'P-gap' && x.verbatim === true));
   await h.message({ type: 'close' });
@@ -177,7 +177,7 @@ test('archived chat refused at hello before opening or sending', async () => {
 });
 test('archive discovered during socket open never reports ready', async () => {
   const h = harness();
-  h.socket.open = async () => h.event({ method: 'amc_resumed', params: { archived: true } });
+  h.socket.open = async () => h.event({ method: 'cue_resumed', params: { archived: true } });
   await h.message({ type: 'hello', protocol: 2, kind: 'chat', thread: 'T-selected' });
   assert.ok(h.ws.output.some(x => x.type === 'error'));
   assert.ok(!h.ws.output.some(x => x.type === 'ready'));
@@ -188,7 +188,7 @@ for (const working of [false, true]) test(`live archive ends call while ${workin
   const h = harness();
   await h.message({ type: 'hello', protocol: 2, kind: 'chat', thread: 'T-selected' });
   if (working) await h.message({ type: 'say', text: 'Work' });
-  h.event({ method: 'amc_resumed', params: { archived: true } });
+  h.event({ method: 'cue_resumed', params: { archived: true } });
   await Promise.resolve();
   await Promise.resolve();
   assert.ok(h.ws.output.some(x => x.type === 'error' && x.error === 'The chat was archived'));
@@ -215,7 +215,7 @@ test('new chat creates on first speech through existing API; replays completed f
   assert.equal(h.api.length, 0);
   h.socket.log = [{ method: 'message_added', params: { message: { role: 'assistant', messageId: 'M-first', content: [{ type: 'text', text: 'First answer.' }], state: { type: 'complete' } } } }];
   h.socket.agentState = 'idle';
-  h.socket.open = async () => h.event({ method: 'amc_resumed', params: {} });
+  h.socket.open = async () => h.event({ method: 'cue_resumed', params: {} });
   await h.message({ type: 'say', text: 'First request' });
   assert.deepEqual(h.api[0], { endpoint: '/chats', body: { ...options, attachments: [], text: noted('First request') } });
   assert.equal(h.sent.length, 0); // creation already sends the first message

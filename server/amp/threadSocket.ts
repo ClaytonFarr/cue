@@ -17,7 +17,7 @@ let pkKey: string | undefined;
 /** The fixed pk_ key in the Amp CLI binary. */
 function publishableKey(): string {
   if (pkKey) return pkKey;
-  if (process.env.AMC_PK_KEY) return (pkKey = process.env.AMC_PK_KEY);
+  if (process.env.CUE_PK_KEY) return (pkKey = process.env.CUE_PK_KEY);
   const bin = fs.realpathSync(execFileSync('/bin/sh', ['-lc', 'command -v amp'], { encoding: 'utf8' }).trim());
   const m = /pk_[A-Za-z0-9_]{40,}/.exec(fs.readFileSync(bin).toString('latin1'));
   if (!m) throw new Error('pk_ key not found in the Amp CLI binary');
@@ -76,11 +76,11 @@ export class ThreadSocket {
   private async connect() {
     // A reconnect keeps showing the log it had; a new open shows the last log, if any.
     this.preview = this.log.length ? this.log : (lastLogs.get(this.threadId) ?? null);
-    if (this.preview) this.emit({ method: 'amc_preview', params: {} });
+    if (this.preview) this.emit({ method: 'cue_preview', params: {} });
     const history = loadHistory(this.threadId, (tail) => {
       if (this.preview) return;
       this.preview = tail;
-      this.emit({ method: 'amc_preview', params: {} });
+      this.emit({ method: 'cue_preview', params: {} });
     }).catch((e) => (console.error(`history ${this.threadId}:`, e.message), null));
     let tok: string;
     try {
@@ -90,11 +90,11 @@ export class ThreadSocket {
       if (!/THREAD_ARCHIVED/.test(e.message ?? '')) throw e;
       const h = await history;
       if (VERIFIED_AUTH) accountToken();
-      this.emit({ method: 'amc_reset', params: {} });
+      this.emit({ method: 'cue_reset', params: {} });
       this.log = h ? [...h.events] : [];
       this.resumed = true;
       this.preview = null;
-      this.emit({ method: 'amc_resumed', params: { archived: true } });
+      this.emit({ method: 'cue_resumed', params: { archived: true } });
       return;
     }
     const conn = encodeURIComponent(
@@ -127,7 +127,7 @@ export class ThreadSocket {
     // Amp sends nothing before client_resume, so no event is lost while the history loads.
     const h = await history;
     if (VERIFIED_AUTH) accountToken();
-    this.emit({ method: 'amc_reset', params: {} });
+    this.emit({ method: 'cue_reset', params: {} });
     // Without the history (an HTTP error), fall back to the full replay.
     this.log = h ? [...h.events] : [];
     if (this.spaceChat) this.log.push(this.spaceChat);
@@ -135,7 +135,7 @@ export class ThreadSocket {
     if (VERIFIED_AUTH) accountToken();
     this.resumed = true;
     this.preview = null;
-    this.emit({ method: 'amc_resumed', params: r });
+    this.emit({ method: 'cue_resumed', params: r });
   }
 
   private async reauthorize() {
@@ -177,14 +177,14 @@ export class ThreadSocket {
     this.resumed = false;
     for (const p of this.pending.values()) p.reject(new Error(`socket closed (${code})`));
     this.pending.clear();
-    this.emit({ method: 'amc_closed', params: { code } });
+    this.emit({ method: 'cue_closed', params: { code } });
     this.ws = undefined;
     if (!this.closing && this.holds > 0) setTimeout(() => this.holds > 0 && this.open().catch(() => this.onClose(0)), 1500);
   }
 
   private emit(e: ThreadEvent) {
     if (VERIFIED_AUTH) { try { accountToken(); } catch { return; } }
-    if (!e.method.startsWith('amc_') || e.method === 'amc_resumed') this.log.push(e);
+    if (!e.method.startsWith('cue_') || e.method === 'cue_resumed') this.log.push(e);
     for (const l of this.listeners) l(e);
   }
 
