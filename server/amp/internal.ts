@@ -35,7 +35,6 @@ export const amp = {
     internal<{ messages: any[]; nextMessageIndex: number | null }>('getThreadMessagesPage', { thread, fromIndex, limit }),
   metadata: (thread: string) => internal('getThreadMetadata', { thread, includeStartedThreads: false }),
   update: (thread: string, fields: Record<string, unknown>) => internal('updateThread', { thread, ...fields }),
-  addLabel: (thread: string, label: string) => internal('updateThread', { thread, labels: { add: [label] } }),
   markRead: (threadID: string) => internal('markThreadRead', { threadID }),
   markUnread: (threadID: string) => internal('markThreadUnread', { threadID }),
   threads: (o: { limit: number; offset?: number; includeArchived?: boolean; threadIDs?: string[] }) =>

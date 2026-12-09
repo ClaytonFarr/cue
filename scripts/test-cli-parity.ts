@@ -120,7 +120,7 @@ async function run() {
   await act('rename', pairs, { ...all('ok'), space: ['refused', 'refused'] }, (id) => priv('updateThread', { thread: id, title }), (id) => threads.rename(id, title));
   await compare('rename', pairs, spaces, { space: ['title'] });
   // Known difference: the CLI labels a Space, which the private call refuses.
-  await act('label', pairs, { ...all('ok'), space: ['refused', 'ok'] }, (id) => priv('updateThread', { thread: id, labels: { add: ['cue-parity'] } }), (id) => amp(['threads', 'label', id, '--', 'cue-parity']));
+  await act('label', pairs, { ...all('ok'), space: ['refused', 'ok'] }, (id) => priv('updateThread', { thread: id, labels: { add: ['cue-parity'] } }), (id) => threads.label(id, 'cue-parity'));
   await compare('label', pairs, spaces, { space: ['title', 'labels'] });
   for (const [group, name] of [[notSpaces, 'chats'], [space, 'Spaces']] as const) {
     await act(`archive ${name}`, group, all('ok'), (id) => priv('archiveThread', { thread: id, archived: true }), (id) => threads.archive(id));
@@ -135,7 +135,7 @@ async function run() {
   await compare('delete', pairs, spaces);
   // A thread that is gone: every change answers 404, except delete, which reports success.
   const gone = pairs[2].cli;
-  for (const [name, call] of [['archive', () => threads.archive(gone)], ['unarchive', () => threads.unarchive(gone)], ['rename', () => threads.rename(gone, 'x')]] as const) {
+  for (const [name, call] of [['archive', () => threads.archive(gone)], ['unarchive', () => threads.unarchive(gone)], ['rename', () => threads.rename(gone, 'x')], ['label', () => threads.label(gone, 'x')]] as const) {
     const o = await outcome(call());
     if (o !== 'gone') failures.push(`${name} on a deleted thread: ${o}, expected gone (404)`);
   }

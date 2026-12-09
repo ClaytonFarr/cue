@@ -68,7 +68,7 @@ function run(args: string[], opts: RunOptions): Promise<string> {
 /**
  * Thread changes through the CLI (docs/amp-routes.md, Calls Cue makes). A paired test (`pnpm test:cli-parity`) found the
  * same result as Amp's private calls on chats, Spaces and Puck conversations. A missing thread exits 1 with wording that
- * differs per command; `delete` reports success for one already gone. A title goes after `--`, so one that starts with
+ * differs per command; `delete` reports success for one already gone. A title or label goes after `--`, so one that starts with
  * "-" is not read as an option.
  */
 const GONE = /\bthread\b[^\n]*\b(not found|does not exist)\b/i;
@@ -77,6 +77,7 @@ export const threadCommands = {
   archive: (id: string) => amp(['threads', 'archive', id], { gone: GONE }).then(quiet),
   unarchive: (id: string) => amp(['threads', 'archive', '--unarchive', id], { gone: GONE }).then(quiet),
   rename: (id: string, title: string) => amp(['threads', 'rename', id, '--', title], { gone: GONE }).then(quiet),
+  label: (id: string, label: string) => amp(['threads', 'label', id, '--', label], { gone: GONE }).then(quiet),
   remove: (id: string) => amp(['threads', 'delete', id], { gone: GONE }).then(quiet),
 };
 

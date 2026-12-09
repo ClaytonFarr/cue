@@ -106,14 +106,14 @@ if (full) {
       await waitFor(s, (m, p) => m === 'message_added' && p.message.role === 'user' && JSON.stringify(p.message.content).includes('Beta'));
     });
     await check('label, mark read, archive', async () => {
-      await amp.addLabel(id, 'smoke');
+      await threadCommands.label(id, 'smoke');
       await amp.markRead(id);
       await threadCommands.archive(id);
       const meta: any = await amp.metadata(id);
       if (!meta.archived && !meta.meta?.archived) return 'archived flag not visible in metadata';
     });
     s.close();
-    await check('delete chat', async () => void (await cli(['threads', 'delete', id])));
+    await check('delete chat', async () => void (await threadCommands.remove(id)));
   }
 }
 

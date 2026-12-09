@@ -13,6 +13,7 @@ case "$FAKE" in
   gone-archive) echo "Error: Failed to archive thread: Thread not found" >&2; exit 1;;
   gone-unarchive) echo "Error: Failed to unarchive thread: Thread not found" >&2; exit 1;;
   gone-rename) echo "Thread https://ampcode.com/threads/$3 does not exist." >&2; exit 1;;
+  gone-label) echo "Error: Thread https://ampcode.com/threads/$3 not found" >&2; exit 1;;
   other) echo "Error: Workspace not found" >&2; exit 1;;
   *) echo ok;;
 esac
@@ -27,6 +28,7 @@ test('a missing thread answers 404, as the private calls did', async () => {
   process.env.FAKE = 'gone-archive'; assert.equal(await status(threadCommands.archive(ID)), 404);
   process.env.FAKE = 'gone-unarchive'; assert.equal(await status(threadCommands.unarchive(ID)), 404);
   process.env.FAKE = 'gone-rename'; assert.equal(await status(threadCommands.rename(ID, 'x')), 404);
+  process.env.FAKE = 'gone-label'; assert.equal(await status(threadCommands.label(ID, 'x')), 404);
 });
 
 test('another refusal is not read as gone', async () => {
@@ -34,8 +36,11 @@ test('another refusal is not read as gone', async () => {
   assert.notEqual(await status(threadCommands.archive(ID)), 404);
 });
 
-test('a title that starts with "-" goes after --', async () => {
+test('a title or label that starts with "-" goes after --', async () => {
   process.env.FAKE = 'ok';
+  const last = () => fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n').at(-1)!;
   await threadCommands.rename(ID, '-dash');
-  assert.match(fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n').at(-1)!, new RegExp(`^threads rename ${ID} -- -dash$`));
+  assert.match(last(), new RegExp(`^threads rename ${ID} -- -dash$`));
+  await threadCommands.label(ID, '-dash');
+  assert.match(last(), new RegExp(`^threads label ${ID} -- -dash$`));
 });

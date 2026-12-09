@@ -518,7 +518,11 @@ route('POST', '/chats/(T-[\\w-]+)/messages/(M-\\w+)/edit', async (req, _r, m) =>
 route('POST', '/chats/(T-[\\w-]+)/queued/([\\w-]+)/remove', async (_q, _r, m) => threadSocket(m[1]).call((s) => s.removeQueued(m[2])));
 route('POST', '/chats/(T-[\\w-]+)/read', (_q, _r, m) => amp.markRead(m[1]));
 route('POST', '/chats/(T-[\\w-]+)/archive', (_q, _r, m) => threads.archive(m[1]));
-route('POST', '/chats/(T-[\\w-]+)/label', async (req, _r, m) => amp.addLabel(m[1], (await readJSON(req)).label));
+route('POST', '/chats/(T-[\\w-]+)/label', async (req, _r, m) => {
+  const { label } = await readJSON(req);
+  if (!label?.trim()) throw httpError(400, 'Empty label');
+  return threads.label(m[1], label);
+});
 
 /**
  * Amp's private attachment images, fetched with the client's token, so a browser that is not signed in to
