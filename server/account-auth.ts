@@ -11,19 +11,23 @@ let credential: string | undefined;
 let userID: string | undefined;
 let localHome: string | undefined;
 /**
- * `amp login` now saves an OAuth session token, which is short-lived, and the CLI refuses it in AMP_API_KEY (O,
- * 2026-12-09). Then Cue runs the CLI with the person's own login, which the CLI renews itself, and takes each renewed
- * token only after Amp confirms it names the same person. An access token (sgamp_) keeps the pinned, isolated CLI.
+ * Whose login the Amp CLI uses (decided 2026-12-09). When Cue's key is the one `amp login` saved, every CLI call runs
+ * with the person's own login, as the CLI does in Terminal: `amp login` now saves a short-lived session token, which
+ * the CLI renews itself and refuses in AMP_API_KEY (O, 2026-12-09). The CLI's saved login is then the one source of
+ * the key: before each CLI call or Amp request, Cue takes a changed saved login only after Amp confirms it names the
+ * verified person, and ends the session for anyone else; a call that finished after the saved login changed is
+ * checked the same way before its output is used. Before, Cue passed its pinned key to the CLI in AMP_API_KEY from an
+ * empty home, so a later `amp login` as someone else could not change whom the CLI acted for. A key from the
+ * environment or only the Keychain still runs that way, and must be an access token (sgamp_). What remains: a CLI
+ * call that starts in the moment someone runs `amp login` as another person can act for them once before the session
+ * ends; its output is not used.
  */
 let ownLogin = false;
-/** Only for a key `amp login` saved, never an environment key (server/token.ts). */
+/** Only for the key `amp login` saved, never an environment or Keychain-only key (server/token.ts). */
 let ownLoginAllowed = false;
 export function allowOwnCliLogin() { if (LOCAL_AUTH) ownLoginAllowed = true; }
 /** Re-reads the key the CLI saved (server/token.ts); set by the local helper. */
 let reloadSaved: (() => string | null) | undefined;
-export const usesOwnCliLogin = () => ownLogin;
-/** The CLI refused the session token in AMP_API_KEY (server/amp/cli.ts): use its own login from now on. */
-export function useOwnCliLogin() { if (LOCAL_AUTH && ownLoginAllowed) ownLogin = true; return ownLogin; }
 export function setSavedKeyReader(read: () => string | null) { reloadSaved = read; }
 /** Only what the CLI needs to find the person's own login: no environment key, no other secrets or settings. */
 const OWN_ENV = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
@@ -57,13 +61,14 @@ async function identityOf(key: string): Promise<{ status: number; id: string | n
   const id = r.ok ? (await r.json().catch(() => null))?.result?.id : (await r.body?.cancel(), null);
   return { status: r.status, id: typeof id === 'string' ? id : null };
 }
-let renewing: Promise<boolean> | undefined;
+/** null: couldn't tell (Amp unreachable, or the CLI's file mid-write), which is not a refusal. */
+let renewing: Promise<boolean | null> | undefined;
 /**
  * A short-lived session token was refused: let the CLI renew its saved login, then take the renewed token if Amp
  * confirms it names the same person. Never another account, and never an access token's pinned session.
  */
-export function renewLocalSession(): Promise<boolean> {
-  if (!LOCAL_AUTH || !ownLoginAllowed || stopped || !reloadSaved || !userID || /^sgamp_/.test(credential ?? '')) return Promise.resolve(false);
+export function renewLocalSession(): Promise<boolean | null> {
+  if (!LOCAL_AUTH || !ownLogin || stopped || !reloadSaved || !userID || /^sgamp_/.test(credential ?? '')) return Promise.resolve(false);
   renewing ??= (async () => {
     try {
       await runOwnCli(RENEW_ARGS);
@@ -72,10 +77,9 @@ export function renewLocalSession(): Promise<boolean> {
       const { id, status } = await identityOf(next);
       if (id !== userID || stopped) { if (!stopped) console.error(`account: renewed sign-in not taken (${id ? 'another person' : `HTTP ${status}`})`); return false; }
       credential = next;
-      ownLogin = true;
       console.error('account: took the renewed Amp sign-in');
       return true;
-    } catch { console.error('account: renewal could not reach Amp'); return false; }
+    } catch { console.error('account: renewal could not finish (Amp unreachable, or the sign-in file mid-write); session kept'); return null; }
     finally { renewing = undefined; }
   })();
   return renewing;
@@ -103,7 +107,11 @@ export async function ownLoginCurrent() {
   // the new one if it names the same person (O 2026-12-09: a refused saved token ended a working session).
   // Another call may have renewed it meanwhile: then the CLI's saved login is the verified credential again.
   // (To confirm an expired login the CLI has to renew it once; it acts for no one else before the check below.)
-  if (r && (r.status === 401 || r.status === 403) && (await renewLocalSession() || (!stopped && reloadSaved?.() === credential))) return;
+  if (r && (r.status === 401 || r.status === 403)) {
+    const renewed = await renewLocalSession();
+    if (renewed || (!stopped && reloadSaved?.() === credential)) return;
+    if (renewed === null && !stopped) throw Object.assign(new Error('Account CLI failed'), { status: 502 });
+  }
   // Amp answered with another person, or refused the saved login: the CLI would act for someone else, or no one.
   if (r && ((r.status === 200 && r.id && r.id !== userID) || r.status === 401 || r.status === 403)) {
     stopAccountAuth('the Amp CLI is now signed in as someone else, or signed out');
@@ -170,7 +178,9 @@ export function confirmAccount(reason: string): Promise<boolean> {
       if (r.status === 401 || r.status === 403) {
         await r.body?.cancel();
         // Another request may already have renewed the sign-in this check used.
-        if (credential !== used || await renewLocalSession()) return !stopped;
+        if (credential !== used) return !stopped;
+        const renewed = await renewLocalSession();
+        if (renewed || renewed === null) return !stopped;
         stopAccountAuth(`${reason}; identity check refused (${r.status})`); return false;
       }
       if (!r.ok) { await r.body?.cancel(); console.error(`account check after ${reason}: identity read failed (${r.status}); session kept`); return !stopped; }
@@ -267,6 +277,7 @@ export function initializeAccountAuth(localCredential?: string): Promise<void> {
       }
       credential = supplied;
       userID = actual;
+      ownLogin = LOCAL_AUTH && ownLoginAllowed;
       ready = true;
     } catch {
       stopAccountAuth();
@@ -280,6 +291,8 @@ export function initializeAccountAuth(localCredential?: string): Promise<void> {
 export async function accountFetch(url: string, init: RequestInit = {}, renewed = false): Promise<Response> {
   const target = new URL(url);
   if (target.origin !== 'https://ampcode.com' || target.username || target.password) throw unavailable();
+  // The CLI may have renewed its saved login since the last call: requests use the same, confirmed key as the CLI.
+  await ownLoginCurrent();
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${accountToken()}`);
   const signals = [controller.signal, AbortSignal.timeout(30000)];

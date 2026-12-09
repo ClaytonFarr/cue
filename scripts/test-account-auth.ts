@@ -400,43 +400,53 @@ const localSource = `
   fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-owner-key'}));
 `;
 
-test('verified local owner uses exact selected credential; child HOME/env cannot reread replaced external login', async () => {
+test("verified local owner: the CLI uses the person's own login, and a saved login naming someone else ends the session", async () => {
   await run(localSource + `
     await initializeLocalAuth();
     assert.equal(await currentUserId(),'user_owner');
     assert.equal(tokenSource(),'cli');
-    // This account label cannot identify the HTTP credential; currentUserId must not depend on it.
-    assert(!String(await cli(['account','list'])).includes('user_owner'));
-    const before = JSON.parse(await cli(['environment']));
-    assert.notEqual(before.HOME,process.env.HOME);
-    assert.equal(before.AMP_API_KEY,'fake-owner-key');
-    assert.equal(before.AMC_CLI_SECRETS,undefined);
-    assert.equal(before.AMC_ACCOUNT_ACCESS_TOKEN,undefined);
-    assert.equal(before.UNRELATED_SECRET,undefined);
-    assert.equal(before.XDG_DATA_HOME,path.join(before.HOME,'.local/share'));
-    assert.equal(fs.statSync(before.HOME).mode & 0o777,0o700);
-    fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-changed-owner'}));
-    process.env.AMP_API_KEY='fake-changed-owner';
-    const privateSaved=path.join(before.HOME,'.local/share/amp');fs.mkdirSync(privateSaved,{recursive:true});
-    fs.writeFileSync(path.join(privateSaved,'secrets.json'),JSON.stringify({'apiKey@https://ampcode.com/':'fake-changed-owner'}));
-    assert.equal(freshToken(),'fake-owner-key');
-    assert.equal(String(await cli(['selected-owner'])).trim(),'user_owner');
-    assert.equal(JSON.parse(await cli(['environment'])).AMP_API_KEY,'fake-owner-key');
+    // The CLI runs as it does in Terminal: its own saved login, never the session token in AMP_API_KEY.
+    const own = JSON.parse(await cli(['environment']));
+    assert.equal(own.AMP_API_KEY,undefined);
+    assert.equal(own.HOME,process.env.HOME);
+    assert.equal(own.AMC_CLI_SECRETS,undefined);
+    assert.equal(own.AMC_ACCOUNT_ACCESS_TOKEN,undefined);
+    assert.equal(own.UNRELATED_SECRET,undefined);
     let calls=0;
     globalThis.fetch=async (url,init)=>{
       calls++;assert.equal(init.headers.get('Authorization'),'Bearer fake-owner-key');
       return Response.json({ok:true,result:{threads:[{id:'T-original',pinned:true,labels:['design'],executor:{type:'runner'}}]}});
     };
     const rich=await amp.threads({limit:1});assert.equal(rich.threads[0].executor.type,'runner');assert.equal(calls,1);
-    assert.equal(await currentUserId(),'user_owner');stopAccountAuth();
+    // amp login as someone else: neither the CLI nor a request acts for them; the session ends.
+    fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-changed-owner'}));
+    globalThis.fetch=async (url,init)=>{
+      assert.equal(url,'https://ampcode.com/api/internal?getUserInfo');
+      return Response.json({ok:true,result:{id:'user_other'}});
+    };
+    await assert.rejects(amp.threads({limit:1}),/authentication unavailable/);
+    await assert.rejects(cli(['environment']),/authentication unavailable/);
+    assert.throws(accountToken);
   `,localMode);
+  // An environment key keeps the pinned, isolated CLI: a replaced saved login changes nothing.
+  await run(localSource + `
+    await initializeLocalAuth();
+    const before = JSON.parse(await cli(['environment']));
+    assert.notEqual(before.HOME,process.env.HOME);
+    assert.equal(before.AMP_API_KEY,'fake-owner-key');
+    assert.equal(before.XDG_DATA_HOME,path.join(before.HOME,'.local/share'));
+    assert.equal(fs.statSync(before.HOME).mode & 0o777,0o700);
+    fs.writeFileSync(process.env.AMC_CLI_SECRETS,JSON.stringify({'apiKey@https://ampcode.com/':'fake-changed-owner'}));
+    assert.equal(freshToken(),'fake-owner-key');
+    assert.equal(JSON.parse(await cli(['environment'])).AMP_API_KEY,'fake-owner-key');
+  `,{ ...localMode, AMP_API_KEY: 'fake-owner-key' });
 });
 
 test("amp login's short-lived session token: the CLI runs with its own login, and a renewed token is taken only for the same person", async () => {
   for (const renewedOwner of ['user_owner', 'user_other']) await run(localSource + `
     fs.writeFileSync(path.join(process.env.HOME, 'renew-to'), 'fake-renewed-session');
     await initializeLocalAuth();
-    // The CLI refuses the session token in AMP_API_KEY; the same command runs again with the person's own login.
+    // The CLI runs with the person's own login from the start, never the session token in AMP_API_KEY.
     const own = JSON.parse(await cli(['session']));
     assert.equal(own.home, process.env.HOME);
     assert.equal(JSON.parse(await cli(['environment'])).AMP_API_KEY, undefined);
@@ -483,12 +493,27 @@ test("with the person's own CLI login, a saved login that now names someone else
     await cli(['session']);
     assert.equal(accountToken(), 'fake-owner-rotated');
   `, localMode);
-  // Calls run at once: each one that ran with the refused session token runs again with the own login, not only the
-  // first to finish (2026-12-09: the others failed, so catch-up failed).
+  // Calls run at once all use the own login (2026-12-09: with the token first, the calls in flight failed, so catch-up did).
   await run(localSource + `
     await initializeLocalAuth();
     const all = await Promise.all([cli(['session']), cli(['session']), cli(['session'])]);
     for (const out of all) assert.equal(JSON.parse(out).home, process.env.HOME);
+  `, localMode);
+  // The CLI rewrites its saved login when it renews: a file caught half-written fails that one call, not the session.
+  await run(localSource + `
+    await initializeLocalAuth();
+    fs.writeFileSync(process.env.AMC_CLI_SECRETS, '{"apiKey@https://ampc');
+    await assert.rejects(cli(['session']), /Account CLI failed/);
+    fs.writeFileSync(process.env.AMC_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-owner-key'}));
+    assert.equal(JSON.parse(await cli(['session'])).home, process.env.HOME);
+  `, localMode);
+  // Amp refuses the key and the CLI's renewal saves nothing new: the session ends, and no call or request goes on.
+  await run(localSource + `
+    await initializeLocalAuth();
+    globalThis.fetch = async () => Response.json({}, { status: 401 });
+    await assert.rejects(authFetch('https://ampcode.com/api/internal'), /authentication unavailable/);
+    assert.throws(accountToken);
+    await assert.rejects(cli(['session']), /authentication unavailable/);
   `, localMode);
   // A saved login that expired between the CLI's renewals: Amp refuses it, the CLI renews it, and the session goes on
   // with the renewed token for the same person (2026-12-09: this ended the session and restarted the helper).
@@ -559,7 +584,7 @@ test('local refusal never adopts a replaced credential; rejects late HTTP bodies
     body({ok:true,result:{recentThreads:[{id:'T-late-private'}]}});
     await assert.rejects(late,/authentication unavailable/);await childRejected;
     assert.equal(reads,3);assert.throws(freshToken);await assert.rejects(initializeLocalAuth());
-  `,localMode);
+  `,{ ...localMode, AMP_API_KEY: 'fake-owner-key' });
 });
 
 test('local identity deadline terminates a stalled body without establishing a credential epoch', {timeout:15000}, async () => {
@@ -590,7 +615,7 @@ test('local actor epoch preserves history and renewal, rejects late events and n
     globalThis.actorSocket.emit('message',Buffer.from(JSON.stringify({method:'message_added',params:{message:{content:[{text:'LATE-PRIVATE'}]}}})));
     assert.equal(events,0);assert.deepEqual(socket.log,[]);assert.equal(socket.preview,null);
     assert.throws(freshToken);await assert.rejects(socket.open());socket.close();
-  `,localMode);
+  `,{ ...localMode, AMP_API_KEY: 'fake-owner-key' });
 });
 
 test('verified local HTTP/WS/SSE enforce one epoch through refusal, including held JSON/media completion', async () => {
@@ -633,7 +658,7 @@ test('verified local HTTP/WS/SSE enforce one epoch through refusal, including he
     await new Promise(r=>setImmediate(r));assert.equal(frames.length,count);
     assert.equal((await get('/api/settings')).status,503);
     server.closeAllConnections();await new Promise(r=>server.close(r));wss.close();
-  `,localMode,true);
+  `,{ ...localMode, AMP_API_KEY: 'fake-owner-key' },true);
 });
 
 test('authenticated coordinator HTTP reservations reauthorize discovery and never expose a dispatch route', async () => {

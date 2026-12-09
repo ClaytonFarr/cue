@@ -33,6 +33,17 @@ function cliToken(): string | null {
   }
 }
 
+/**
+ * The CLI's saved login, for the checks before each call (server/account-auth.ts). The CLI rewrites this file when it
+ * renews, so a file that is there but can't be read yet fails only that call (502); only a missing file or login is
+ * signed out.
+ */
+function savedLogin(): string | null {
+  let text: string;
+  try { text = fs.readFileSync(SECRETS, 'utf8'); } catch (e: any) { if (e?.code === 'ENOENT') return null; throw Object.assign(new Error('Account CLI failed'), { status: 502 }); }
+  try { return JSON.parse(text)['apiKey@https://ampcode.com/'] || null; } catch { throw Object.assign(new Error('Account CLI failed'), { status: 502 }); }
+}
+
 /** Replaces the Keychain item's token. The token goes to `security` on stdin, never on its command line or in a log. */
 function writeKeychain(t: string, done = 'token: the Keychain item was stale; updated it from the Amp CLI key') {
   if (!/^[\w.-]+$/.test(t)) return console.error('token: the CLI key has unexpected characters; Keychain item not updated');
@@ -50,7 +61,7 @@ function writeKeychain(t: string, done = 'token: the Keychain item was stale; up
  * then the key the Amp CLI saved at login. When the Keychain token differs from the CLI's key (after `amp login`),
  * the CLI key wins and the Keychain item is updated to it.
  */
-function load(): { token: string; source: TokenSource } {
+function load(): { token: string; source: TokenSource; saved?: boolean } {
   if (PORTAL_CHECK) throw new Error('Account credentials are disabled during portal verification');
   let kc = keychainToken();
   const saved = cliToken();
@@ -60,25 +71,26 @@ function load(): { token: string; source: TokenSource } {
   }
   if (kc) {
     if (saved && saved !== kc) writeKeychain(saved);
-    return { token: saved ?? kc, source: 'keychain' };
+    return { token: saved ?? kc, source: 'keychain', saved: Boolean(saved) };
   }
   if (process.env.AMP_API_KEY) return { token: process.env.AMP_API_KEY, source: 'env' };
   // Not signed in yet (a first run, or after `amp logout`): the page shows its sign-in screen and retries by itself.
   if (!saved) throw Object.assign(new Error('Not signed in to Amp. Run amp login, then come back.'), { status: 503, code: 'AMP_SIGNED_OUT' });
-  return { token: saved, source: 'cli' };
+  return { token: saved, source: 'cli', saved: true };
 }
 
 /** Whether `amp login` (or the Keychain item, or AMP_API_KEY) now gives a key, without selecting it. */
 export function cliSignedIn() { return Boolean(keychainToken() || process.env.AMP_API_KEY || cliToken()); }
 
-let cached: { token: string; source: TokenSource } | undefined;
+let cached: { token: string; source: TokenSource; saved?: boolean } | undefined;
 /** Opt-in local helper: select once, verify that exact credential, then require restart for replacement. */
 export async function initializeLocalAuth() {
   if (!LOCAL_AUTH || ACCOUNT_AUTH) throw new Error('Local authentication requires its own helper mode');
   try {
     cached ??= load();
-    setSavedKeyReader(cliToken);
-    if (cached.source !== 'env') allowOwnCliLogin();
+    setSavedKeyReader(savedLogin);
+    // Decided when the key is chosen: the key `amp login` saved, so the CLI runs with that login (account-auth.ts).
+    if (cached.saved) allowOwnCliLogin();
     await initializeAccountAuth(cached.token);
   } catch (e: any) {
     stopAccountAuth();
