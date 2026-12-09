@@ -319,7 +319,7 @@ export function cueHeardPrompt(asks: Heard[], said: CueSaid[]) {
   const iso = (ms: number) => new Date(ms).toISOString().slice(0, 16) + 'Z';
   return `Cue answer check. Do not run tools, change anything, or message any thread. Reply with JSON only.
 
-Each ask is a question one of my work threads asked me. Each said is something I wrote myself, in any thread, often a different one. For each ask, decide whether a said written after that ask already answers or decides it, or says it is no longer needed: I chose an option, said yes or no, declined, or said to drop it. Count only my own clear words about that same question; a passing mention, a question back, a plan to decide later or words about another question are not an answer. Names may be misspelled, because I often dictate. When unsure, leave the ask out.
+Each ask is a question one of my work threads asked me. Each said is something I wrote myself, in any thread, often a different one. For each ask, decide whether a said written after that ask already answers or decides it, or says it is no longer needed: I chose an option, said yes or no, declined, said to drop it, or said I already did what it asks (\"I ran it and it worked\"). Count only my own clear words about that same question; a passing mention, a question back, a plan to decide later or words about another question are not an answer. Names may be misspelled, because I often dictate. When unsure, leave the ask out.
 
 Reply exactly in this shape, with at most one entry per ask:
 {"answered":[{"ask":1,"said":2,"quote":"my words that answer it, copied exactly from that said, misspellings included"}]}
@@ -364,13 +364,16 @@ export function cueParseHeard(reply: string, asks: Heard[], said: CueSaid[]) {
  */
 export type CueHeardState = { at: number; checked: Record<string, number>; failed?: number };
 export async function cueHeard(service: CueService, ports: { said: (since: number) => Promise<CueSaid[]>; interpret: (prompt: string) => Promise<string> },
-  state: CueHeardState | undefined, now: number, gapMs: number, askedAt: (a: CueRecord['asks'][number]) => number): Promise<CueHeardState | undefined> {
+  state: CueHeardState | undefined, now: number, gapMs: number, askedAt: (a: CueRecord['asks'][number]) => number,
+  /** False when an ask's question could not be dated from its reply: it is checked but not marked, so a later look can. */
+  dated: (a: CueRecord['asks'][number]) => boolean = () => true): Promise<CueHeardState | undefined> {
   const { record } = await service.read();
   // An ask with a Cue direction waits for its work's reply (cueStale), so its receipts and Send a Correction stay.
   const open = record.asks.filter(a => a.state !== 'resolved' && !record.directions.some(d => d.ask === a.id || d.legs.some(l => l.destination === a.sources[0].thread && d.createdAt >= askedAt(a) - CLOCK_SLACK_MS)));
   if (!open.length) return state;
   const prior: CueHeardState = state?.checked ? state : { at: 0, checked: {} };
-  const fresh = open.some(a => prior.checked[a.id] === undefined);
+  // An ask the look could not date waits for the gap like the rest, so the hour it waits costs at most one check per gap.
+  const fresh = open.some(a => prior.checked[a.id] === undefined && dated(a));
   // A new ask is checked at once, unless the last check failed: then it waits for the gap like the rest.
   if (now - prior.at < gapMs * 2 ** Math.min(prior.failed ?? 0, 4) && !(fresh && !prior.failed)) return state;
   const asks = open.map(ask => {
@@ -407,7 +410,7 @@ export async function cueHeard(service: CueService, ports: { said: (since: numbe
         }
       }
     }
-    for (const id of Object.keys(checked)) if (!open.some(a => a.id === id)) delete checked[id];
+    for (const id of Object.keys(checked)) if (!open.some(a => a.id === id) || (prior.checked[id] === undefined && !dated(open.find(a => a.id === id)!))) delete checked[id];
     return { at: now, checked };
   } catch (e: any) {
     // Asks it settled stay settled; the rest is read again after the gap.
@@ -480,17 +483,20 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   // Then asks answered in another thread. Its question existed from the reply it came from, when Amp still lists that
   // reply as the work's newest, else from when Cue raised it. Optional like settling: a failure waits for the next gap.
   // Without Amp's look, when each question was asked is unknown, so the check waits for a check that has it.
-  if (ports.said && looked) {
+  const hear = async (write: boolean) => {
+    if (!ports.said || !looked) return;
     try {
-      const askedAt = (a: CueRecord['asks'][number]) => {
-        const w = found.get(a.sources[0].thread);
-        return w?.latest && w.latest.message === a.sources[0].message ? Math.min(a.openedAt, Date.parse(w.latest.at)) : a.openedAt;
-      };
-      const heard = await cueHeard(service, { said: ports.said, interpret: ports.interpret }, state.heard, now, ports.gapMs ?? CUE_GAP_MS, askedAt);
+      const reply = (a: CueRecord['asks'][number]) => { const w = found.get(a.sources[0].thread); return w?.latest && w.latest.message === a.sources[0].message ? w.latest : null; };
+      const askedAt = (a: CueRecord['asks'][number]) => { const r = reply(a); return r ? Math.min(a.openedAt, Date.parse(r.at)) : a.openedAt; };
+      // Amp's look missed the work: the question may be older than Cue's ask, so it stays unmarked for an hour and a later
+      // look can date it. A work that moved on past the reply has no earlier date to wait for.
+      const dated = (a: CueRecord['asks'][number]) => found.has(a.sources[0].thread) || now - a.openedAt > 3_600_000;
+      const heard = await cueHeard(service, { said: ports.said, interpret: ports.interpret }, state.heard, now, ports.gapMs ?? CUE_GAP_MS, askedAt, dated);
       // A first look saves its state as it finishes, so a failure before then still counts as the first look.
-      if (heard && heard !== state.heard) { state.heard = heard; if (!first) ports.state.write(state); }
+      if (heard && heard !== state.heard) { state.heard = heard; if (write) ports.state.write(state); }
     } catch (e: any) { console.error(`cue answer check skipped: ${e.message}`); }
-  }
+  };
+  await hear(!first);
   const work = (await ports.work()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   let fresh = work.filter(w => state.seen[w.thread] !== w.signal);
   // The person already wrote to this work after its newest reply (decided 2026-12-08): that reply is handled, not an
@@ -554,6 +560,17 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
     state.failures++;
     ports.state.write(state);
     throw e;
+  }
+  // New asks are checked in the same catch-up (O 2026-12-09: on a fresh install the Yaqeen ask Clayton had declined
+  // showed for a minute, until the next check). Their work is looked at first, so each question dates from its reply.
+  const raised = total.asks.filter(a => !a.revision);
+  if (raised.length && ports.said && ports.look && looked) {
+    try {
+      const { record } = await service.read();
+      const threads = [...new Set(record.asks.filter(a => raised.some(r => r.id === a.id)).map(a => a.sources[0].thread))];
+      if (threads.length) for (const [t, w] of await ports.look(threads)) found.set(t, w);
+      await hear(true);
+    } catch (e: any) { console.error(`cue answer check skipped: ${e.message}`); }
   }
   ports.state.write(state);
   return total;

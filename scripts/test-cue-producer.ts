@@ -617,3 +617,22 @@ test('a flagged reply with an open ask still gets its ask from the reading, neve
   assert.match(t.prompts[1], /even when an already-open ask is shown and the report leaves it unchanged/);
   assert.match(t.prompts[1], /<already-open-ask>Which Mac download/);
 });
+
+test('on a first look, an ask the person already answered elsewhere settles in the same catch-up, dated from its reply', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'One new contract role: Yaqeen. It needs your interest decision.' }]);
+  const replied = NOW - DAY;
+  const heard: string[] = [];
+  let reading = '';
+  (w.ports as any).interpret = async (p: string) => {
+    if (p.startsWith('Cue answer check')) { heard.push(p); return JSON.stringify({ answered: [{ ask: 1, said: 1, quote: "let's pass on the Yagin one" }] }); }
+    reading = p; return JSON.stringify({ asks: [ask(1, { question: 'Are you interested in the Yaqeen contract?' })] });
+  };
+  (w.ports as any).look = async (threads: string[]) => new Map(threads.map(t => [t, { gone: false, answeredAt: null, latest: { message: 'M-T-a-1', at: iso(replied) } }]));
+  (w.ports as any).said = async (since: number) => [{ thread: 'T-p', title: 'Job leads summary', message: 'M-p1', at: replied + 3_600_000, text: "Okay, let's pass on the Yagin one." }].filter(s => s.at > since);
+  await w.run();
+  assert.ok(reading, 'the reading made the ask');
+  assert.equal(heard.length, 1, 'and the answer check ran in the same catch-up');
+  const [a] = (await w.service.read()).record.asks;
+  assert.equal(a.state, 'resolved');
+  assert.match(a.outcome!, /Job leads summary/);
+});
