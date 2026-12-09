@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CueStore } from '../server/cue-store.ts';
+import { amp } from '../server/amp/internal.ts';
+import { lastReply } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
 import { cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
@@ -668,4 +670,33 @@ test('a question never reads "?:", and a list that repeats the choices already a
   const q = (await t.service.read()).record.asks.map(a => a.question).sort();
   assert.deepEqual(q, ['Northwind contract role: drop it or keep it?', 'Should the Mac app change its bundle ID: keep old ID or rename ID?', 'Should the regex use (?:x) or (x)?', 'Should we drop the Northwind contract role or keep it?']);
   assert.match(cueProducerPrompt([report('T-a', 'M-a1', 'q?')], { asks: [] }), /Northwind contract role: drop it or keep it\?", not/);
+});
+
+test("a reply to another thread's message is marked for the reading, which counts it only when it turns to me", () => {
+  const relay = { ...report('T-lane', 'M-1', 'I recommend dropping it given Clayton’s preference.'), relay: true };
+  const flagged = { ...report('T-w', 'M-2', 'Ship it?'), relay: true, asking: 'Waiting on you' };
+  const p = cueProducerPrompt([relay, flagged, report('T-o', 'M-3', 'Ship it?')], { asks: [] });
+  assert.equal(p.match(/replying-to="another thread"/g)?.length, 2, 'the rule names the mark once, and only the unflagged relay carries it');
+  assert.match(p, /<report n="1"[^>]*replying-to="another thread">/);
+  assert.doesNotMatch(p, /<report n="[23]"[^>]*replying-to/);
+  assert.match(p, /a recommendation or finding for that thread, even one about my preferences, is not an ask/);
+});
+
+test('a reply counts as answering another thread when the prompt before its tool calls came from one', async () => {
+  const relayed = { role: 'user', meta: { fromUserID: 'u', fromExecutorThreadID: 'T-space', fromToolUseID: 'TU-1' }, content: [{ type: 'text', text: 'Give me the case. Reply to me.' }] };
+  const mine = { role: 'user', meta: { fromUserID: 'u' }, content: [{ type: 'text', text: 'Drop it?' }] };
+  const tools = (n: number) => Array.from({ length: n }, (_, i) => [{ role: 'assistant', state: { type: 'complete' }, content: [{ type: 'tool_use', id: `t${i}` }] }, { role: 'user', meta: { fromUserID: 'u' }, content: [{ type: 'tool_result', toolUseID: `t${i}` }] }]).flat();
+  const reply = (id: string) => ({ role: 'assistant', state: { type: 'complete' }, messageId: id, content: [{ type: 'text', text: 'I recommend dropping it.' }] });
+  const threads: Record<string, any[]> = {
+    'T-relay': [relayed, ...tools(2), { role: 'user', meta: { fromSubagentToolUseID: 'TU-s' }, content: [{ type: 'text', text: 'Subagent finished' }] }, reply('R1')],
+    'T-long': [mine, reply('R0'), relayed, ...tools(60), reply('R2')],
+    'T-mine': [relayed, reply('R3'), mine, ...tools(2), reply('R4')],
+  };
+  const page = amp.messagesPage;
+  (amp as any).messagesPage = async (id: string, i: number, n: number) => ({ messages: threads[id].slice(i, i + n), nextMessageIndex: i + n < threads[id].length ? i + n : null });
+  try {
+    assert.equal((await lastReply('T-relay'))?.relay, true, 'tool and subagent results are not the prompt');
+    assert.equal((await lastReply('T-long'))?.relay, true, 'a prompt before a long tool loop is still found');
+    assert.equal((await lastReply('T-mine'))?.relay, undefined, 'my own words after a relay make the reply mine');
+  } finally { (amp as any).messagesPage = page; }
 });

@@ -19,7 +19,9 @@ export type CueReport = { thread: string; title: string; project: { id: string |
   /** The work's agent stopped with an error: an ask with no model, whatever its reply says (decided 2026-12-08). */
   stopped?: boolean;
   /** When it stopped; part of the ask's ID, so a later stop on the same reply is a new ask. */
-  stoppedAt?: string | null };
+  stoppedAt?: string | null;
+  /** The reply answers a message another thread sent, so it goes back to that thread (decided 2026-12-09). */
+  relay?: boolean };
 /** The question of an ask raised because the work stopped with an error. */
 export const CUE_STOP_QUESTION = 'It stopped with an error. Retry it, or give it new direction?';
 export type CueProducerPorts = {
@@ -104,7 +106,7 @@ export function cueProducerPrompt(reports: CueReport[], record: Pick<CueRecord, 
     // The last direction this work was sent, so a reply that still needs me after it is an ask again, not "unchanged".
     const sent = (record.directions ?? []).flatMap(d => d.legs).filter(l => l.destination === r.thread && delivered.has(l.operation)).at(-1);
     const flag = r.asking?.trim();
-    return [`<report n="${i + 1}" project="${r.project?.name ?? 'none'}" thread="${r.title.replace(/"/g, "'")}"${flag ? ` waiting-on-me="${flag.replace(/"/g, "'")}"` : ''}>`,
+    return [`<report n="${i + 1}" project="${r.project?.name ?? 'none'}" thread="${r.title.replace(/"/g, "'")}"${flag ? ` waiting-on-me="${flag.replace(/"/g, "'")}"` : ''}${r.relay && !flag ? ' replying-to="another thread"' : ''}>`,
       fit(r.text),
       prior ? `<already-open-ask>${prior.question}</already-open-ask>` : '',
       prior && sent ? `<my-direction-to-it>${sent.text}</my-direction-to-it>` : '',
@@ -112,7 +114,7 @@ export function cueProducerPrompt(reports: CueReport[], record: Pick<CueRecord, 
   }).join('\n\n');
   return `Cue ask reading. Do not run tools, change anything, or message any thread. Reply with JSON only.
 
-Each report is the newest completed message from one of my work threads. For each report, decide whether it asks ME a question or needs a decision from me right now. Only count a question the report states or plainly requires; never invent one. Progress, completed work and questions the agent will answer itself are not asks. A report marked waiting-on-me waits on me: always give its ask, even when an already-open ask is shown and the report leaves it unchanged. Otherwise, if an already-open ask is shown and the report changes it, give the updated ask; if the report leaves it unchanged, give nothing for that report. If my direction to it is also shown, the report may answer that direction: when the report still needs a decision from me after it, even the same question again, give the ask.
+Each report is the newest completed message from one of my work threads. For each report, decide whether it asks ME a question or needs a decision from me right now. Only count a question the report states or plainly requires; never invent one. Progress, completed work and questions the agent will answer itself are not asks. A report marked replying-to="another thread" answers that thread, which acts on it: count it only when it turns to me itself, by name or as \"you\", and asks me something or says it waits on me; a recommendation or finding for that thread, even one about my preferences, is not an ask. A report marked waiting-on-me waits on me: always give its ask, even when an already-open ask is shown and the report leaves it unchanged. Otherwise, if an already-open ask is shown and the report changes it, give the updated ask; if the report leaves it unchanged, give nothing for that report. If my direction to it is also shown, the report may answer that direction: when the report still needs a decision from me after it, even the same question again, give the ask.
 
 Write each ask the way you would say it aloud to a colleague who has not read the report: short, plain, only what I need to decide.
 - question: one short question that makes sense without the report. When I choose between options, end with them as \"…: name, name or name?\", the part before the colon not itself a question and the choices named once (\"Northwind contract role: drop it or keep it?\", not \"Should we drop the role or keep it?: drop it or keep it?\"). Put the recommended option first, then the rest in a sensible order. Name each option by what it is, in 1 to 3 words and at most 28 characters, and use each name exactly as written in the question everywhere in the summary. Keep the report's letters or numbers only when they run in order with none skipped; leave out options the report itself rules out.

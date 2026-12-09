@@ -10,6 +10,7 @@ export type HistoryEvent = { method: string; params: any };
 export type History = { version: number; events: HistoryEvent[] };
 
 const PAGE = 500; // Amp's maximum page size
+const RELAY_BACK = 400;
 const TAIL = 40;
 
 /** Message counts and versions from listSidebarRecentThreads, which the sidebar fetches every 15 s. */
@@ -108,12 +109,26 @@ export async function ownWords(id: string, owner: string, since: number, activit
 /** The newest complete reply; with `stopped`, a reply that failed counts too, so an error stop has a source. */
 export async function lastReply(id: string, stopped = false) {
   const about = hints.get(id)?.count ?? (await countAbout(id));
-  let tail = await rest(id, Math.max(0, about - TAIL));
-  if (!tail.length && about > 0) tail = await rest(id, 0);
-  const m = tail.filter((m) => m.role === 'assistant' && (m.state?.type === 'complete' || (stopped && m.state?.type === 'error'))).at(-1);
-  if (!m) return undefined;
+  let start = Math.max(0, about - TAIL);
+  let tail = await rest(id, start);
+  if (!tail.length && about > 0) tail = await rest(id, (start = 0));
+  let at = tail.length - 1;
+  while (at >= 0 && !(tail[at].role === 'assistant' && (tail[at].state?.type === 'complete' || (stopped && tail[at].state?.type === 'error')))) at--;
+  if (at < 0) return undefined;
+  const m = tail[at];
   const text = (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim();
-  return { message: (m.protocolMessageID ?? m.messageId) as string, content: m.content, text };
+  // The message it answers came from another thread (an agent's relay, O 2026-12-09): the reply goes back there. That is
+  // the last user message with text before it; tool and subagent results are user messages too. A long tool loop can
+  // push it out of the tail, so read back a page at a time, at most RELAY_BACK messages.
+  const prompt = (m: any) => m.role === 'user' && !m.meta?.fromSubagentToolUseID && (m.content ?? []).some((b: any) => b.type === 'text' && !b.hidden);
+  let asked = tail.slice(0, at).filter(prompt).at(-1);
+  for (let lo = start; !asked && lo > 0 && start - lo < RELAY_BACK; ) {
+    const from = Math.max(0, lo - 100);
+    asked = (await amp.messagesPage(id, from, lo - from)).messages.filter(prompt).at(-1);
+    lo = from;
+  }
+  const relay = Boolean(asked?.meta?.fromToolUseID || asked?.meta?.fromExecutorThreadID);
+  return { message: (m.protocolMessageID ?? m.messageId) as string, content: m.content, text, ...(relay ? { relay } : {}) };
 }
 
 /**
