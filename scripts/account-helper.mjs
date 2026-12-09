@@ -1,4 +1,4 @@
-// Not registered as a service. Real provisioning and account use need separate approval.
+// The orb's live Cue (service account-portal, scripts/update-live-cue.sh): the owner's real account behind the portal.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,7 @@ export function helperEnvironment(parent, home, state) {
     XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'),
     XDG_STATE_HOME: path.join(home, '.local/state'), XDG_CACHE_HOME: path.join(home, '.cache'),
   };
-  for (const key of ['PORT', 'PUBLIC_URL', 'AMC_PORTAL_ORIGIN', 'AMC_PORTAL_OWNER_ID', 'AMC_ACCOUNT_ACCESS_TOKEN', 'AMC_CUE_SENDING']) {
+  for (const key of ['PORT', 'PUBLIC_URL', 'AMC_PORTAL_ORIGIN', 'AMC_PORTAL_OWNER_ID', 'AMC_ACCOUNT_ACCESS_TOKEN', 'AMC_CUE_SENDING', 'AMC_UI_DIR']) {
     if (parent[key] !== undefined) env[key] = parent[key];
   }
   return env;

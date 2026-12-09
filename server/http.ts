@@ -22,7 +22,8 @@ export function serveStatic(root: string, urlPath: string, res: http.ServerRespo
   const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
   const cache = file.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable';
   res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache });
-  fs.createReadStream(file).pipe(res);
+  // A file removed while it is read ends the response, never the process.
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
 export function sendJSON(res: http.ServerResponse, status: number, body: unknown) {

@@ -1,9 +1,10 @@
 import './env.ts';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { ViteDevServer } from 'vite';
 import { handleApi, wss } from './api.ts';
-import { APP_ROOT, BASE, LAST_GOOD, MODE, PORT, PORTAL_CHECK } from './config.ts';
+import { APP_ROOT, BASE, LAST_GOOD, MODE, PORT, PORTAL_CHECK, UI_DIR } from './config.ts';
 import { sendJSON, serveStatic } from './http.ts';
 import { previewAccess, previewTarget } from './preview-access.ts';
 import { uiRoot } from './deploy.ts';
@@ -20,6 +21,7 @@ const portalOrigin = process.env.AMC_PORTAL_ORIGIN ?? process.env.PUBLIC_URL;
 const allow = PORTAL_CHECK ? previewAccess(portalOrigin, process.env.AMC_PORTAL_OWNER_ID) : null;
 const portal = PORTAL_CHECK ? new URL(portalOrigin!) : null;
 if (portal && (MODE !== 'dev' || BASE !== '/')) throw new Error('Portal verification requires dev mode and root base');
+if (UI_DIR && !fs.existsSync(path.join(UI_DIR, 'index.html'))) throw new Error(`No built UI in ${UI_DIR}; run scripts/build.mjs first`);
 if (VERIFIED_AUTH) {
   if (ACCOUNT_AUTH && !portal) throw new Error('Account authentication requires the protected portal boundary');
   if (LOCAL_AUTH && portal) throw new Error('Local authentication cannot replace the portal account boundary');
@@ -47,8 +49,9 @@ const server = http.createServer();
 const hmrServer = portal ? http.createServer() : server;
 let vite: ViteDevServer | undefined;
 
-// Preview and dev: Vite in middleware mode, so one port carries the app, its API and hot reload.
-if (MODE !== 'live') {
+// Preview and dev: Vite in middleware mode, so one port carries the app, its API and hot reload. A built UI (UI_DIR)
+// replaces it: no Vite, no hot reload, and no source file is served.
+if (MODE !== 'live' && !UI_DIR) {
   const { createServer } = await import('vite');
   vite = await createServer({
     configFile: path.join(APP_ROOT, 'vite.config.ts'),
@@ -90,7 +93,7 @@ server.on('request', async (req, res) => {
     }
     // Do not enter the local preview/proxy dispatcher, even with persisted drafts.
     if (pathname.startsWith('/api/')) return handleApi(req, res);
-    return vite!.middlewares(req, res);
+    return vite ? vite.middlewares(req, res) : serveStatic(uiRoot(), target.pathname, res);
   }
   const url = req.url ?? '/';
   // Health answers, so the Mac app opens the page instead of waiting on "Starting Cue".
@@ -109,7 +112,7 @@ server.on('upgrade', (req, socket, head) => {
     if (!allow(req, true)) return reject('403 Forbidden');
     const target = previewTarget(req, portal!);
     if (!target) return reject('400 Bad Request');
-    if (target.pathname === '/__vite_hmr') return void hmrServer.emit('upgrade', req, socket, head);
+    if (target.pathname === '/__vite_hmr') return vite ? void hmrServer.emit('upgrade', req, socket, head) : reject('404 Not Found');
     if (ACCOUNT_AUTH && target.pathname === '/ws') {
       try { accountToken(); } catch { return reject('503 Service Unavailable'); }
       return wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));

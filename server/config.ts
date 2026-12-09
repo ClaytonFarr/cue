@@ -19,6 +19,11 @@ export const BASE = process.env.AMC_BASE ?? '/';
 /** The last-good launcher: a build run on its own, without deploys. */
 export const LAST_GOOD = process.env.AMC_LAST_GOOD === '1';
 /**
+ * A built UI folder the helper serves instead of Vite, outside live mode: the orb's live Cue runs this way
+ * (scripts/update-live-cue.sh), so its page loads like the Mac app's and edits in a checkout never reach it.
+ */
+export const UI_DIR = MODE !== 'live' && process.env.AMC_UI_DIR ? path.resolve(process.env.AMC_UI_DIR) : null;
+/**
  * Set by the launcher (server/launcher.mjs) when builds/current failed to start and an older build that started
  * cleanly runs instead: the build ID that failed. This build then serves its own UI, and deploys still run.
  */

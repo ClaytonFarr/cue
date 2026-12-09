@@ -20,6 +20,8 @@ await viteBuild({
   base: '/',
   logLevel: 'warn',
   build: { outDir: path.join(out, 'ui'), emptyOutDir: true },
+  // Chrome's on-device voice only in a browser copy that asks for it (the orb's live Cue); the Mac app keeps Mac voice.
+  define: { 'import.meta.env.VITE_AMC_BROWSER_SPEECH': process.env.AMC_BROWSER_SPEECH === '1' },
 });
 
 await esbuild({

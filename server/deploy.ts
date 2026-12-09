@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { APP_ROOT, FALLBACK_FROM, LAST_GOOD, MODE, PATHS } from './config.ts';
+import { APP_ROOT, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, UI_DIR } from './config.ts';
 import { appSettings } from './settings.ts';
 import { EventEmitter } from 'node:events';
 import { git, gitOk, run, withLock } from './run.ts';
@@ -71,7 +71,7 @@ export function buildId(): string {
 
 /** A hash of the served UI's files (build.json, scripts/build.mjs). Pages reload only when it changes. */
 export function uiHash(): string {
-  if (MODE !== 'live') return 'dev';
+  if (MODE !== 'live' && !UI_DIR) return 'dev';
   try {
     return JSON.parse(fs.readFileSync(path.join(uiRoot(), '..', 'build.json'), 'utf8')).uiHash ?? buildId();
   } catch {
@@ -81,6 +81,7 @@ export function uiHash(): string {
 
 /** Live mode serves the current build's UI, so a UI-only deploy needs no server restart. */
 export function uiRoot() {
+  if (UI_DIR) return UI_DIR;
   return ownUi() ? path.join(APP_ROOT, 'ui') : path.join(PATHS.builds, 'current', 'ui');
 }
 

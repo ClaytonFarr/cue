@@ -175,6 +175,64 @@ test('owner-only HTTP, CSRF, WS/HMR and fake-only contracts', { timeout: 30000 }
   });
 });
 
+test('a real-account helper with a built UI serves only the build, behind the same gate', { timeout: 30000 }, async t => {
+  fs.mkdirSync(path.resolve('.amp/in/orb-backup'), { recursive: true });
+  const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/helper-built-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const ui = path.join(home, 'dist/ui');
+  fs.mkdirSync(path.join(ui, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(ui, 'index.html'), '<!doctype html><p>built page</p>');
+  fs.writeFileSync(path.join(ui, 'assets/app-1.js'), 'built script');
+  fs.writeFileSync(path.join(home, 'dist/build.json'), JSON.stringify({ uiHash: 'hash-of-build' }));
+  fs.writeFileSync(path.join(home, 'dist/secret.txt'), 'outside the UI folder');
+  const allocator = http.createServer();
+  allocator.listen(0, '127.0.0.1'); await once(allocator, 'listening');
+  const port = (allocator.address() as import('node:net').AddressInfo).port;
+  await new Promise<void>(r => allocator.close(() => r()));
+  const headers = { Host: 'helper.test', 'X-Amp-User-ID': 'user_test', 'X-Amp-Authenticated': 'amp-user=yes, collaborator=yes' };
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, AMC_HOME: home, PORT: String(port), AMC_MODE: 'dev', AMC_RUNNER_ID: 'test',
+    AMC_PORTAL_ORIGIN: 'https://helper.test', AMC_PORTAL_OWNER_ID: 'user_test', AMC_AMP_BIN: '/nonexistent-amp', AMC_UI_DIR: ui,
+    AMC_ACCOUNT_AUTH: '1', AMC_ACCOUNT_HOME: home, AMC_ACCOUNT_ACCESS_TOKEN: 'fake-explicit-key' };
+  const noNetwork = 'data:text/javascript,' + encodeURIComponent(`globalThis.fetch = async (url, init) => {
+    if (url === 'https://ampcode.com/api/internal?getUserInfo' && init.headers.Authorization === 'Bearer fake-explicit-key') return Response.json({ ok: true, result: { id: 'user_test' } });
+    if (url === 'https://ampcode.com/api/internal?getAgentSettings') return Response.json({ ok: true, result: { settings: [] } });
+    throw new Error('Network forbidden in helper gate test');
+  }`);
+  const child = spawn(process.execPath, ['--import', noNetwork, '--import', 'tsx', 'server/main.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
+  t.after(async () => { if (child.exitCode === null) { child.kill(); await once(child, 'exit'); } });
+  const request = (url: string, h: http.OutgoingHttpHeaders = headers) => new Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port, path: url, headers: h }, res => {
+      let body = ''; res.on('data', d => { body += d; if (/event: hello/.test(body)) req.destroy(); }); res.on('close', () => resolve({ status: res.statusCode!, body, headers: res.headers }));
+    }); req.on('error', reject);
+  });
+  for (let i = 0; ; i++) {
+    try { if ((await request('/api/health')).status === 200) break; } catch {}
+    if (child.exitCode !== null || i > 100) throw new Error(`Helper failed: ${logs}`);
+    await new Promise(r => setTimeout(r, 100));
+  }
+  const page = await request('/');
+  assert.equal(page.body, '<!doctype html><p>built page</p>');
+  assert.equal(page.headers['permissions-policy'], 'microphone=(self), on-device-speech-recognition=(self), camera=()');
+  assert.equal((await request('/assets/app-1.js')).body, 'built script');
+  // No Vite and no source: a source path or Vite's own client gets the built page, as any unknown path does.
+  assert.equal(page.headers['x-content-type-options'], 'nosniff');
+  // No Vite and no source: a source path or Vite's own client gets the built page, as any unknown path does, and so
+  // does a path the gate lets through that names a parent folder once decoded.
+  for (const url of ['/@vite/client', '/lib/api.ts', '/components/CueView.svelte', '/%252e%252e/secret.txt', '/assets/%252e%252e/%252e%252e/build.json']) {
+    assert.equal((await request(url)).body, page.body, url);
+  }
+  for (const url of ['/../build.json', '/%2e%2e/secret.txt']) assert.equal((await request(url)).status, 400, url);
+  assert.equal((await request('/', { ...headers, 'X-Amp-User-ID': 'user_other' })).status, 403);
+  assert.equal((await request('/assets/app-1.js', { Host: 'helper.test' })).status, 403);
+  // Open pages reload when a new build arrives: the helper announces the build's hash.
+  assert.match((await request('/api/events')).body, /"uiHash":"hash-of-build"/);
+  const hmr = new WebSocket(`ws://127.0.0.1:${port}/__vite_hmr`, 'vite-hmr', { headers: { ...headers, Origin: 'https://helper.test' } });
+  const [, refused] = await once(hmr, 'unexpected-response') as [unknown, http.IncomingMessage];
+  assert.equal(refused.statusCode, 404);
+});
+
 for (const account of [false, true]) test(`real helper gates every dispatcher (fake account auth: ${account})`, { timeout: 30000 }, async t => {
   fs.mkdirSync(path.resolve('.amp/in/orb-backup'), { recursive: true });
   const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/helper-gate-'));
