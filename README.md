@@ -122,7 +122,8 @@ You need:
 
 - macOS 26.2 or later (the app's web view needs it)
 - Xcode Command Line Tools, to build the app: `xcode-select --install`
-- Node 24 and pnpm 9.15.9. Node 22.14 or later in 22.x also works; Node 20 and 23 do not. `node -v` shows which you have.
+- Node 24 and pnpm 9.15.9. Node 22.14 or later in 22.x, and Node 25 or 26, also work; Node 20 and 23 do not. `node -v` and, in the cloned folder, `pnpm -v` show which you have.
+  - If `node -v` already shows one of those, you do not need nvm. If `pnpm -v` does not show 9.15.9, run `corepack enable pnpm`. If `corepack` is not found (Node 25 and later do not include it), run `npm install -g pnpm@9.15.9` instead (with `sudo` if it reports a permission error).
   - With nvm: in the cloned folder, run `nvm install`, which installs Node 24 from `.nvmrc`, then `corepack enable pnpm`. In each new Terminal window, run `nvm use` there first.
   - Without nvm: install Node 24 (LTS) from [nodejs.org](https://nodejs.org/), then run `corepack enable pnpm` (with `sudo` if it reports a permission error).
 - The [Amp CLI](https://ampcode.com/install), signed in: `amp login`
