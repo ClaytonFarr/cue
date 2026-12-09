@@ -135,7 +135,7 @@ Then it downloads Cue into `~/.cue/live`, builds the app, opens it, and ends wit
 
 **Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
-**Update.** Cue doesn't check for updates unless you turn it on in Settings › Updates › Check Every. Check Now there updates at any time. When the foot of Work shows "Update ready", press Apply. When it says to run the install command, paste the same line again: some parts of Cue, such as the Mac app itself, update only that way.
+**Update.** Cue doesn't check for updates unless you turn it on in Settings › Updates › Check Every. Check Now there looks for one at any time. When Settings or the foot of Work shows an update, press Update. When it says to run the install command, paste the same line again: some parts of Cue, such as the Mac app itself, update only that way.
 
 **If something fails.** The installer says what failed and which log to read, usually `~/.cue/logs/install.log`, whose end it shows. Fix what it names and run the line again; it is safe to run at any time. Once Cue is running, its log is `~/.cue/logs/server.log`.
 
