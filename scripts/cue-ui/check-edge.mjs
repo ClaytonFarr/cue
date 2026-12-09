@@ -61,7 +61,7 @@ try {
   ck(ev('return !document.querySelector("#work") && (document.activeElement===document.body || !document.activeElement) && !document.querySelector(":focus-visible")'),'Escape closes Work after the rename and leaves no focus ring after a pointer open');
   home();
   ab('network','route',base+'api/cue','--abort');ab('open',base);wait('!!document.querySelector(".boot.now[role=alert]")');
-  ck(ev('const b=document.querySelector(".boot.now");return b.textContent.includes("Couldn\'t Open Your Asks") && [...b.querySelectorAll("button")].some(x=>x.textContent==="Try Again") && !document.querySelector(".quiet-h") && !document.querySelector(".ask-card")'),'network failure is visible, not an empty-success arrival');capture('network-error');ab('network','unroute');home();
+  ck(ev('const b=document.querySelector(".boot.now");return b.textContent.includes("Couldn\'t Load Home") && b.textContent.includes("Cue couldn\'t open what it keeps") && [...b.querySelectorAll("button")].some(x=>x.textContent==="Try Again") && !document.querySelector(".quiet-h") && !document.querySelector(".ask-card")'),'network failure is visible, not an empty-success arrival');capture('network-error');ab('network','unroute');home();
   ck(ev('return !!document.querySelector(".home") && !document.querySelector(".error")'),'fresh read recovers from the transport failure');
   fs.writeFileSync(dir+'/results.json',JSON.stringify(results,null,2));console.log(results.length+' edge assertions passed');
 } finally {ab('close');}

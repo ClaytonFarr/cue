@@ -10,9 +10,10 @@ port=${CUE_UI_PORT:-31475}
 export CUE_UI_BASE="http://127.0.0.1:$port/"
 
 reset() {
-  amp orb service stop client-preview >/dev/null
+  amp orb service stop client-preview >/dev/null 2>&1 || true
+  systemctl is-active --quiet amp-svc-client-preview.service && { echo "could not stop the preview" >&2; return 1; }
   [ -d "$state/preview-home/cue-fixture" ] && mv "$state/preview-home/cue-fixture" "$state/preview-home/cue-fixture-$1-$(date +%s)"
-  amp orb service restart client-preview >/dev/null
+  amp orb services ensure >/dev/null
   # The preview listens on a port the orb assigns and checks the portal host it started with: read both from the process.
   local pid; pid=$(systemctl show -p MainPID --value amp-svc-client-preview.service)
   for i in $(seq 30); do
