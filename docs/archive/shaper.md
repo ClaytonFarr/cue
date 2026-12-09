@@ -1,6 +1,6 @@
 # Shaper: learnings and thinking
 
-Status 2026-11-28; Shaper is parked (see [intent](intent-and-direction.md#shaper-set-aside-2026-12-08)). Decisions of 2026-11-28 (two products in one repo, the four seams, the agent design, the ledger) are in the [build plan](build-plan.md#two-products-one-repo-decided-2026-11-28). Companions: [intent and direction](intent-and-direction.md) (what we build and why), [prior art](prior-art.md) (what others teach) and [Amp routes](amp-routes.md) (how the client reaches Amp).
+Status 2026-11-28; Shaper is parked (see [intent](../intent-and-direction.md#shaper-set-aside-2026-12-08)). Decisions of 2026-11-28 (two products in one repo, the four seams, the agent design, the ledger) are in the [build plan](../build-plan.md#two-products-one-repo-decided-2026-11-28). Companions: [intent and direction](../intent-and-direction.md) (what we build and why), [prior art](prior-art.md) (what others teach) and [Amp routes](../amp-routes.md) (how the client reaches Amp).
 
 Marks: **D** documented (vendor docs or CLI help), **O** observed in our test or in the widget code, **I** inferred or untested.
 
@@ -8,17 +8,17 @@ Marks: **D** documented (vendor docs or CLI help), **O** observed in our test or
 
 - Shaper moves the agent out of the IDE and into the app, as a first-class part of it.
 - Its job is to shape and edit the app, not to deliver the app's features.
-- First user: the software's owner. Later maybe each user shapes their own version (the pattern: one copy per customer; see [Agent design](build-plan.md#agent-design-decided-2026-11-28)).
+- First user: the software's owner. Later maybe each user shapes their own version (the pattern: one copy per customer; see [Agent design](../build-plan.md#agent-design-decided-2026-11-28)).
 - **Longer-term vision (recorded 2026-11-27, not to build):** end users of published software shape their own version without having to think of it as development. Open questions, no answers yet:
   - How do we give them that power without them breaking things?
   - Can their changes be shared upstream, privately or publicly, and how?
 
 ## Decided and leaning
 
-Decisions are in the [build plan](build-plan.md), and terms in its [Terms](build-plan.md#terms). Only what lives here:
+Decisions are in the [build plan](../build-plan.md), and terms in its [Terms](../build-plan.md#terms). Only what lives here:
 
 - **Built into the client,** not Amp's widget (reasons below). Amp's widget baseline is optional, not in v1.
-- **Where drafts run depends on who shapes** (direction 2026-11-28). For the maker, a default from context: a local app like this client drafts and previews locally; a web app used by non-developers drafts and previews in the cloud for them. For a maker's customers, drafts always run in an isolated cloud sandbox with test data and no production secrets or data; even the maker's model key stays out, in the workbench service ([where things live](build-plan.md#agent-design-decided-2026-11-28)). Don't predispose the pattern either way.
+- **Where drafts run depends on who shapes** (direction 2026-11-28). For the maker, a default from context: a local app like this client drafts and previews locally; a web app used by non-developers drafts and previews in the cloud for them. For a maker's customers, drafts always run in an isolated cloud sandbox with test data and no production secrets or data; even the maker's model key stays out, in the workbench service ([where things live](../build-plan.md#agent-design-decided-2026-11-28)). Don't predispose the pattern either way.
 - **Shaper shapes itself** (direction 2026-11-27). The live app's agent edits the draft, including the draft's own Shaper. Leave that door open; constrain later if needed. The last-good build is the way back.
 - **Shaper is tied to its app's project.** For this client, cue. Draft chats live in the editor, not the chat list.
 - **Why not stop at Amp's widget:**
@@ -77,7 +77,7 @@ Decisions are in the [build plan](build-plan.md), and terms in its [Terms](build
 
 ## Where the agent runs
 
-For Shaper's own agent, see [Agent design](build-plan.md#agent-design-decided-2026-11-28). This section is about Amp's options.
+For Shaper's own agent, see [Agent design](../build-plan.md#agent-design-decided-2026-11-28). This section is about Amp's options.
 
 - **Code changes:** in an orb (or runner), reviewed, then shipped (D). This fits our client.
 - **Operations** (data, logs, restarts): the box path, an agent on the live server, suits these (D).
@@ -104,7 +104,7 @@ For Shaper's own agent, see [Agent design](build-plan.md#agent-design-decided-20
 
 ### How an Amp thread's edits reach a running preview
 
-- **A runner thread on the Mac:** it runs in a directory the runner serves, and can start in its own Git worktree (D). Its edits land on disk, where a local Vite dev server applies them by hot reload, no rebuild (O, about 0.1 s per hot update, [Part B](build-plan.md#spike-checks-first-build-step)).
+- **A runner thread on the Mac:** it runs in a directory the runner serves, and can start in its own Git worktree (D). Its edits land on disk, where a local Vite dev server applies them by hot reload, no rebuild (O, about 0.1 s per hot update, [Part B](../build-plan.md#spike-checks-first-build-step)).
 - **A thread in an orb:** edits land in the orb. Preview through an orb portal, which carries the dev server's hot-reload socket (D). To reach a dev server on the Mac, changes must come down first: Sync pulls the orb's branch (D), or `amp sync` mirrors live changes (O, hidden CLI). Delay not measured (I).
 - **Comments on a local preview:** runner portals have no review button (D). So use our own comment layer, or Amp's project widget on `http://localhost` (an allowed origin, D) sent to a recent thread (I, untested).
 - **Wrapper:** an Electron-style shell that loads the dev server URL keeps hot reload for the web content; only changes to the native shell need a rebuild (I).
@@ -112,7 +112,7 @@ For Shaper's own agent, see [Agent design](build-plan.md#agent-design-decided-20
 ### Preview setup for this client: local drafts (approved 2026-11-27, built)
 
 - **Approved for our immediate work,** on one condition: it must not paint us into a corner for the broader pattern, where the app may be deployed web, mobile, or multi-user.
-- **Guardrails** (design rules; built as the four seams, see [build plan](build-plan.md#two-products-one-repo-decided-2026-11-28)):
+- **Guardrails** (design rules; built as the four seams, see [build plan](../build-plan.md#two-products-one-repo-decided-2026-11-28)):
   - **Preview target behind a seam.** Runner, worktree and local dev server are one implementation. An orb portal or a host preview deploy must fit the same slot.
   - **Where the agent runs behind a seam too.** Today our agent on Claude or Codex on the Mac; for a maker's customers, a cloud sandbox per draft. The UI must not read or write local files itself.
   - **One agent seam,** whatever the engine or preview target.
@@ -129,7 +129,7 @@ For Shaper's own agent, see [Agent design](build-plan.md#agent-design-decided-20
   - **Ship:** a deliberate step that merges the draft into `main`; the live app then builds and reloads automatically.
 - **Why:** near-instant loop on his own device (O). A bad edit breaks only the preview, not the client he uses to fix it. Ship becomes an explicit promote step, as in his thinking.
 - **Trade-offs:**
-  - Needs the Mac on and the Mac app open, which runs the client's server and the draft's preview under launchd (since 2026-11-30, [intent, Lifecycle](intent-and-direction.md#lifecycle-the-app-runs-the-helper-decided-2026-11-30)).
+  - Needs the Mac on and the Mac app open, which runs the client's server and the draft's preview under launchd (since 2026-11-30, [intent, Lifecycle](../intent-and-direction.md#lifecycle-the-app-runs-the-helper-decided-2026-11-30)).
   - The agent uses the Mac's own files and Git credentials, without an orb's isolation (D); a bad command can touch the Mac (I).
   - Two instances to run, and each draft must catch up with `main` (Catch Up merges it in).
   - No preview from the phone: runner portals are owner-only by default and have no review button (D).
@@ -140,8 +140,8 @@ For Shaper's own agent, see [Agent design](build-plan.md#agent-design-decided-20
 
 - **We don't handle deployment for now.**
 - **Local Mac client:** nothing is deployed, so rollback means getting back to the last working version:
-  - Git: a snapshot commit after every request, kept forever, so there is always a point to return to (decided 2026-11-27; details in the [build plan](build-plan.md#shaper-loop-end-to-end)). Snapshots cover code only, not Amp data.
-  - A way back that doesn't need the client: the last-good build (see [Terms](build-plan.md#terms)), plus any coding agent in the repo.
+  - Git: a snapshot commit after every request, kept forever, so there is always a point to return to (decided 2026-11-27; details in the [build plan](../build-plan.md#shaper-loop-end-to-end)). Snapshots cover code only, not Amp data.
+  - A way back that doesn't need the client: the last-good build (see [Terms](../build-plan.md#terms)), plus any coding agent in the repo.
 - **Deployed apps (general pattern):** the host (e.g. Vercel) owns deploys and rollback. Shaper only asks the host to roll back.
 - **Caveats:**
   - **Live edits vs a draft folder:** if the agent edited the running client's files, a bad edit would break it at once (I). With a separate draft folder, the agent edits a copy, so the running live app is safe; the draft's commits undo bad previews (I). Risk returns at ship: a bad merge to `main` reaches the live app on its next rebuild, so the last-good build still matters (I).
@@ -157,7 +157,7 @@ For Shaper's own agent, see [Agent design](build-plan.md#agent-design-decided-20
 
 ## Open questions
 
-- Ideas to track and the reconciliation UX: in the build plan, [Decisions after first use](build-plan.md#decisions-after-first-use-2026-11-28) and [Open items for later](build-plan.md#open-items-for-later). Background in [prior art](prior-art.md#market).
+- Ideas to track and the reconciliation UX: in the build plan, [Decisions after first use](../build-plan.md#decisions-after-first-use-2026-11-28) and [Open items for later](../build-plan.md#open-items-for-later). Background in [prior art](prior-art.md#market).
 - For a deployed app: which host, and how Shaper gets scoped credentials for it.
 - Whether the source-tagging plugin is worth building (decided by the with/without-hint comparison).
 - Does Amp's widget work on our local client at `http://localhost`? Worth trying as the baseline.

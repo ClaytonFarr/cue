@@ -1,6 +1,6 @@
 # Prior art
 
-Status 2026-11-28. What other products and research teach about Shaper, kept for future decisions. Decisions themselves are in the [build plan](build-plan.md) and the [Shaper doc](shaper.md).
+Status 2026-11-28. What other products and research teach about Shaper, kept for future decisions. Decisions themselves are in the [build plan](../build-plan.md) and the [Shaper doc](shaper.md).
 
 Marks: **D** documented by the vendor or author, **O** observed by us or by a named third party, **I** inferred or untested.
 
@@ -70,7 +70,7 @@ Shaper has all five, built and parked: Git worktree drafts with a snapshot commi
 | Work to build | Most | One adapter per engine |
 | Switch vendor mid-draft | Easy | At a turn boundary only (Codex refuses to resume another provider's thread, D) |
 
-Chosen: the right column, with the left as the path out. See the [build plan](build-plan.md#agent-design-decided-2026-11-28).
+Chosen: the right column, with the left as the path out. See the [build plan](../build-plan.md#agent-design-decided-2026-11-28).
 
 ### Paying
 

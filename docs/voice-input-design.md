@@ -127,7 +127,7 @@ Not verified (I): a real microphone and speakers in the installed Mac app, deliv
 
 ### Two voice modes: direction, not built (Clayton, 2026-12-09, after Amp's Commander demo)
 
-Quinn Slack's video of Amp's unreleased Commander prototype (O, 1:48 video, 2026-12-09) shows one decision per page, Puck docked small in the corner, and his voice moving the page. Clayton's take is that Cue needs two voice modes. This is direction, not approved work.
+A video of Amp's Commander prototype (O, 1:48 video, 2026-12-09) shows one decision per page, Puck docked small in the corner, and the presenter's voice moving the page. Clayton's take is that Cue needs two voice modes. This is direction, not approved work.
 
 - **Immersive (full screen):** like Amp's car mode. It is mostly voice. It brings in a visual or a UI element only when voice alone cannot carry something. Visual cues show which project is under discussion (colour or title, so that he learns that a colour means a project), how many items there are, and where he is among them.
 - **Minimized, real time (what Commander shows):** Puck talks while he directs attention around the UI that the person is looking at, and sometimes brings in new dynamic content.

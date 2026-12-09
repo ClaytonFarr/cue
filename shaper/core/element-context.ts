@@ -1,6 +1,6 @@
 /**
  * Element context, version 1: how a picked element travels from the picker to the agent.
- * Documented in docs/element-context.md. Agent-agnostic; source location is an optional hint.
+ * Documented in docs/archive/element-context.md. Agent-agnostic; source location is an optional hint.
  */
 export const ELEMENT_CONTEXT_VERSION = 1;
 

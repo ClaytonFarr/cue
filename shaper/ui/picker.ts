@@ -1,4 +1,4 @@
-/** Picks an element in the preview frame (same origin) and describes it in element context v1 (docs/element-context.md). */
+/** Picks an element in the preview frame (same origin) and describes it in element context v1 (docs/archive/element-context.md). */
 
 import type { PickedElement } from '../core/element-context.ts';
 

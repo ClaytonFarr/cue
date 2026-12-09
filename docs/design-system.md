@@ -84,11 +84,11 @@ One family, the system font: `--font` is `-apple-system, BlinkMacSystemFont, 'Se
 | `--weight-medium` | 500 | Titles and labels, as in Direction |
 | `--weight-strong` | 600 | Markdown headings, a dialog's question, a title being renamed |
 
-430 renders as a true intermediate weight with variable system fonts: SF Pro in WebKit and Chromium (O, 2026-11-29: "business opportunities" draws 146.5px at 430 and 145px at 400 in both engines) and Segoe UI Variable on Windows (I, not tested). A font without a weight axis rounds it to 400. SF Mono has no weight axis, so code draws at 400.
+430 renders as a true intermediate weight with variable system fonts: SF Pro in WebKit and Chromium (O, 2026-11-29: a two-word sidebar label draws 146.5px at 430 and 145px at 400 in both engines) and Segoe UI Variable on Windows (I, not tested). A font without a weight axis rounds it to 400. SF Mono has no weight axis, so code draws at 400.
 
 ### Codex Mac reference (O, 2026-11-29)
 
-Read from `/Applications/ChatGPT.app` (bundle `com.openai.codex` 26.1120.50957; Electron, so Chromium): its CSS sets, for the Mac window (`[data-codex-window-type=electron]`), the UI weight to 430, `--text-sm` 13px, `--text-xs` 12px, `--text-base` 14px, code at `--text-sm`, letter spacing 0 and antialiased smoothing, on the system font. Measured on a window capture at 2x: sidebar rows 14px at 430 (ink width of "business opportunities" 146.5px), group labels 14px at 500, rows 31px apart. Its icons are a proprietary OpenAI set (20-unit filled outlines), drawn about 13px tall in a 16px box with a 1.15 to 1.25px line, and 16 to 17.5px in the 20px rail. Not adopted: its 31px row height (layout, not type).
+Read from `/Applications/ChatGPT.app` (bundle `com.openai.codex` 26.1120.50957; Electron, so Chromium): its CSS sets, for the Mac window (`[data-codex-window-type=electron]`), the UI weight to 430, `--text-sm` 13px, `--text-xs` 12px, `--text-base` 14px, code at `--text-sm`, letter spacing 0 and antialiased smoothing, on the system font. Measured on a window capture at 2x: sidebar rows 14px at 430 (a two-word label 146.5px wide), group labels 14px at 500, rows 31px apart. Its icons are a proprietary OpenAI set (20-unit filled outlines), drawn about 13px tall in a 16px box with a 1.15 to 1.25px line, and 16 to 17.5px in the 20px rail. Not adopted: its 31px row height (layout, not type).
 
 ## Space and size
 

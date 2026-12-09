@@ -62,7 +62,7 @@ Also decided: a draft is one ship cycle. It starts with its first request and en
 
 ## Shaper loop, end to end
 
-- **Where drafts run:** for this client, locally, in draft folders on the Mac. The general pattern is in the [Shaper doc](shaper.md).
+- **Where drafts run:** for this client, locally, in draft folders on the Mac. The general pattern is in the [Shaper doc](archive/shaper.md).
 - **Setup:**
   - Live app: a local build of `main`, from its own checkout (the live checkout). The live app's server and UI run from the current build folder, never from the live checkout's files, so a merge into the live checkout changes nothing until a build succeeds.
   - Draft folders: one Git worktree per draft, added from the live checkout's repository (so they share its branches and fetched refs), beside the live checkout, each with its own Vite dev server (hot reload), server process and port.
@@ -142,7 +142,7 @@ Most of the first build's exclusions (projects, Spaces, Puck, archive, pin, the 
 - The test chat and test Space were deleted.
 
 **Part B, on the Mac through a runner (done 2026-11-27, CLI `0.0.1795809628`):**
-- **Runner and draft chats:** one `amp --no-tui --no-serve-cwd --runner-id <id>` runner (the flag works, though help does not list it) served two worktrees added with `amp runner dirs add` (0.14 s). `amp -x … --executor runner:<id> --runner-dir <folder> --label shaper --no-archive-after-execute --stream-json` started a chat in each right after the add; each ran in its own folder and branch, got project cue (`683a6f69-…`) and label `shaper` (O). Export shows `executorType` `local-client` and `env.initial.runnerID` (O). A runner with no folders says "Runner is not registered" (O).
+- **Runner and draft chats:** one `amp --no-tui --no-serve-cwd --runner-id <id>` runner (the flag works, though help does not list it) served two worktrees added with `amp runner dirs add` (0.14 s). `amp -x … --executor runner:<id> --runner-dir <folder> --label shaper --no-archive-after-execute --stream-json` started a chat in each right after the add; each ran in its own folder and branch, got project cue and label `shaper` (O). Export shows `executorType` `local-client` and `env.initial.runnerID` (O). A runner with no folders says "Runner is not registered" (O).
 - **Later messages:** after `amp -x` exits, a WebSocket `client_append_user_msg` to that chat runs on the runner in the draft folder; `agent_state` goes working → streaming → tool_use → idle (O). So the client starts a draft chat with the CLI and sends every later request over the WebSocket.
 - **Git steps:** a snapshot with `Shaper-*` trailers, push, merge `origin/<main>` into the draft, reset the live checkout to the fetched branch, merge the draft with `--no-ff`, and push all worked, on a spike branch in place of `main` (O). The live checkout's repository sees the worktree's branch directly.
 - **Draft folder time:** `git worktree add` 0.03 s; `pnpm install --frozen-lockfile --prefer-offline` from the shared store (`~/Library/pnpm/store`) 1.1 s, for the scaffold's dependencies (O).
@@ -177,7 +177,7 @@ Each check records its result as O in the docs. Spike-only threads, branches and
 
 ## Agent design (decided 2026-11-28)
 
-Background and the comparison of options: [prior art](prior-art.md#agent-design).
+Background and the comparison of options: [prior art](archive/prior-art.md#agent-design).
 
 - **Our agent on vendor engines.** We own the agent: the prompt, Shaper's tools (picked elements, preview screenshot, run checks, read intent files), the permission gates and the chat record. Vendor engines run it:
   - **Claude Agent SDK** for Claude; it is the only route a Claude plan pays for (D, Anthropic Help Center "Use the Claude Agent SDK with your Claude plan", updated 7 Oct 2026).
@@ -214,15 +214,15 @@ Background and the comparison of options: [prior art](prior-art.md#agent-design)
 ## Decisions after first use (2026-11-28)
 
 - **Runner:** keep the client's own runner (`cue-<LocalHostName>`), because the Amp app may not be running. Since 2026-11-30 (owner): it runs while the Mac app is open, and chats on My Mac always use it. Since 2026-12-09 there is no choice of Amp's app runner: first the first-run question went (friction on a fresh install), then Settings > This Mac (the owner found it confusing; [intent, Lifecycle](intent-and-direction.md#lifecycle-the-app-runs-the-helper-decided-2026-11-30)). Managing runner folders can move into the client's preferences later.
-- **Also decided** (background in [prior art](prior-art.md)):
+- **Also decided** (background in [prior art](archive/prior-art.md)):
   - **Customization ledger per ship (built):** during ship, after the merge from `main` and before the checks, the client writes `shaper/ledger/<draft>.md` with the facts (draft, branch, chat, requests) and the agent fills What changed, Why and How to check. It is part of the shipped merge.
-  - **Element-context format (documented):** [element-context.md](element-context.md), version 1.
+  - **Element-context format (documented):** [element-context.md](archive/element-context.md), version 1.
   - **What each snapshot covers (built):** the editor's Snapshots list shows each snapshot's files, merges, interrupted and conflict marks, and says each snapshot covers the draft's Git-tracked files, not the chat, Amp data or app data.
 - **Ideas to track, not build (2026-11-28):**
   - **Vertical foundations:** a maker starts from a well-built domain app (for example, tools for plumbers), shapes it, and possibly lets their own clients shape it further.
   - **Software that onboards itself to the user:** it adapts to their stated goals or to their implicit activity.
   - **Open question from Pi:** the application layer versus a modification layer, and how modifications reconcile with upstream and flow back.
-- **Intent ledger (direction to track, not build):** capture what the person is trying to accomplish, possibly by asking for the higher-level goal at the start; have them ratify it; carry it forward so later edits align with it, at varying fidelity. Smallest form found: a standing `shaper/intent.md` (purpose, outcomes, principles, each with a status) beside the ledger; the agent proposes a one-line draft goal from the first request and the owner accepts or edits it; at ship the agent flags conflicts with accepted intent and never resolves them silently. Reason's rules apply ([prior art](prior-art.md#intent)).
+- **Intent ledger (direction to track, not build):** capture what the person is trying to accomplish, possibly by asking for the higher-level goal at the start; have them ratify it; carry it forward so later edits align with it, at varying fidelity. Smallest form found: a standing `shaper/intent.md` (purpose, outcomes, principles, each with a status) beside the ledger; the agent proposes a one-line draft goal from the first request and the owner accepts or edits it; at ship the agent flags conflicts with accepted intent and never resolves them silently. Reason's rules apply ([prior art](archive/prior-art.md#intent)).
 - **Editor in its own window (built 2026-11-28):** Settings is a generic area of the app (the app's own settings; Amp's settings stay on Amp's pages). Its Edit App entry starts a new draft or opens an open one. The editor opens in its own browser window (`/?edit=1&draft=<id>`, in a named window), full size; the side panel is gone. Why a window, not a full pane: the app and the editor can sit side by side or as tabs, and each reloads on its own. Picking needs no cross-window step: the preview frame is inside the editor window, on the same origin, so the picker works as before. Links from the editor to Amp chats open in the main window.
 - **Reconnect (built):** a dropped thread WebSocket (seen: "socket closed (1011)") reconnects on its own; sends, interrupts and dialog answers retry up to twice with the same message ID.
 
@@ -297,7 +297,7 @@ Schedules are part of the work they belong to, not a place to browse (the owner:
 
 **Agent-made chats (decided 2026-11-28):** the owner wants to see lasting work that agents make for them (a handoff he asked for, a thread a Space starts) and not ephemeral workers.
 - The line is the archived state. Amp has no "ephemeral" flag: `create_thread`'s `archive_when_done` only adds an instruction to the prompt to archive itself when done (D, tool description), and an orchestrator archives its workers when they finish. So a worker becomes an archived chat; a lasting chat stays unarchived.
-- Evidence (O, test account, 2026-11-28): 109 chats started by an agent or Space. 88 were archived. All 6 that carried the archive-when-done instruction were archived. The 21 unarchived ones were all lasting: 5 Space main chats, the job-lane managers, handoff notes, case studies and this build's work threads. "Client feature map" was a worker: it was unarchived while it ran and archived itself when done.
+- Evidence (O, test account, 2026-11-28): 109 chats started by an agent or Space. 88 were archived. All 6 that carried the archive-when-done instruction were archived. The 21 unarchived ones were all lasting: 5 Space main chats, lane managers, handoff notes and this build's work threads. "Client feature map" was a worker: it was unarchived while it ran and archived itself when done.
 - Where they show: a chat started by a Space, or by any thread in it at any depth (Amp's rule, 2026-11-30), shows inside that Space while it is unarchived, and under its "Archived" list once archived; it also shows in Pinned when pinned. A lasting chat started by another chat or Puck, not in a Space, shows under its project, or in Recent. Archived chats show only in Settings > Archived Chats (and inside their Space). The sidebar never filters by who started a chat.
 - Limits: a worker shows while it runs, until it archives itself. A worker that never archives stays visible until someone archives it. A chat I started and later added to a Space shows under the Space's "Archived" list only while Amp still lists it as a started thread (I; seen in [capability map, Spaces](capability-map.md#spaces), "Archived threads added to a Space").
 - Amp's started-threads list (`getThreadMetadata {includeStartedThreads}`) leaves out archived children (O: 3 of 11 listed for one Space; the other 8 were archived). The client finds archived children from each chat's first message (`meta.fromExecutorThreadID`), cached per chat in `state/thread-source.json`. It scans the 200 most recently active chats, so an archived child older than that does not show. First load about 1.9 s, then about 0.4 s (O).
