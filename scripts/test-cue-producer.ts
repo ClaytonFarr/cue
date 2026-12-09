@@ -636,3 +636,36 @@ test('on a first look, an ask the person already answered elsewhere settles in t
   assert.equal(a.state, 'resolved');
   assert.match(a.outcome!, /Job leads summary/);
 });
+
+test('a new decision after a settled ask gets its own subject and title; the settled one keeps its own', async () => {
+  const reports = [report('T-a', 'M-a1', 'Which runner should Cue use?')];
+  const t = setup(reports);
+  t.answer({ asks: [ask(1, { subject: 'Cue runner choice', question: 'Which runner should Cue use?' })] });
+  await cueProduce(t.service, t.ports);
+  let r = await t.service.read();
+  await t.service.change(r.generation, r.record.revision, { kind: 'resolve', id: r.record.asks[0].id, outcome: 'You replied in its work.' });
+  reports[0] = report('T-a', 'M-a2', 'Keep the old bundle ID or rename it?');
+  t.live.set('T-a/M-a2', JSON.stringify(reports[0].content));
+  t.answer({ asks: [ask(1, { subject: 'Mac app bundle ID', question: 'Keep the old bundle ID or rename it?' })] });
+  await cueProduce(t.service, t.ports);
+  r = await t.service.read();
+  const title = (id: string) => (r.record.subjects.find(s => s.id === r.record.asks.find(a => a.id === id)!.subject) as any).title;
+  const [old, now] = [r.record.asks.find(a => a.state === 'resolved')!, r.record.asks.find(a => a.state !== 'resolved')!];
+  assert.notEqual(old.subject, now.subject);
+  assert.equal(title(old.id), 'Cue runner choice');
+  assert.equal(title(now.id), 'Mac app bundle ID');
+});
+
+test('a question never reads "?:", and a list that repeats the choices already asked goes', async () => {
+  const t = setup([report('T-a', 'M-a1', 'q?'), report('T-b', 'M-b1', 'q?'), report('T-c', 'M-c1', 'q?'), report('T-d', 'M-d1', 'q?')]);
+  t.answer({ asks: [
+    ask(1, { question: 'Should we drop the IDeaS contract role or keep it?: drop it or keep it?' }),
+    ask(2, { question: 'Should the Mac app change its bundle ID?: keep old ID or rename ID?' }),
+    ask(3, { question: 'IDeaS contract role: drop it or keep it?' }),
+    ask(4, { question: 'Should the regex use (?:x) or (x)?' }),
+  ] });
+  await cueProduce(t.service, t.ports);
+  const q = (await t.service.read()).record.asks.map(a => a.question).sort();
+  assert.deepEqual(q, ['IDeaS contract role: drop it or keep it?', 'Should the Mac app change its bundle ID: keep old ID or rename ID?', 'Should the regex use (?:x) or (x)?', 'Should we drop the IDeaS contract role or keep it?']);
+  assert.match(cueProducerPrompt([report('T-a', 'M-a1', 'q?')], { asks: [] }), /IDeaS contract role: drop it or keep it\?", not/);
+});

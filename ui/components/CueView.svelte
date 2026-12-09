@@ -199,7 +199,7 @@
   // A split is kept per ask with its ID, so a reload or a repeated Send uses the same record and cannot send twice.
   $effect(() => { if (selected) store.set(`cue:split:${selected}`, split && split.ask === selected ? JSON.stringify(split) : null); });
   const workOf = (thread: string) => {
-    const a = asks.find(a => a.state !== 'resolved' && a.sources[0]?.thread === thread) ?? asks.find(a => a.sources[0]?.thread === thread);
+    const a = asks.find(a => a.state !== 'resolved' && a.sources[0]?.thread === thread) ?? asks.filter(a => a.sources[0]?.thread === thread).at(-1);
     const s = a ? subject(a.subject) : null;
     return { title: s?.title || titles[thread] || 'This work', project: s?.project ?? null };
   };

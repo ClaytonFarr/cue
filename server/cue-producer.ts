@@ -115,7 +115,7 @@ export function cueProducerPrompt(reports: CueReport[], record: Pick<CueRecord, 
 Each report is the newest completed message from one of my work threads. For each report, decide whether it asks ME a question or needs a decision from me right now. Only count a question the report states or plainly requires; never invent one. Progress, completed work and questions the agent will answer itself are not asks. A report marked waiting-on-me waits on me: always give its ask, even when an already-open ask is shown and the report leaves it unchanged. Otherwise, if an already-open ask is shown and the report changes it, give the updated ask; if the report leaves it unchanged, give nothing for that report. If my direction to it is also shown, the report may answer that direction: when the report still needs a decision from me after it, even the same question again, give the ask.
 
 Write each ask the way you would say it aloud to a colleague who has not read the report: short, plain, only what I need to decide.
-- question: one short question that makes sense without the report. When I choose between options, end with them as \"…: name, name or name?\", the recommended option first, then the rest in a sensible order. Name each option by what it is, in 1 to 3 words and at most 28 characters, and use each name exactly as written in the question everywhere in the summary. Keep the report's letters or numbers only when they run in order with none skipped; leave out options the report itself rules out.
+- question: one short question that makes sense without the report. When I choose between options, end with them as \"…: name, name or name?\", the part before the colon not itself a question and the choices named once (\"IDeaS contract role: drop it or keep it?\", not \"Should we drop the role or keep it?: drop it or keep it?\"). Put the recommended option first, then the rest in a sensible order. Name each option by what it is, in 1 to 3 words and at most 28 characters, and use each name exactly as written in the question everywhere in the summary. Keep the report's letters or numbers only when they run in order with none skipped; leave out options the report itself rules out.
 - summary: at most 5 lines separated by \\n, each under 20 words.
   First line, when the report recommends an option: \"Work recommends: <name>. <why, in a few words>.\" When it recommends none but its own facts make one clearly better: \"Puck suggests: <name>. <why>.\" Otherwise the one fact the decision turns on.
   Then, for a choice, one line per option in the question's order: \"<name>: <what it means for me>; <its main cost or risk>.\"
@@ -131,6 +131,17 @@ ${list}`;
 }
 
 const str = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= max ? v.trim() : null;
+
+/**
+ * A question never reads "…?: a or b?" (2026-12-09). When the part before the list already offers a choice ("drop it or
+ * keep it?"), the list repeats it and goes, at the cost of its answer buttons; otherwise only the stray "?" goes. The prompt
+ * asks for "IDeaS contract role: drop it or keep it?", so this only cleans up a reading that ignored it.
+ */
+export function cueQuestion<T extends string | null>(q: T): T {
+  if (q === null) return q;
+  const m = /^(.+?)\?\s*:\s+(.+)$/s.exec(q);
+  return (!m ? q : /\sor\s/i.test(m[1]) ? `${m[1]}?` : `${m[1]}: ${m[2]}`) as T;
+}
 
 /** Strict: unknown reports, extra fields, invented dates and a second ask per report are refused, not repaired. */
 export function cueParseInterpretation(reply: string, reports: CueReport[]): Proposal[] {
@@ -149,7 +160,7 @@ export function cueParseInterpretation(reply: string, reports: CueReport[]): Pro
     // Lines, one idea each: list marks and blank lines a model adds anyway go.
     const lines = typeof a.summary === 'string' ? a.summary.split('\n').map((l: string) => l.trim().replace(/^(?:[-*\u2022]|\d+[.)])\s+/, '')).filter(Boolean).join('\n') : a.summary;
     // At most 6 lines, clipped rather than refused: a long summary must not fail the whole reading.
-    const subject = str(a.subject, 80), question = str(a.question, 400), summary = str(typeof lines === 'string' ? clip(lines.split('\n').slice(0, 6).join('\n'), 2000) : lines, 2000);
+    const subject = str(a.subject, 80), question = cueQuestion(str(a.question, 400)), summary = str(typeof lines === 'string' ? clip(lines.split('\n').slice(0, 6).join('\n'), 2000) : lines, 2000);
     const blocking = a.blocking === null || a.blocking === undefined ? null : str(a.blocking, 200);
     if (!subject || !question || !summary || (a.blocking != null && !blocking)) return fail(502, "Puck's reading left out a subject, question or summary; nothing was saved");
     // A due date counts only when the report states that exact date; age or guesses never make an ask pressing.
@@ -204,18 +215,21 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
   for (const p of proposals) {
     const { report } = p;
     let read = await service.read();
-    // The subject is the one an unresolved ask from this thread already has, else one per thread.
     const existing = read.record.asks.find(a => a.state !== 'resolved' && a.sources.some(s => s.thread === report.thread));
-    const subject = existing?.subject ?? `s-${report.thread}`.slice(0, 100);
+    const fresh = `a-${crypto.createHash('sha256').update(`${report.thread}\n${report.message}${report.stopped ? `\nerror:${report.stoppedAt ?? ''}` : ''}`).digest('hex').slice(0, 24)}`;
+    // This exact reply was already an ask the person settled: handled, never raised again.
+    if (!existing && read.record.asks.some(a => a.id === fresh && a.state === 'resolved')) continue;
+    // The subject is the one an unresolved ask from this thread already has, else the thread's own. A new decision after
+    // the thread's earlier ask settled gets its own subject, so it never shows under that ask's title (2026-12-09).
+    const own = `s-${report.thread}`.slice(0, 100);
+    const subject = existing?.subject ?? (read.record.asks.some(a => a.subject === own) ? `s-${fresh}` : own);
     if (read.unavailable.subjects.includes(subject)) { result.skipped.push({ thread: report.thread, reason: 'Subject history is unavailable' }); continue; }
     if (!read.record.subjects.some(s => s.id === subject)) {
       await service.change(read.generation, read.record.revision, { kind: 'subject', subject: { id: subject, title: p.subject, project: report.project } });
       read = await service.read();
     }
     const unresolved = existing ?? read.record.asks.find(a => a.subject === subject && a.state !== 'resolved');
-    const id = unresolved?.id ?? `a-${crypto.createHash('sha256').update(`${report.thread}\n${report.message}${report.stopped ? `\nerror:${report.stoppedAt ?? ''}` : ''}`).digest('hex').slice(0, 24)}`;
-    // This exact reply was already an ask the person settled: handled, never raised again.
-    if (!unresolved && read.record.asks.some(a => a.id === id && a.state === 'resolved')) continue;
+    const id = unresolved?.id ?? fresh;
     const source = { thread: report.thread, message: report.message, hash: cueSourceHash(JSON.stringify(report.content)) };
     try {
       await service.change(read.generation, read.record.revision, { kind: 'ask', id, subject, content: { question: p.question, summary: p.summary, blocking: p.blocking, dueAt: p.dueAt, sources: [source] } });
