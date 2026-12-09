@@ -51,7 +51,7 @@
       error = e.message;
     }
   }
-  const EVERY = [[60, '1 min'], [900, '15 min'], [3600, '1 hour'], [21600, '6 hours']] as const;
+  const EVERY = [[60, '1 min'], [900, '15 min'], [3600, '1 hour'], [21600, '6 hours'], [0, 'Never']] as const;
   const AFTER = [[0, 'Right away'], [60, '1 min'], [300, '5 min']] as const;
   const withValue = (list: readonly (readonly [number, string])[], v: number | undefined) =>
     v === undefined || list.some(([n]) => n === v) ? list : [...list, [v, `${v} s`] as const];
@@ -63,6 +63,16 @@
     st = await api('status').catch(() => st);
     if (st) onstatus(st);
     checking = false;
+  }
+  let applying = $state(false);
+  /** Apply makes the ready build current; a server change restarts Cue's service and the page reloads by itself. */
+  async function applyNow() {
+    applying = true;
+    error = null;
+    await api('update/apply', { sha: upd?.ready?.sha }).catch((e) => (error = e.message));
+    st = await api('status').catch(() => st);
+    if (st) onstatus(st);
+    applying = false;
   }
   const upd = $derived(st?.live?.update ?? null);
   const updateNote = $derived(
@@ -202,9 +212,12 @@
     {#if prefs && upd}
       <section class="group" aria-labelledby="updates-heading">
         <h2 id="updates-heading">Updates</h2>
-        <div class="item set">
-          <label for="install">Install Updates</label>
-          <select id="install" value={prefs.updates} onchange={(e) => save({ updates: e.currentTarget.value as 'auto' | 'ask' })}><option value="auto">Automatically</option><option value="ask">When I Apply</option></select>
+        <div class="item">
+          <div class="set">
+            <label for="install">Install Updates</label>
+            <select id="install" value={prefs.updates} onchange={(e) => save({ updates: e.currentTarget.value as 'auto' | 'ask' })}><option value="auto">Automatically</option><option value="ask">When I Apply</option></select>
+          </div>
+          <p class="note">Cue installs updates itself, with no Terminal. The sidebar says when one also needs <code>pnpm mac:update</code>.</p>
         </div>
         <div class="item set">
           <label for="every">Check Every</label>
@@ -218,7 +231,10 @@
         {/if}
         <div class="item set">
           <span class="value">{updateNote}</span>
-          <button onclick={checkNow} disabled={checking || Boolean(upd.step)}>Check Now{#if checking}<span class="spinner"></span>{/if}</button>
+          <span class="buttons">
+            <button onclick={checkNow} disabled={checking || applying || Boolean(upd.step)}>Check Now{#if checking}<span class="spinner"></span>{/if}</button>
+            {#if upd.ready && !upd.step}<button class="primary" onclick={applyNow} disabled={applying || checking}>Apply{#if applying}<span class="spinner"></span>{/if}</button>{/if}
+          </span>
         </div>
       </section>
     {/if}
@@ -280,6 +296,7 @@
   .page :global(.value) { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--muted); }
   .page :global(.note) { margin: 2px 0 0; max-width: 60ch; text-wrap: balance; color: var(--muted); font-size: var(--text-s); }
   .page :global(.note.error) { color: var(--danger); }
+  .buttons { display: flex; gap: var(--sp-2); flex: none; }
   /* A choice's state line: what the choice means on the left, its Turn On or Download button, or progress, on the right. */
   .page :global(.set.state) { flex-wrap: nowrap; align-items: flex-start; margin-top: var(--sp-2); }
   .page :global(.set.state .note) { margin: 0; flex: 1; }

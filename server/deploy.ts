@@ -334,7 +334,13 @@ async function tick(opts: { retry?: boolean } = {}) {
     console.error('update check:', e.message);
   }
   scheduleApply();
-  checkTimer = setTimeout(tick, appSettings().checkEverySecs * 1000);
+  schedule();
+}
+/** The next automatic check; none when Check Every is Never (0): only Check Now and `pnpm mac:update` check then. */
+function schedule() {
+  clearTimeout(checkTimer);
+  const every = appSettings().checkEverySecs;
+  checkTimer = every > 0 ? setTimeout(tick, every * 1000) : undefined;
 }
 
 /** Checks now (Check Now), then on the usual schedule. */
@@ -345,9 +351,8 @@ export async function checkNow() {
 
 /** After a settings change: the new interval and mode apply now. */
 export function updateSettingsChanged() {
-  if (!checkTimer) return;
-  clearTimeout(checkTimer);
-  checkTimer = setTimeout(tick, appSettings().checkEverySecs * 1000);
+  if (!watching) return;
+  schedule();
   scheduleApply();
 }
 
@@ -385,6 +390,10 @@ function launcherChanged(): boolean {
   return changed;
 }
 
+let watching = false;
 export function startDeployWatcher() {
-  void tick();
+  watching = true;
+  // Never: no check at start either, so Cue doesn't reach GitHub until asked.
+  if (appSettings().checkEverySecs > 0) void tick();
+  else scheduleApply();
 }

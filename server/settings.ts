@@ -12,7 +12,7 @@ export type AppSettings = {
   runner: 'own' | 'amp-app' | null;
   /** Updates (server/deploy.ts): ready builds go live by themselves (auto) or when you apply them (ask). */
   updates: 'auto' | 'ask';
-  /** How often the helper looks for a new commit on origin, in seconds; it also looks at each start. */
+  /** How often the helper looks for a new commit on origin, in seconds, and also at each start; 0 is Never (only Check Now and `pnpm mac:update` look). */
   checkEverySecs: number;
   /** Automatic updates: how long a ready build waits before it goes live, in seconds. */
   applyAfterSecs: number;
@@ -35,7 +35,8 @@ const VALID: { [K in keyof AppSettings]: (v: unknown) => boolean } = {
   runner: (v) => v === null || v === 'own' || v === 'amp-app',
   updates: (v) => v === 'auto' || v === 'ask',
   // At most 7 days: Node runs a longer timer at once, which would fetch in a loop.
-  checkEverySecs: (v) => Number.isInteger(v) && (v as number) >= 30 && (v as number) <= 604_800,
+  // 0: Never (no automatic update checks).
+  checkEverySecs: (v) => v === 0 || (Number.isInteger(v) && (v as number) >= 30 && (v as number) <= 604_800),
   applyAfterSecs: (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 604_800,
   developer: (v) => typeof v === 'boolean',
 };
