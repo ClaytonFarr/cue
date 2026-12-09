@@ -178,8 +178,9 @@ class Call:
         }
 
     async def run(self):
+        begun = time.monotonic()
         route = self.data.get("route") or "auto"
-        d = detect_route()
+        d = detect_route()  # synchronous: the transport's hang-up handlers exist only once it is built below
         if route == "auto":
             route = "headphones" if d["detected"] == "headphones" else "speakers"
         self.cfg = Config(route=route)
@@ -205,6 +206,7 @@ class Call:
 
         @self.worker.rtvi.event_handler("on_client_ready")
         async def _ready(rtvi):
+            self.event("client_ready", {"s": round(time.monotonic() - begun, 2)})  # from the call's start to live
             self.state = "listening"
             frames = [RTVIServerMessageFrame(data=self.status())]
             if self.data.get("greet", False):

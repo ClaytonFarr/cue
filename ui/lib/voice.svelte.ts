@@ -126,6 +126,20 @@ function show() {
   call.state = userTalking ? 'hearing' : botTalking ? 'speaking' : working ? 'working' : 'listening';
 }
 
+/** Asks for the mic unless it is already allowed; the stream closes at once (the call opens its own). macOS asks
+ *  once for the app, so this prompts only on the first call. */
+async function micAllowed() {
+  // Named mics mean the page already has the permission (labels need it), so a warm call opens no extra stream.
+  try { if ((await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === 'audioinput' && d.label)) return; } catch {}
+  try { if ((await navigator.permissions.query({ name: 'microphone' as PermissionName })).state === 'granted') return; } catch {}
+  try {
+    (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop());
+  } catch (e: any) {
+    if (e?.name !== 'NotAllowedError') throw e;
+    throw new Error('Cue cannot use the microphone. Allow it in System Settings › Privacy & Security › Microphone, then call again.');
+  }
+}
+
 /** Lists mics and speakers. Labels need the mic permission, so a list before the first call may be unnamed. */
 export async function loadDevices() {
   try {
@@ -182,6 +196,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     const ready = async () => {
       let s = await api<{ state: string; error?: string; downloading?: boolean; bytes?: number; total?: number }>('voice/warm', {});
       for (let i = 0; s.state !== 'ready'; i++) {
+        if (refused) throw refused;
         call.downloading = Boolean(s.downloading);
         call.download = s.downloading && s.total ? { bytes: s.bytes ?? 0, total: s.total } : null;
         if (s.downloading) start.downloaded = call.firstRun = true;
@@ -195,12 +210,19 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
       }
       return !gone();
     };
+    // The mic prompt and Pipecat's code come while the models start, not after them (2026-12-09: on Clayton's
+    // first call the prompt appeared only once the models were ready, then the call waited again).
+    const allowed = micAllowed().then(() => mark('mic_s'));
+    const modules = Promise.all([import('@pipecat-ai/client-js'), import('@pipecat-ai/small-webrtc-transport')])
+      .then((m) => (mark('modules_s'), m));
+    let refused: Error | null = null; // a refused mic ends the start at once, not after the models load
+    allowed.catch((e) => (refused = e)); modules.catch(() => {});
     if (!(await ready())) return;
     mark('voice_ready_s');
     call.downloading = false;
     call.state = 'connecting';
-    // Pipecat loads with the first call, not with the page.
-    const [{ PipecatClient }, { SmallWebRTCTransport }] = await Promise.all([import('@pipecat-ai/client-js'), import('@pipecat-ai/small-webrtc-transport')]);
+    await allowed;
+    const [{ PipecatClient }, { SmallWebRTCTransport }] = await modules;
     if (gone()) return;
     const transport = new SmallWebRTCTransport({ waitForICEGathering: false });
     c = new PipecatClient({
@@ -246,6 +268,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     });
     client = c;
     await c.initDevices();
+    mark('devices_s');
     if (gone()) throw new Error('ended');
     // A mic prompt can outlast the voice process's 5 s hold: make sure it still runs (a health check holds it again).
     if (!(await ready())) throw new Error('ended');

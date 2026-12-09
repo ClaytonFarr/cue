@@ -5,8 +5,9 @@ Turn), the chat receiving it, the agent's first text, the end of its answer, the
 answers only) and the first spoken audio. Logs from before 2026-12-09 have only the turn, the chat and the audio.
 
 Each call also gets a start line: seconds from the Talk click until the voice process was ready, and until the call
-was listening, and whether the voice process was already running (from 2026-12-09 builds on). --events prints each
-call's raw turn events (speech starts and stops, every transcript, each send to the chat), with no other content.
+was listening, and whether the voice process was already running (from 2026-12-09 builds on). Later builds add when
+the mic was allowed, the call's code loaded and the mic opened, and the voice process's time from call start to live.
+--events prints each call's raw turn events (speech starts and stops, every transcript, each send to the chat), with no other content.
 
   python3 voice/evals/call_timings.py                 # the newest call
   python3 voice/evals/call_timings.py --all           # the last five calls
@@ -56,10 +57,16 @@ def start_line(events: list[dict]) -> str:
     if page:
         if page.get("voice_ready_s") is not None:
             parts.append(f"voice ready {page['voice_ready_s']} s")
+        for key, label in (("mic_s", "mic allowed"), ("modules_s", "call code loaded"), ("devices_s", "mic open")):
+            if page.get(key) is not None:
+                parts.append(f"{label} {page[key]} s")
         if page.get("listening_s") is not None:
             parts.append(f"listening {page['listening_s']} s after the click")
         if page.get("downloaded"):
             parts.append("downloaded first")
+    ready = next((e for e in events if e["event"] == "client_ready"), None)
+    if ready:
+        parts.append(f"call start to live {ready['s']} s")
     if proc:
         age = proc.get("process_age_s")
         known = age is not None and page and page.get("listening_s") is not None
