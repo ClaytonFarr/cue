@@ -334,6 +334,37 @@ test('catch-up: flagged work costs no Puck call, and a flag after a new turn is 
   assert.ok((await w.service.read()).record.asks[0].pending, 'the revision waits for review');
 });
 
+test('work that stopped with an error is an ask with no Puck call, even on a reply read before', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Halfway through the import.' }]);
+  await w.run();
+  assert.equal(w.puck(), 1);
+  assert.equal((await w.service.read()).record.asks.length, 0, 'a progress report is not an ask');
+  const before = w.ports.work;
+  w.ports.work = async () => (await before()).map(x => ({ ...x, signal: 'error:2026-12-07T13:00:00Z', stopped: true, asking: 'Rate limited by the provider' }));
+  w.later(CUE_GAP_MS);
+  await w.run();
+  assert.equal(w.puck(), 1, 'a stop costs no reading');
+  const [ask] = (await w.service.read()).record.asks;
+  assert.equal(ask?.question, 'It stopped with an error. Retry it, or give it new direction?');
+  assert.equal(ask.summary, 'Rate limited by the provider');
+  w.later(CUE_GAP_MS);
+  await w.run();
+  assert.equal((await w.service.read()).record.asks.length, 1, 'the same stop does not ask twice');
+  // He settles it, and the work stops again on the same reply: a new stop is a new ask, not the settled one.
+  const read = await w.service.read();
+  await w.service.change(read.generation, read.record.revision, { kind: 'settle', id: ask.id, outcome: 'Settled: you replied in its work.' });
+  w.ports.work = async () => (await before()).map(x => ({ ...x, signal: 'error:2026-12-07T15:00:00Z', stopped: true, finishedAt: '2026-12-07T15:00:00Z', asking: 'Rate limited again' }));
+  w.later(CUE_GAP_MS);
+  await w.run();
+  const open = (await w.service.read()).record.asks.filter(a => a.state === 'open');
+  assert.equal(open.length, 1, 'the second stop asks again');
+  assert.equal(open[0].summary, 'Rate limited again');
+  // Once the work finishes a new reply after the ask, the stop ask settles and that reply is read afresh.
+  const stale = cueStale({ asks: open, directions: [] }, new Map([['T-a', { gone: false, answeredAt: null, latest: { message: 'M-T-a-2', at: new Date(open[0].openedAt + 1000).toISOString() } }]]));
+  assert.deepEqual(stale.map(s => [s.outcome, s.reread]), [['Settled: it ran again.', true]]);
+  assert.deepEqual(cueStale({ asks: open, directions: [] }, new Map([['T-a', { gone: false, answeredAt: null, latest: { message: open[0].sources[0].message, at: new Date(open[0].openedAt + 1000).toISOString() } }]])), [], 'the same reply is not a new run');
+});
+
 test('a failed reading does not hold back flagged asks', async () => {
   const t = setup([{ ...report('T-a', 'M-a1', 'Ready. Ship it?'), asking: 'Ship it?' }, report('T-b', 'M-b1', 'Four decisions wait on you.')]);
   t.ports.interpret = async () => { throw Object.assign(new Error('Puck did not answer'), { status: 504 }); };

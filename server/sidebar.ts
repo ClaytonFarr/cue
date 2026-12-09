@@ -30,11 +30,15 @@ export type Item = {
   asking?: string | null;
   /** The owner's last message to it (Amp's `meta.lastUserMessageAt` when `lastUserMessageBy` is the owner), else null. */
   answeredAt?: string | null;
-  /** When the turn in `finished` ended (`meta.lastKnownAgentState.updatedAt`). */
+  /** When the agent last stopped (`meta.lastKnownAgentState.updatedAt`): its turn ended (idle) or it stopped with an error. */
   finishedAt?: string | null;
   /** The message ID of the turn Amp last saw finish (`meta.lastKnownAgentState` while idle); a new ID means a new finished turn. */
   finished?: string | null;
   archived: boolean;
+  /** Commits Amp links to the work (`linkedCommitCount`). Amp's list has no pull request field (O 2026-12-08, 34 threads). */
+  commits?: number;
+  /** The thread that started this one (`parentThreadID`); it reports to that thread. */
+  startedBy?: string | null;
   /** The Space a pinned child thread belongs to, for Pinned's hover card. */
   spaceName?: string;
   /** In a Space's Chats: 1 when the row belongs under the nearest row above it with depth 0, which started it. */
@@ -83,9 +87,11 @@ function toItem(t: any, side: any | undefined): Item {
     waitingOnInput: typeof side?.statusMessage?.waitingOnInput === 'boolean' ? side.statusMessage.waitingOnInput : null,
     asking: asking(side),
     answeredAt: answeredAt(t, side),
-    finishedAt: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.updatedAt === 'string' ? side.meta.lastKnownAgentState.updatedAt : null,
+    finishedAt: ['idle', 'error'].includes(side?.meta?.lastKnownAgentState?.state) && typeof side.meta.lastKnownAgentState.updatedAt === 'string' ? side.meta.lastKnownAgentState.updatedAt : null,
     finished: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.messageID === 'string' ? side.meta.lastKnownAgentState.messageID : null,
     archived: Boolean(t.archived),
+    commits: Number(side?.linkedCommitCount) || 0,
+    startedBy: side?.parentThreadID ?? null,
   };
 }
 
@@ -176,6 +182,8 @@ async function readSidebar() {
   const kids = await Promise.all(spaces.map((s) => children(s.id)));
   const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);
   lastSpaceIds = spaceIds;
+  // Work another thread or a Space started reports there, however Amp links it.
+  for (const i of items) if (i.kind === 'chat') i.startedBy ??= fam.parent.get(i.id) ?? spaceIds.get(i.id) ?? null;
   const spaceOf = new Map([...spaceIds].map(([id, s]) => [id, fam.title(s) || spaces.find((x) => x.id === s)?.title || 'Untitled'] as const));
   const inSpace = new Set(spaceOf.keys());
   // A pinned chat or Space shows only in Pinned (decided 2026-11-29); its hover card says where it lives.

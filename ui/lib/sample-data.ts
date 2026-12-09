@@ -79,6 +79,8 @@ type Row = {
   /** Amp's agent state while it works (seen: streaming, running_tools, compacting); idle otherwise. */
   state?: 'streaming' | 'running_tools' | 'compacting';
   unread?: boolean; pinned?: boolean; archived?: boolean; model?: string;
+  /** Commits Amp links to the work. */
+  commits?: number;
   /** Amp's status text (set_thread_status). With `waiting`, the waiting flag is set after the person's last message. */
   status: string | null; waiting?: boolean;
   /** Alternating messages, the person's first. In a Space, its posts. */
@@ -128,7 +130,7 @@ const ROWS: Row[] = [
   { key: 'recurring', kind: 'chat', title: 'Recurring invoices skip weekends', project: 'ledger', hours: 0.05, state: 'streaming', status: 'Adding the weekend rule to the scheduler', turns: [
     'Recurring invoices that fall on a weekend should go out the Friday before. Make it an option on each schedule, on by default for new ones.',
   ] },
-  { key: 'csv', kind: 'chat', title: 'Fix CSV import date parsing', project: 'ledger', hours: 3, gap: 7, unread: true, status: 'Fixed day-first dates in the CSV import', ask: { topic: 'CSV Date Format', question: 'Treat ambiguous dates as day-first for EU accounts?', summary: 'Xero exports from EU accounts write the day first, so 1,102 imported rows landed in the wrong month.', turn: 1, settled: SETTLED_REPLY }, turns: [
+  { key: 'csv', kind: 'chat', title: 'Fix CSV import date parsing', project: 'ledger', hours: 3, gap: 7, unread: true, commits: 2, status: 'Fixed day-first dates in the CSV import', ask: { topic: 'CSV Date Format', question: 'Treat ambiguous dates as day-first for EU accounts?', summary: 'Xero exports from EU accounts write the day first, so 1,102 imported rows landed in the wrong month.', turn: 1, settled: SETTLED_REPLY }, turns: [
     'Imports from Xero put some dates in the wrong month. Find out why.',
     'The importer reads 03/04 as March 4. Xero exports from EU accounts write the day first, so every date with a day under 13 lands in the wrong month. 1,102 imported rows are affected.\n\nI can use the account\'s region to read ambiguous dates as day-first. Treat ambiguous dates as day-first for EU accounts?',
     'Yes, day-first for EU accounts. Fix the rows already imported too.',
@@ -293,6 +295,7 @@ function item(r: Row, spaceName?: string) {
     repo: r.project && r.kind === 'chat' ? PROJECTS[r.project].repo : null, model: r.kind === 'space' ? null : r.model ?? 'smart',
     status: r.status && fill(r.status), waitingOnInput: r.status ? Boolean(r.waiting) : null, asking: r.waiting && r.status ? fill(r.status) : null,
     answeredAt: user >= 0 ? iso(turnAt(r, user)) : null, finishedAt, finished: finishedAt && turnId(r.key, reply), archived: Boolean(r.archived),
+    commits: r.commits ?? 0, startedBy: r.under ? tid(r.under) : r.space ? tid(r.space) : null,
     ...(spaceName ? { spaceName } : {}),
   };
 }

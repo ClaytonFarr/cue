@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
   import { CUE_THEMES, cueTheme, setCueTheme } from '../lib/cue-theme.svelte.ts';
+  import { CUE_CHECK_EVERY, cueCheckEvery, setCueCheckEvery } from '../lib/cue-check.ts';
 
   /** Settings: Cue's own settings. Amp's settings stay on Amp's pages (docs/intent-and-direction.md, Principles). */
   let { tick, onopen, onstatus, onchange, ontrythemes }: { tick: number; onopen: (id: string, kind: 'chat' | 'space') => void; onstatus: (s: any) => void; onchange: () => void; ontrythemes: () => void } = $props();
@@ -14,7 +15,7 @@
   /** A link to a Preferences section, such as ?settings=1#voice-heading from the voice setup panel, shows that tab and scrolls there. */
   async function showHash() {
     const id = location.hash.slice(1);
-    if (!id || !['account-heading', 'appearance-heading', 'voice-heading', 'runner-heading', 'updates-heading'].includes(id)) return;
+    if (!id || !['account-heading', 'appearance-heading', 'cue-heading', 'voice-heading', 'runner-heading', 'updates-heading'].includes(id)) return;
     tab = 'preferences';
     await nextTick();
     document.getElementById(id)?.scrollIntoView({ block: 'start' });
@@ -166,6 +167,17 @@
           <button onclick={ontrythemes}>Preview Themes</button>
         </div>
         <p class="note">Opens Home with a theme bar, so you can switch themes and modes on your own work. Done closes it.</p>
+      </div>
+    </section>
+
+    <section class="group" aria-labelledby="cue-heading">
+      <h2 id="cue-heading">Cue</h2>
+      <div class="item">
+        <div class="set">
+          <label for="cue-every">Check Work Every</label>
+          <select id="cue-every" value={cueCheckEvery()} onchange={(e) => setCueCheckEvery(Number(e.currentTarget.value))}>{#each CUE_CHECK_EVERY as [n, t] (n)}<option value={n}>{t}</option>{/each}</select>
+        </div>
+        <p class="note">Only while Cue is open.</p>
       </div>
     </section>
 

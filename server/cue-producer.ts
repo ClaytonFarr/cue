@@ -15,7 +15,13 @@ import type { CueService } from './cue-service.ts';
 /** One thread's newest completed assistant message. `content` is the exact message content the source hash covers. */
 export type CueReport = { thread: string; title: string; project: { id: string | null; name: string } | null; message: string; content: unknown; text: string;
   /** Amp's status text when the work set its waiting flag after the person's last message; null or absent otherwise. */
-  asking?: string | null };
+  asking?: string | null;
+  /** The work's agent stopped with an error: an ask with no model, whatever its reply says (decided 2026-12-08). */
+  stopped?: boolean;
+  /** When it stopped; part of the ask's ID, so a later stop on the same reply is a new ask. */
+  stoppedAt?: string | null };
+/** The question of an ask raised because the work stopped with an error. */
+export const CUE_STOP_QUESTION = 'It stopped with an error. Retry it, or give it new direction?';
 export type CueProducerPorts = {
   /** Newest completed report per work thread, newest thread first, bounded. Excludes Puck conversations. */
   reports: () => Promise<CueReport[]>;
@@ -72,10 +78,12 @@ const clip = (t: string, max: number) => t.length <= max ? t : `${t.slice(0, max
 
 /** An ask from Amp's flag and the reply, with no model: the reply's closing question (else the status) and its opening. */
 export function cueFlaggedAsk(report: CueReport, status: string): Proposal {
+  const subject = clip(report.title.trim() || 'Untitled', 80);
+  if (report.stopped) return { report, subject, question: CUE_STOP_QUESTION, summary: clip(status.trim(), 2000), blocking: null, dueAt: null };
   const closing = cueClosingQuestion(report.text);
   const question = clip(closing && closing.length <= 400 ? closing : status.trim(), 400);
   const summary = clip(plain(paragraphs(report.text)[0] ?? '') || question, 2000);
-  return { report, subject: clip(report.title.trim() || 'Untitled', 80), question, summary, blocking: null, dueAt: null };
+  return { report, subject, question, summary, blocking: null, dueAt: null };
 }
 type Proposal = { report: CueReport; subject: string; question: string; summary: string; blocking: string | null; dueAt: number | null };
 
@@ -137,7 +145,7 @@ export function cueParseInterpretation(reply: string, reports: CueReport[]): Pro
  */
 export async function cueProduce(service: CueService, ports: CueProducerPorts): Promise<CueProduced> {
   const cursor = ports.cursor.read();
-  const reports = (await ports.reports()).filter(r => cursor[r.thread] !== r.message);
+  const reports = (await ports.reports()).filter(r => r.stopped || cursor[r.thread] !== r.message);
   const result: CueProduced = { read: reports.length, asks: [], skipped: [] };
   if (!reports.length) return result;
   const flagged = reports.filter(r => r.asking?.trim());
@@ -170,7 +178,7 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
       read = await service.read();
     }
     const unresolved = existing ?? read.record.asks.find(a => a.subject === subject && a.state !== 'resolved');
-    const id = unresolved?.id ?? `a-${crypto.createHash('sha256').update(`${report.thread}\n${report.message}`).digest('hex').slice(0, 24)}`;
+    const id = unresolved?.id ?? `a-${crypto.createHash('sha256').update(`${report.thread}\n${report.message}${report.stopped ? `\nerror:${report.stoppedAt ?? ''}` : ''}`).digest('hex').slice(0, 24)}`;
     // This exact reply was already an ask the person settled: handled, never raised again.
     if (!unresolved && read.record.asks.some(a => a.id === id && a.state === 'resolved')) continue;
     const source = { thread: report.thread, message: report.message, hash: cueSourceHash(JSON.stringify(report.content)) };
@@ -208,6 +216,10 @@ export function cueStale(record: Pick<CueRecord, 'asks' | 'directions'>, now: Ma
     const thread = a.sources[0].thread, w = now.get(thread);
     if (!w) continue;
     if (w.gone) { out.push({ id: a.id, thread, outcome: 'Settled: its work was archived or is no longer available.', reread: false }); continue; }
+    // A stop ask settles once the work finishes a new reply after it, however it was restarted; that reply is read afresh.
+    if (a.question === CUE_STOP_QUESTION && w.latest && w.latest.message !== a.sources[0].message && Date.parse(w.latest.at) > a.openedAt) {
+      out.push({ id: a.id, thread, outcome: 'Settled: it ran again.', reread: true }); continue;
+    }
     // A message after the ask's own reply counts even when it came before Cue wrote the ask (while Puck was reading).
     const replied = Math.min(a.openedAt, w.latest && a.sources[0].message === w.latest.message ? Date.parse(w.latest.at) : a.openedAt);
     // A direction counts for this ask when it was given on it, or reached its work through Send to More Work after
@@ -250,13 +262,15 @@ export type CueWork = { thread: string; title: string; project: { id: string | n
   /** Amp's status text when the work set its waiting flag after the person's last message, else null. */
   asking?: string | null;
   /** The person's last message to the work and when its newest reply finished, when Amp lists them. */
-  answeredAt?: string | null; finishedAt?: string | null };
+  answeredAt?: string | null; finishedAt?: string | null;
+  /** The agent stopped with an error; its `asking` then holds Amp's status text, or a stand-in. */
+  stopped?: boolean };
 export type CueWatch = { seen: Record<string, string>; cursor: Record<string, string>; lastReadAt: number | null; failures: number };
 export type CueCatchUpPorts = {
   /** Finished, idle work threads (no Puck conversations) with their cheap change signal. */
   work: () => Promise<CueWork[]>;
-  /** The thread's newest completed reply; only called for threads whose signal changed. */
-  report: (thread: string) => Promise<{ message: string; content: unknown; text: string } | undefined>;
+  /** The thread's newest completed reply, or for stopped work its newest reply that ended or failed; only called for threads whose signal changed. */
+  report: (thread: string, stopped?: boolean) => Promise<{ message: string; content: unknown; text: string } | undefined>;
   interpret: (prompt: string) => Promise<string>;
   delivered?: () => Promise<Set<string>>;
   state: { read: () => CueWatch | null; write: (s: CueWatch) => void };
@@ -325,10 +339,11 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
         held = null;
         if (!item) {
           const w = fresh[next++];
-          const r = await ports.report(w.thread);
+          const r = await ports.report(w.thread, w.stopped);
           // No reply yet, or the same reply read before (a title change moves the signal too): seen, without Puck.
-          if (!r?.text || state.cursor[w.thread] === r.message) { state.seen[w.thread] = w.signal; continue; }
-          item = { work: w, report: { thread: w.thread, title: w.title, project: w.project, asking: w.asking ?? null, ...r } };
+          // A new stop is news even on a reply read before, and its failed reply may have no text.
+          if (!r || (!w.stopped && (!r.text || state.cursor[w.thread] === r.message))) { state.seen[w.thread] = w.signal; continue; }
+          item = { work: w, report: { thread: w.thread, title: w.title, project: w.project, asking: w.asking ?? null, ...(w.stopped ? { stopped: true, stoppedAt: w.finishedAt ?? null } : {}), ...r } };
         }
         // Flagged reports cost no reading, so only unflagged ones count against a reading's size.
         const chars = item.report.asking?.trim() ? 0 : fit(item.report.text).length;

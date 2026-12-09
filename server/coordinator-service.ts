@@ -9,7 +9,7 @@ import { CUE_BACKGROUND, puckConversation, sidebar } from './sidebar.ts';
 import { allMessages, findHistoryMessage, lastReply } from './amp/history.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
-import { cueCatchUp } from './cue-producer.ts';
+import { cueCatchUp, CUE_FIRST_DAYS } from './cue-producer.ts';
 import { startPuck } from './amp/internal.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import { CueStore, cueSourceHash } from './cue-store.ts';
@@ -262,8 +262,17 @@ export function cueCatchUpNow() {
     work: async () => {
       const { work } = await items();
       // A finished turn: idle, with the ID of the turn Amp last saw finish; the update time only when that is unknown.
-      return work.filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && (w.state === 'idle' || w.state === null))
-        .map(w => ({ thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null, signal: w.finished ?? w.updatedAt, updatedAt: w.updatedAt, asking: w.asking ?? null, answeredAt: w.answeredAt ?? null, finishedAt: w.finishedAt ?? null }));
+      // An agent that stopped with an error needs the person (decided 2026-12-08): a flagged ask, no reading. Each stop
+      // is its own signal, so the same error does not ask twice and a later stop asks again.
+      // A stop older than the first look's window is left alone, so old stops don't all arrive at once.
+      const since = Date.now() - CUE_FIRST_DAYS * 86_400_000;
+      return work.filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && (w.state === 'idle' || w.state === null || (w.state === 'error' && Date.parse(w.finishedAt ?? w.updatedAt) >= since)))
+        .map(w => {
+          const stopped = w.state === 'error';
+          return { thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null,
+            signal: stopped ? `error:${w.finishedAt ?? w.updatedAt}` : w.finished ?? w.updatedAt, updatedAt: w.updatedAt,
+            asking: stopped ? (w.status?.trim() ? `Its last status before it stopped: ${w.status.trim()}` : 'Amp shows the error in the work.') : w.asking ?? null, answeredAt: w.answeredAt ?? null, finishedAt: w.finishedAt ?? null, ...(stopped ? { stopped } : {}) };
+        });
     },
     report: lastReply,
     interpret: prompt => askPuck(CUE_BACKGROUND, prompt),

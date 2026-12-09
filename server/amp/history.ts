@@ -67,11 +67,12 @@ export async function findHistoryMessage(id: string, messageId: string) {
 }
 
 /** The newest completed assistant reply, from the tail pages only. Undefined when the thread has none yet. */
-export async function lastReply(id: string) {
+/** The newest complete reply; with `stopped`, a reply that failed counts too, so an error stop has a source. */
+export async function lastReply(id: string, stopped = false) {
   const about = hints.get(id)?.count ?? (await countAbout(id));
   let tail = await rest(id, Math.max(0, about - TAIL));
   if (!tail.length && about > 0) tail = await rest(id, 0);
-  const m = tail.filter((m) => m.role === 'assistant' && m.state?.type === 'complete').at(-1);
+  const m = tail.filter((m) => m.role === 'assistant' && (m.state?.type === 'complete' || (stopped && m.state?.type === 'error'))).at(-1);
   if (!m) return undefined;
   const text = (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim();
   return { message: (m.protocolMessageID ?? m.messageId) as string, content: m.content, text };
