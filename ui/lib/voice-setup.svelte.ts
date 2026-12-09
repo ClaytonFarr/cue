@@ -49,12 +49,15 @@ async function missing(purpose: Purpose): Promise<{ words: 'pack' | 'parakeet' |
   return 'unsupported';
 }
 
-/** Runs `go` now when everything is ready; otherwise opens the setup panel beside the focused control. */
-export async function requestVoice(purpose: Purpose, go: () => unknown) {
+/**
+ * Runs `go` now when everything is ready; otherwise opens the setup panel beside `from`, the button that was pressed,
+ * else the focused control. A click does not always focus its button (Safari, a shortcut), so callers pass it.
+ */
+export async function requestVoice(purpose: Purpose, go: () => unknown, from?: HTMLElement | null) {
   if (!BROWSER_SPEECH) return go();
   // A shortcut pressed inside the open panel keeps its place and its opener.
   const inside = voiceSetup.purpose !== null && document.activeElement?.closest('.voice-setup');
-  const focused = inside ? opener : document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const focused = inside ? opener : from?.getClientRects().length ? from : document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   const at = inside ? null : focused?.getBoundingClientRect();
   const anchor = inside ? voiceSetup.anchor : at ? { top: at.top, bottom: at.bottom, left: at.left, width: at.width } : null;
   if (inflight) {

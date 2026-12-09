@@ -83,7 +83,7 @@
     menu?: Snippet<[() => void]>;
     suggestion?: string;
     onkey?: (e: KeyboardEvent) => void;
-    ontalk?: () => void;
+    ontalk?: (from?: HTMLElement | null) => void;
     fieldId?: string;
     fieldLabel?: string;
     field?: HTMLTextAreaElement;
@@ -148,20 +148,20 @@
     if (selection) field?.setSelectionRange(selection.start, selection.end, selection.direction);
   }
   function discard() { command++; recording.cancel(); void focusText(); }
-  async function dictate() {
+  async function dictate(from?: HTMLElement | null) {
     if (FAKE_PREVIEW) return;
     if (recording.recording) await recording.stop();
-    else if (!recording.busy && !recording.canRetry) await requestVoice('dictate', () => (!disposed ? recording.start() : undefined));
+    else if (!recording.busy && !recording.canRetry) await requestVoice('dictate', () => (!disposed ? recording.start() : undefined), from);
   }
   // Talk: why it cannot start here, or ''.
   const talkOff = $derived(FAKE_PREVIEW ? 'Voice is off in this preview' : callDisabled);
   const live = $derived(Boolean(voiceTarget && call.thread === voiceTarget.thread && call.target?.kind === voiceTarget.kind && inCall()));
   const talkFirst = $derived(!text.trim() && !files.length && !live && !recording.busy && !recording.canRetry && Boolean(ontalk || voiceTarget));
-  /** Talk, as the main button does (Home's Space key uses it too). */
-  export async function talk() {
-    if (!ontalk) return phone();
+  /** Talk, as the main button does (Home's Space key uses it too); `from` is the button pressed, where setup opens. */
+  export async function talk(from?: HTMLElement | null) {
+    if (!ontalk) return phone(from);
     if (recording.busy) await recording.stop();
-    if (!disposed && !recording.error) ontalk();
+    if (!disposed && !recording.error) ontalk(from);
   }
   /** True while a dictation is recording, transcribing or waiting for Retry; a caller's own send should wait. */
   export function busy() { return recording.busy || recording.canRetry; }
@@ -169,14 +169,14 @@
   const menuId = `composer-menu-${Math.random().toString(36).slice(2)}`;
   let menuEl: HTMLElement | undefined = $state();
   const closeMenu = () => menuEl?.hidePopover();
-  async function phone() {
+  async function phone(from?: HTMLElement | null) {
     if (!voiceTarget || talkOff) return;
     const request = ++command;
     const target = { ...voiceTarget };
     if (recording.busy) await recording.stop();
     if (disposed || request !== command || recording.error || dictation.active) return;
     // Binding is not a send acknowledgement. The current composer owns the draft until send settles.
-    await requestVoice('talk', () => (!disposed && request === command ? startCall(target, threadBound) : undefined));
+    await requestVoice('talk', () => (!disposed && request === command ? startCall(target, threadBound) : undefined), from);
   }
   async function submit(other = false) {
     if (sendDisabled) return;
@@ -274,10 +274,10 @@
       <span class="grow"></span>
       {@render extra?.()}
       {#if voiceTarget && live}<VoiceControls target={voiceTarget} />{/if}
-      <button type="button" class="cb cmic" onclick={dictate} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is off in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? `Dictate · Dictation Type: ${parakeet.enabled ? 'More Accurate' : 'Built-In'} (⇧⌘D)` : 'Dictate (⇧⌘D)'}>{@render g('mic')}</button>
+      <button type="button" class="cb cmic" onclick={(e) => dictate(e.currentTarget)} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is off in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? `Dictate · Dictation Type: ${parakeet.enabled ? 'More Accurate' : 'Built-In'} (⇧⌘D)` : 'Dictate (⇧⌘D)'}>{@render g('mic')}</button>
     {/if}
     {#if talkFirst}
-      <button type="button" class="cb cgo talk" onclick={talk} disabled={!ontalk && Boolean(talkOff)} aria-label="Talk" title={(!ontalk && talkOff) || (voiceTarget?.kind === 'space' ? 'Talk in the Space · members see your words (⌃⇧/)' : 'Talk (⌃⇧/)')}>{@render g('talk')}<span class="lbl">Talk</span></button>
+      <button type="button" class="cb cgo talk" onclick={(e) => talk(e.currentTarget)} disabled={!ontalk && Boolean(talkOff)} aria-label="Talk" title={(!ontalk && talkOff) || (voiceTarget?.kind === 'space' ? 'Talk in the Space · members see your words (⌃⇧/)' : 'Talk (⌃⇧/)')}>{@render g('talk')}<span class="lbl">Talk</span></button>
     {:else}
       <button type="button" class="cb cgo send" onclick={(e) => submit(e.metaKey || e.ctrlKey)} disabled={sendDisabled} aria-label={voiceSending ? 'Sending…' : label} {title}>{@render g('send')}<span class="lbl">{voiceSending ? 'Sending…' : label}</span></button>
     {/if}
