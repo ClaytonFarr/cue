@@ -7,8 +7,8 @@ import { jobInfo, loadJob, unloadJob } from './supervisor.ts';
  * The Mac runner (docs/build-plan.md, "Runner"). New Chat on the Mac runs on one runner on this Mac: the client's own
  * (`amc-<LocalHostName>`, a launchd job the helper starts, so it runs while the Mac app is open: the app stops every
  * job when it quits; launchd restarts it when it crashes), or Amp's app's (`<LocalHostName>-amp-app`, which runs while
- * Amp's app is open). The `runner` setting says which; while it is unset the client's own runs, and the page asks once
- * when Amp's app runner is live too.
+ * Amp's app is open). The `runner` setting says which; unset means the client's own (decided 2026-12-09: no first-run
+ * question; Settings > This Mac offers Amp's app runner).
  */
 
 const LABEL = `${LABEL_PREFIX}.runner`;
@@ -47,7 +47,7 @@ export async function ensureRunner() {
   }
 }
 
-/** What the page shows: the choice, both runners, and whether to ask. */
+/** What the page shows: the choice and both runners. */
 export async function runnerState() {
   const choice = appSettings().runner;
   const ampApp = await ampAppRunner();
@@ -57,6 +57,5 @@ export async function runnerState() {
     own: { id: RUNNER_ID, running: Boolean(job.pid) },
     ampApp,
     using: choice === 'amp-app' ? ampApp : RUNNER_ID,
-    ask: choice === null && ampApp !== null,
   };
 }

@@ -14,7 +14,6 @@
   import { call, inCall, purgeCall } from './lib/voice.svelte.ts';
   import { dialogs } from './lib/dialog.svelte.ts';
   import Icon from './components/Icon.svelte';
-  import Modal from './components/Modal.svelte';
   import { setCueBar } from './lib/cue-theme.svelte.ts';
   import CueView from './components/CueView.svelte';
   import Dialogs from './components/Dialogs.svelte';
@@ -172,17 +171,8 @@
   let listError = $state<string | null>(null);
   type Live = { deployError: { sha: string | null; at: string | null; message: string } | null; fallback: { from: string; running: string; reason: string | null } | null; update?: Update };
   type Update = { mode: 'auto' | 'ask'; checkedAt: string | null; step: string | null; ready: { sha: string; subject: string; at: string; applyAt: string | null } | null; launcherChanged: boolean };
-  type Runner = { choice: 'own' | 'amp-app' | null; own: { id: string; running: boolean }; ampApp: string | null; using: string | null; ask: boolean };
+  type Runner = { choice: 'own' | 'amp-app' | null; own: { id: string; running: boolean }; ampApp: string | null; using: string | null };
   let status = $state<{ lastGood: boolean; buildId: string; runner?: Runner; live: Live | null } | null>(null);
-  /** Amp's app runs a runner on this Mac too: ask once which one New Chat on the Mac uses (server/runner.ts). */
-  /** Closing the question without an answer keeps the client's runner and does not ask again in this browser. */
-  let runnerAsked = $state(store.get('runner:asked') === '1');
-  $effect(() => store.set('runner:asked', runnerAsked ? '1' : null));
-  async function chooseRunner(runner: 'own' | 'amp-app') {
-    runnerAsked = true;
-    await api('settings', { runner }).catch((e) => alert(`Could not save the runner choice: ${e.message}`));
-    status = await api('status').catch(() => status);
-  }
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
   /** Status changes with deploys (a failed one shows in the sidebar's foot), so it is read again on their events. */
   const readStatus = () => {
@@ -497,15 +487,6 @@
 {#if !accessBlocked}<Dialogs /><VoiceSetup />{/if}
 <!-- Demo States are for developers only: in the rail above Settings, or at the bottom left on screens without the rail. -->
 {#if (developer || demo) && (accessBlocked || !recoveryReady)}<DemoStates preview={FAKE_PREVIEW} floating />{/if}
-{#if !accessBlocked && status?.runner?.ask && !runnerAsked}
-  <Modal title="Where Should Chats on This Mac Run?" onclose={() => (runnerAsked = true)}>
-    <p class="ask">The Amp desktop app can also run chats on this Mac. Cue works while Cue is open; the Amp desktop app works only while it is open. You can change this in Settings.</p>
-    <div class="choices">
-      <button onclick={() => chooseRunner('own')} title={status.runner.own.id}>Cue</button>
-      <button onclick={() => chooseRunner('amp-app')} title={status.runner.ampApp ?? ''}>Amp Desktop App</button>
-    </div>
-  </Modal>
-{/if}
 <svelte:window onkeydown={onkey} {onpointerdown} />
 
 <style>
@@ -531,6 +512,4 @@
   .drawer { box-sizing: border-box; position: fixed; z-index: 20; top: var(--sp-2); bottom: var(--sp-2); left: var(--rail-w); width: min(var(--sidebar-w), calc(100vw - var(--rail-w) - var(--sp-5))); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-raised); border: 1px solid var(--rule); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); }
   .drawer:focus { outline: none; }
   .grow { flex: 1; }
-  .ask { margin: 0 0 var(--sp-4); }
-  .choices { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 </style>

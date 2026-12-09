@@ -119,9 +119,6 @@ git init -q --bare "$T/origin.git"
 git -C "$ROOT" push -q "$T/origin.git" "$X:refs/heads/main"
 git -C "$T/origin.git" symbolic-ref HEAD refs/heads/main
 
-# Test copies answer the Mac runner question in advance (server/runner.ts), so their windows do not ask it.
-for C in a b; do mkdir -p "$T/home-$C/state" && echo '{"runner":"own"}' > "$T/home-$C/state/settings.json"; done
-
 echo "== A: an existing copy, set up with the separate steps"
 git clone -q "$T/origin.git" "$T/a"
 (cd "$T/a" && env $EA AMC_REPO_URL="$T/origin.git" sh -c 'pnpm install --frozen-lockfile --silent && pnpm install-app && pnpm shell:mac') > "$T/a-steps.log" 2>&1 || { tail -30 "$T/a-steps.log"; exit 1; }

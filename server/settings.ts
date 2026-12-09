@@ -7,7 +7,7 @@ export type AppSettings = {
   /** This Mac's color theme, an Amp theme ID such as "theme-3"; null follows the one chosen in Amp. */ theme: string | null;
   /**
    * Which runner New Chat on the Mac uses (server/runner.ts): the client's own, which runs while the app is open, or
-   * Amp's app's. null: not chosen yet; the client's own runs, and the page asks once when Amp's app runner is live.
+   * Amp's app's. null: not chosen; the client's own runs. Settings > This Mac changes it.
    */
   runner: 'own' | 'amp-app' | null;
   /** Updates (server/deploy.ts): ready builds go live by themselves (auto) or when you apply them (ask). */
