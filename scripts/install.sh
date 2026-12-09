@@ -14,7 +14,9 @@ CUE_INSTANCE="${CUE_INSTANCE:-${AMC_INSTANCE:-}}"; CUE_HOME="${CUE_HOME:-${AMC_H
 if [ -n "$CUE_INSTANCE" ] && { [ -z "${CUE_LIVE_PORT:-${AMC_LIVE_PORT:-}}" ] || [ -z "${CUE_RUNNER_ID:-${AMC_RUNNER_ID:-}}" ]; }; then
   printf 'Cue install: CUE_INSTANCE needs its own CUE_LIVE_PORT and CUE_RUNNER_ID\n' >&2; exit 64
 fi
-export CUE_INSTANCE CUE_HOME
+# Exported only when set: the server reads an empty CUE_HOME as a home of '' (server/config.ts uses ??).
+if [ -n "$CUE_INSTANCE" ]; then export CUE_INSTANCE; else unset CUE_INSTANCE AMC_INSTANCE; fi
+if [ -n "$CUE_HOME" ]; then export CUE_HOME; else unset CUE_HOME AMC_HOME; fi
 REPO="${CUE_REPO_URL:-https://github.com/ClaytonFarr/cue}"
 CUE_DIR="${CUE_HOME:-$HOME/.cue${CUE_INSTANCE:+-$CUE_INSTANCE}}"
 LINE='/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ClaytonFarr/cue/main/scripts/install.sh)"'
@@ -49,13 +51,27 @@ fi
 # Dependencies need 22.14+ in 22.x and no Node 23; better-sqlite3 has prebuilt binaries only for Node 22, 24, 25 and 26.
 fits() { "$1" -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit((a === 22 && b >= 14) || a >= 24 ? 0 : 1)' 2>/dev/null; }
 NODE_DIR="$CUE_DIR/node"
-if command -v node >/dev/null 2>&1 && fits node; then
-  say "Using this Mac's Node $(node -v)."
+# The first node on PATH may not be the one your Terminal runs (an nvm or other version manager's shell function,
+# or an older Node earlier on PATH), so every node on PATH and in Homebrew's and nodejs.org's folders is tried.
+MACNODE=""
+OLDIFS=$IFS; IFS=:; set -f
+for D in $PATH /opt/homebrew/bin /opt/homebrew/opt/node@24/bin /usr/local/bin; do
+  case "$D" in /*) ;; *) continue ;; esac
+  if [ -x "$D/node" ] && fits "$D/node"; then MACNODE="$D/node"; break; fi
+done
+IFS=$OLDIFS; set +f
+if [ -n "$MACNODE" ]; then
+  # Only this node goes first, linked from $CUE_DIR/bin, for Cue's install and its jobs. Its folder's other tools
+  # (an older amp or uv) keep their place, and your shell's PATH doesn't change.
+  mkdir -p "$CUE_DIR/bin"; ln -sf "$MACNODE" "$CUE_DIR/bin/node"
+  PATH="$CUE_DIR/bin:$PATH"
+  say "Using this Mac's Node $("$MACNODE" -v) ($MACNODE)."
   [ ! -x "$CUE_DIR/pnpm/bin/pnpm" ] || PATH="$CUE_DIR/pnpm/bin:$PATH"
   if ! command -v pnpm >/dev/null 2>&1; then
     # pnpm for Cue only, next to the private Node's place; this Mac's Node runs it.
     say "Installing pnpm for Cue…"
-    npm install --global --prefix "$CUE_DIR/pnpm" --silent pnpm@9.15.9 >/dev/null || die "could not install pnpm"
+    NPM="${MACNODE%/node}/npm"; [ -x "$NPM" ] || NPM=npm
+    "$NPM" install --global --prefix "$CUE_DIR/pnpm" --silent pnpm@9.15.9 >/dev/null || die "could not install pnpm"
     PATH="$CUE_DIR/pnpm/bin:$PATH"
   fi
 else

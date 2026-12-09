@@ -127,7 +127,7 @@ Paste this line in Terminal:
 It checks what Cue needs and gets what is missing:
 
 - Apple's Command Line Tools: it opens Apple's installer, and you run the line again when that finishes.
-- Node and pnpm: it uses your Mac's Node when it is 24, 25, 26 or 22.14 or later in 22.x. Otherwise it puts a private Node 24 in `~/.cue/node` that only Cue uses. Your Mac's own Node, PATH and shell setup don't change.
+- Node and pnpm: it uses a Node on your Mac when one is 24, 25, 26 or 22.14 or later in 22.x, including Homebrew's. Otherwise it puts a private Node 24 in `~/.cue/node` that only Cue uses. Your Mac's own Node, PATH and shell setup don't change.
 - The Amp CLI and its sign-in: it asks before it runs [Amp's installer](https://ampcode.com/install), then runs `amp login`. Amp's installer may add `~/.local/bin` to your shell profile.
 - `uv`, for voice: it asks before it runs [uv's installer](https://docs.astral.sh/uv/), which may also add `~/.local/bin` to your shell profile. Cue works without it. Voice needs an Apple Silicon Mac, and the first call downloads about 1.5 GB of speech models.
 
