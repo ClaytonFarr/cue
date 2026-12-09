@@ -25,7 +25,7 @@ let contractJS = """
 (() => {
   const post = (m) => window.webkit.messageHandlers.cueShell.postMessage(m);
   window.cueShell = Object.freeze({
-    version: 3,
+    version: 4,
     platform: 'mac',
     openExternal: (url) => post({ op: 'openExternal', url: String(url) }),
     openWindow: (url) => post({ op: 'openWindow', url: String(new URL(url, location.href)) }),

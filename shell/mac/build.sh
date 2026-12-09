@@ -14,16 +14,17 @@ cd "$(dirname "$0")"
 NO_INSTALL=""; PRINT_DEST=""
 for A in "$@"; do case "$A" in --no-install) NO_INSTALL=1 ;; --print-dest) PRINT_DEST=1 ;; *) echo "unknown option $A" >&2; exit 64 ;; esac; done
 NAME="Cue"
-# The bundle ID keeps the name from before the rename to Cue: macOS keeps the app's web data (unsent drafts,
-# layout) and its microphone permission by bundle ID.
-ID="com.amp-malleable-client.app"
+# Bundle ID com.cue.app since 2026-12-09 (before: com.amp-malleable-client.app). macOS keeps the app's web data
+# (drafts, theme, Home's state), its window place and its mic and notification permissions by bundle ID. The install
+# below carries the data over once; the permissions can't be carried, so macOS asks for them again.
+ID="com.cue.app"; OLD_ID="com.amp-malleable-client.app"
 APPS="$HOME/Applications"
 APP_ENV=""
 INSTANCE="${CUE_INSTANCE:-}"
 if [ -n "$INSTANCE" ]; then
   case "$INSTANCE" in *[!a-z0-9-]*) echo "CUE_INSTANCE: lowercase letters, digits and dashes only" >&2; exit 64 ;; esac
   AHOME="${CUE_HOME:-$HOME/.cue-$INSTANCE}"
-  NAME="Cue $INSTANCE"; ID="$ID.$INSTANCE"
+  NAME="Cue $INSTANCE"; ID="$ID.$INSTANCE"; OLD_ID="$OLD_ID.$INSTANCE"
   [ -z "${CUE_HOME:-}" ] || APPS="$AHOME/Applications"
   APP_ENV="<key>LSEnvironment</key><dict><key>CUE_INSTANCE</key><string>$INSTANCE</string><key>CUE_HOME</key><string>$AHOME</string><key>CUE_SHELL_URL</key><string>http://127.0.0.1:${CUE_LIVE_PORT:?CUE_LIVE_PORT is required with CUE_INSTANCE}/</string></dict>"
 fi
@@ -75,6 +76,25 @@ plutil -lint "$C/Info.plist" >/dev/null
 if [ -z "$NO_INSTALL" ] && [ -d "$DEST/Contents/Library/LaunchAgents" ]; then
   echo "turning off the old app's login items"
   "$DEST/Contents/MacOS/Cue" --unregister || echo "a job did not start from its job file; the new app starts the helper when it opens" >&2
+fi
+# The rename's one-time carry-over (2026-12-09): the old ID's web data and preferences become the new ID's, only while
+# the app is closed (its storage could be mid-write) and only when the new ID has none yet. The old folders stay.
+if [ -z "$NO_INSTALL" ]; then
+  if pgrep -fx "$DEST/Contents/MacOS/Cue" >/dev/null; then
+    # Installing now would start the new ID with empty storage, and the copy would never run.
+    if [ ! -d "$HOME/Library/WebKit/$ID" ] && [ -d "$HOME/Library/WebKit/$OLD_ID" ]; then
+      echo "Cue is open: quit it and run this again, so its drafts and theme move to the new bundle ID" >&2; exit 1
+    fi
+  else
+    for D in WebKit HTTPStorages; do
+      if [ -d "$HOME/Library/$D/$OLD_ID" ] && [ ! -e "$HOME/Library/$D/$ID" ]; then
+        ditto "$HOME/Library/$D/$OLD_ID" "$HOME/Library/$D/$ID" && echo "carried over $D data from $OLD_ID"
+      fi
+    done
+    if defaults read "$OLD_ID" >/dev/null 2>&1 && ! defaults read "$ID" >/dev/null 2>&1; then
+      defaults export "$OLD_ID" - | defaults import "$ID" - && echo "carried over preferences from $OLD_ID"
+    fi
+  fi
 fi
 # Update the app in place (rsync into the same folder), so its Login Items and permissions entries stay one app.
 mkdir -p "$DEST"

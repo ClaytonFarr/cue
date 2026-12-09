@@ -90,7 +90,7 @@ JS
 # Quits the app as the Dock's Quit does (a quit Apple event), without asking for Automation access.
 quitapp() {
   printf 'import AppKit\nfor a in NSRunningApplication.runningApplications(withBundleIdentifier: CommandLine.arguments[1]) { a.terminate() }\n' > "$T/quit.swift"
-  swift "$T/quit.swift" "com.amp-malleable-client.app.test$1$R" 2>/dev/null
+  swift "$T/quit.swift" "com.cue.app.test$1$R" 2>/dev/null
 }
 
 cleanup() {

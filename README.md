@@ -179,9 +179,9 @@ To see Talk's first call again (macOS's mic prompt, the voice download and setup
 
 ```sh copy Copy Reset Commands
 osascript -e 'quit app "Cue"'; sleep 2
-tccutil reset Microphone com.amp-malleable-client.app
-defaults delete com.amp-malleable-client.app 2>/dev/null
-rm -rf ~/Library/WebKit/com.amp-malleable-client.app ~/Library/Caches/com.amp-malleable-client.app ~/Library/HTTPStorages/com.amp-malleable-client.app
+tccutil reset Microphone com.cue.app
+defaults delete com.cue.app 2>/dev/null
+rm -rf ~/Library/WebKit/com.cue.app ~/Library/Caches/com.cue.app ~/Library/HTTPStorages/com.cue.app
 rm -rf ~/.cue/live/voice/.venv ~/.cache/huggingface/hub/models--mlx-community--parakeet-tdt-0.6b-v3 ~/.cache/huggingface/hub/models--mlx-community--Kokoro-82M-bf16 ~/.cache/huggingface/xet
 ```
 
