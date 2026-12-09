@@ -29,7 +29,7 @@ export const FALLBACK_FROM = process.env.AMC_FALLBACK_FROM || null;
  * and Mac app. Empty for the usual copy.
  */
 export const INSTANCE = process.env.AMC_INSTANCE ?? '';
-if (!/^[a-z0-9-]*$/.test(INSTANCE)) throw new Error('AMC_INSTANCE: lowercase letters, digits and dashes only');
+if (!/^[a-z0-9-]*$/.test(INSTANCE)) throw new Error('CUE_INSTANCE: lowercase letters, digits and dashes only');
 /** All client state outside Git: draft folders, live checkout, builds, records, logs. */
 export const HOME = process.env.AMC_HOME ?? path.join(os.homedir(), `.cue${INSTANCE ? `-${INSTANCE}` : ''}`);
 /**

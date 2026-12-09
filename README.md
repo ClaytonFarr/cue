@@ -148,7 +148,7 @@ pnpm install
 pnpm dev
 ```
 
-This runs the client against your Amp account at http://127.0.0.1:4318/. Open it in desktop Google Chrome for voice: dictation, Talk and Read Aloud run in Chrome on your computer, with no Python or Mac needed. The first use asks before it adds Chrome's English pack, and the first call asks before it downloads 11 MB of turn-taking models; Settings › Voice offers larger, more accurate models. Sign in with `amp login` first: here, the page's Sign In with Amp button only shows that command, because the in-page sign-in is the Mac app's.
+This runs the client against your Amp account at http://127.0.0.1:4318/. Open it in desktop Google Chrome for voice: dictation, Talk and Read Aloud run in Chrome on your computer, with no Python or Mac needed. The first use asks before it adds Chrome's English pack, and the first call asks before it downloads 11 MB of turn-taking models; Settings › Voice offers larger, more accurate models. It uses the same sign-in as the Mac app: Sign In with Amp on the page, or `amp login` in Terminal. It keeps its own records in `~/.cue-dev`, apart from the Mac app's.
 
 In an Amp orb, with no Mac:
 
@@ -173,7 +173,8 @@ Exit in the panel leaves a state. While a state or Sample Data is on, the flask 
 
 Where `settings.json` is:
 
-- Mac app and `pnpm dev`: `~/.cue/state/settings.json`
+- Mac app: `~/.cue/state/settings.json`
+- `pnpm dev`: `~/.cue-dev/state/settings.json`
 - Cue in an orb, run by `scripts/account-helper.mjs`: `~/.local/state/cue/app/state/settings.json`
 
 Before you change code, read [AGENTS.md](AGENTS.md) and the [docs](docs/README.md).

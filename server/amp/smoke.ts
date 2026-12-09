@@ -5,6 +5,7 @@
  *                       labels, marks read, archives, then deletes it
  * Both end with the capability map's drift check (pnpm check:map).
  */
+import '../env.ts';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { amp as cli, newOrbChat } from './cli.ts';

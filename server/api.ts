@@ -41,7 +41,7 @@ export async function handleApi(req: http.IncomingMessage, res: http.ServerRespo
         if (!res.headersSent) sendJSON(res, 200, out ?? { ok: true });
       } catch (e: any) {
         written();
-        if (!res.headersSent) sendJSON(res, e.status ?? 500, { error: e.message ?? String(e), ...(VERIFIED_AUTH && e.status === 503 && accountLost() ? { code: 'ACCOUNT_ACCESS_UNAVAILABLE' } : e.code === 'AMP_SIGNED_OUT' ? { code: e.code } : {}) });
+        if (!res.headersSent) sendJSON(res, e.status ?? 500, { error: e.message ?? String(e), ...(VERIFIED_AUTH && e.status === 503 && accountLost() ? { code: 'ACCOUNT_ACCESS_UNAVAILABLE' } : e.code === 'AMP_SIGNED_OUT' || e.code === 'CUE_NOT_INSTALLED' ? { code: e.code } : {}) });
       }
       return;
     }

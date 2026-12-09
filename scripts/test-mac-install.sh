@@ -11,7 +11,7 @@
 #   sh scripts/test-mac-install.sh        (about 4 min; needs what the README's "Run the Mac App" lists)
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-unset AMC_SHELL_INSTALL_DIR AMC_SHELL_URL AMC_INSTANCE AMC_HOME AMC_LIVE_PORT AMC_RUNNER_ID AMC_REPO_URL
+unset CUE_SHELL_INSTALL_DIR CUE_SHELL_URL CUE_INSTANCE CUE_HOME CUE_LIVE_PORT CUE_RUNNER_ID CUE_REPO_URL AMC_SHELL_INSTALL_DIR AMC_SHELL_URL AMC_INSTANCE AMC_HOME AMC_LIVE_PORT AMC_RUNNER_ID AMC_REPO_URL
 # The real path (/private/tmp), as the running app's process shows it.
 T=$(cd "$(mktemp -d /tmp/amc-install-test.XXXXXX)" && pwd -P)
 R=""
@@ -235,7 +235,7 @@ L1=$(shasum "$T/home-b/launcher.mjs")
 (cd "$T/b" && env -i HOME="$HOME" PATH=/usr/bin:/bin $EB sh scripts/mac.sh install) > "$T/refuse-tools.log" 2>&1 && ST=0 || ST=$?
 check "a missing tool stops the install before any change" sh -c "test $ST != 0 && grep -q 'node' '$T/refuse-tools.log' && test \"\$(shasum '$T/home-b/launcher.mjs')\" = '$L1'"
 (cd "$T/b" && env AMC_INSTANCE=x sh scripts/mac.sh install) > "$T/refuse-instance.log" 2>&1 && ST=0 || ST=$?
-check "a test copy without its own port and runner ID stops" sh -c "test $ST != 0 && grep -q 'AMC_LIVE_PORT' '$T/refuse-instance.log'"
+check "a test copy without its own port and runner ID stops" sh -c "test $ST != 0 && grep -q 'CUE_LIVE_PORT' '$T/refuse-instance.log'"
 
 usual > "$T/usual-after"
 check "the usual copy is unchanged" cmp -s "$T/usual-before" "$T/usual-after"

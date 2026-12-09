@@ -25,6 +25,8 @@
   let workRead = $state<CoordinatorRead | null>(null);
   let workError = $state('');
   let error = $state('');
+  /** The saved record can't open because part of the install is missing: rerunning the install fixes it, not Try Again. */
+  let notInstalled = $state(false);
   let busy = $state(false);
   let selected = $state<string | null>(null);
   let pane = $state<'overview' | 'evidence' | null>(null);
@@ -168,7 +170,7 @@
       void loadDirections();
       error = '';
     }
-    catch (e: any) { error = failure(e); }
+    catch (e: any) { error = failure(e); notInstalled = e?.code === 'CUE_NOT_INSTALLED'; }
   }
   const failure = (e: any) => e instanceof TypeError ? 'Cue could not reach the helper.' : e.message;
   // Direction (docs/intent-and-direction.md, Direction and receipts). Leg states come from the helper's operation journal.
@@ -388,7 +390,8 @@
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
     {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
-    {#if !snapshot}{#if error}<div class="boot now" role="alert"><h1>Couldn't Open Your Asks</h1><p>The asks kept on this computer didn't load. Your chats in Amp aren't affected. Try again, and if this keeps happening, quit and reopen Cue.</p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
+    {#if !snapshot}{#if error && notInstalled}<div class="boot now" role="alert"><h1>Cue Isn't Fully Installed</h1><p>Part of Cue didn't install, so it can't open what it keeps on this computer. Your chats in Amp aren't affected. Check that <code>node -v</code> shows Node 24, then run the install again in Terminal, in the Cue folder:</p><code class="command">pnpm mac:install</code></div>
+      {:else if error}<div class="boot now" role="alert"><h1>Couldn't Load Home</h1><p>Cue couldn't open what it keeps on this computer. Your chats in Amp aren't affected. Try again. If it still doesn't load, run <code>pnpm mac:install</code> again in the Cue folder.</p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
       <!-- Home's frame shows at once, in the theme's own layout, so nothing moves when the asks arrive; only they wait for the saved record. -->
       {:else}<div class="home-scroll"><div class="stage">
         {#if look.frame === 'board'}<section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}</div></section>

@@ -35,10 +35,10 @@ export function stopAccountAuth(reason = 'unspecified') {
   // configured credential and owner again before it serves anything (replacement stays restart-only). Without this,
   // a stopped helper refused every request until someone restarted it by hand.
   if (ACCOUNT_AUTH && process.env.AMC_EXIT_ON_STOP === '1') setTimeout(() => process.exit(75), 500).unref();
-  // The Mac app's helper (LOCAL_AUTH, run by the launcher): after a refusal mid-session (a revoked key, or `amp login`
+  // The Mac app's helper (LOCAL_AUTH, run by the launcher, or by scripts/dev.mjs for pnpm dev): after a refusal mid-session (a revoked key, or `amp login`
   // as someone else) it restarts, so the next start verifies whatever key this computer now has. Exit 0 is a restart
   // to the launcher, and never within its 10-second start check, which would count against the build.
-  if (LOCAL_AUTH && wasReady && process.env.AMC_MODE === 'live') {
+  if (LOCAL_AUTH && wasReady) {
     const restart = () => process.exit(0);
     setTimeout(restart, Math.max(500, (15 - process.uptime()) * 1000)).unref();
   }

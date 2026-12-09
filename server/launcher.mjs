@@ -87,7 +87,7 @@ let child = null;
 let stopping = false;
 const APP_PID = path.join(HOME, 'state', 'app.pid');
 const instance = process.env.AMC_INSTANCE ?? '';
-if (!/^[a-z0-9-]*$/.test(instance)) throw new Error('invalid AMC_INSTANCE');
+if (!/^[a-z0-9-]*$/.test(instance)) throw new Error('invalid CUE_INSTANCE');
 const prefix = `com.cue${instance ? `.${instance}` : ''}`;
 const domain = `gui/${os.userInfo().uid}`;
 const launchctl = (args) => execFileSync('/bin/launchctl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

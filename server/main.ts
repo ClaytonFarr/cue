@@ -1,3 +1,4 @@
+import './env.ts';
 import http from 'node:http';
 import path from 'node:path';
 import type { ViteDevServer } from 'vite';
@@ -127,7 +128,7 @@ server.on('upgrade', (req, socket, head) => {
   // Vite's HMR handler is attached to this server and takes its own path.
 });
 
-server.listen(PORT, '127.0.0.1', () => console.log(`amc ${MODE} on http://127.0.0.1:${PORT}${BASE}`));
+server.listen(PORT, '127.0.0.1', () => console.log(`Cue ${MODE} on http://127.0.0.1:${PORT}${BASE}`));
 
 if (MODE === 'live' && !LAST_GOOD && !held) (await import('./deploy.ts')).startDeployWatcher();
 // The client's own runner runs while the helper does (server/runner.ts); the Mac app stops both when it quits.

@@ -52,7 +52,7 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
   else if (j.code === 'AMP_SIGNED_OUT') refuseAccess('This computer is not signed in to Amp.', 'signedout');
   else if (r.status === 401 || r.status === 403) refuseAccess();
   if (version !== accessVersion()) throw Object.assign(new Error(accessError()), { status: 403 });
-  if (!r.ok) { if (pretending()) noteRead(path, null); throw Object.assign(new Error(j.error ?? `${r.status}`), { status: r.status }); }
+  if (!r.ok) { if (pretending()) noteRead(path, null); throw Object.assign(new Error(j.error ?? `${r.status}`), { status: r.status, code: j.code }); }
   if (pretending()) noteRead(path, j);
   return j as T;
 }

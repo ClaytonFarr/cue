@@ -5,14 +5,16 @@
 # While the app is open, the helper then follows origin/main by itself (Settings > Updates: Automatic or Ask). Run
 # mac:update to get what that does not cover: the launcher, the job files and the Mac app.
 set -eu
+# Settings are CUE_*, such as CUE_INSTANCE; the older AMC_* names still work, and a CUE_ name wins (server/env.ts).
+for V in $(env | sed -n 's/^CUE_\([A-Z0-9_]*\)=.*/\1/p'); do eval "if [ \"\${CUE_$V+x}\" ]; then export AMC_$V=\"\$CUE_$V\"; fi"; done
 cd "$(dirname "$0")/.."
 CMD="${1:-}"
 case "$CMD" in install | update) ;; *) echo "usage: sh scripts/mac.sh install|update" >&2; exit 64 ;; esac
 die() { echo "mac:$CMD: $*" >&2; exit 1; }
 
-# A test copy (AMC_INSTANCE) must not share the usual copy's port or runner ID (docs/build-plan.md, Test copies).
+# A test copy (CUE_INSTANCE) must not share the usual copy's port or runner ID (docs/build-plan.md, Test copies).
 if [ -n "${AMC_INSTANCE:-}" ] && { [ -z "${AMC_LIVE_PORT:-}" ] || [ -z "${AMC_RUNNER_ID:-}" ]; }; then
-  die "AMC_INSTANCE needs its own AMC_LIVE_PORT and AMC_RUNNER_ID"
+  die "CUE_INSTANCE needs its own CUE_LIVE_PORT and CUE_RUNNER_ID"
 fi
 PORT="${AMC_LIVE_PORT:-4317}"
 
@@ -88,6 +90,9 @@ fi
 
 echo "== dependencies"
 pnpm install --frozen-lockfile
+# Cue can't keep its records without this native module; stop here rather than open an app that can't load Home.
+node -e 'new (require("better-sqlite3"))(":memory:").close()' ||
+  die "better-sqlite3 did not install for Node $(node -v). Use Node 24 (nvm install), then: rm -rf node_modules && pnpm mac:install"
 echo "== helper (pnpm install-app)"
 AMC_REPO_URL="$ORIGIN" pnpm install-app
 echo "== Mac app (pnpm shell:mac)"

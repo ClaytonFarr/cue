@@ -12,6 +12,7 @@ import { messageId } from './amp/threadSocket.ts';
 import { cueCatchUp, CUE_FIRST_DAYS } from './cue-producer.ts';
 import { startPuck } from './amp/internal.ts';
 import { threadSocket } from './amp/threadSocket.ts';
+import Database from 'better-sqlite3';
 import { CueStore, cueSourceHash } from './cue-store.ts';
 import { CueService } from './cue-service.ts';
 import { CueDirections } from './cue-direction.ts';
@@ -90,6 +91,10 @@ export function cueKnowledge() {
   if (!VERIFIED_AUTH) throw Object.assign(new Error('Cue scope is not verified'), { status: 503 });
   accountToken();
   if (knowledge) return knowledge;
+  // A broken install (better-sqlite3 did not build) is not a damaged record: say so, before any file is written,
+  // so the page points to the install rather than to Try Again.
+  try { new Database(':memory:').close(); }
+  catch (e: any) { throw Object.assign(new Error(`Cue's database module did not install: ${String(e?.message ?? e).split('\n')[0]}`), { status: 503, code: 'CUE_NOT_INSTALLED' }); }
   const ownerId = accountUserId();
   loadChecks(ownerId);
   knowledge = new CueService(new CueStore(PATHS.state, { ownerId, kind: 'personal', helperId: coordinatorIdentity(PATHS.state), base: BASE }), {

@@ -6,7 +6,8 @@
  * which launchd does not load at login.
  *   pnpm install-app
  */
-import { execFileSync } from 'node:child_process';
+import './env.ts';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -75,7 +76,7 @@ async function oldDirs(id: string): Promise<string[]> {
         return await read();
       } catch {}
     }
-    throw new Error(`Could not read the folders runner ${id} serves, so its ID was not changed. Start it and run this again, or keep the ID with AMC_RUNNER_ID=${id} pnpm install-app.`);
+    throw new Error(`Could not read the folders runner ${id} serves, so its ID was not changed. Start it and run this again, or keep the ID with CUE_RUNNER_ID=${id} pnpm install-app.`);
   }
 }
 const carried = oldId && oldId !== runnerId ? await oldDirs(oldId) : [];
@@ -110,7 +111,11 @@ if (appSettings().runner === 'amp-app') {
 }
 
 console.log('deploy origin/main');
-const d = await deployNow({ force: !fs.existsSync(path.join(PATHS.builds, 'current')) });
+// A live checkout whose better-sqlite3 did not build (an install with an older Node) is rebuilt too, so running
+// mac:install again repairs it, as Home's "Cue Isn't Fully Installed" says.
+const sqliteBroken = fs.existsSync(path.join(PATHS.live, 'node_modules')) &&
+  spawnSync(process.execPath, ['-e', 'new (require("better-sqlite3"))(":memory:").close()'], { cwd: PATHS.live, stdio: 'ignore' }).status !== 0;
+const d = await deployNow({ force: sqliteBroken || !fs.existsSync(path.join(PATHS.builds, 'current')) });
 if (d.error) throw new Error(d.error);
 
 // The server job runs the launcher, kept outside the build folders so a bad push cannot change it. It runs

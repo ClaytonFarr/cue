@@ -8,7 +8,7 @@
     "node": "^22.14 || >=24"
   },
   "scripts": {
-    "dev": "tsx server/main.ts",
+    "dev": "node scripts/dev.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings=false",
     "check:theme": "node scripts/check-theme.mjs",
     "check:cue-theme": "tsx scripts/check-cue-theme.ts",
