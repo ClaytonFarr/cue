@@ -92,7 +92,7 @@ const cueFixtures = [
   { id: 'pricing', project: 'Product', title: 'Annual Pricing', question: 'Change checkout before the launch?', summary: 'Checkout charges $249. The launch draft says $290. Billing needs to verify tax before the price changes; copy can proceed separately.', blocking: 'Launch checkout verification', thread: 'T-preview-client' },
   { id: 'copy', project: 'Marketing', title: 'Launch Copy', question: 'Keep the launch copy ready but unpublished?', summary: 'The copy can be prepared while Billing checks the tax. Publishing is a separate decision.', blocking: null, thread: 'T-preview-field' },
   { id: 'research', project: 'Studio', title: 'Buyer Research', question: 'Which buyer group should the next interviews cover?', summary: 'The first five interviews are complete. We can focus on **small teams** or independent operators next.', blocking: 'Recruiting the next interview group', thread: 'T-preview-studio' },
-  { id: 'comments', project: 'Field Notes', title: 'Private Reviewer Comments', question: 'Include private reviewer comments in the export?', summary: 'This older concern is still unresolved. The export excludes private comments unless you explicitly choose otherwise.', blocking: null, thread: 'T-preview-wait' },
+  { id: 'comments', project: 'Field Notes', title: 'Private Reviewer Comments', question: 'Include private reviewer comments in the export?', summary: 'This older concern is still unresolved. The export excludes private comments unless you explicitly choose otherwise.', blocking: null, thread: 'T-preview-wait', show: '```sh\npnpm export --include-private-comments\n```' },
 ];
 const day = (d: number, h: number) => { const t = new Date(); t.setDate(t.getDate() + d); t.setHours(h, 0, 0, 0); return t.toISOString(); };
 const fixtureSchedules = new Map([
@@ -114,7 +114,7 @@ if ((await cue.read()).record.revision === 0) {
     await cue.change(read.generation, read.record.revision, { kind: 'subject', subject: { id: f.id, title: f.title, project: { id: fixtureProjects.find(p => p.name === f.project)!.id, name: f.project } } });
     read = await cue.read();
     const message = chats.get(f.thread)!.events.find(e => e.method === 'message_added')!.params.message as any;
-    await cue.change(read.generation, read.record.revision, { kind: 'ask', id: `ask-${f.id}`, subject: f.id, content: { question: f.question, summary: f.summary, blocking: f.blocking, dueAt: null, sources: [{ thread: f.thread, message: message.messageId, hash: cueSourceHash(JSON.stringify(message.content)) }] } });
+    await cue.change(read.generation, read.record.revision, { kind: 'ask', id: `ask-${f.id}`, subject: f.id, content: { question: f.question, summary: f.summary, blocking: f.blocking, dueAt: null, ...((f as { show?: string }).show ? { show: (f as { show?: string }).show } : {}), sources: [{ thread: f.thread, message: message.messageId, hash: cueSourceHash(JSON.stringify(message.content)) }] } });
   }
   const read = await cue.read();
   await cue.change(read.generation, read.record.revision, { kind: 'priority', priority: { id: 'launch-carefully', text: 'Check the billing path before publishing the new annual price.', origin: 'user', projects: fixtureProjects.slice(0, 2).map(p => p.id), expiresAt: null } });

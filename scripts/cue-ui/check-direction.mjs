@@ -118,6 +118,9 @@ try{
   ck(again.status===200&&now2.length===2&&JSON.stringify(now2[1].legs.map(l=>[l.operation,l.state]))===JSON.stringify(all[1].legs.map(l=>[l.operation,'received'])),'sending the same direction again adds no direction and no leg');
   // 5b. Details opens straight on the conversation the ask came from, its message marked, under one line of who asked.
   click('Details');wait("!!document.querySelector('.side .evidence-view')");
+  const w0=ev('return document.querySelector(".side").getBoundingClientRect().width');click('Expand','.side');ev('await new Promise(r=>setTimeout(r,300))');
+  ck(ev('return document.querySelector(".side").getBoundingClientRect().width')>w0+100&&ev('return localStorage.getItem(Object.keys(localStorage).find(k=>k.endsWith("cue:details-wide"))??"")')==="1",'Expand widens Details and is remembered');
+  click('Collapse','.side');ev('await new Promise(r=>setTimeout(r,300))');ck(Math.abs(ev('return document.querySelector(".side").getBoundingClientRect().width')-w0)<2,'Collapse returns Details to its width');
   ck(/^Asked by \S/.test(ev('return document.querySelector(".side .asked")?.innerText??""'))&&ev('return !document.querySelector(".ev-summary")'),'Details opens on the conversation under one Asked by line, with no summary step');
   ck(ev('return document.querySelectorAll(".side article.assistant.source").length===1&&!/Inspect Source Message/.test(document.querySelector(".side").innerText)'),'the transcript marks the one source message and offers no link that moves it');
   shot('evidence-transcript');
@@ -149,6 +152,7 @@ try{
   ck(ev('return [...document.querySelectorAll(".summary b")].map(b=>b.textContent).join("|")')==='small teams'&&!/\*\*/.test(ev('return document.querySelector(".summary").textContent')),'a phrase the reading marks with ** shows in bold, without the marks');
   click('Answer');ck(ev('return document.activeElement?.id')==='cue-draft'&&ev('return document.querySelector("#cue-draft").placeholder')==='Write your answer','Answer puts you in the box, which asks for your answer');
   click('‹ Home');wait('!!document.querySelector(\'[data-ask="ask-comments"]\')');openAsk('ask-comments');
+  ck(ev('return document.querySelector(".shown pre code")?.textContent.trim()')==='pnpm export --include-private-comments'&&ev('return [...document.querySelectorAll(".shown button")].some(b=>b.innerText.trim()==="Copy")'),'an ask shows its block of code as written, with Copy');
   ck(JSON.stringify(row().slice(0,2))===JSON.stringify(['Yes','No'])&&ev('return document.querySelector("#cue-draft").placeholder')==='Or answer in your own words','a yes/no question offers Yes and No first');
   shot('answers-yes-no');
   click('No');wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===1');

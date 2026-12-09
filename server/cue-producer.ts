@@ -45,6 +45,44 @@ export type CueProduced = { read: number; asks: { id: string; subject: string; r
  * states what it needs from the person (decided 2026-12-09; before, only the end).
  */
 export const CUE_READ_CHARS = 60_000;
+/**
+ * The blocks of a report an ask may show as they are (decided 2026-12-09, Clayton's approval of richer asks): a code
+ * block, an image, a table or a list of at least two items, each at most CUE_BLOCK_CHARS, at most 8 per report. The
+ * reading only picks one by number, so what the ask shows is the report's own text, never written by a model.
+ */
+export const CUE_BLOCK_CHARS = 3_000;
+export type CueBlock = { kind: 'code' | 'image' | 'table' | 'list'; text: string };
+export function cueBlocks(whole: string): CueBlock[] {
+  const lines = body(whole).split('\n'), out: CueBlock[] = [];
+  const item = /^\s*(?:[-*+]|\d+[.)])\s+/, add = (kind: CueBlock['kind'], from: number, to: number) => {
+    const text = lines.slice(from, to).join('\n').trimEnd();
+    if (text.length <= CUE_BLOCK_CHARS) out.push({ kind, text });
+  };
+  for (let i = 0; i < lines.length && out.length < 8; ) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {
+      let j = i + 1;
+      while (j < lines.length && !/^\s*```\s*$/.test(lines[j])) j++;
+      if (j < lines.length) { add('code', i, j + 1); i = j + 1; continue; }
+      break;
+    }
+    if (/^\s*!\[[^\]]*\]\([^)]+\)\s*$/.test(l)) { add('image', i, i + 1); i++; continue; }
+    if (/^\s*\|/.test(l)) {
+      let j = i;
+      while (j < lines.length && /^\s*\|/.test(lines[j])) j++;
+      if (j - i >= 3) add('table', i, j);
+      i = j; continue;
+    }
+    if (item.test(l)) {
+      let j = i, n = 0;
+      while (j < lines.length && (item.test(lines[j]) || (/^\s{2,}\S/.test(lines[j]) && j > i))) { if (item.test(lines[j])) n++; j++; }
+      if (n >= 2) add('list', i, j);
+      i = j; continue;
+    }
+    i++;
+  }
+  return out;
+}
 export const CUE_REPORT_CHARS = 4_000;
 const fit = (whole: string) => {
   // Suggested replies are the agent's guesses at the person's answer, not a question; they only use up the budget, and
@@ -91,7 +129,7 @@ export function cueFlaggedAsk(report: CueReport, status: string): Proposal {
   const summary = clip(plain(paragraphs(report.text)[0] ?? '') || question, 2000);
   return { report, subject, question, summary, blocking: null, dueAt: null };
 }
-type Proposal = { report: CueReport; subject: string; question: string; summary: string; blocking: string | null; dueAt: number | null };
+type Proposal = { report: CueReport; subject: string; question: string; summary: string; blocking: string | null; dueAt: number | null; show?: string | null };
 
 /**
  * How an ask is written (decided 2026-12-09, Clayton's review of the "D, A or C?" ask): it stands alone, leads with the
@@ -108,6 +146,7 @@ export function cueProducerPrompt(reports: CueReport[], record: Pick<CueRecord, 
     const flag = r.asking?.trim();
     return [`<report n="${i + 1}" project="${r.project?.name ?? 'none'}" thread="${r.title.replace(/"/g, "'")}"${flag ? ` waiting-on-me="${flag.replace(/"/g, "'")}"` : ''}${r.relay && !flag ? ' replying-to="another thread"' : ''}>`,
       fit(r.text),
+      ...(() => { const b = cueBlocks(r.text); return b.length ? [`<blocks>\n${b.map((x, k) => `<block n="${k + 1}" kind="${x.kind}">${clip(x.text.split('\n').find(l => l.trim() && !/^\s*```/.test(l))?.trim() ?? '', 80)}</block>`).join('\n')}\n</blocks>`] : []; })(),
       prior ? `<already-open-ask>${prior.question}</already-open-ask>` : '',
       prior && sent ? `<my-direction-to-it>${sent.text}</my-direction-to-it>` : '',
       '</report>'].filter(Boolean).join('\n');
@@ -123,11 +162,13 @@ Write each ask the way you would say it aloud to a colleague who has not read th
   Then, for a choice, one line per option in the question's order: \"<name>: <what it means for me>; <its main cost or risk>.\"
   Then, only if it changes the decision, one line: \"Note: <what>.\"
   In a line, wrap at most one phrase in **…**: the fact or cost the choice turns on. Not an option's name, which already stands out; most lines need none.
+  When I approve or choose something, the summary says what it is: one line per thing to approve, in its own words, so I can decide without opening the work. Never describe the report or its messages (\"the thread is waiting\", \"this report only says…\").
   Use the report's numbers. Never write \"below\", \"above\", \"as shown\" or anything I cannot see here. No other Markdown, no list marks, no file paths, links or code unless the decision is about them; spell out symbols so it reads well aloud.
+- show: the n of one of the report's <blocks> to show beside the ask exactly as written, when seeing it helps me decide: the command to run, the code to review, the items I approve, the table of options, or the picture of a design. null when none would; most asks need none. Never repeat a block in the summary.
 - blocking: the work that has stopped and cannot go on until I answer, in a few words. null when the work is not stopped, or when it would only restate the decision.
 
 Reply exactly in this shape, with at most one ask per report:
-{"asks":[{"report":1,"subject":"2-5 word topic","question":"the decision, as one short question","summary":"line 1\\nline 2","blocking":"the stopped work, or null","dueAt":"YYYY-MM-DD only if the report states that date, else null"}]}
+{"asks":[{"report":1,"subject":"2-5 word topic","question":"the decision, as one short question","summary":"line 1\\nline 2","show":null,"blocking":"the stopped work, or null","dueAt":"YYYY-MM-DD only if the report states that date, else null"}]}
 
 ${list}`;
 }
@@ -153,7 +194,7 @@ export function cueParseInterpretation(reply: string, reports: CueReport[]): Pro
   if (!value || typeof value !== 'object' || !Array.isArray(value.asks)) fail(502, "Puck's reading had no asks list; nothing was saved");
   const seen = new Set<number>();
   return (value.asks as any[]).map(a => {
-    const keys = ['report', 'subject', 'question', 'summary', 'blocking', 'dueAt'];
+    const keys = ['report', 'subject', 'question', 'summary', 'show', 'blocking', 'dueAt'];
     if (!a || typeof a !== 'object' || Object.keys(a).some(k => !keys.includes(k))) return fail(502, "Puck's reading had an unexpected field; nothing was saved");
     const n = a.report;
     if (!Number.isInteger(n) || n < 1 || n > reports.length || seen.has(n)) return fail(502, "Puck's reading named a report it was not given; nothing was saved");
@@ -171,7 +212,9 @@ export function cueParseInterpretation(reply: string, reports: CueReport[]): Pro
       if (typeof a.dueAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.dueAt) || !report.text.includes(a.dueAt)) dueAt = null;
       else dueAt = Date.parse(`${a.dueAt}T23:59:59Z`);
     }
-    return { report, subject, question, summary, blocking, dueAt };
+    // A block that does not exist shows nothing rather than failing the reading.
+    const show = Number.isInteger(a.show) ? cueBlocks(report.text)[a.show - 1]?.text ?? null : null;
+    return { report, subject, question, summary, blocking, dueAt, show };
   });
 }
 
@@ -234,7 +277,7 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
     const id = unresolved?.id ?? fresh;
     const source = { thread: report.thread, message: report.message, hash: cueSourceHash(JSON.stringify(report.content)) };
     try {
-      await service.change(read.generation, read.record.revision, { kind: 'ask', id, subject, content: { question: p.question, summary: p.summary, blocking: p.blocking, dueAt: p.dueAt, sources: [source] } });
+      await service.change(read.generation, read.record.revision, { kind: 'ask', id, subject, content: { question: p.question, summary: p.summary, blocking: p.blocking, dueAt: p.dueAt, sources: [source], ...(p.show ? { show: p.show } : {}) } });
       result.asks.push({ id, subject, revision: Boolean(unresolved) });
     } catch (e: any) {
       // A source that changed since it was read waits for the next run; other failures stop the run.

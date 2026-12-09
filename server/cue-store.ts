@@ -7,7 +7,8 @@ import type { JournalScope } from './coordinator-journal.ts';
 /** Cue's local knowledge, not Amp state or authority to send. Sources must be verified by the service before writing. */
 export type CueSource = { thread: string; message: string; hash: string };
 export type CueSubject = { id: string; title: string; project: { id: string | null; name: string } | null };
-export type CueAskContent = { question: string; summary: string; blocking: string | null; dueAt: number | null; sources: CueSource[] };
+/** `show`: one block of the report, copied as written, that the ask shows (code, a list, a table or an image). */
+export type CueAskContent = { question: string; summary: string; blocking: string | null; dueAt: number | null; sources: CueSource[]; show?: string };
 export type CueAsk = CueAskContent & { id: string; subject: string; state: 'open' | 'parked' | 'resolved'; returnAt: number | null; openedAt: number; updatedAt: number; outcome: string | null; pending: CueAskContent | null };
 export type CuePriority = { id: string; text: string; origin: 'user' | 'assumed'; projects: string[]; expiresAt: number | null; retiredAt: number | null };
 export type CueVisit = { id: string; subject: string; thread: string | null; prior: string[]; createdAt: number };
@@ -40,11 +41,11 @@ const id = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,100}$
 const time = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const thread = (v: unknown): v is string => typeof v === 'string' && /^T-[\w-]+$/.test(v);
 function content(v: unknown): v is CueAskContent {
-  return object(v, ['question', 'summary', 'blocking', 'dueAt', 'sources']) && text(v.question) && text(v.summary, 16000) &&
+  return object(v, ['question', 'summary', 'blocking', 'dueAt', 'sources', ...(v && typeof v === 'object' && 'show' in v ? ['show'] : [])]) && ((v as any).show === undefined || text((v as any).show, 8000)) && text(v.question) && text(v.summary, 16000) &&
     (v.blocking === null || text(v.blocking)) && (v.dueAt === null || time(v.dueAt)) && Array.isArray(v.sources) && v.sources.length > 0 && v.sources.length <= 32 && v.sources.every((s: unknown) =>
       object(s, ['thread', 'message', 'hash']) && thread(s.thread) && typeof s.message === 'string' && /^M-[\w-]+$/.test(s.message) && typeof s.hash === 'string' && /^[a-f0-9]{64}$/.test(s.hash));
 }
-const contentKey = (c: CueAskContent) => JSON.stringify([c.question, c.summary, c.blocking, c.dueAt, c.sources.map(s => JSON.stringify([s.thread, s.message, s.hash])).sort()]);
+const contentKey = (c: CueAskContent) => JSON.stringify([c.question, c.summary, c.blocking, c.dueAt, c.show ?? null, c.sources.map(s => JSON.stringify([s.thread, s.message, s.hash])).sort()]);
 function subject(v: unknown): v is CueSubject {
   return object(v, ['id', 'title', 'project']) && id(v.id) && text(v.title, 300) && (v.project === null ||
     (object(v.project, ['id', 'name']) && (v.project.id === null || id(v.project.id)) && text(v.project.name, 300)));
@@ -142,8 +143,8 @@ export class CueStore {
       const subjects = new Set(record.subjects.map(s => s.id));
       if (subjects.size !== record.subjects.length || new Set(record.asks.map(a => a.id)).size !== record.asks.length || new Set(record.priorities.map(p => p.id)).size !== record.priorities.length || new Set(record.visits.map(v => v.id)).size !== record.visits.length) return unavailable();
       for (const a of record.asks) {
-        if (!object(a, ['id', 'subject', 'question', 'summary', 'blocking', 'dueAt', 'sources', 'state', 'returnAt', 'openedAt', 'updatedAt', 'outcome', 'pending']) || !id(a.id) || !subjects.has(a.subject) ||
-            !content({ question: a.question, summary: a.summary, blocking: a.blocking, dueAt: a.dueAt, sources: a.sources }) || !['open', 'parked', 'resolved'].includes(a.state) ||
+        if (!object(a, ['id', 'subject', 'question', 'summary', 'blocking', 'dueAt', 'sources', 'state', 'returnAt', 'openedAt', 'updatedAt', 'outcome', 'pending', ...('show' in a ? ['show'] : [])]) || !id(a.id) || !subjects.has(a.subject) ||
+            !content({ question: a.question, summary: a.summary, blocking: a.blocking, dueAt: a.dueAt, sources: a.sources, ...('show' in a ? { show: a.show } : {}) }) || !['open', 'parked', 'resolved'].includes(a.state) ||
             !(a.returnAt === null || time(a.returnAt)) || !time(a.openedAt) || !time(a.updatedAt) || !(a.outcome === null || text(a.outcome, 16000)) || !(a.pending === null || content(a.pending))) return unavailable();
         if (a.state === 'resolved' ? a.outcome === null || a.pending !== null || a.returnAt !== null : a.outcome !== null || (a.state === 'open' && a.returnAt !== null)) return unavailable();
       }
@@ -210,7 +211,8 @@ export class CueStore {
         case 'review': {
           const a = ask();
           if (a.state === 'resolved') return fail(409, 'This ask is already resolved');
-          if (a.pending) Object.assign(a, a.pending, { pending: null, updatedAt: now });
+          // The update's block replaces the old one, and an update without one shows none.
+          if (a.pending) { delete a.show; Object.assign(a, a.pending, { pending: null, updatedAt: now }); }
           break;
         }
         case 'park': case 'resume': {

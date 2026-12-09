@@ -105,29 +105,50 @@ export async function ownWords(id: string, owner: string, since: number, activit
   return out.filter((w) => w.at > since);
 }
 
-/** The newest completed assistant reply, from the tail pages only. Undefined when the thread has none yet. */
-/** The newest complete reply; with `stopped`, a reply that failed counts too, so an error stop has a source. */
+/**
+ * The newest complete reply, from the tail pages; with `stopped`, a reply that failed counts too, so an error stop has a
+ * source. Undefined when the thread has none yet. A reply to an automated event, such as a GitHub CI update, is not the
+ * work's report (2026-12-09: \"The repo has no CI\" became an ask under an earlier reply's waiting flag), so the reply
+ * before that event stands for the work. `relay`: the message the reply answers came from another thread.
+ */
 export async function lastReply(id: string, stopped = false) {
   const about = hints.get(id)?.count ?? (await countAbout(id));
   let start = Math.max(0, about - TAIL);
-  let tail = await rest(id, start);
-  if (!tail.length && about > 0) tail = await rest(id, (start = 0));
-  let at = tail.length - 1;
-  while (at >= 0 && !(tail[at].role === 'assistant' && (tail[at].state?.type === 'complete' || (stopped && tail[at].state?.type === 'error')))) at--;
-  if (at < 0) return undefined;
-  const m = tail[at];
-  const text = (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim();
-  // The message it answers came from another thread (an agent's relay, O 2026-12-09): the reply goes back there. That is
-  // the last user message with text before it; tool and subagent results are user messages too. A long tool loop can
-  // push it out of the tail, so read back a page at a time, at most RELAY_BACK messages.
+  let msgs = await rest(id, start);
+  if (!msgs.length && about > 0) msgs = await rest(id, (start = 0));
+  const first = start;
+  // A long tool loop can push the prompt out of the tail: read back a page at a time, at most RELAY_BACK messages.
+  const more = async () => {
+    if (start === 0 || first - start >= RELAY_BACK) return 0;
+    const from = Math.max(0, start - 100);
+    const page = (await amp.messagesPage(id, from, start - from)).messages;
+    msgs = [...page, ...msgs]; start = from;
+    return page.length;
+  };
+  const done = (m: any) => m.role === 'assistant' && (m.state?.type === 'complete' || (stopped && m.state?.type === 'error'));
+  // Tool and subagent results are user messages too; the prompt is the last user message with text.
   const prompt = (m: any) => m.role === 'user' && !m.meta?.fromSubagentToolUseID && (m.content ?? []).some((b: any) => b.type === 'text' && !b.hidden);
-  let asked = tail.slice(0, at).filter(prompt).at(-1);
-  for (let lo = start; !asked && lo > 0 && start - lo < RELAY_BACK; ) {
-    const from = Math.max(0, lo - 100);
-    asked = (await amp.messagesPage(id, from, lo - from)).messages.filter(prompt).at(-1);
-    lo = from;
+  const event = (m: any) => m.meta?.fromAutomation === true && m.meta.automationType === 'event';
+  // Absolute message indices, so reading back a page never moves one already found.
+  const at$ = (i: number) => msgs[i - start];
+  const before = async (to: number, ok: (m: any) => boolean) => {
+    for (let i = to - 1; ; i--) {
+      if (i < start && !(await more())) return -1;
+      if (ok(at$(i))) return i;
+    }
+  };
+  let at = await before(start + msgs.length, done);
+  if (at < 0) return undefined;
+  let asked = await before(at, prompt);
+  while (!stopped && asked >= 0 && event(at$(asked))) {
+    const earlier = await before(asked, done);
+    if (earlier < 0) break;
+    at = earlier;
+    asked = await before(at, prompt);
   }
-  const relay = Boolean(asked?.meta?.fromToolUseID || asked?.meta?.fromExecutorThreadID);
+  const m = at$(at);
+  const text = (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim();
+  const relay = asked >= 0 && Boolean(at$(asked).meta?.fromToolUseID || at$(asked).meta?.fromExecutorThreadID);
   return { message: (m.protocolMessageID ?? m.messageId) as string, content: m.content, text, ...(relay ? { relay } : {}) };
 }
 

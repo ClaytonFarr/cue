@@ -61,6 +61,8 @@ const projectId = (k: ProjectKey) => uuid(`project:${k}`);
 type Ask = {
   /** A Puck reading's 2-5 word subject; its question, summary and blocking work. */
   topic?: string; question?: string; summary?: string; blocking?: string;
+  /** One block of the reply, copied as written, that the ask shows. */
+  show?: string;
   /** Due in this many days: the reply states the date (Puck keeps a due date only then). */
   due?: number;
   /** Parked until this many days from now at 9:00, or until brought back (null). */
@@ -141,7 +143,7 @@ const ROWS: Row[] = [
     'Check which dependencies need upgrades this month.',
     'Upgraded 23 packages with patch and minor releases, and all tests pass. Two upgrades are held for you: Postgres 15 to 17, which needs a 10-minute maintenance window, and Svelte 5.40, which changes how two forms validate.\n\nThe Svelte change can wait. The Postgres upgrade is safer before the launch traffic than after it. Upgrade to Postgres 17 before the launch?',
   ] },
-  { key: 'errors', kind: 'chat', title: 'Error tracking costs', project: 'ledger', hours: 100, status: 'Compared three error tracking options', ask: { topic: 'Error Tracking Service', question: 'Move error tracking to a self-hosted service?', summary: 'The current plan costs $89 a month and will about double with launch traffic. A self-hosted option costs about $12 a month plus an hour of upkeep each month.', parked: null }, turns: [
+  { key: 'errors', kind: 'chat', title: 'Error tracking costs', project: 'ledger', hours: 100, status: 'Compared three error tracking options', ask: { topic: 'Error Tracking Service', question: 'Move error tracking to a self-hosted service?', show: '| Option | Monthly cost | Upkeep |\n| --- | --- | --- |\n| Current plan | $89, then $179 | None |\n| Smaller hosted plan | $49 | None, but 30-day history |\n| Self-hosted | About $12 | About an hour a month |', summary: 'The current plan costs $89 a month and will about double with launch traffic. A self-hosted option costs about $12 a month plus an hour of upkeep each month.', parked: null }, turns: [
     'Our error tracking bill keeps growing. Compare the options.',
     'The current plan costs $89 a month, and at the launch traffic estimate it moves to the $179 tier. I compared it with a cheaper hosted plan and a self-hosted install:\n\n| Option | Monthly cost | Upkeep |\n| --- | --- | --- |\n| Current plan | $89, then $179 | None |\n| Smaller hosted plan | $49 | None, but 30-day history |\n| Self-hosted | About $12 | About an hour a month |\n\nMove error tracking to a self-hosted service, or stay on the hosted plan?',
   ] },
@@ -357,6 +359,7 @@ export function sampleCue(level: SampleLevel) {
       question, summary: a.summary ? fill(a.summary) : plain(paragraphs[0]), blocking: a.blocking ?? null,
       dueAt: a.due === undefined ? null : Date.parse(`${ymd(dayFrom(a.due))}T23:59:59Z`),
       sources: [{ thread: tid(r.key), message, hash: hex(`hash:${r.key}:${turn}`, 64) }],
+      ...(a.show ? { show: fill(a.show) } : {}),
     });
   }
   return { generation: 'sample', record: { revision: subjects.length + asks.length, subjects, asks, priorities: [], visits: [], directions: [] }, staleSources: [], unavailable: { asks: [], visits: [], subjects: [] } };

@@ -14,6 +14,7 @@
   import CueDirections, { type CueSplit } from './CueDirections.svelte';
   import type { CueDirectionView } from '../../server/cue-direction.ts';
   import Icon from './Icon.svelte';
+  import { markdown } from '../lib/markdown.ts';
   import AgentModelPicker from './AgentModelPicker.svelte';
   import Composer, { voiceDraftFiles } from './Composer.svelte';
   import type { Attachment } from '../lib/files.ts';
@@ -286,6 +287,16 @@
   /** The reading marks at most one deciding phrase per line with **…** (decided 2026-12-09). Unpaired marks show as text. */
   const boldParts = (t: string) => { const p = t.split('**'); return p.length % 2 ? p : [t]; };
   const unbold = (t: string) => t.replace(/\*\*/g, '');
+  /** The command or code in an ask's shown block, without its fences, for Copy. */
+  const codeOf = (t: string) => /^\s*```[^\n]*\n([\s\S]*?)\n\s*```\s*$/.exec(t)?.[1] ?? null;
+  let copied = $state(false);
+  async function copyShown(t: string) {
+    try { await navigator.clipboard.writeText(t); copied = true; setTimeout(() => copied = false, 1500); }
+    catch { say("Copy didn't work here; select the text instead."); }
+  }
+  /** Details can take more of the screen (Clayton's review 2026-12-09); the choice is kept. */
+  let wide = $state(store.get('cue:details-wide') === '1');
+  $effect(() => { store.set('cue:details-wide', wide ? '1' : null); });
   /** The option the ask recommends, as its question names it, else null. */
   const recommended = (a: CueAsk) => { const r = sumLines(a).find(l => l.kind === 'rec'); return r ? answers(a.question).find(o => same(o, r.name)) ?? null : null; };
   /**
@@ -555,6 +566,8 @@
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
           <div class="body summary">{@render sum(current)}</div>
+          <!-- One block of the report, exactly as written, when seeing it helps decide (decided 2026-12-09). -->
+          {#if current.show}{@const code = codeOf(current.show)}<figure class="shown md">{@html markdown(current.show)}{#if code !== null}<button class="text-btn copy" onclick={() => copyShown(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
           <!-- A settled ask is read-only: the helper refuses parking or answering it, so the page says how it ended instead. -->
           {#if current.state === 'resolved'}<p class="reason">Done {day(current.updatedAt)} · {outcomeText(current)}</p>
           {:else}
@@ -664,7 +677,7 @@
   {#if toast}<div class="toast" role="status">{toast}</div>{/if}
   <!-- What's in Play covers Cue's content area from the top (the prototype's #over); the rail stays beside it, and the dock
        and its input stay live above it for comments. -->
-  {#if pane}<aside bind:this={side} class="side" class:over={pane === 'overview'} style={pane === 'evidence' && current ? cueProjectStyle(subject(current.subject)?.project?.id) : undefined} aria-label={pane === 'overview' ? "What's in Play" : 'Details'} tabindex="-1">
+  {#if pane}<aside bind:this={side} class="side" class:over={pane === 'overview'} class:wide={wide && pane === 'evidence' && !narrow} style={pane === 'evidence' && current ? cueProjectStyle(subject(current.subject)?.project?.id) : undefined} aria-label={pane === 'overview' ? "What's in Play" : 'Details'} tabindex="-1">
     {#if pane === 'overview'}<div class="overview">
       <!-- The prototype's map: Current Priorities, then one column per project, bands by what is yours, running, completed and parked. -->
       <div class="sheet-head"><h2>What's in Play</h2><span class="spacer"></span><button class="sh-x" aria-label="Close" title="Close" onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></div>
@@ -689,7 +702,7 @@
       {#if workRead}<p class="cov detail">In Progress comes from Amp: {workRead.coverage.loaded} conversations loaded · Limit {workRead.coverage.limit} · Partial account view · Observed {new Date(workRead.observedAt).toLocaleTimeString()} · <button class="text-btn" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}>Browse in Work</button></p>{/if}
       {#if snapshot?.unavailable.subjects.length}<p role="status" class="cov">{snapshot.unavailable.subjects.length} saved subjects are unavailable under current source access. Their private history remains stored.</p>{/if}
     </div>
-    {:else}{@const es = current ? subject(current.subject) : null}<header class="sheet-head" style={cueProjectStyle(es?.project?.id)}>{#if narrow}<button class="sh-back" onclick={closePane}>‹ Back to {es?.title ?? 'Home'}</button>{/if}<span class="spacer"></span><button class="sh-x" aria-label={narrow ? 'Close Details' : 'Close'} onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></header>
+    {:else}{@const es = current ? subject(current.subject) : null}<header class="sheet-head" style={cueProjectStyle(es?.project?.id)}>{#if narrow}<button class="sh-back" onclick={closePane}>‹ Back to {es?.title ?? 'Home'}</button>{/if}<span class="spacer"></span>{#if !narrow}<button class="text-btn sh-wide" aria-pressed={wide} onclick={() => wide = !wide}>{wide ? 'Collapse' : 'Expand'}</button>{/if}<button class="sh-x" aria-label={narrow ? 'Close Details' : 'Close'} onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></header>
       <!-- Details is the conversation the ask came from, its message marked (decided 2026-12-09: a summary tab repeated the
            card). One line above it says what the card does not: which work asked, what started that work, and when. -->
       <p class="crumb" style={cueProjectStyle(es?.project?.id)}><span class="mk">{es?.project?.name ?? 'Personal'}</span>{es?.title ?? ''}</p><h2>Details</h2>
@@ -719,7 +732,14 @@
   /* Evidence is the prototype's #sheet: a fixed-width paper beside the ask, marked by the project's colour. */
   .side { flex:none; width:clamp(310px,34vw,510px); min-width:0; display:flex; flex-direction:column; padding:22px 26px 0; border-left:3px solid var(--project,var(--line)); background:var(--panel); animation:sheet-in .22s ease-out; }
   /* The prototype's sheet is a block box whose margins collapse; this flex column does not, so the head keeps none. */
-  .side .sheet-head { margin-bottom:0; }
+  .side .sheet-head { margin-bottom:0; align-items:center; }
+  .side.wide { width:min(62vw, 1000px); }
+  .sh-wide { margin-right:8px; font-size:13px; color:var(--mute); }
+  .sh-wide:hover { color:var(--ink); }
+  .shown { position:relative; margin:20px 0 0; max-height:420px; overflow:auto; font-size:14px; }
+  .shown :global(img) { max-width:100%; height:auto; }
+  .shown :global(pre) { margin:0; }
+  .shown .copy { position:absolute; top:6px; right:8px; font-size:12px; }
   /* The source line already names the conversation; the transcript's own title would repeat it. */
   .evidence-view :global(.chat > header) { display:none; }
   @media (max-width:650px) { .side:not(.over) { padding:18px 16px 0; } }

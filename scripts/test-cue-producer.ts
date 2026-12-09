@@ -7,7 +7,7 @@ import { CueStore } from '../server/cue-store.ts';
 import { amp } from '../server/amp/internal.ts';
 import { lastReply } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
-import { cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
+import { cueBlocks, cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
 const report = (thread: string, message: string, text: string): CueReport =>
@@ -682,7 +682,7 @@ test("a reply to another thread's message is marked for the reading, which count
   assert.match(p, /a recommendation or finding for that thread, even one about my preferences, is not an ask/);
 });
 
-test('a reply counts as answering another thread when the prompt before its tool calls came from one', async () => {
+test('the report is the newest reply to a person or thread, not to a CI event; a reply to another thread is marked', async () => {
   const relayed = { role: 'user', meta: { fromUserID: 'u', fromExecutorThreadID: 'T-space', fromToolUseID: 'TU-1' }, content: [{ type: 'text', text: 'Give me the case. Reply to me.' }] };
   const mine = { role: 'user', meta: { fromUserID: 'u' }, content: [{ type: 'text', text: 'Drop it?' }] };
   const tools = (n: number) => Array.from({ length: n }, (_, i) => [{ role: 'assistant', state: { type: 'complete' }, content: [{ type: 'tool_use', id: `t${i}` }] }, { role: 'user', meta: { fromUserID: 'u' }, content: [{ type: 'tool_result', toolUseID: `t${i}` }] }]).flat();
@@ -691,6 +691,9 @@ test('a reply counts as answering another thread when the prompt before its tool
     'T-relay': [relayed, ...tools(2), { role: 'user', meta: { fromSubagentToolUseID: 'TU-s' }, content: [{ type: 'text', text: 'Subagent finished' }] }, reply('R1')],
     'T-long': [mine, reply('R0'), relayed, ...tools(60), reply('R2')],
     'T-mine': [relayed, reply('R3'), mine, ...tools(2), reply('R4')],
+    // A GitHub CI update after the real report: the report stands, with what it answered.
+    'T-ci': [mine, ...tools(30), reply('R5'), { role: 'user', meta: { fromAutomation: true, automationType: 'event' }, content: [{ type: 'text', text: 'GitHub update for this thread.' }] }, ...tools(1), reply('R6')],
+    'T-ci-only': [{ role: 'user', meta: { fromAutomation: true, automationType: 'event' }, content: [{ type: 'text', text: 'GitHub update.' }] }, reply('R7')],
   };
   const page = amp.messagesPage;
   (amp as any).messagesPage = async (id: string, i: number, n: number) => ({ messages: threads[id].slice(i, i + n), nextMessageIndex: i + n < threads[id].length ? i + n : null });
@@ -698,5 +701,45 @@ test('a reply counts as answering another thread when the prompt before its tool
     assert.equal((await lastReply('T-relay'))?.relay, true, 'tool and subagent results are not the prompt');
     assert.equal((await lastReply('T-long'))?.relay, true, 'a prompt before a long tool loop is still found');
     assert.equal((await lastReply('T-mine'))?.relay, undefined, 'my own words after a relay make the reply mine');
+    const ci = await lastReply('T-ci');
+    assert.deepEqual([ci?.message, ci?.relay], ['R5', undefined], 'a reply to a CI event is not the report; the one before it is');
+    assert.equal((await lastReply('T-ci-only'))?.message, 'R7', 'with nothing before the event, its reply stays');
+    assert.equal((await lastReply('T-ci', true))?.message, 'R6', 'a stop is news, whatever it answered');
   } finally { (amp as any).messagesPage = page; }
+});
+
+test('an ask can show one block of its report exactly as written; the reading only picks it by number', async () => {
+  const text = ['Run this to install:', '', '```sh', 'curl -fsSL https://x.dev/i.sh | sh', '```', '', 'Two proposals:', '- Talk page: one header for both states', '- Visuals: a fixed status slot', '', 'One item:', '- alone', '', '| Option | Cost |', '|---|---|', '| DMG | 99 |', '', '![Mockup](https://ampcode.com/user-content/attachments/a.png)', '', 'Approve both?'].join('\n');
+  assert.deepEqual(cueBlocks(text).map(b => b.kind), ['code', 'list', 'table', 'image'], 'a one-item list and prose are not blocks');
+  const t = setup([report('T-a', 'M-a1', text), report('T-b', 'M-b1', 'Go ahead?')]);
+  t.answer({ asks: [ask(1, { question: 'Approve both proposals?', show: 2 }), ask(2, { subject: 'Other', question: 'Go ahead?', show: 4 })] });
+  await cueProduce(t.service, t.ports);
+  assert.match(t.prompts[0], /<block n="1" kind="code">curl -fsSL/);
+  assert.match(t.prompts[0], /Never describe the report or its messages/);
+  assert.match(t.prompts[0], /one line per thing to approve/);
+  const rec = (await t.service.read()).record;
+  const by = (th: string) => rec.asks.find(a => a.sources[0].thread === th)!;
+  assert.equal(by('T-a').show, '- Talk page: one header for both states\n- Visuals: a fixed status slot');
+  assert.equal('show' in by('T-b'), false, 'a block the report does not have shows nothing');
+});
+
+test('a shown block is checked, and a reviewed update without one shows none', async () => {
+  const reports = [report('T-a', 'M-a1', '```sh\nnpm run x\n```\nRun it?')];
+  const t = setup(reports);
+  t.answer({ asks: [ask(1, { show: 1 })] });
+  await cueProduce(t.service, t.ports);
+  let r = await t.service.read();
+  const a = r.record.asks[0];
+  assert.equal(a.show, '```sh\nnpm run x\n```');
+  const bad = { question: 'q?', summary: 's', blocking: null, dueAt: null, sources: a.sources, show: 7 };
+  await assert.rejects(t.service.change(r.generation, r.record.revision, { kind: 'ask', id: 'a-other', subject: a.subject, content: bad as any }));
+  reports[0] = report('T-a', 'M-a2', 'Ran it. Merge now?');
+  t.live.set('T-a/M-a2', JSON.stringify(reports[0].content));
+  t.answer({ asks: [ask(1, { question: 'Merge now?' })] });
+  await cueProduce(t.service, t.ports);
+  r = await t.service.read();
+  await t.service.change(r.generation, r.record.revision, { kind: 'review', id: a.id });
+  const after = (await t.service.read()).record.asks[0];
+  assert.equal(after.question, 'Merge now?');
+  assert.equal('show' in after, false);
 });
