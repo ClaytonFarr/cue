@@ -118,7 +118,7 @@ const ROWS: Row[] = [
     'Draft the launch announcement for the full list. Keep it under 200 words.',
     'The email is drafted at 184 words and links to the release notes. It is set to go out on {due}, an hour after the release notes.\n\nTwo subject lines:\n\n- A: "Ledger 2.0: recurring invoices and a faster import"\n- B: "Ledger now handles EU VAT for you"\n\nB matches what customers asked for most in support, but it promises tax handling that ships only if VAT goes live. Which subject line should go to the full list?',
   ] },
-  { key: 'typst', kind: 'chat', title: 'Spike: PDF invoices with Typst', project: 'ledger', space: 'launch', hours: 96, gap: 20, archived: true, status: 'Compared Typst with the current PDF renderer', ask: { topic: 'Typst PDF Spike', question: 'Replace the PDF renderer with Typst after the launch?', summary: 'Typst renders an invoice in 40 ms against 900 ms today and fixes the page-break bug, but it needs its own build step.', turn: 1, settled: SETTLED_REPLY }, turns: [
+  { key: 'typst', kind: 'chat', title: 'Spike: PDF invoices with Typst', project: 'ledger', space: 'launch', hours: 96, gap: 20, archived: true, status: 'Compared Typst with the current PDF renderer', ask: { topic: 'Typst PDF Spike', question: 'Replace the PDF renderer with Typst after the launch?', summary: 'Typst renders an invoice in 40 ms against 900 ms today and fixes the page-break bug, but it needs its own build step.', turn: 1, settled: SETTLED_GONE }, turns: [
     'Try Typst for invoice PDFs and compare it with what we use now.',
     'Typst renders a typical invoice in 40 ms, against 900 ms with the current renderer, and long invoices no longer split a line item across pages. It needs its own build step in the deploy.\n\nReplace the PDF renderer with Typst after the launch?',
     'Not now. Archive this and we can come back to it.',
@@ -134,7 +134,7 @@ const ROWS: Row[] = [
     'Yes, day-first for EU accounts. Fix the rows already imported too.',
     'Fixed. EU accounts now read ambiguous dates day-first, and a one-time script moved the 1,102 rows to the right month. A test covers both formats.\n\nThe fix is on the `fix-csv-dates` branch, ready to merge.',
   ] },
-  { key: 'deps', kind: 'chat', title: 'Dependency upgrades', project: 'ledger', hours: 28, tier: 2, waiting: true, status: 'Upgrade to Postgres 17 before launch?', turns: [
+  { key: 'deps', kind: 'chat', title: 'Dependency upgrades', project: 'ledger', hours: 76, tier: 2, waiting: true, status: 'Upgrade to Postgres 17 before launch?', turns: [
     'Check which dependencies need upgrades this month.',
     'Upgraded 23 packages with patch and minor releases, and all tests pass. Two upgrades are held for you: Postgres 15 to 17, which needs a 10-minute maintenance window, and Svelte 5.40, which changes how two forms validate.\n\nThe Svelte change can wait. The Postgres upgrade is safer before the launch traffic than after it. Upgrade to Postgres 17 before the launch?',
   ] },

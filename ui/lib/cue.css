@@ -562,3 +562,5 @@ section.cue .orow small:empty{display:none}
    blocking and due-soon text, which say what waiting costs, keep the theme's weight. */
 [data-cue-row] section.cue .ar .w.age:where(:not(.chat *)),[data-cue-done] section.cue .ur .when:where(:not(.chat *)){font-weight:400;font-size:12.5px;color:var(--mute);font-style:normal}
 [data-cue-done] section.cue .f-board .b-done .ur .when:where(:not(.chat *)){font-size:12px}
+/* Terminal Done: a project name that wraps lines up under its first letter, not under the check mark. */
+[data-cue-done=check] section.cue .ur .lp:where(:not(.chat *)){padding-left:2ch;text-indent:-2ch}
