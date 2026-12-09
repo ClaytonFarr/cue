@@ -38,13 +38,37 @@ class FrontBrain(FrameProcessor):
                     self._on_event("puck_done", {})
                     continue
                 generation = self._generation
-                await self._quiet.wait()
-                if generation != self._generation:
+                if isinstance(text, str):
+                    await self._quiet.wait()
+                    if generation != self._generation:
+                        continue
+                    await self.push_frame(LLMFullResponseStartFrame())
+                    await self.push_frame(LLMTextFrame(text))
+                    await self.push_frame(LLMFullResponseEndFrame())
+                    self._on_event("brain_done", {"text": text})
                     continue
-                await self.push_frame(LLMFullResponseStartFrame())
-                await self.push_frame(LLMTextFrame(text))
-                await self.push_frame(LLMFullResponseEndFrame())
-                self._on_event("brain_done", {"text": text})
+                # A condensed answer arrives in pieces: each goes to the voice as it comes, so speech starts with
+                # the first clause. Speech from him drops the rest of it.
+                spoken = []
+                try:
+                    async for piece in text:
+                        if not spoken:
+                            # Speech while the summary was being written must not drop it: only speech from here on.
+                            generation = self._generation
+                            await self._quiet.wait()
+                        if generation != self._generation:
+                            break
+                        if not spoken:
+                            await self.push_frame(LLMFullResponseStartFrame())
+                            # Talk mode shows this first clause now, not an older line, until the whole answer is in.
+                            self._on_event("brain_start", {"text": piece.strip()})
+                        spoken.append(piece)
+                        await self.push_frame(LLMTextFrame(piece))
+                finally:
+                    await text.aclose()
+                if spoken:
+                    await self.push_frame(LLMFullResponseEndFrame())
+                    self._on_event("brain_done", {"text": "".join(spoken).strip()})
         except asyncio.CancelledError:
             raise
         except Exception as error:

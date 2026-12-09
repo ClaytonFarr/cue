@@ -140,7 +140,7 @@ class Call:
         line = None
         if name == "user_turn_stopped" and data.get("text"):
             line = ("you", data["text"])
-        elif name == "brain_done" and data.get("text") and not data.get("cancelled"):
+        elif name in ("brain_start", "brain_done") and data.get("text") and not data.get("cancelled"):
             line = ("puck", data["text"])
         elif name == "ack_spoken":
             line = ("puck", data["line"])
@@ -180,7 +180,7 @@ class Call:
         self.backend = PuckBackend(self.bridge, mode=self.data.get("mode") or "condensed",
                                    thread=self.data.get("thread") or None, on_thread=self._on_thread,
                                    kind=self.data.get("kind") or "puck", title=self.data.get("title") or "",
-                                   new_chat=self.data.get("newChat"))
+                                   new_chat=self.data.get("newChat"), on_event=self.event)
         self.brain = FrontBrain(self.backend, on_event=self.event)
         transport = SmallWebRTCTransport(webrtc_connection=self.conn,
                                          params=TransportParams(audio_in_enabled=True, audio_out_enabled=True))

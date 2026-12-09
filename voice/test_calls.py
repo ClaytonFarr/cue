@@ -40,6 +40,10 @@ with patch.dict(sys.modules, {"aiohttp": aiohttp, "pipecat.frames.frames": frame
     front = isolated_module("front")
 
 
+async def render(backend, text):
+    return "".join([p async for p in backend.render_stream(text)]).strip()
+
+
 class FakeSocket:
     def __init__(self):
         self.sent = []
@@ -108,14 +112,24 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         written = "First detail. Second detail. Third detail. Fourth detail.\n```python\nSECRET\n```\nDecision: choose option B. Approval is required."
         backend = puck.PuckBackend("fake")
         with patch.dict(sys.modules, {"brain": types.SimpleNamespace(ClaudeBackend=Renderer)}):
-            self.assertEqual(await backend.render(written), "Choose option B; approval is required.")
+            self.assertEqual(await render(backend, written), "Choose option B; approval is required.")
             self.assertIn("Approval is required.", inputs[0])
             self.assertNotIn("SECRET", inputs[0])
             Renderer.fail = True
-            self.assertEqual(await backend.render(written), puck.spoken_text(written))
+            self.assertEqual(await render(backend, written), puck.spoken_text(written))
+            # A renderer that fails after speech began says where the rest is, never stops mid-summary silently.
+            class Late(Renderer):
+                async def reply(self, text):
+                    yield "Choose option B, "
+                    yield "then"
+                    raise RuntimeError("renderer failed")
+            with patch.dict(sys.modules, {"brain": types.SimpleNamespace(ClaudeBackend=Late)}):
+                pieces = [p async for p in backend.render_stream(written)]
+            self.assertEqual(pieces, ["Choose option B, ", "The rest is in the chat."])
             backend.set_mode("verbatim")
-            self.assertEqual(await backend.render(written), puck.spoken_text(written))
+            self.assertEqual(await render(backend, written), puck.spoken_text(written))
             self.assertEqual(len(inputs), 2)  # Verbatim does not call a model
+            await backend.close()
 
     async def test_condense_speaks_each_answer_before_the_agent_goes_idle(self):
         # A spoken turn while the agent works steers it, so the run (and "done") can outlast several answers.
@@ -124,24 +138,81 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         await ws.incoming.get()
         backend._ws = ws
         rendered = []
-        async def render(text):
+        async def render_stream(text):
             rendered.append(text)
-            return f"Summary of {text}"
-        backend.render = render
+            yield "Summary, "
+            yield f"of {len(text.split())} words."
+        backend.render_stream = render_stream
+        long = " ".join(["word"] * (puck.SHORT_WORDS + 1)) + "."
         for event in [{"type": "text", "text": "Progress."}, {"type": "message_end", "tools": True},
-                      {"type": "text", "text": "First answer."}, {"type": "message_end"}]:
+                      {"type": "text", "text": "First "}, {"type": "text", "text": "answer."}, {"type": "message_end"}]:
             ws.incoming.put_nowait(event)
         responses = backend.responses()
         self.assertEqual(await anext(responses), "Progress.")  # progress before a tool is read as written
-        self.assertEqual(await asyncio.wait_for(anext(responses), 1), "Summary of First answer.")  # no "done" yet
-        ws.incoming.put_nowait({"type": "text", "text": "Second answer."})
+        # A short answer is spoken as written, at once: condensing it would only add the renderer's wait.
+        self.assertEqual(await asyncio.wait_for(anext(responses), 1), "First answer.")  # no "done" yet
+        ws.incoming.put_nowait({"type": "text", "text": long})
         ws.incoming.put_nowait({"type": "message_end"})
         ws.incoming.put_nowait({"type": "done"})
-        self.assertEqual(await anext(responses), "Summary of Second answer.")
+        streamed = await anext(responses)  # a long answer is condensed while it is spoken
+        self.assertEqual([p async for p in streamed], ["Summary, ", f"of {puck.SHORT_WORDS + 1} words."])
         self.assertIsNone(await anext(responses))  # idle comes only with "done"
-        self.assertEqual(rendered, ["First answer.", "Second answer."])
+        self.assertEqual(rendered, [long])
         await responses.aclose()
         await backend.close()
+
+    async def test_front_speaks_a_streamed_answer_piece_by_piece_and_drops_it_on_interruption(self):
+        class Backend:
+            def __init__(self): self.answers = asyncio.Queue()
+            async def submit(self, text): pass
+            async def close(self): pass
+            async def responses(self):
+                while True: yield await self.answers.get()
+        backend = Backend()
+        events = []
+        brain = front.FrontBrain(backend, on_event=lambda name, data: events.append((name, data)))
+        brain.warm()
+        gate, closed = asyncio.Event(), []
+        async def stream():
+            try:
+                yield "First clause, "
+                await gate.wait()
+                yield "then the rest."
+            finally:
+                closed.append(True)
+        backend.answers.put_nowait(stream())
+        await asyncio.sleep(0.01)
+        self.assertEqual([type(f).__name__ for f in brain.output], ["LLMFullResponseStartFrame", "LLMTextFrame"])
+        self.assertEqual(brain.output[1].text, "First clause, ")  # speech starts before the summary is written
+        self.assertIn(("brain_start", {"text": "First clause,"}), events)  # Talk mode shows it at once
+        gate.set()
+        await asyncio.sleep(0.01)
+        self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["First clause, ", "then the rest."])
+        self.assertIsInstance(brain.output[-1], frames.LLMFullResponseEndFrame)
+        self.assertEqual(events[-1], ("brain_done", {"text": "First clause, then the rest."}))
+        # He speaks while the next answer streams: the rest of it is dropped and its renderer stops.
+        brain.output.clear(); gate.clear(); closed.clear()
+        backend.answers.put_nowait(stream())
+        await asyncio.sleep(0.01)
+        await brain.process_frame(frames.InterruptionFrame(), None)
+        gate.set()
+        await asyncio.sleep(0.01)
+        self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["First clause, "])
+        self.assertEqual(closed, [True])
+        self.assertEqual(events[-1][1], {"text": "First clause,"})
+        # Speech while the summary is still being written (before its first piece) does not drop it.
+        brain.output.clear()
+        first = asyncio.Event()
+        async def late():
+            await first.wait()
+            yield "Still spoken."
+        backend.answers.put_nowait(late())
+        await asyncio.sleep(0.01)
+        await brain.process_frame(frames.InterruptionFrame(), None)
+        first.set()
+        await asyncio.sleep(0.01)
+        self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["Still spoken."])
+        await brain.close()
 
     async def test_bridge_errors_reach_ui_voice_error(self):
         # Load only Call.event's actual source; importing server would load speech models.

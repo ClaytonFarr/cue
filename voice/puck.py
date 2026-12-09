@@ -30,12 +30,19 @@ def spoken_text(text: str, mode: str = "verbatim") -> str:
     return text
 
 
+# A reply this short is already speakable: condensing it would only add the renderer's wait (2026-12-09).
+SHORT_WORDS = 45
+# Where a streamed summary can go to the voice: after a clause or sentence, so the filter sees whole phrases.
+_PIECE_END = re.compile(r"[,;:.!?](?=\s)")
+
+
 class PuckBackend:
     def __init__(self, url, mode="condensed", thread=None, on_thread=None,
-                 kind="puck", title="", new_chat=None):
+                 kind="puck", title="", new_chat=None, on_event=None):
         self.url, self.mode, self.thread = url, mode, thread
         self.kind, self.title, self.new_chat = kind, title, new_chat
         self.on_thread = on_thread
+        self._on_event = on_event or (lambda name, data: None)
         self._ws = self._session = None
         self._connect = asyncio.Lock()
         self._reader = None
@@ -123,20 +130,47 @@ class PuckBackend:
                 if not future.done():
                     future.set_exception(error)
 
-    async def render(self, text):
+    async def render_stream(self, text):
+        """The condensed answer in pieces, each a clause or sentence, as the renderer writes them. A renderer that
+        fails before its first piece gives the whole filtered reply; one that fails later says where the rest is,
+        so a summary is never cut off silently."""
         prose = spoken_text(text)
         if self.mode != "condensed" or not prose:
-            return prose
-        backend = None
+            if prose:
+                yield prose
+            return
+        backend, sent, buf = None, False, ""
         try:
             from brain import ClaudeBackend
             # Fresh renderer per answer: no independent conversation or earlier-answer context.
             backend = ClaudeBackend(os.environ.get("VOICE_CONDENSE_MODEL", "sonnet"), CONDENSE_PROMPT)
-            async with asyncio.timeout(60):
-                chunks = [chunk async for chunk in backend.reply(prose)]
-            return spoken_text("".join(chunks)) or prose
+            # The time limit covers only the renderer's reads: around the yields it would cancel the caller instead.
+            chunks = backend.reply(prose).__aiter__()
+            deadline = asyncio.get_running_loop().time() + 60
+            while True:
+                async with asyncio.timeout_at(deadline):
+                    try:
+                        chunk = await anext(chunks)
+                    except StopAsyncIteration:
+                        break
+                buf += chunk
+                ends = list(_PIECE_END.finditer(buf))
+                piece = ""
+                if ends:
+                    piece, buf = spoken_text(buf[:ends[-1].end()]), buf[ends[-1].end():]
+                if piece:
+                    if not sent:
+                        self._on_event("render_first", {})
+                    sent = True
+                    yield piece + " "
+            piece = spoken_text(buf)
+            if piece or not sent:
+                sent = sent or bool(piece)
+                yield piece or prose
+        except asyncio.CancelledError:
+            raise
         except Exception:
-            return prose  # never replace a failed summary with a truncated answer
+            yield "The rest is in the chat." if sent else prose
         finally:
             if backend is not None:
                 try:
@@ -146,7 +180,8 @@ class PuckBackend:
                     pass
 
     async def responses(self):
-        """One reader for the whole call; submissions never wait for an answer."""
+        """One reader for the whole call; submissions never wait for an answer. Yields each answer as text, or as
+        an async iterator of pieces when a long answer is condensed while it is spoken; None when the agent is idle."""
         await self.warm()
         message = ""
         while True:
@@ -155,17 +190,23 @@ class PuckBackend:
             if kind == "thread":
                 self._thread(event.get("thread"))
             elif kind == "text":
+                if not message:
+                    self._on_event("agent_text", {})
                 message += event["text"]
             elif kind in ("message_end", "done"):
                 # Each finished answer is spoken when it ends. Waiting for the agent to go idle held every answer
                 # while the person kept talking: each spoken turn steers the running agent, so it never went idle.
                 if message:
                     self.last_full = message
-                    condense = self.mode == "condensed" and not event.get("tools") and not event.get("verbatim")
-                    rendered = await self.render(message) if condense else spoken_text(message)
+                    prose = spoken_text(message)
+                    condense = (self.mode == "condensed" and not event.get("tools") and not event.get("verbatim")
+                                and len(prose.split()) > SHORT_WORDS)
+                    self._on_event("agent_end", {"words": len(prose.split()), "condense": condense})
                     message = ""
-                    if rendered:
-                        yield rendered
+                    if condense:
+                        yield self.render_stream(prose)
+                    elif prose:
+                        yield prose
                 if kind == "done":
                     yield None  # the agent is idle: the call goes back to listening
             elif kind == "error":

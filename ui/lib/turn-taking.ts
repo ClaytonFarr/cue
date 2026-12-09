@@ -15,7 +15,7 @@ export const TURN = {
   preSpeechSecs: 0.5, maxSecs: 600,
 };
 
-// voice/pipeline.py SHORT_COMPLETE and CONTINUES, unchanged.
+// voice/pipeline.py SHORT_COMPLETE, CONTINUES and short_complete, unchanged.
 const SHORT_COMPLETE = new RegExp(
   "^(?:(?:uh|um|oh|ah|hey|so|okay|ok|well|yeah)[,.!]?\\s+)?" +
   "(?:hi|hello|hey there|yes|yeah|yep|no|nope|okay|ok|okay okay|sure|right|got it|cool|great|perfect" +
@@ -26,12 +26,16 @@ const CONTINUES = new Set(('the a an to and or but so of for with in on at by fr
   'their his her its this these those is are was were be been can could would should will i we you ' +
   'they he she um uh like then because what which who how when where').split(' '));
 
+// Last words of a pause in the middle of a thought.
+const HOLDS = new Set('think thinking see wait on wondering hmm'.split(' '));
+
 export function shortComplete(text: string, maxWords = 6) {
   const t = text.split(/\s+/).filter(Boolean).join(' ').trim();
   const words = t.toLowerCase().replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean);
   if (!words.length || words.length > maxWords) return false;
   if (SHORT_COMPLETE.test(t)) return true;
-  return t.endsWith('?') && !CONTINUES.has(words.at(-1)!) && words.length >= 2;
+  if (/(\.\.\.|…)$/.test(t) || (!t.endsWith('?') && HOLDS.has(words.at(-1)!))) return false; // "Let me think." or "Hold on.": he is still going
+  return /[?.!]$/.test(t) && !CONTINUES.has(words.at(-1)!) && words.length >= 2;
 }
 
 export type TurnModels = {

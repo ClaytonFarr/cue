@@ -52,6 +52,15 @@ test('a short complete phrase ends after 0.8 s; an unfinished one waits for 3 s'
   assert.deepEqual(unfinished.turns.map(t => t.text), ['I want the']);
   assert.equal(shortComplete('Are you still there?'), true);
   assert.equal(shortComplete('What about the?'), false);
+  assert.equal(shortComplete('Okay. Go ahead and send it.'), true);
+  assert.equal(shortComplete('I want to.'), false, 'ends on a joining word');
+  assert.equal(shortComplete('Go ahead and send it'), false, 'no punctuation: Smart Turn decides');
+  assert.equal(shortComplete('Move the launch to next week please.'), false, 'more than 6 words');
+  assert.equal(shortComplete('Let me think.'), false, 'a pause mid-thought');
+  assert.equal(shortComplete('Hold on.'), false);
+  assert.equal(shortComplete('I was wondering...'), false);
+  assert.equal(shortComplete('I want to go.'), true);
+  assert.equal(shortComplete('What do you think?'), true, 'a pause word ends a question');
 });
 
 test('the loudness gate ignores quiet sound such as speaker echo, and reset drops a turn', async () => {

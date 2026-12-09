@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * Talk mode (docs/voice-input-design.md, Talk mode): every call opens this full-window view. Puck large, who and what
-   * the call is about in big type, the call's state in one word, and the latest words, with Mute, End and Minimize.
+   * Talk mode (docs/voice-input-design.md, Talk mode): every call opens this full-window view. Puck large, what the
+   * call is about in big type, its state in one word, and the line Puck is speaking, with Mute, End and Minimize.
    * Minimize keeps the call in the floating bar; Escape minimizes and never ends it.
    */
   import { onDestroy, onMount } from 'svelte';
@@ -40,12 +40,20 @@
   });
 
   // One small line names the project, only when it says more than the title does.
-  const where = $derived(target?.kind === 'puck' ? 'Talking with Puck' : project && project.name.toLowerCase() !== target?.title.toLowerCase() ? project.name : '');
-  const heading = $derived(target?.kind === 'puck' ? topic || 'Puck' : target?.title ?? '');
+  const where = $derived(target?.kind !== 'puck' && project && project.name.toLowerCase() !== target?.title.toLowerCase() ? project.name : '');
+  // Amp often titles a new chat with its first words: his own sentence is not a topic, so Puck's name stays.
+  const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const echo = (t: string) => { const p = plain(t); return t.trim().endsWith('?') || (Boolean(p) && call.lines.some((l) => l.who === 'you' && `${plain(l.text)} `.startsWith(`${p} `))); };
+  const heading = $derived(target?.kind === 'puck' ? (topic && !echo(topic) ? topic : 'Puck') : target?.title ?? '');
 
-  // The latest words: what you said last, and Puck's answer to it once there is one.
-  const you = $derived([...call.lines].reverse().find((l) => l.who === 'you'));
-  const reply = $derived([...call.lines].reverse().find((l) => l.who === 'puck' && (!you || l.at >= you.at)));
+  // At most one line: what Puck is saying, while he says it. His own words never show here.
+  // Only a line newer than his last words: on the Mac a streamed answer's line comes once it is all spoken, and an
+  // older answer must not stand in for it meanwhile.
+  const spoken = $derived.by(() => {
+    if (call.state !== 'speaking') return '';
+    const last = call.lines.at(-1);
+    return last?.who === 'puck' ? last.text : '';
+  });
 
   // Seconds spent getting ready, so a long first start shows it is moving.
   let now = $state(Date.now());
@@ -56,11 +64,11 @@
   const clockText = $derived(`${Math.floor(waited / 60)}:${String(waited % 60).padStart(2, '0')}`);
 
   // Chrome voice reports a failed read-aloud as an error while the call goes on: only a call that stopped has ended.
-  const big = $derived(call.error && !live ? 'Call Ended'
+  // One word. Hearing him reads as Listening: Puck leans in, which says the rest.
+  const big = $derived(call.error && !live ? 'Ended'
     : call.muted ? 'Muted'
-    : call.state === 'preparing' ? (call.downloading ? 'Downloading Voice' : 'Getting Ready')
+    : call.state === 'preparing' ? (call.downloading ? 'Downloading' : 'Starting')
     : call.state === 'connecting' ? 'Connecting'
-    : call.state === 'hearing' ? 'Hearing You'
     : call.state === 'working' ? 'Working'
     : call.state === 'speaking' ? 'Speaking'
     : 'Listening');
@@ -82,7 +90,8 @@
     else if (call.state === 'hearing') { sx = sy = 1.035; y = -1; }
     else if (call.state === 'working') { r = Math.sin(s * 1.4) * 5; y = Math.sin(s * 2.8) * 1.5; }
     else { const b = Math.sin(s * 1.7) * 0.012; sx = 1 - b / 2; sy = 1 + b; }
-    figure.style.transform = `translateY(${y.toFixed(2)}%) rotate(${r.toFixed(2)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+    // He sways around his middle, so his centre never leaves the window's centre; the squash keeps his feet down.
+    figure.style.transform = `translateY(${(y - 45).toFixed(2)}%) rotate(${r.toFixed(2)}deg) translateY(45%) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
     figure.style.opacity = call.state === 'preparing' || call.state === 'connecting' || call.error ? '0.55' : '1';
   }
   // Focus comes back to where it was when Talk mode closes.
@@ -112,7 +121,7 @@
   <header>
     {#if where}<p class="where">{where}</p>{/if}
     <h1>{heading}</h1>
-    {#if target?.kind === 'space'}<p class="note">What you say is posted to this Space, where its members can read it</p>{/if}
+    {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
   </header>
 
   <div class="stage"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} /></div></div>
@@ -122,17 +131,13 @@
     {#if call.error && !live}
       <p class="detail error" role="alert">{call.error}</p>
     {:else if call.state === 'preparing' && call.downloading}
-      <p class="detail">The speech models download once, about 1.5 GB. Later calls start in a few seconds.</p>
-      <p class="detail clock">{clockText}</p>
+      <p class="detail">Voice models · about 1.5 GB, only once · <span class="clock">{clockText}</span></p>
     {:else if call.state === 'preparing' && waited >= 3}
-      <p class="detail">Loading the speech models</p>
       <p class="detail clock">{clockText}</p>
-    {:else}
-      <div class="words">
-        {#if you}<p class="you">{you.text}</p>{/if}
-        {#if reply}<p class="reply">{reply.text}</p>{/if}
-        {#if call.error}<p class="detail error" role="alert">{call.error}</p>{/if}
-      </div>
+    {:else if call.error}
+      <p class="detail error" role="alert">{call.error}</p>
+    {:else if spoken}
+      <p class="reply">{spoken}</p>
     {/if}
   </div>
 
@@ -165,6 +170,8 @@
   .figure { height: min(100%, 85vw); max-height: 62vh; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 95%; transition: opacity .3s; }
   /* The eye layer covers the image's own box: a box wider than the image would draw the eyes beside it. */
   .figure :global(.live-puck), .figure :global(.live-puck-body) { height: 100%; width: fit-content; }
+  /* His lean toward the pointer turns around his middle too, not his feet. */
+  .figure :global(.live-puck) { transform-origin: 50% 50%; }
   /* No max-width: it would letterbox the image inside its box, and the eyes would land above his head. The figure's
      height cap keeps a tall, narrow window from making him wider than it (every avatar is about as wide as tall, or less). */
   .figure :global(img.puck) { height: 100%; width: auto; display: block; }
@@ -172,15 +179,15 @@
   .state { margin: 0; font-size: clamp(22px, 3vw, 32px); font-weight: var(--weight-medium); color: var(--fg); }
   .detail { margin: var(--sp-2) auto 0; max-width: 520px; color: var(--muted); text-wrap: balance; }
   .detail.error { color: var(--danger); }
-  .words { margin-top: var(--sp-2); }
-  .you { margin: 0; color: var(--muted); font-size: var(--text-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .reply { margin: var(--sp-1) 0 0; font-size: var(--text-l); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
+  .reply { margin: var(--sp-2) 0 0; font-size: var(--text-l); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
   footer { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-4); }
   .round { width: 52px; height: 52px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
   .round[aria-pressed='true'] { background: var(--accent-fill); color: var(--on-accent); }
   .end { height: 52px; padding: 0 var(--sp-5); border-radius: 26px; display: inline-flex; align-items: center; gap: var(--sp-2); background: var(--danger-fill); color: var(--on-fill); border-color: transparent; font-size: var(--text-m); }
   .end:hover { background: var(--danger-fill-hover); }
   .min { height: 52px; padding: 0 var(--sp-4); border-radius: 26px; }
-  .clock { margin-top: var(--sp-1); font-variant-numeric: tabular-nums; }
-  .show { flex-basis: 100%; text-align: center; color: var(--muted); }
+  .clock { font-variant-numeric: tabular-nums; }
+  /* Quiet: a way out to the chat, not part of the call. */
+  .show { flex-basis: 100%; text-align: center; color: var(--muted); font-size: var(--text-s); text-decoration: none; opacity: .75; }
+  .show:hover, .show:focus-visible { opacity: 1; text-decoration: underline; }
 </style>

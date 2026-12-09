@@ -154,7 +154,7 @@ class Recorder:
 
 
 # A short utterance that is complete by its words, whatever its sound: greetings, acknowledgements,
-# answers, "never mind", and short questions. Checked on the whole turn's transcript.
+# answers, "never mind", and short punctuated sentences and questions. Checked on the whole turn's transcript.
 SHORT_COMPLETE = re.compile(
     r"^(?:(?:uh|um|oh|ah|hey|so|okay|ok|well|yeah)[,.!]?\s+)?"
     r"(?:hi|hello|hey there|yes|yeah|yep|no|nope|okay|ok|okay okay|sure|right|got it|cool|great|perfect"
@@ -168,6 +168,9 @@ CONTINUES = set("the a an to and or but so of for with in on at by from about if
                 "their his her its this these those is are was were be been can could would should will i we you "
                 "they he she um uh like then because what which who how when where".split())
 
+# Last words of a pause in the middle of a thought.
+HOLDS = set("think thinking see wait on wondering hmm".split())
+
 
 def short_complete(text: str, max_words: int = 6) -> bool:
     t = " ".join(text.split()).strip()
@@ -176,7 +179,11 @@ def short_complete(text: str, max_words: int = 6) -> bool:
         return False
     if SHORT_COMPLETE.match(t):
         return True
-    return t.endswith("?") and words[-1] not in CONTINUES and len(words) >= 2
+    # A short sentence or question that does not end on a joining word ("Okay, go ahead and send it.");
+    # statements too since 2026-12-09: they waited the 3 s fallback whenever Smart Turn was unsure.
+    if t.endswith("...") or t.endswith("…") or (not t.endswith("?") and words[-1] in HOLDS):
+        return False  # "Let me think." or "Hold on.": he is still going
+    return t[-1:] in "?.!" and words[-1] not in CONTINUES and len(words) >= 2
 
 
 class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
