@@ -122,8 +122,9 @@ You need:
 
 - macOS 26.2 or later (the app's web view needs it)
 - Xcode Command Line Tools, to build the app: `xcode-select --install`
-- Node 24, or 22.14 or later in 22.x. With nvm, `nvm install` in the repo folder installs the version in `.nvmrc`; install pnpm after it.
-- pnpm 9.15.9: `npm install -g pnpm@9.15.9`
+- Node 24 and pnpm 9.15.9. Node 22.14 or later in 22.x also works; Node 20 and 23 do not. `node -v` shows which you have.
+  - With nvm: in the cloned folder, run `nvm install`, which installs Node 24 from `.nvmrc`, then `corepack enable pnpm`. In each new Terminal window, run `nvm use` there first.
+  - Without nvm: install Node 24 (LTS) from [nodejs.org](https://nodejs.org/), then run `corepack enable pnpm` (with `sudo` if it reports a permission error).
 - The [Amp CLI](https://ampcode.com/install), signed in: `amp login`
 - For voice: an Apple Silicon Mac and `uv` (`brew install uv`). First use downloads about 1.5 GB of speech models.
 
