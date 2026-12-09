@@ -831,7 +831,9 @@
                 </details>
               {/if}
               {#if turn.answer.length}
-                <article class="assistant">{#each turn.answer as it (it.key)}<div data-message={it.key.slice(0, it.key.lastIndexOf(':'))}>{@render block(it.b, it.key)}</div>{/each}</article>
+                <!-- In a read-only source view, the message a link names is marked, so "exact source" shows which reply it is, not only where the view scrolled. -->
+                {@const isSource = readOnly && Boolean(sourceMessage) && turn.answer.some(it => it.key.slice(0, it.key.lastIndexOf(':')) === sourceMessage)}
+                <article class="assistant" class:source={isSource}>{#if isSource}<p class="src-tag">Source message</p>{/if}{#each turn.answer as it (it.key)}<div data-message={it.key.slice(0, it.key.lastIndexOf(':'))}>{@render block(it.b, it.key)}</div>{/each}</article>
                 {#if oninspect}<button class="link" onclick={() => oninspect?.(turn.answer[0].key.slice(0, turn.answer[0].key.lastIndexOf(':')))}>Inspect Source Message</button>{/if}
                 {#if BROWSER_SPEECH && !turn.running && !turn.interrupted}
                   <BrowserReadAloud speechKey={`${id}:${turn.key}`} text={turn.answer.filter(it => it.b.type === 'text' && !it.b.hidden).map(it => it.b.text ?? '').join('\n\n')} />
@@ -985,6 +987,8 @@
   article.user { width: fit-content; max-width: 85%; margin-left: auto; box-sizing: border-box; background: radial-gradient(ellipse 70% 400px at 25% 20%, color-mix(in srgb, var(--accent) 8%, transparent), transparent) var(--bg-user); border: 1px solid var(--rule); border-radius: var(--radius-l); padding: var(--sp-2) var(--sp-4); }
   article.user .md :global(pre) { background: var(--bg); }
   article.user { position: relative; }
+  article.assistant.source { padding-left: var(--sp-3); border-left: 2px solid var(--c, var(--accent)); }
+  .src-tag { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
   .edit-btn { position: absolute; top: var(--sp-1); right: var(--sp-1); height: auto; padding: 1px 6px; font-size: var(--text-s); color: var(--muted); background: none; border-color: transparent; opacity: 0; }
   article.user:hover .edit-btn, .edit-btn:focus-visible { opacity: 1; }
   .edit-btn:hover { color: var(--fg); }

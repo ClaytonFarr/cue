@@ -92,6 +92,10 @@ try{
   click('Check Again');
   wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===2');
   ck(true,'once the first is received, the held correction is sent and received without another click');
+  // A newer reply after the correction: Send a Correction moves to it, so only one reply ever offers it.
+  type('#cue-draft','Keep it unpublished until the tax check is done.');enter('#cue-draft');
+  wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===3');
+  ck(ev('const s=[...document.querySelectorAll(".handoff.sent")];return s.filter(x=>/Send a Correction/.test(x.innerText)).length===1&&/Send a Correction/.test(s.at(-1).innerText)'),'after a newer reply, only that reply offers Send a Correction');
   click('‹ Home');wait('!!document.querySelector(\'[data-ask="ask-pricing"]\')');openAsk('ask-pricing');
   // 4. Correction: a new direction, the first one unchanged.
   click('Send a Correction');
@@ -120,6 +124,7 @@ try{
   ck(/Checkout charges \$249/.test(sum)&&/Sources/.test(sum)&&/so far/.test(sum)&&ev('return !document.querySelector(".side .evidence-view")'),'evidence opens on a short summary with sources and what was directed so far, no transcript yet');
   click('Reading layout evidence · Exact source message','.ev-summary');wait("!!document.querySelector('.side .evidence-view')");
   ck(ev('return document.activeElement?.classList.contains("ev-back")&&!document.querySelector(".ev-summary")'),'a source opens its transcript in the same sheet, focus on ‹ Evidence');
+  ck(ev('return document.querySelectorAll(".side article.assistant.source").length===1&&!/Inspect Source Message/.test(document.querySelector(".side").innerText)'),'the transcript marks the one source message and offers no link that moves it');
   shot('evidence-transcript');
   click('‹ Evidence');wait('!!document.querySelector(".ev-summary")');
   ck(ev('return document.activeElement?.classList.contains("ev-source")'),'‹ Evidence returns to the summary with focus on that source');
@@ -143,5 +148,19 @@ try{
   ab('open',base);wait('!!document.querySelector(".needs [data-ask]")');
   ck(ev('return [...document.querySelectorAll(".needs [data-ask]")].some(b=>b.dataset.ask==="ask-research")'),'the returned ask is back in Needs You');
   shot('coming-back');
+  // 9. A settled ask is read-only: it says how it ended, offers no parking or correction, and its box is Puck's.
+  // A reply being written when the ask settles stays in view, so nothing typed after it goes to Puck by mistake.
+  openAsk('ask-copy');type('#cue-draft','Unsent words.');
+  const r=get('cue');
+  ck((await post('api/cue',{generation:r.generation,revision:r.record.revision,change:{kind:'resolve',id:'ask-copy',outcome:'Settled: you replied in its work.'}})).status===200,'Launch Copy is settled');
+  ev('await new Promise(r=>setTimeout(r,16000))');
+  ck(ev('return document.querySelector("#cue-draft")?.value')==='Unsent words.','a reply being written when its ask settles stays in its own box');
+  type('#cue-draft','');
+  ab('open',base);wait('!!document.querySelector(".ur.outcome")');
+  ev('[...document.querySelectorAll(".ur.outcome")].find(b=>b.innerText.includes("Launch Copy")).click()');wait('!!document.querySelector(".subject h1")');
+  const page=ev('return document.querySelector(".subject").innerText');
+  ck(/Done today · You replied in its work\./.test(page)&&!/Not Now|Not Right\?|Send a Correction/.test(page),'a settled ask says how it ended and offers no parking, Not Right? or correction');
+  ck(ev('return !document.querySelector("#cue-draft")&&!!document.querySelector("#cue-home")'),'a settled ask\'s box goes to Puck, not to its work');
+  shot('settled-ask');
   console.log('ALL PASS');
 }finally{try{ab('close')}catch{}}

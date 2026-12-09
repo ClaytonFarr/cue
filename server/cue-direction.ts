@@ -61,7 +61,7 @@ export class CueDirections {
     if (typeof id !== 'string') return fail(400, 'Expected an ask');
     const read = await this.service.read(a => a.id === id || a.sources.some(s => destinations.includes(s.thread)));
     const ask = read.record.asks.find(a => a.id === id) ?? fail(404, 'This ask is unavailable');
-    if (ask.state === 'resolved') fail(409, 'This ask is already resolved');
+    if (ask.state === 'resolved') fail(409, 'This ask is already resolved.');
     if (held(read, ask)) fail(409, 'The evidence changed. Review the update before giving direction; your draft is kept.');
     return { read, ask };
   }

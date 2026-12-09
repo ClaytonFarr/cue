@@ -491,11 +491,14 @@ section.cue .leg.one:where(:not(.chat *)){padding:0;border:0;background:none;box
 section.cue .leg.one .msg:where(:not(.chat *)){margin:0;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
 section.cue .leg.one .meta:where(:not(.chat *)){margin:4px 0 0;font-size:12.5px;color:var(--mute)}
 section.cue .leg.one .st:where(:not(.chat *)){font-size:inherit}
+section.cue .leg.one .meta .text-btn:where(:not(.chat *)){font-size:inherit}
 section.cue .earlier-q:where(:not(.chat *)){display:block;font-size:12.5px;color:var(--mute)}
 section.cue .leg-h .mk:where(:not(.chat *)){color:var(--c,var(--mute))}
 section.cue .orow em.failed:where(:not(.chat *)){color:var(--alert)}
 /* Headings receive focus only to place keyboard users after navigation; they are not controls, so no focus box. */
 section.cue h1[tabindex="-1"]:focus:where(:not(.chat *)),section.cue h2[tabindex="-1"]:focus:where(:not(.chat *)){outline:none}
+/* The same for a single reply just sent: focus places the reader there, and its status line announces it. Legs of a split keep the ring. */
+section.cue :is(.handoff.one,.leg.one)[tabindex="-1"]:focus:where(:not(.chat *)){outline:none}
 section.cue .quiet-state:where(:not(.chat *)){display:flex;flex-direction:column;align-items:center;gap:6px}
 section.cue .quiet-sub:where(:not(.chat *)){margin:0;max-width:42ch;font-size:14px;color:var(--mute);text-align:center}
 /* Home's status line: one reserved line under Talk, so the line and everything below it stay put as it changes. */
