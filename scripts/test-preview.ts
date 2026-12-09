@@ -347,8 +347,8 @@ for (const account of [false, true]) test(`real helper gates every dispatcher (f
   assert.equal(localToken.status, 0, 'local token behavior is unchanged without portal configuration');
 });
 
-// Browser voice is on in every browser copy (pnpm dev on a computer); the Mac app's draft previews keep Mac voice.
-for (const [mode, speech] of [['dev', true], ['preview', false]] as const) test(`local ${mode} server sets browser speech ${speech}`, { timeout: 30000 }, async t => {
+// pnpm dev uses Chrome voice except on a Mac, which keeps Mac voice; preview mode has none.
+for (const [mode, speech] of [['dev', process.platform !== 'darwin'], ['preview', false]] as const) test(`local ${mode} server sets browser speech ${speech}`, { timeout: 30000 }, async t => {
   fs.mkdirSync(path.resolve('.amp/in/orb-backup'), { recursive: true });
   const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/local-speech-'));
   const allocator = http.createServer();

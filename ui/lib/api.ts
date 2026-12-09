@@ -6,7 +6,7 @@ import { sampleOn } from './sample-data.ts';
 export const BASE = import.meta.env.BASE_URL;
 /** Set only by the isolated Linux preview entry point, never by the live helper. */
 export const FAKE_PREVIEW = import.meta.env.VITE_AMC_PREVIEW === true;
-/** Only the authenticated orb development server selects browser speech. */
+/** Chrome's on-device voice: set by `pnpm dev` off a Mac and by the orb's account helper (server/main.ts). */
 export const BROWSER_SPEECH = import.meta.env.VITE_AMC_BROWSER_SPEECH === true;
 
 /** Reads started at page load, before the view that uses them mounts; its first call takes the answer instead of asking again. */

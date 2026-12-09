@@ -56,9 +56,9 @@ if (MODE !== 'live' && !UI_DIR) {
   vite = await createServer({
     configFile: path.join(APP_ROOT, 'vite.config.ts'),
     base: BASE,
-    // Chrome's on-device voice in every browser copy: `pnpm dev` on a computer, and the orb's account helper. The Mac
-    // app (live build) keeps Mac voice; preview mode and the credential-free portal check have no voice.
-    define: { 'import.meta.env.VITE_AMC_BROWSER_SPEECH': MODE === 'dev' && (!portal || ACCOUNT_AUTH) },
+    // Chrome's on-device voice for `pnpm dev` on a computer that is not a Mac, and for the orb's account helper. On a
+    // Mac, `pnpm dev` uses Mac voice, as the Mac app (live build) does; preview mode and the portal check have none.
+    define: { 'import.meta.env.VITE_AMC_BROWSER_SPEECH': MODE === 'dev' && (portal ? ACCOUNT_AUTH : process.platform !== 'darwin') },
     ...(portal ? { envDir: false } : {}),
     server: { middlewareMode: true, hmr: { server: hmrServer, path: `${BASE}__vite_hmr`, ...(portal ? { clientPort: 443 } : {}) },
       ...(portal ? { allowedHosts: [portal.hostname], fs: { strict: true, allow: [path.join(APP_ROOT, 'ui'), path.join(APP_ROOT, 'node_modules')], deny: ['**/.git/**', '**/.amp/**', '**/.env*', '**/server/**', '**/voice/**', '**/*.{crt,pem,key}'] } } : {}) },

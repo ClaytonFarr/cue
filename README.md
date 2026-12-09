@@ -104,7 +104,7 @@ What Cue adds on top.
 ✅ *In the client*
 
 - **Coordinator-first UX** - the screens and behavior behind the key elements above: what needs you, what's in play, hand-offs, and evidence beside each ask.
-- **Local real-time voice** - calls and dictation run on speech models on your device: on your Mac in the Mac app, and in Chrome when you run Cue in a browser. A hosted real-time model such as GPT-Live bills by the minute. Here the voice layer costs nothing per minute, so you can use it freely.
+- **Local real-time voice** - calls and dictation run on speech models on your device: on your Mac in the Mac app and `pnpm dev`, and in Chrome when you run `pnpm dev` on another computer. A hosted real-time model such as GPT-Live bills by the minute. Here the voice layer costs nothing per minute, so you can use it freely.
 - **Custom themes** - themes that can vary color, type and layout, in light and dark.
 - **Mac app** - a thin native shell that installs with one command and keeps itself up to date.
 
@@ -148,7 +148,7 @@ pnpm install
 pnpm dev
 ```
 
-This runs the client against your Amp account at http://127.0.0.1:4318/. Open it in desktop Google Chrome for voice: dictation, Talk and Read Aloud run in Chrome on your computer, with no Python or Mac needed. The first use asks before it adds Chrome's English pack, and the first call asks before it downloads 11 MB of turn-taking models; Settings › Voice offers larger, more accurate models. It uses the same sign-in as the Mac app: Sign In with Amp on the page, or `amp login` in Terminal. It keeps its own records in `~/.cue-dev`, apart from the Mac app's.
+This runs the client against your Amp account at http://127.0.0.1:4318/. On a Mac it uses Mac voice, as the Mac app does (Apple Silicon and `uv`). On other computers, open it in desktop Google Chrome for voice: dictation, Talk and Read Aloud run in Chrome on your computer, with no Python needed. The first use asks before it adds Chrome's English pack, and the first call asks before it downloads 11 MB of turn-taking models; Settings › Voice offers larger, more accurate models. It uses the same sign-in as the Mac app: Sign In with Amp on the page, or `amp login` in Terminal. It keeps its own records in `~/.cue-dev`, apart from the Mac app's.
 
 In an Amp orb, with no Mac:
 

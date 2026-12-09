@@ -70,7 +70,7 @@ Seven themes: Spotlight, Swiss, Editorial, Terminal, Neo-Brutal, Bento and Agend
 
 ### Voice
 
-Real-time voice is a lead mode. In the Mac app, calls and dictation run on local speech models on an Apple Silicon Mac. When Cue runs in a browser, from `pnpm dev` on any computer or in an orb, dictation, calls and Read Aloud run in Chrome, on the device. The fixture preview explains that voice is unavailable there. The current contract and its verification limits are in [voice design](voice-input-design.md).
+Real-time voice is a lead mode. On a Mac, in the Mac app or `pnpm dev`, calls and dictation run on local speech models on an Apple Silicon Mac. When Cue runs from `pnpm dev` on another computer or in an orb, dictation, calls and Read Aloud run in Chrome, on the device. The fixture preview explains that voice is unavailable there. The current contract and its verification limits are in [voice design](voice-input-design.md).
 
 ## How the client organizes work
 

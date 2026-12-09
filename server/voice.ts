@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { amp } from './amp/internal.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { httpError, route } from './api.ts';
-import { APP_ROOT, BASE, LABEL_PREFIX, MODE, PATHS, PORT } from './config.ts';
+import { APP_ROOT, BASE, INSTANCE, LABEL_PREFIX, MODE, PATHS, PORT } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
 import { jobInfo, jobPath, logFile, startJob, stopJob } from './supervisor.ts';
 
@@ -25,7 +26,13 @@ const VOICE_DIR = path.join(MODE === 'live' ? PATHS.live : APP_ROOT, 'voice');
 const BRIDGE = `ws://127.0.0.1:${PORT}/voice/puck`;
 /** The bridge messages' version; voice/puck.py sends the same. The live app can run a newer voice/ than its server. */
 const PROTOCOL = 2;
-const STAMP = path.join(PATHS.state, 'voice-job');
+/**
+ * The stamp belongs to the job's label, not to this server's home: `pnpm dev` keeps its records in ~/.cue-dev but
+ * shares the usual copy's label (com.cue.voice) with the Mac app, so both must read one stamp, in ~/.cue. A test copy
+ * (its own instance) and an install from before the rename have their own labels and keep the stamp in their home.
+ */
+const STAMP_DIR = INSTANCE || LABEL_PREFIX !== 'com.cue' ? PATHS.state : path.join(os.homedir(), '.cue', 'state');
+const STAMP = path.join(STAMP_DIR, 'voice-job');
 /** What the running job was started with: this server's bridge, the code's hash and the bridge key. */
 type Stamp = { bridge: string; hash: string; key: string };
 function stamp(): Stamp | null {
@@ -80,7 +87,7 @@ function ensureJob() {
     }
     const uv = uvPath();
     if (!uv) throw new Error('uv is not installed: brew install uv, or see https://docs.astral.sh/uv/');
-    fs.mkdirSync(PATHS.state, { recursive: true });
+    fs.mkdirSync(STAMP_DIR, { recursive: true });
     // bootout returns before the old process exits, and bootstrap fails while it is still loaded ("5: Input/output error").
     if ((await jobInfo(LABEL)).loaded) {
       await stopJob(LABEL);
