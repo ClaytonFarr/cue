@@ -35,7 +35,8 @@
    * The one composer (docs/design-system.md, Composer), voice first, on Home, in chats, Spaces, Puck and New Chat:
    * files, the text field, then a toolbar with + (attach, or the caller's `menu` with attach), the caller's tools (the
    * model menu, folder chip), the caller's extras, the mic, and one main button: Talk while the draft is empty, the
-   * send label (Send, Post, Queue, Steer) once it has text. Enter follows Amp's setting: "send" sends on Enter
+   * send arrow once it has text (named Send, Post, Queue or Steer for screen readers), and Stop instead of Talk while
+   * the caller's agent works (`onstop`), as in Amp's own box. Enter follows Amp's setting: "send" sends on Enter
    * (Shift+Enter adds a line, Cmd+Enter does the other action); "newline" adds a line on Enter and sends on Cmd+Enter.
    * `onsubmit(other)` gets true for the other action. `ontalk` replaces the call for Talk; `suggestion` fills on Tab.
    */
@@ -60,6 +61,7 @@
     suggestion = '',
     onkey,
     ontalk,
+    onstop,
     fieldId,
     fieldLabel,
     field = $bindable(),
@@ -84,6 +86,8 @@
     suggestion?: string;
     onkey?: (e: KeyboardEvent) => void;
     ontalk?: (from?: HTMLElement | null) => void;
+    /** Set while the agent works: an empty box's main button stops it; text typed meanwhile is queued or steers. */
+    onstop?: () => void;
     fieldId?: string;
     fieldLabel?: string;
     field?: HTMLTextAreaElement;
@@ -156,6 +160,7 @@
   // Talk: why it cannot start here, or ''.
   const talkOff = $derived(FAKE_PREVIEW ? 'Voice is off in this preview' : callDisabled);
   const live = $derived(Boolean(voiceTarget && call.thread === voiceTarget.thread && call.target?.kind === voiceTarget.kind && inCall()));
+  const stopFirst = $derived(Boolean(onstop) && !text.trim() && !files.length && !recording.busy && !recording.canRetry);
   const talkFirst = $derived(!text.trim() && !files.length && !live && !recording.busy && !recording.canRetry && Boolean(ontalk || voiceTarget));
   /** Talk, as the main button does (Home's Space key uses it too); `from` is the button pressed, where setup opens. */
   export async function talk(from?: HTMLElement | null) {
@@ -276,10 +281,13 @@
       {#if voiceTarget && live}<VoiceControls target={voiceTarget} />{/if}
       <button type="button" class="cb cmic" onclick={(e) => dictate(e.currentTarget)} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is off in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? `Dictate · Dictation Type: ${parakeet.enabled ? 'More Accurate' : 'Built-In'} (⇧⌘D)` : 'Dictate (⇧⌘D)'}>{@render g('mic')}</button>
     {/if}
-    {#if talkFirst}
+    {#if stopFirst}
+      <button type="button" class="cb cgo stop" onclick={() => onstop?.()} aria-label="Stop" title="Stop the agent">{@render g('stop')}</button>
+    {:else if talkFirst}
       <button type="button" class="cb cgo talk" onclick={(e) => talk(e.currentTarget)} disabled={!ontalk && Boolean(talkOff)} aria-label="Talk" title={(!ontalk && talkOff) || (voiceTarget?.kind === 'space' ? 'Talk in the Space · members see your words (⌃⇧/)' : 'Talk (⌃⇧/)')}>{@render g('talk')}<span class="lbl">Talk</span></button>
     {:else}
-      <button type="button" class="cb cgo send" onclick={(e) => submit(e.metaKey || e.ctrlKey)} disabled={sendDisabled} aria-label={voiceSending ? 'Sending…' : label} {title}>{@render g('send')}<span class="lbl">{voiceSending ? 'Sending…' : label}</span></button>
+      <!-- A label ending in … ("Starting…") is a send in progress: the arrow turns into a spinner, since the word no longer shows. -->
+      <button type="button" class="cb cgo send" onclick={(e) => submit(e.metaKey || e.ctrlKey)} disabled={sendDisabled} aria-label={voiceSending ? 'Sending…' : label} title={voiceSending ? 'Sending…' : title ?? label}>{#if voiceSending || label.endsWith('…')}<span class="spinner"></span>{:else}{@render g('send')}{/if}</button>
     {/if}
   </div>
   {#if attach && !FAKE_PREVIEW}<input type="file" multiple hidden bind:this={picker} onchange={(e) => (addFiles(e.currentTarget.files ?? []), (e.currentTarget.value = ''))} />{/if}
@@ -311,6 +319,9 @@
   .cb.cgo { padding: 0 12px 0 9px; margin-left: var(--sp-1); background: var(--fg); color: var(--bg); }
   .cb.cgo:hover:not(:disabled) { background: var(--fg); color: var(--bg); opacity: 0.85; }
   .cb.cgo:disabled { background: var(--bg-subtle); color: var(--faint); }
+  /* Send and Stop are icon-only circles, as in Amp's box; Talk keeps its word. */
+  .cb.cgo:is(.send, .stop) { padding: 0; width: 32px; }
+  .cb.stop .pi path { fill: currentColor; }
   /* The theme's line weight in screen pixels, as every other icon. */
   .pi { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke, 1.6); stroke-linecap: var(--ic, round); stroke-linejoin: var(--ij, round); }
   .pi path { vector-effect: non-scaling-stroke; }

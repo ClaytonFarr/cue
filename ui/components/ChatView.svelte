@@ -937,6 +937,7 @@
         title={t.working && !isSpace ? `${steers() ? 'Steer' : 'Queue'}; ⌘-click to ${steers() ? 'queue' : 'steer'}` : undefined}
         disabled={sendLocked || (!text.trim() && !files.length) || sending}
         onsubmit={send}
+        onstop={t?.working && !sendLocked ? interrupt : undefined}
       >
         {#snippet tools()}
           {#if isSpace || t?.agentMode === 'puck'}<AgentModelPicker kind={isSpace ? 'space' : 'puck'} thread={id} ranOn={t?.ranOn} />
@@ -944,7 +945,6 @@
         {/snippet}
         {#snippet extra()}
           {#if sendLocked && onprepare}<button title="Development-only local gate, not final sending UX" disabled={preparing || !recovered || !t?.complete || Boolean(t?.error) || !text.trim()} onclick={() => onprepare?.(text, files.length > 0, edits)}>Prepare Draft (Dev)</button>{/if}
-          {#if t?.working && !sendLocked}<button onclick={interrupt} title="Interrupt the agent"><Icon name="stop" size={12} />Interrupt</button>{/if}
         {/snippet}
       </Composer>
       {#if error}<p class="send-err">{error}</p>{/if}

@@ -36,7 +36,7 @@ export const CUE_PROJECT_COLORS = [
   ['#7556ad', '#b096e6', '#d3bdff'], ['#687280', '#9aa3ad', '#dcdcdc'],
 ];
 // The prototype's own glyphs on its 20-unit grid (prototype ICONS), used by Cue's top area and input form.
-export const CUE_GLYPHS: Record<string, string> = { menu: 'M6 9.5h12M6 14.5h7', plus: 'M10 4v12M4 10h12', mic: 'M7.5 5a2.5 2.5 0 0 1 5 0v4a2.5 2.5 0 0 1-5 0zM4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5', send: 'M10 16V4M5 9l5-5 5 5', up: 'M5 12.5l5-5 5 5', talk: 'M3 8.5v3M6.5 6v8M10 3.5v13M13.5 6v8M17 8.5v3', down: 'M6 8l4 4 4-4' };
+export const CUE_GLYPHS: Record<string, string> = { menu: 'M6 9.5h12M6 14.5h7', plus: 'M10 4v12M4 10h12', mic: 'M7.5 5a2.5 2.5 0 0 1 5 0v4a2.5 2.5 0 0 1-5 0zM4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5', send: 'M10 16V4M5 9l5-5 5 5', up: 'M5 12.5l5-5 5 5', talk: 'M3 8.5v3M6.5 6v8M10 3.5v13M13.5 6v8M17 8.5v3', down: 'M6 8l4 4 4-4', stop: 'M6.5 6.5h7v7h-7z' };
 // attention: the one color that calls for a look (new work in Work), distinct from ink and from project colors' role.
 export const CUE_THEMES: Record<string, Theme> = {
   spotlight: { attention: ['#2563eb', '#6ea8ff'], name: 'Spotlight', frame: 'stack', pressing: 'spotlight', card: 'filled', row: 'card', heading: 'label', done: 'plain', radius: '12px', light: ['#f4f2ec','#fffefa','#1a222c','#5c6571','#dcd9cf','#ebe8df'], dark: ['#13171c','#1b2127','#e7e9ec','#9aa3ad','#2b333c','#222a31'] },
