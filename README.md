@@ -134,11 +134,13 @@ cd cue
 pnpm mac:install
 ```
 
-The installer checks your tools first and tells you what is missing. Then it builds `~/Applications/Cue.app` and opens it. Run it again at any time to repair the install.
+The installer checks your tools first and tells you what is missing. Then it builds `~/Applications/Cue.app`, opens it, and ends with a short summary: where the app is, how to update and how to uninstall. Each step's output goes to `~/.cue/logs/install.log`, replaced on each run; `CUE_VERBOSE=1` shows it in Terminal instead. Run it again at any time to repair the install.
+
+Cue is a normal Mac app: find it with Spotlight, and keep it in the Dock if you like. While it is open it runs a small local service, which stops when you quit, so you can close Terminal. To uninstall, quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. If you used voice, the speech models are in `~/.cache/huggingface/hub`. Cue may also keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it.
 
 Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)). If this computer is not signed in to Amp when Cue starts, Sign In with Amp opens Amp's sign-in in your browser and Cue continues by itself once you confirm. It is the same sign-in as `amp login` in Terminal, so either one works.
 
-To update, use Apply when the foot of Work shows "Update ready", or run `pnpm mac:update`. Cue checks your Amp account once when it starts: after you sign in to Amp as someone else, quit and reopen Cue.
+To update, use Apply when the foot of Work shows "Update ready", or run `pnpm mac:update` in the cloned folder. Cue checks your Amp account once when it starts: after you sign in to Amp as someone else, quit and reopen Cue.
 
 ### Develop
 

@@ -45,7 +45,7 @@ fi
 if [ "$CMD" = update ]; then
   B=$(git rev-parse --abbrev-ref HEAD)
   [ "$B" = main ] || die "this checkout is on $B, not main; check out main first"
-  echo "== pull main"
+  echo "Pulling main…"
   git pull --ff-only --quiet origin main || die "could not fast-forward main; this checkout has commits that are not on origin/main"
   # The rest runs from the pulled script, so a changed step applies in this update.
   exec sh scripts/mac.sh install
@@ -72,7 +72,7 @@ if [ -z "${AMC_INSTANCE:-}" ] && [ -z "${AMC_HOME:-}" ] && [ -d "$OLD" ]; then
   done
   # A ~/.cue without a live checkout holds only what a dev run wrote; keep it aside.
   [ ! -e "$NEW" ] || mv "$NEW" "$NEW.before-move-$(date +%Y%m%d%H%M%S)"
-  echo "== move $OLD to $NEW"
+  echo "Moving your Cue install from its old folder, $OLD, to $NEW…"
   mv "$OLD" "$NEW"
   # The job files move to the new labels, so install-app finds the runner ID and its folders.
   for F in "$NEW"/launchd/com.amp-malleable-client.*.plist; do
@@ -88,15 +88,26 @@ if [ -z "${AMC_INSTANCE:-}" ] && [ -z "${AMC_HOME:-}" ] && [ -d "$OLD" ]; then
   rm -rf "$OLDAPP"
 fi
 
-echo "== dependencies"
-pnpm install --frozen-lockfile
+# Each step's output goes to a log; the person sees one line per step, and the log's end only when a step fails.
+# CUE_VERBOSE=1 shows everything, as before.
+CUE_DIR="${AMC_HOME:-$HOME/.cue${AMC_INSTANCE:+-$AMC_INSTANCE}}"
+mkdir -p "$CUE_DIR/logs"
+LOG="$CUE_DIR/logs/install.log"
+: > "$LOG"
+step() {
+  MSG="$1"; shift
+  echo "$MSG"
+  WHAT=$(echo "$MSG" | sed 's/…$//')
+  if [ -n "${AMC_VERBOSE:-}" ]; then "$@" || die "$WHAT failed"; return; fi
+  # No input either: a question nobody can see would wait forever.
+  "$@" < /dev/null >> "$LOG" 2>&1 || { tail -40 "$LOG" >&2; die "$WHAT failed; the full output is in $LOG"; }
+}
+step "Installing dependencies…" pnpm install --frozen-lockfile --config.confirmModulesPurge=false
 # Cue can't keep its records without this native module; stop here rather than open an app that can't load Home.
 node -e 'new (require("better-sqlite3"))(":memory:").close()' ||
   die "better-sqlite3 did not install for Node $(node -v). Use Node 24 (nvm install), then: rm -rf node_modules && pnpm mac:install"
-echo "== helper (pnpm install-app)"
-AMC_REPO_URL="$ORIGIN" pnpm install-app
-echo "== Mac app (pnpm shell:mac)"
-sh shell/mac/build.sh
+step "Setting up Cue's background service…" env AMC_REPO_URL="$ORIGIN" pnpm install-app
+step "Building the Mac app…" sh shell/mac/build.sh
 APP=$(sh shell/mac/build.sh --print-dest)
 BIN="$APP/Contents/MacOS/Cue"
 
@@ -106,7 +117,7 @@ for P in $(pgrep -fx "$BIN" || true); do kill "$P" 2>/dev/null || true; done
 for _ in $(seq 1 40); do pgrep -fx "$BIN" >/dev/null || break; sleep 0.5; done
 # A second app would start the server while the first one still stops it.
 ! pgrep -fx "$BIN" >/dev/null || die "the app did not quit within 20 s; quit it, then run this again"
-echo "== open $APP"
+echo "Opening Cue…"
 open -n -g "$APP"
 
 S=""
@@ -114,11 +125,33 @@ for _ in $(seq 1 60); do
   S=$("$BIN" --status 2>/dev/null || true)
   if echo "$S" | grep -q '\.server: running$' &&
     [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$PORT/api/health" || true)" = 200 ]; then
-    echo "$S"
-    echo "ready: http://127.0.0.1:$PORT/ in $APP (the helper runs while the app is open)"
+    echo "$S" >> "$LOG"
+    if [ -n "${AMC_INSTANCE:-}" ]; then
+      cat <<DONE
+
+Cue is installed and open, as a separate test copy ("${APP##*/}").
+  App:        $APP
+              Open it again with: open "$APP"
+  Background: Cue runs a small local service while the app is open, and stops it when you quit.
+              You can close Terminal.
+  Update:     in this folder: CUE_INSTANCE=$AMC_INSTANCE CUE_HOME="$CUE_DIR" CUE_LIVE_PORT=$PORT CUE_RUNNER_ID=$AMC_RUNNER_ID pnpm mac:update
+  Uninstall:  quit the app, then: rm -rf "$APP" "$CUE_DIR"
+DONE
+    else
+      cat <<DONE
+
+Cue is installed and open.
+  App:        $APP
+              Find it with Spotlight. To keep it in the Dock: Control-click its icon there › Options › Keep in Dock.
+  Background: Cue runs a small local service while the app is open, and stops it when you quit.
+              You can close Terminal.
+  Update:     Apply in Cue when the foot of Work shows "Update ready", or in this folder: pnpm mac:update
+  Uninstall:  quit Cue, then: rm -rf "$APP" "$CUE_DIR"
+DONE
+    fi
     exit 0
   fi
   sleep 1
 done
 echo "$S"
-die "the helper does not answer on port $PORT; see ${AMC_HOME:-$HOME/.cue${AMC_INSTANCE:+-$AMC_INSTANCE}}/logs/server.log"
+die "Cue's background service does not answer on port $PORT; see $CUE_DIR/logs/server.log"
