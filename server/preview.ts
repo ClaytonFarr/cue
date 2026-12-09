@@ -185,7 +185,7 @@ const revision = crypto.randomUUID();
 // Presentation fixtures only. This is not the verified helper's durable SQLite journal.
 const operationGeneration = crypto.randomUUID();
 const operationFixtures = new Map<string, Operation>();
-const settings = { theme: null as string | null, runner: null, updates: 'ask', checkEverySecs: 0, applyAfterSecs: 60 };
+const settings = { theme: null as string | null, updates: 'ask', checkEverySecs: 0, applyAfterSecs: 60 };
 const json = (res: http.ServerResponse, status: number, data: unknown) => {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-AMC-Recovery-Scope': JSON.stringify([process.env.AMC_PREVIEW_OWNER_ID, 'personal', `fake:${publicURL.origin}`, '/']) });
   res.end(JSON.stringify(data));

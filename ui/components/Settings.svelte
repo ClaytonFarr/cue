@@ -15,7 +15,7 @@
   /** A link to a Preferences section, such as ?settings=1#voice-heading from the voice setup panel, shows that tab and scrolls there. */
   async function showHash() {
     const id = location.hash.slice(1);
-    if (!id || !['account-heading', 'appearance-heading', 'cue-heading', 'voice-heading', 'runner-heading', 'updates-heading'].includes(id)) return;
+    if (!id || !['account-heading', 'appearance-heading', 'cue-heading', 'voice-heading', 'updates-heading'].includes(id)) return;
     tab = 'preferences';
     await nextTick();
     document.getElementById(id)?.scrollIntoView({ block: 'start' });
@@ -32,8 +32,8 @@
   let pictureFailed = $state(false);
   $effect(() => { api('account').then((a) => (account = a)).catch(() => (account = { name: null, email: null, picture: null })); });
 
-  /** Updates and the Mac runner (server/deploy.ts, server/runner.ts): both exist only in the Mac app. */
-  type Prefs = { runner: 'own' | 'amp-app' | null; updates: 'auto' | 'ask'; checkEverySecs: number; applyAfterSecs: number };
+  /** Updates (server/deploy.ts): only in the Mac app. */
+  type Prefs = { updates: 'auto' | 'ask'; checkEverySecs: number; applyAfterSecs: number };
   let prefs = $state<Prefs | null>(null);
   let st = $state<any>(null);
   $effect(() => {
@@ -80,8 +80,6 @@
   const updateNote = $derived(
     !upd ? '' : upd.step ? `Updating · ${upd.step}` : upd.ready ? 'An update is ready' : st?.live?.deployError ? "The last update didn't go live" : upd.available ? 'An update is available' : upd.checkedAt ? `Up to date · checked ${ago(upd.checkedAt)}` : '',
   );
-  /** The runner is a choice only when Amp's own app also runs one on this Mac. */
-  const runnerChoice = $derived(Boolean(prefs && st?.runner && (st.runner.ampApp || prefs.runner === 'amp-app')));
 
   /** Archived chats and projects: one list at a time, each row restored only by its own button. */
   type Kind = 'chats' | 'projects';
@@ -194,22 +192,6 @@
     </section>
 
     <VoiceSettings />
-
-    {#if runnerChoice}
-      <section class="group" aria-labelledby="runner-heading">
-        <h2 id="runner-heading">This Mac</h2>
-        <div class="item">
-          <div class="set">
-            <label for="runner">Run Chats on This Mac In</label>
-            <select id="runner" value={prefs!.runner === 'amp-app' ? 'amp-app' : 'own'} onchange={(e) => save({ runner: e.currentTarget.value as 'own' | 'amp-app' })}>
-              <option value="own">Cue</option>
-              <option value="amp-app" disabled={!st.runner.ampApp && prefs!.runner !== 'amp-app'}>Amp Desktop App{st.runner.ampApp ? '' : ' (not open)'}</option>
-            </select>
-          </div>
-          <p class="note">The Amp desktop app can also run chats on this Mac. Each one runs chats only while it is open.</p>
-        </div>
-      </section>
-    {/if}
 
     {#if prefs && upd}
       <section class="group" aria-labelledby="updates-heading">

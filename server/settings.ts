@@ -5,11 +5,6 @@ import { PATHS } from './config.ts';
 /** The app's own settings (Settings view). Amp's settings stay on Amp's pages. */
 export type AppSettings = {
   /** This Mac's color theme, an Amp theme ID such as "theme-3"; null follows the one chosen in Amp. */ theme: string | null;
-  /**
-   * Which runner New Chat on the Mac uses (server/runner.ts): the client's own, which runs while the app is open, or
-   * Amp's app's. null: not chosen; the client's own runs. Settings > This Mac changes it.
-   */
-  runner: 'own' | 'amp-app' | null;
   /** Updates (server/deploy.ts): ready builds go live by themselves (auto) or when you apply them (ask). */
   updates: 'auto' | 'ask';
   /** How often the helper looks for a new commit on origin, in seconds, and also at each start; 0 is Never (only Check Now and `pnpm mac:update` look). */
@@ -19,12 +14,14 @@ export type AppSettings = {
   /** Shows Demo States (ui/lib/demo-states.ts) in this Cue. Set by hand in settings.json; no switch in the UI. */
   developer: boolean;
 };
-const DEFAULTS: AppSettings = { theme: null, runner: null, updates: 'ask', checkEverySecs: 0, applyAfterSecs: 60, developer: false };
+const DEFAULTS: AppSettings = { theme: null, updates: 'ask', checkEverySecs: 0, applyAfterSecs: 60, developer: false };
 const file = () => path.join(PATHS.state, 'settings.json');
 
 export function appSettings(): AppSettings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(file(), 'utf8')) };
+    // `runner` (Settings > This Mac, removed 2026-12-09) may remain in an older file; it no longer means anything.
+    const { runner: _, ...saved } = JSON.parse(fs.readFileSync(file(), 'utf8'));
+    return { ...DEFAULTS, ...saved };
   } catch {
     return { ...DEFAULTS };
   }
@@ -32,7 +29,6 @@ export function appSettings(): AppSettings {
 
 const VALID: { [K in keyof AppSettings]: (v: unknown) => boolean } = {
   theme: (v) => v === null || typeof v === 'string',
-  runner: (v) => v === null || v === 'own' || v === 'amp-app',
   updates: (v) => v === 'auto' || v === 'ask',
   // At most 7 days: Node runs a longer timer at once, which would fetch in a loop.
   // 0: Never (no automatic update checks).

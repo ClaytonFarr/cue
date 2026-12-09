@@ -15,7 +15,6 @@ import { installedRunnerId, INSTANCE, LIVE_PORT, newRunnerId, PATHS, REPO_URL } 
 import { amp, parseDirs, runner } from './amp/cli.ts';
 import { deploy, deployNow } from './deploy.ts';
 import { run } from './run.ts';
-import { appSettings } from './settings.ts';
 import { jobPath, LABEL_PREFIX, loadJob, restartJob, startJob, unloadJob } from './supervisor.ts';
 
 // Renamed from amp-malleable-client on 2026-12-08: scripts/mac.sh stops the old install and moves it first.
@@ -93,7 +92,7 @@ await startJob({
   keepAlive: 'always',
 });
 console.log(`runner ${runnerId} started`);
-// Amp's app runner chosen in Settings: the job file stays, the job does not run (server/runner.ts). Folders move first.
+// Folders move first.
 if (oldId && oldId !== runnerId) {
   for (let i = 0; i < 40 && !(await running(runnerId)); i++) await new Promise((r) => setTimeout(r, 500));
   for (const d of carried) {
@@ -104,10 +103,6 @@ if (oldId && oldId !== runnerId) {
   }
   fs.writeFileSync(path.join(PATHS.state, 'runner.json'), JSON.stringify({ id: runnerId, previous: oldId, movedAt: new Date().toISOString(), folders: carried }, null, 2));
   console.log(`runner ID changed: ${oldId} -> ${runnerId} (${carried.length} folder${carried.length === 1 ? '' : 's'} moved). Chats started on ${oldId} stay readable; a new message to one waits for ${oldId}, which no longer runs.`);
-}
-if (appSettings().runner === 'amp-app') {
-  await unloadJob(`${LABEL_PREFIX}.runner`);
-  console.log(`runner ${runnerId} stopped: New Chat on the Mac uses Amp's app runner (Settings > This Mac)`);
 }
 
 console.log('deploy origin/main');

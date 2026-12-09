@@ -13,7 +13,6 @@ import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from
 import { readJSON, sendJSON } from './http.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
 import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, updateSettingsChanged, updateState, events } from './deploy.ts';
-import { ensureRunner, macRunnerId, runnerState } from './runner.ts';
 import { authFetch, tokenSource } from './token.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
@@ -72,7 +71,7 @@ async function agentModeOf(id: string) {
 
 // `build`: the build this process runs from, so `pnpm mac:update` can tell the new build from a fallback to an older one.
 route('GET', '/health', () => ({ ok: true, mode: MODE, base: BASE, pid: process.pid, build: MODE === 'live' ? path.basename(APP_ROOT) : null }));
-route('GET', '/status', async () => ({ mode: MODE, base: BASE, token: tokenSource(), authentication: VERIFIED_AUTH ? { ownerId: accountUserId(), credentialPolicy: 'restart-only' } : null, runnerId: RUNNER_ID, runner: MODE === 'live' ? await runnerState() : null, lastGood: LAST_GOOD, buildId: buildId(), live: liveState() }));
+route('GET', '/status', async () => ({ mode: MODE, base: BASE, token: tokenSource(), authentication: VERIFIED_AUTH ? { ownerId: accountUserId(), credentialPolicy: 'restart-only' } : null, runnerId: RUNNER_ID, lastGood: LAST_GOOD, buildId: buildId(), live: liveState() }));
 /** Who is signed in, as Settings > Account shows it: the name, email and picture from Amp's profile. */
 route('GET', '/account', async () => {
   const u = await internal<{ firstName?: string; lastName?: string; username?: string; email?: string; profilePictureUrl?: string }>('getUserInfo', {});
@@ -95,7 +94,6 @@ route('GET', '/signed-in', () => ({ ok: Boolean(tokenSource()) }));
 route('POST', '/settings', async (req) => {
   const patch = await readJSON<Record<string, unknown>>(req);
   const next = setAppSettings(patch);
-  if (Object.hasOwn(patch, 'runner') && MODE === 'live' && !LAST_GOOD) await ensureRunner();
   if (['updates', 'checkEverySecs', 'applyAfterSecs'].some((k) => Object.hasOwn(patch, k))) updateSettingsChanged();
   return next;
 });
@@ -369,7 +367,7 @@ route('POST', '/chats', async (req) => {
     if (!b.dir) throw httpError(400, 'Pick a folder');
     if (isManaged(b.dir)) throw httpError(400, 'That folder belongs to the client (live checkout or drafts)');
     if (b.attachments?.length) throw httpError(400, 'Attachments work for orb chats; on the Mac, add them after the chat starts');
-    const id = await macRunnerId();
+    const id = RUNNER_ID;
     const served = await runner.dirs(id);
     if (!served.includes(path.resolve(b.dir))) throw httpError(400, 'The runner does not serve that folder');
     return { id: await newRunnerChat(b.text, b.dir, [], o, id) };
@@ -581,13 +579,13 @@ route('POST', '/titles', async (req) => {
   );
 });
 
-route('GET', '/runner/dirs', async () => (await runner.dirs(await macRunnerId())).filter((d) => !isManaged(d)));
+route('GET', '/runner/dirs', async () => (await runner.dirs(RUNNER_ID)).filter((d) => !isManaged(d)));
 route('POST', '/runner/dirs', async (req) => {
   const { dir } = await readJSON<{ dir: string }>(req);
   const d = path.resolve(dir.replace(/^~(?=\/|$)/, process.env.HOME ?? '~'));
   if (isManaged(d)) throw httpError(400, 'That folder belongs to the client (live checkout or drafts)');
   if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) throw httpError(400, 'No such folder');
-  await runner.add(d, await macRunnerId());
+  await runner.add(d, RUNNER_ID);
   return { dir: d };
 });
 
