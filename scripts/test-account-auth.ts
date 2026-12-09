@@ -28,13 +28,15 @@ else if (process.argv[2] === 'session') {
   if (key) { console.error("Error: AMP_API_KEY holds an OAuth session token, which is short-lived. Set it to an access token from https://ampcode.com/settings/security#access-token, or unset it and run 'amp login'."); process.exit(1); }
   console.log(JSON.stringify({home: process.env.HOME}));
 }
-else if (process.argv[2] === 'runner') {
-  // Run with its own login, the CLI renews a short-lived session and saves the new token.
-  if (!key && process.env.FAKE_RENEW) fs.writeFileSync(process.env.FAKE_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': process.env.FAKE_RENEW}));
-  console.log(JSON.stringify({runners:[]}));
-}
+else if (process.argv[2] === 'runner') console.log(JSON.stringify({runners:[]}));
 else if (process.argv[2] === 'projects' && process.argv[3] === 'list') console.log('[]');
-else if (process.argv[2] === 'threads' && process.argv[3] === 'search') console.log(JSON.stringify([{id:'T-original',title:'Original',updatedAt:'2026-12-02T09:10:00Z'}]));
+else if (process.argv[2] === 'threads' && process.argv[3] === 'search') {
+  // Run with its own login, the CLI renews a short-lived session and saves the new token.
+  // (A test sets the renewed token in HOME/renew-to; the CLI gets no other settings.)
+  const to = path.join(process.env.HOME, 'renew-to');
+  if (!key && fs.existsSync(to)) fs.writeFileSync(path.join(process.env.HOME, 'external-secrets.json'), JSON.stringify({'apiKey@https://ampcode.com/': fs.readFileSync(to, 'utf8')}));
+  console.log(JSON.stringify([{id:'T-original',title:'Original',updatedAt:'2026-12-02T09:10:00Z'}]));
+}
 else if (process.argv[2] === '-ox' || process.argv[2] === '-x') { console.log(key); console.error(key); }
 else if (process.argv[2] === 'fail') { console.error(key); process.exit(1); }
 else if (process.argv[2] === 'hang') setInterval(() => {}, 1000);
@@ -101,8 +103,6 @@ async function run(code: string, overrides: Record<string, string | undefined> =
     AMC_AMP_BIN: fakeCLI, AMC_PK_KEY: 'fake-publishable-key', AMC_RUNNER_ID: 'fake-runner',
     AMP_API_KEY: 'fake-ambient-key', UNRELATED_SECRET: 'fake-unrelated', AMC_EXIT_ON_STOP: undefined, ...overrides,
     ...(overrides.AMC_LOCAL_AUTH ? { AMC_CLI_SECRETS: path.join(dir, 'external-secrets.json') } : {}),
-    // The fake CLI saves a renewed login where Cue reads it (it never sees AMC_* settings).
-    ...(overrides.FAKE_SECRETS === '' ? { FAKE_SECRETS: path.join(dir, 'external-secrets.json') } : {}),
   };
   const result = spawnSync(process.execPath, [outfile], { cwd: root, env, encoding: 'utf8', timeout: 15000 });
   assert.equal(result.error, undefined);
@@ -434,6 +434,7 @@ test('verified local owner uses exact selected credential; child HOME/env cannot
 
 test("amp login's short-lived session token: the CLI runs with its own login, and a renewed token is taken only for the same person", async () => {
   for (const renewedOwner of ['user_owner', 'user_other']) await run(localSource + `
+    fs.writeFileSync(path.join(process.env.HOME, 'renew-to'), 'fake-renewed-session');
     await initializeLocalAuth();
     // The CLI refuses the session token in AMP_API_KEY; the same command runs again with the person's own login.
     const own = JSON.parse(await cli(['session']));
@@ -444,8 +445,9 @@ test("amp login's short-lived session token: the CLI runs with its own login, an
     globalThis.fetch = async (url, init) => {
       const auth = init.headers.get ? init.headers.get('Authorization') : init.headers.Authorization;
       seen.push(auth);
-      if (url === 'https://ampcode.com/api/internal?getUserInfo') return Response.json({ ok: true, result: { id: '${renewedOwner}' } });
+      // An expired session token: Amp refuses it everywhere, including the identity check.
       if (auth === 'Bearer fake-owner-key') return Response.json({}, { status: 401 });
+      if (url === 'https://ampcode.com/api/internal?getUserInfo') return Response.json({ ok: true, result: { id: '${renewedOwner}' } });
       return Response.json({ ok: true, result: { threads: [] } });
     };
     ${renewedOwner === 'user_owner' ? `
@@ -454,9 +456,26 @@ test("amp login's short-lived session token: the CLI runs with its own login, an
     assert.equal(seen.at(-1), 'Bearer fake-renewed-session');
     assert.equal(accountToken(), 'fake-renewed-session');` : `
     await assert.rejects(amp.threads({ limit: 1 }));
-    assert(!seen.includes('Bearer fake-renewed-session') || seen.filter(s => s === 'Bearer fake-renewed-session').length === 1, 'a renewed token naming someone else is checked once, never used');
+    assert.equal(seen.filter(s => s === 'Bearer fake-renewed-session').length, 1, 'a renewed token naming someone else is only checked, never used');
     assert.throws(accountToken);`}
-  `, { ...localMode, FAKE_RENEW: 'fake-renewed-session', FAKE_SECRETS: '' });
+  `, localMode);
+});
+
+test("with the person's own CLI login, a saved login that now names someone else ends the session", async () => {
+  await run(localSource + `
+    await initializeLocalAuth();
+    await cli(['session']);
+    // The person runs amp login as someone else: the next CLI call must not act for that account.
+    fs.writeFileSync(process.env.AMC_CLI_SECRETS, JSON.stringify({'apiKey@https://ampcode.com/': 'fake-other-login'}));
+    globalThis.fetch = async (url, init) => Response.json({ ok: true, result: { id: 'user_other' } });
+    await assert.rejects(cli(['environment']), /authentication unavailable/);
+    assert.throws(accountToken);
+  `, localMode);
+  // An environment key never falls back to the saved login.
+  await run(`
+    await initializeLocalAuth();
+    await assert.rejects(cli(['session']), /Account CLI failed/);
+  `, { ...localMode, AMP_API_KEY: 'fake-owner-key' });
 });
 
 test('local restart selects and verifies replacement instead of inheriting the previous owner', async () => {

@@ -268,7 +268,7 @@
   let sync = $state<{ ok: boolean; at: number; waiting?: boolean; unreachable?: boolean } | null>(null);
   // The helper unreachable for a moment (such as its restart right after sign-in) is not a failed check: one retry
   // timer at a time, every 5 s, and after 3 misses in a row the page says it can't reach Cue (no false all-clears).
-  let retry = 0, misses = 0, pendingNow = false;
+  let retry = 0, misses = 0, pendingNow = false, gone = false;
   /** now: Try Now, which shows the check at once and reads even inside the longer gap after a failure. */
   async function catchUp(now = false) {
     if (checking) { if (now) { pendingNow = true; reading = true; } return; }
@@ -287,7 +287,7 @@
     } catch (e: any) {
       if (e?.unreachable) {
         if (++misses >= 3 || now) sync = { ok: false, at: Date.now(), unreachable: true };
-        retry = window.setTimeout(() => { if (active && document.visibilityState === 'visible') void catchUp(); }, 5000);
+        if (!gone) retry = window.setTimeout(() => { if (!gone && active && document.visibilityState === 'visible') void catchUp(); }, 5000);
       } else if (e.status !== 403) sync = { ok: false, at: Date.now() };
     }
     finally {
@@ -316,7 +316,7 @@
     const back = () => { if (active && document.visibilityState === 'visible') void catchUp(); };
     document.addEventListener('visibilitychange', back);
     window.addEventListener('cue-check-every', start);
-    return () => { clearInterval(every); clearTimeout(retry); document.removeEventListener('visibilitychange', back); window.removeEventListener('cue-check-every', start); };
+    return () => { gone = true; clearInterval(every); clearTimeout(retry); document.removeEventListener('visibilitychange', back); window.removeEventListener('cue-check-every', start); };
   });
   async function change(change: CueChange) {
     if (!snapshot || busy) return;
@@ -398,7 +398,7 @@
      "You're all set" once a check has answered. -->
 {#snippet status()}<div class="status" role="status">{#if !snapshot}<p class="sync">{@render pulse()}Getting your work…</p>
   {:else if reading}<p class="sync">{@render pulse()}Checking your work…</p>
-  {:else if sync?.ok === false}<p class="sync failed">{sync.unreachable ? "Can't reach Cue's background service, so your work isn't being checked." : "Couldn't check your work for anything new."} <button class="text-btn" bind:this={tryNow} onclick={retryCatchUp}>Try Now</button></p>
+  {:else if sync?.ok === false}<p class="sync failed">{sync.unreachable ? "Your work isn't being checked right now." : "Couldn't check your work for anything new."} <button class="text-btn" bind:this={tryNow} onclick={retryCatchUp}>Try Now</button></p>
   {:else if !sync}<p class="sync">{@render pulse()}Checking your work…</p>
   {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}</div>{/snippet}
 <!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->

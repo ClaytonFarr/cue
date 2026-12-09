@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS, RUNNER_ID } from '../config.ts';
 import { freshToken, tokenSource } from '../token.ts';
-import { LOCAL_AUTH, VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, useOwnCliLogin, usesOwnCliLogin } from '../account-auth.ts';
+import { LOCAL_AUTH, VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, ownLoginCurrent, useOwnCliLogin, usesOwnCliLogin } from '../account-auth.ts';
 
 /** The CLI refusing `amp login`'s session token in AMP_API_KEY (server/account-auth.ts, ownLogin). */
 const sessionRefused = (err: string) => LOCAL_AUTH && !usesOwnCliLogin() && /AMP_API_KEY holds an OAuth session token/.test(err);
@@ -31,7 +31,11 @@ function logCliFailure(what: string, detail: string, key?: string) {
   console.error(`account CLI: ${what}${tail ? `: ${tail}` : ''}`);
 }
 
-export function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<string> {
+export async function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<string> {
+  await ownLoginCurrent();
+  return run(args, opts);
+}
+function run(args: string[], opts: { cwd?: string; timeoutMs?: number }): Promise<string> {
   // stdin must be closed: with a pipe, `amp -x` waits to read a prompt from it.
   return new Promise((resolve, reject) => {
     const e = env();
@@ -54,7 +58,7 @@ export function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } =
       }
       if (code === 0) resolve(out);
       // `amp login`'s session token: run the same command again with the CLI's own login.
-      else if (sessionRefused(err)) { useOwnCliLogin(); amp(args, opts).then(resolve, reject); }
+      else if (sessionRefused(err) && useOwnCliLogin()) amp(args, opts).then(resolve, reject);
       else if (VERIFIED_AUTH) { logCliFailure(`amp ${args.slice(0, 2).join(' ')} exited ${code}`, err || out, e.AMP_API_KEY); void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
       else reject(new Error(`amp ${args[0]} ${args[1] ?? ''}: ${(err || out || `exit ${code}`).trim().slice(0, 500)}`));
     });
@@ -95,7 +99,11 @@ export async function newOrbChat(text: string, o: NewChatOptions = {}): Promise<
  * `amp -x` runs until the first turn ends, so this resolves as soon as the stream names the thread and lets the
  * process finish on its own.
  */
-export function newRunnerChat(text: string, dir: string, labels: string[] = [], o: NewChatOptions = {}, id = RUNNER_ID): Promise<string> {
+export async function newRunnerChat(text: string, dir: string, labels: string[] = [], o: NewChatOptions = {}, id = RUNNER_ID): Promise<string> {
+  await ownLoginCurrent();
+  return runnerChat(text, dir, labels, o, id);
+}
+function runnerChat(text: string, dir: string, labels: string[], o: NewChatOptions, id: string): Promise<string> {
   const args = ['-x', text, '--executor', `runner:${id}`, '--runner-dir', dir, '--no-archive-after-execute', '--stream-json', ...newChatArgs({ ...o, attach: [] })];
   for (const l of labels) args.push('--label', l);
   return new Promise((resolve, reject) => {
@@ -124,7 +132,7 @@ export function newRunnerChat(text: string, dir: string, labels: string[] = [], 
     });
     p.on('close', (code) => {
       // `amp login`'s session token was refused before any chat started: start it again with the CLI's own login.
-      if (!done && code !== 0 && sessionRefused(err)) { useOwnCliLogin(); newRunnerChat(text, dir, labels, o, id).then(resolve, reject); return; }
+      if (!done && code !== 0 && sessionRefused(err) && useOwnCliLogin()) { newRunnerChat(text, dir, labels, o, id).then(resolve, reject); return; }
       if (VERIFIED_AUTH && code !== 0) { logCliFailure(`amp -x exited ${code}`, err, e.AMP_API_KEY); void confirmAccount(`CLI amp -x exited ${code}`); reject(Object.assign(new Error('Account CLI failed; the chat may or may not have started'), { status: 502 })); return; }
       if (!done) reject(new Error(VERIFIED_AUTH ? 'Account CLI returned no thread ID; outcome unknown' : `amp -x exited ${code}: ${err.trim().slice(0, 500)}`));
     });

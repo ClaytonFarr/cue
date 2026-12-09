@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PORTAL_CHECK } from './config.ts';
-import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, accountFetch, initializeAccountAuth, runOwnCli, setSavedKeyReader, stopAccountAuth } from './account-auth.ts';
+import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, accountFetch, initializeAccountAuth, runOwnCli, RENEW_ARGS, allowOwnCliLogin, setSavedKeyReader, stopAccountAuth } from './account-auth.ts';
 
 export type TokenSource = 'keychain' | 'cli' | 'env' | 'account';
 
@@ -77,6 +77,7 @@ export async function initializeLocalAuth() {
   try {
     cached ??= load();
     setSavedKeyReader(cliToken);
+    if (cached.source !== 'env') allowOwnCliLogin();
     await initializeAccountAuth(cached.token);
   } catch (e: any) {
     stopAccountAuth();
@@ -84,7 +85,8 @@ export async function initializeLocalAuth() {
     // CLI renew its login; when that saved a new token, the helper's next start (within 20 s) verifies it, so this
     // is a retry, not a sign-in to ask for (server/account-auth.ts, ownLogin).
     if (e?.why === 'refused' && cached && cached.source !== 'env' && !/^sgamp_/.test(cached.token)) {
-      await runOwnCli(['runner', 'list']);
+      // Short, so the helper still answers well inside a deploy's start check.
+      await runOwnCli(RENEW_ARGS, 8_000);
       const saved = cliToken();
       if (saved && saved !== cached.token) e.why = 'renewed';
     }

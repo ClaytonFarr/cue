@@ -390,7 +390,7 @@
         <h1 tabindex="-1">Sign In to Amp Again</h1><p>Amp no longer accepts this computer's sign-in.</p>
         <div class="actions"><button class="primary" onclick={() => showSignIn(true)}>Sign In Again</button><button class="link" onclick={() => reconnect(false)}>Try Again</button></div>
       {:else}
-        <h1 tabindex="-1">Couldn't Reconnect</h1><p>{heldWhy === 'unreachable' ? 'Cue couldn\'t reach Amp. Check your internet connection, then try again.' : 'Cue couldn\'t confirm your Amp account. Try again, or sign in again.'}</p>
+        <h1 tabindex="-1">Couldn't Reconnect</h1><p>{heldWhy === 'unreachable' ? 'Amp didn\'t answer. Check your internet connection, then try again.' : 'Amp didn\'t confirm your account. Try again, or sign in again.'}</p>
         <div class="actions"><button class="primary" onclick={() => reconnect(false)}>Try Again</button>{#if canSignIn}<button class="link" onclick={() => showSignIn(true)}>Sign In Again</button>{/if}</div>
       {/if}
     {:else if accessKind() === 'signedout'}
