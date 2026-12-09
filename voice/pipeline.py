@@ -131,7 +131,7 @@ class EchoGate(FrameProcessor):
     """On speakers, Puck never hears himself: while his voice plays, and ECHO_TAIL_SECS after, the mic's audio is
     replaced with silence. The browser's echo cancellation missed it on Clayton's Mac Studio (external mic and
     speakers, 2026-12-09): Puck heard "One moment." and answered his own voice. Silence, not dropped frames, keeps
-    the audio's timing for the VAD and Parakeet. He stops Puck with the Stop button instead of talking over him."""
+    the audio's timing for the VAD and Parakeet. Until echo cancellation lands, he cannot talk over Puck on speakers."""
 
     def __init__(self, on_event=None, **kwargs):
         super().__init__(**kwargs)

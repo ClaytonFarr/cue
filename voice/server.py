@@ -18,7 +18,7 @@ Each call's log and recording stay for the last KEEP_CALLS calls only.
 The audio itself goes peer to peer between the page and this process. Call state, the live transcript and
 mode changes travel as RTVI messages on the WebRTC data channel:
   to the page:   {"type": "voice-state", ...}  {"type": "voice-line", "who": "you"|"puck", "text": ...}
-  from the page: client-message "set-mode" {"mode": "condensed"|"verbatim"}, "stop-speaking" (the Stop button)
+  from the page: client-message "set-mode" {"mode": "condensed"|"verbatim"}
 
 Parakeet, Smart Turn and Kokoro run here. The selected chat's normal agent answers; an optional
 fresh Sonnet renderer condenses its written response for speech, without a separate conversation.
@@ -236,10 +236,6 @@ class Call:
                 except Exception as error:
                     self.send({"type": "voice-typed-result", "requestId": request_id,
                                "thread": self.thread, "error": str(error)})
-                return
-            if msg.type == "stop-speaking":
-                self.event("stop_speaking", {})
-                await self.brain.stop_speaking()
                 return
             if msg.type in ("devices", "diag"):
                 self.event(f"page_{msg.type}", msg.data or {})

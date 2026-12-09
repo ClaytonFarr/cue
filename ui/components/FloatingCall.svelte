@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { call, callFocus, callStatus, dock, endCall, flyFrom, inCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callFocus, callStatus, dock, endCall, flyFrom, inCall, toggleMute } from '../lib/voice.svelte.ts';
   import Icon from './Icon.svelte';
   import { puck } from '../lib/puck.svelte.ts';
   import puckArt from '../assets/puck.webp';
@@ -17,7 +17,6 @@
     <span role={call.error ? 'alert' : 'status'}>{callStatus()}</span>
     {#if inCall()}
     <button class="icon" aria-label={call.muted ? 'Unmute' : 'Mute'} aria-pressed={call.muted} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} /></button>
-    {#if call.state === 'speaking'}<button title="Puck stops this answer; the call goes on" onclick={stopSpeaking}><Icon name="stop" />Stop Talking</button>{/if}
     <button class="end" onclick={() => endCall()}>End</button>
     {:else}<button onclick={() => { call.error = null; }}>Dismiss</button>{/if}
   </div>

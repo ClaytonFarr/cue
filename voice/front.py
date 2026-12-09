@@ -136,11 +136,6 @@ class FrontBrain(FrameProcessor):
             self._quiet.set()
         await self.push_frame(frame, direction)
 
-    async def stop_speaking(self):
-        """The Stop button: Puck stops talking and drops the rest of this answer; the agent's work goes on."""
-        self._generation += 1
-        await self.broadcast_interruption()
-
     async def close(self):
         self._closed = True
         # Finish delivering accepted transcripts before closing the bridge.

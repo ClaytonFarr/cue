@@ -11,7 +11,7 @@
   import { api } from '../lib/api.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
-  import { call, callFocus, callStatus, flyFrom, endCall, inCall, speechLevel, startCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callFocus, callStatus, flyFrom, endCall, inCall, micLevel, speechLevel, startCall, toggleMute } from '../lib/voice.svelte.ts';
   import { pretending } from '../lib/demo-states.ts';
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import Icon from './Icon.svelte';
@@ -21,6 +21,7 @@
   loadPuck();
 
   let root = $state<HTMLElement>();
+  let ear = $state<HTMLElement>();
   let figure = $state<HTMLElement>();
   const target = $derived(call.target);
   const live = $derived(inCall());
@@ -52,7 +53,8 @@
   const deck = $derived(target?.kind === 'puck' ? target.asks?.length ?? 0 : 0);
   const count = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
   const orient = $derived(deck && !focus ? `${count[deck] ?? deck} ${deck === 1 ? 'thing needs' : 'things need'} you` : '');
-  const heading = $derived(target?.kind === 'puck' ? (focus?.title || (!target.asks?.length && topic && !echo(topic) ? topic : '')) : target?.title ?? '');
+  // Both states share one header: a pill names what kind of moment it is, a heading line says it (Clayton, 2026-12-09).
+  const heading = $derived(target?.kind === 'puck' ? (focus?.title || orient || (!target.asks?.length && topic && !echo(topic) ? topic : '')) : target?.title ?? '');
   const shownProject = $derived(target?.kind === 'puck' ? focus?.project ?? null : project);
   // One small line names the project, only when it says more than the title does.
   const where = $derived(target?.kind === 'puck' ? (focus?.project?.name ?? '') : project && project.name.toLowerCase() !== target?.title.toLowerCase() ? project.name : '');
@@ -97,7 +99,6 @@
     : call.muted ? 'Muted'
     : call.state === 'preparing' ? 'Starting'
     : call.state === 'connecting' ? 'Connecting'
-    // Working shows in Puck (he looks up and away) and a breathing ground, not as a word (Clayton, 2026-12-09).
     : reduced && talking ? 'Speaking' // with reduced motion he stays still, so the word says it
     : '');
   // Screen readers still hear every state.
@@ -155,6 +156,9 @@
     else if (call.state === 'working') { r = Math.sin(s * 1.4) * 2; }
     else { const b = Math.sin(s * 1.7) * 0.012; sx = 1 - b / 2; sy = 1 + b; }
     // He sways around his middle, so his centre never leaves the window's centre; the squash keeps his feet down.
+    // The dots follow his mic where the page can hear it; else the CSS wave while he is heard.
+    const mic = listening ? micLevel() : null;
+    if (ear) { ear.classList.toggle('metered', mic !== null); ear.style.setProperty('--mic', String(Math.min(1, (mic ?? 0) * 2.5))); }
     figure.style.transform = `translateY(${(y - 45).toFixed(2)}%) rotate(${r.toFixed(2)}deg) translateY(45%) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
     figure.style.opacity = (call.state === 'preparing' || call.state === 'connecting') && !setup || call.error ? '0.55' : '1';
   }
@@ -170,14 +174,14 @@
   const minimize = () => { if (call.error) call.error = null; call.focus = false; };
 </script>
 
-<div class="talk-mode" class:working={call.state === 'working' && !call.muted} transition:fade|global={{ duration: reduced ? 0 : 380 }} bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={shownProject ? cueProjectStyle(shownProject.id) : ''} class:has-project={Boolean(shownProject)} class:puck-call={target?.kind === 'puck'} class:setting-up={setup}
+<div class="talk-mode" transition:fade|global={{ duration: reduced ? 0 : 380 }} bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={shownProject ? cueProjectStyle(shownProject.id) : ''} class:has-project={Boolean(shownProject)} class:puck-call={target?.kind === 'puck'} class:setting-up={setup}
   onkeydown={(e) => {
     // Keys stop here: Home's Space (Talk) and Escape (close a pane) must not act behind Talk mode.
     if (e.key === 'Escape' || e.key === ' ') e.stopPropagation();
     if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('dialog'))) { e.preventDefault(); minimize(); }
   }}>
   <header class:hidden={setup}>
-    {#if where}<p class="where"><span class="pill"><i aria-hidden="true"></i>{where}</span></p>{:else if orient}<p class="orient">{orient}</p>{/if}
+    {#if where || orient}<p class="where"><span class="pill" class:neutral={!where}><i aria-hidden="true"></i>{where || "What's Next"}</span></p>{/if}
     {#if heading}<h1>{heading}</h1>{/if}
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
   </header>
@@ -198,6 +202,11 @@
               {#if step.bar !== undefined}<span class="bar" aria-hidden="true"><span style="width: {Math.round(step.bar * 100)}%"></span></span>{/if}</span></li>
         {/each}
       </ol>
+    {:else if live && !call.error}
+      <!-- One fixed slot under Puck: what the call is doing, and the dots (Clayton, 2026-12-09: show that he waits on
+           Puck; the dots rise while he talks). The slot never changes size, so nothing moves. -->
+      <p class="state live-state">{word || (call.state === 'working' ? 'Working' : talking ? 'Speaking' : 'Listening')}</p>
+      <div class="ear" class:hearing={call.state === 'hearing'} class:thinking={call.state === 'working' && !call.muted} class:quiet={!listening && call.state !== 'working' || call.muted} bind:this={ear} aria-hidden="true">{#each Array(5) as _}<span></span>{/each}</div>
     {:else if word}<p class="state">{word}</p>{/if}
     {#if !setup}{#if call.error && !live}
       <p class="detail error" role="alert">{call.error}</p>
@@ -205,8 +214,6 @@
       <p class="detail clock">{clockText}</p>
     {:else if call.error}
       <p class="detail error" role="alert">{call.error}</p>
-    {:else if listening}
-      <div class="ear" class:hearing={call.state === 'hearing'} aria-hidden="true">{#each Array(5) as _}<span></span>{/each}</div>
     {/if}{/if}
   </div>
 
@@ -215,8 +222,6 @@
       <button onclick={() => endCall()}>Cancel</button>
     {:else if live}
       <button class="round" aria-pressed={call.muted} aria-label={call.muted ? 'Unmute' : 'Mute'} title={call.muted ? 'Unmute' : 'Mute'} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} size={20} /></button>
-      <!-- Until echo cancellation lets him talk over Puck, Stop says what it does (Clayton, 2026-12-09: it read as End). -->
-      {#if call.state === 'speaking'}<button class="min" title="Puck stops this answer; the call goes on" onclick={stopSpeaking}><Icon name="stop" size={18} />Stop Talking</button>{/if}
       <button class="end" onclick={() => endCall()}><Icon name="hangup" size={20} />End</button>
       <button class="min" title="The call goes on in the corner (Esc)" onclick={minimize}>Minimize</button>
     {:else}
@@ -231,12 +236,9 @@
      accent for Puck, so a glance tells which work the call is about. */
   .talk-mode { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; justify-items: center; padding: var(--sp-6, 32px) var(--sp-5) var(--sp-5); box-sizing: border-box; background-color: var(--bg); color: var(--fg); outline: none; transition: background-color .6s ease; }
   /* Neutral until a project is in focus, as on Home; then that project's colour, crossfading when the talk moves. */
-  /* The ground stays neutral; a pill in the project's colour names it (Clayton, 2026-12-09: less distracting than a
-     coloured window). */
-  /* Working: the ground breathes slowly. */
-  .talk-mode.working { animation: breathe 3.2s ease-in-out infinite; }
-  @keyframes breathe { 50% { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--fg) 5%, transparent); } }
-  @media (prefers-reduced-motion: reduce) { .talk-mode { transition: none; } .talk-mode.working { animation: none; } }
+  /* On a project the ground takes a light tint of its colour, with the pill (Clayton, 2026-12-09). */
+  .talk-mode.has-project { background-color: color-mix(in srgb, var(--project) 14%, var(--bg)); }
+  @media (prefers-reduced-motion: reduce) { .talk-mode { transition: none; } }
   .fly { height: 100%; display: flex; align-items: flex-end; justify-content: center; }
   /* Every row but the stage has a fixed height, so Puck's size and place never change with the title, the state line,
      the dots or the buttons (Clayton, 2026-12-09: he jumped when the dots or "Working" came and went). */
@@ -246,7 +248,8 @@
   .where { margin: 0; height: 26px; }
   .pill { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12px; line-height: 1; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--fg); background: color-mix(in srgb, var(--project, var(--fg)) 16%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--project, var(--fg)) 45%, transparent); transition: background-color .6s ease; }
   .pill i { width: 8px; height: 8px; border-radius: 4px; background: var(--project, var(--muted)); }
-  .orient { margin: 0; line-height: 26px; color: var(--muted); font-size: var(--text-l); }
+  .pill.neutral { background: color-mix(in srgb, var(--fg) 6%, var(--bg)); box-shadow: inset 0 0 0 1px var(--rule-strong); color: var(--muted); }
+  .pill.neutral i { background: var(--muted); }
   h1 { margin: var(--sp-2) 0 0; font-family: var(--cue-display, var(--font)); font-size: var(--title); line-height: 1.15; font-weight: var(--weight-medium); letter-spacing: -.025em; text-wrap: balance; }
   :global([data-cue-heading=serif]) h1 { font-weight: 400; letter-spacing: -.01em; }
   .note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--text-s); }
@@ -295,11 +298,19 @@
   /* Listening: five dots in the accent, resting low; they rise in a wave while he talks. */
   .ear { display: flex; justify-content: center; align-items: center; gap: 10px; height: 44px; margin-top: var(--sp-2); }
   .ear span { width: 10px; height: 10px; border-radius: 5px; background: var(--accent); opacity: .45; transition: opacity .2s; }
-  .ear.hearing span { opacity: 1; animation: ear 0.9s ease-in-out infinite; }
-  .ear.hearing span:nth-child(2) { animation-delay: .12s; } .ear.hearing span:nth-child(3) { animation-delay: .24s; }
-  .ear.hearing span:nth-child(4) { animation-delay: .36s; } .ear.hearing span:nth-child(5) { animation-delay: .48s; }
+  .ear.hearing span { opacity: 1; }
+  .ear.hearing:not(.metered) span { animation: ear 0.9s ease-in-out infinite; }
+  .ear span:nth-child(2) { animation-delay: .12s; --k: .8; } .ear span:nth-child(3) { animation-delay: .24s; --k: 1; }
+  .ear span:nth-child(4) { animation-delay: .36s; --k: .7; } .ear span:nth-child(1) { --k: .5; } .ear span:nth-child(5) { animation-delay: .48s; --k: .45; }
+  /* Metered: each dot grows with his voice, the middle most. */
+  .ear.metered span { height: calc(10px + var(--mic, 0) * var(--k, 1) * 26px); opacity: calc(.45 + var(--mic, 0) * 1.2); transition: height .08s linear; }
+  /* Working: the dots fade in turn, slowly. */
+  .ear.thinking span { animation: think 1.6s ease-in-out infinite; }
+  @keyframes think { 0%, 100% { opacity: .2; } 40% { opacity: .8; } }
+  .ear.quiet { visibility: hidden; }
+  .live-state { font-size: var(--text-l); font-weight: var(--weight-regular); color: var(--muted); line-height: 24px; }
   @keyframes ear { 50% { height: 34px; } }
-  @media (prefers-reduced-motion: reduce) { .ear.hearing span { animation: none; height: 22px; } }
+  @media (prefers-reduced-motion: reduce) { .ear.hearing span { animation: none; height: 22px; } .ear.thinking span { animation: none; opacity: .6; } }
   .ref { position: absolute; right: var(--sp-6, 32px); top: 50%; transform: translateY(-50%); width: min(320px, 22vw); max-height: 50vh; overflow: auto; padding: var(--sp-4); border-radius: var(--radius-l); background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--rule); text-align: left; }
   .ref p { margin: 0; }
   .ref-p { font-size: 12px; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }

@@ -257,30 +257,6 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["Still spoken."])
         await brain.close()
 
-    async def test_stop_button_drops_the_rest_of_the_answer(self):
-        class Backend:
-            def __init__(self): self.answers = asyncio.Queue()
-            async def submit(self, text): pass
-            async def close(self): pass
-            async def responses(self):
-                while True: yield await self.answers.get()
-        backend = Backend()
-        brain = front.FrontBrain(backend)
-        brain.warm()
-        gate = asyncio.Event()
-        async def stream():
-            yield "First clause, "
-            await gate.wait()
-            yield "then the rest."
-        backend.answers.put_nowait(stream())
-        await asyncio.sleep(0.01)
-        await brain.stop_speaking()
-        gate.set()
-        await asyncio.sleep(0.01)
-        self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["First clause, "])
-        self.assertTrue(any(isinstance(f, frames.InterruptionFrame) for f in brain.output))  # the voice stops now
-        await brain.close()
-
     async def test_echo_gate_silences_the_mic_while_puck_speaks_and_just_after(self):
         # Load only EchoGate's source; importing pipeline would load Pipecat and models.
         tree = ast.parse(Path(__file__).with_name("pipeline.py").read_text())

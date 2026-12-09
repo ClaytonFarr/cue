@@ -2,7 +2,7 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH, INSTALL_COMMAND } from '../lib/api.ts';
-  import { call, callFocus, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, startCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callFocus, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, startCall, toggleMute } from '../lib/voice.svelte.ts';
   import { talkDeck, talkOpening } from '../lib/talk-opening.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
@@ -503,11 +503,12 @@
 {#snippet talk()}{#if homeCall}{@render homeControls()}{:else}<button class="talk-big" style:visibility={inCall() ? 'hidden' : null} onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={e => (composer ? composer.talk(e.currentTarget) : talkNow(false, e.currentTarget))}>{@render wv()}Talk</button>{/if}{/snippet}
 <!-- The minimized call, under Home's Puck: what it is doing, then the same controls as Talk mode. -->
 {#snippet homeControls()}<div class="home-call" aria-label="Call with Puck">
+  <!-- The state sits on its own line above the controls, in a fixed slot, so they stay centred and never move. -->
   <span class="hc-state" role="status">{callStatus()}</span>
+  <span class="hc-row">
   <button class="hc-round" aria-pressed={call.muted} aria-label={call.muted ? 'Unmute' : 'Mute'} title={call.muted ? 'Unmute' : 'Mute'} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} size={18} /></button>
-  {#if call.state === 'speaking'}<button class="hc-pill" title="Puck stops this answer; the call goes on" onclick={stopSpeaking}><Icon name="stop" size={16} />Stop Talking</button>{/if}
   <button class="hc-pill hc-end" onclick={() => endCall()}><Icon name="hangup" size={16} />End</button>
-  <button class="hc-pill" onclick={() => { flyFrom.rect = null; call.focus = true; }}>Open</button>
+  <button class="hc-pill" onclick={() => { flyFrom.rect = null; call.focus = true; }}>Open</button></span>
 </div>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
@@ -805,8 +806,9 @@
   .themebar .tb-done { display:grid; place-items:center; width:36px; background:var(--tb-fill); color:var(--tb-ink); }
   @media (max-width:640px) { .themebar { flex-wrap:wrap; } .tb-done { order:1; margin-left:auto; } .tb-step { display:none; } .tb-strip { order:2; flex-basis:100%; } }
   @media (max-width:850px) { .cue.split .side { width:100%; min-width:0; } .cue.split .primary { display:none; } .home-scroll,.subject-scroll { padding-inline:14px; } .dock { padding:44px 14px 12px; } }
-  .home-call { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; min-height: 60px; }
-  .hc-state { min-width: 88px; color: var(--muted); font-size: 15px; text-align: right; }
+  .home-call { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .hc-state { height: 24px; line-height: 24px; color: var(--muted); font-size: 17px; white-space: nowrap; }
+  .hc-row { display: flex; align-items: center; justify-content: center; gap: 8px; }
   .hc-round { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
   .hc-round[aria-pressed='true'] { background: var(--accent-fill); color: var(--on-accent); }
   .hc-pill { height: 44px; padding: 0 18px; border-radius: 22px; display: inline-flex; align-items: center; gap: 8px; }

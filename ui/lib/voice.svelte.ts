@@ -100,6 +100,21 @@ let audio: HTMLAudioElement | null = null;
  *  keeps a context made later suspended. It only measures: the audio element plays the voice. */
 let meterContext: AudioContext | null = null;
 let meter: AnalyserNode | null = null;
+/** His own mic's loudness, so Talk mode's dots rise with his voice whatever the turn logic reports. */
+let micMeter: AnalyserNode | null = null;
+let micSource: MediaStreamAudioSourceNode | null = null;
+function listenTo(track: MediaStreamTrack) {
+  // The transport reports the mic again on each unmute or mic change: the old meter goes.
+  micSource?.disconnect(); micSource = null; micMeter = null;
+  try {
+    if (!meterContext) return;
+    micMeter = meterContext.createAnalyser();
+    micMeter.fftSize = 512;
+    micSource = meterContext.createMediaStreamSource(new MediaStream([track]));
+    micSource.connect(micMeter);
+  } catch { micMeter = null; }
+}
+export const micLevel = () => speechLevel(micMeter);
 function play(track: MediaStreamTrack) {
   audio ??= Object.assign(document.createElement('audio'), { autoplay: true });
   audio.srcObject = new MediaStream([track]);
@@ -274,7 +289,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
         onBotStartedSpeaking: () => { clearTimeout(botPause); botTalking = true; show(); },
         onBotStoppedSpeaking: () => { clearTimeout(botPause); botPause = setTimeout(() => { botTalking = false; show(); }, BOT_PAUSE_MS); },
         onTrackStarted: (track: MediaStreamTrack, p?: { local?: boolean }) => {
-          if (track.kind === 'audio' && !p?.local) play(track);
+          if (track.kind === 'audio') { if (p?.local) listenTo(track); else play(track); }
         },
         // While connecting, a failed connect rejects below and shows the reason.
         onDisconnected: () => {
@@ -328,7 +343,7 @@ export async function endCall() {
   if (call.state !== 'error') call.state = 'idle', call.focus = false;
   call.muted = false;
   call.micPrompt = 'none';
-  meter = null;
+  meter = null; micMeter = null; micSource?.disconnect(); micSource = null;
   void meterContext?.suspend().catch(() => {}); // startCall resumes it
   if (BROWSER_SPEECH) await browserCall().then((b) => b.endBrowserCall(), () => {});
   await c?.disconnect().catch(() => {});
@@ -366,13 +381,6 @@ export function setSpeaker(id: string) {
   if (call.speakerPick && audio) (audio as any).setSinkId(id).catch(() => {});
 }
 
-/** The Stop button: Puck stops talking and skips the rest of this answer; the chat's work goes on. On speakers it is
- *  the way to cut him off, because the Mac call does not listen while he talks (voice/pipeline.py, EchoGate). */
-export function stopSpeaking() {
-  if (BROWSER_SPEECH) return void browserCall().then((b) => b.stopBrowserReading(), () => {});
-  if (client?.connected) client.sendClientMessage('stop-speaking', {});
-}
-
 export function toggleMute() {
   call.muted = !call.muted;
   client?.enableMic(!call.muted);
@@ -391,24 +399,58 @@ export function prewarmVoice() {
 export const callStatus = () => call.error || (call.muted ? 'Muted' : call.micPrompt === 'asking' ? 'Allow the microphone' : call.state === 'preparing' && call.downloading ? 'Downloading speech models' : callLabels[call.state]);
 const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /** The ask the talk is on, for Talk mode, the call bar and Home: none at first, so Puck orients before any topic shows
- * (Clayton, 2026-12-09: the header named Mercury while he was still on Home). A spoken line that names exactly one ask
- * (its title, else the only ask in a named project) puts it in focus. Cue's own opening and a line that lists several
- * asks (the deck) do not. No model reads the talk: a plain match on Home's own words. */
+ * (Clayton, 2026-12-09). The newest line that names an ask under discussion puts it in focus. No model reads the talk:
+ * a plain match on Home's own words.
+ * - An ask is named by its whole title, or by a capitalized title word (a name such as "Mercury" or "IDeaS") said
+ *   with the same capitals mid-sentence, or by its project when that project has only this ask.
+ * - In Puck's lines a name that follows "next", "then", "after that" and the like is upcoming, not under
+ *   discussion (O, Clayton's call at 12:28 on 2026-12-09: Puck talked about Mercury, said he would cover IDeaS next,
+ *   and the header jumped to IDeaS). His own lines move the focus wherever they point.
+ * - Of several asks in one line, the first one named wins; the ask already in focus stays when the line names it.
+ * - Cue's own opening, which lists the deck, never sets a focus. */
 type Ask = NonNullable<CallTarget['asks']>[number];
 // The last ask the talk named, kept per call: the lines keep only the last 50, and an old mention must not fall out.
 let lastFocus: { target: CallTarget | null; ask: Ask | null } = { target: null, ask: null };
+const UPCOMING = /\b(next|then|after that|afterwards|later|after this|also|another|second|move on to|come back to|we can get to|get to)\W+(?:\w+\W+){0,4}$/i;
+function mentions(text: string, ask: Ask, asks: Ask[]): number[] {
+  const at: number[] = [], low = text.toLowerCase();
+  const title = ask.title.trim();
+  const tp = plain(title);
+  if (tp.length > 2) { const re = new RegExp(`\\b${tp.split(' ').map(esc).join('\\W+')}\\b`, 'gi'); for (const m of text.matchAll(re)) at.push(m.index ?? 0); }
+  for (const w of title.split(/\s+/)) {
+    const word = w.replace(/[^\p{L}\p{N}]/gu, '');
+    // A name: capitalized, at least 4 letters, and not a plain word of another ask's title.
+    if (word.length < 4 || APP_WORDS.test(word) || !/^\p{Lu}/u.test(word) || asks.some((o) => o !== ask && o.title.toLowerCase().includes(word.toLowerCase()))) continue;
+    for (const m of text.matchAll(new RegExp(`\\b${esc(word)}\\b`, 'g'))) {
+      const i = m.index ?? 0;
+      // Mid-sentence only: at a sentence start any word has a capital.
+      if (i > 0 && !/[.!?]\s*$/.test(text.slice(0, i)) && !/^\s*$/.test(text.slice(0, i))) at.push(i);
+    }
+  }
+  // A project names its one ask only when the line names no ask by title ("In Cue, the Mercury examples" is Mercury).
+  const project = ask.project?.name;
+  const named = (o: Ask) => o !== ask && plain(o.title).length > 2 && ` ${plain(text)} `.includes(` ${plain(o.title)} `);
+  if (!at.length && !asks.some(named) && project && plain(project).length > 2 && !APP_WORDS.test(plain(project)) && asks.filter((o) => o.project?.name === project).length === 1)
+    for (const m of low.matchAll(new RegExp(`\\b${plain(project).split(' ').map(esc).join('\\W+')}\\b`, 'g'))) at.push(m.index ?? 0);
+  return at.sort((a, b) => a - b);
+}
+// Cue's own words, which Puck says all the time: never a name for an ask.
+const APP_WORDS = /^(talk|home|puck|cue|work|space|chat|amp)$/i;
+const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function callFocus() {
   const asks = call.target?.asks ?? [];
   const opening = plain(call.target?.opening ?? '');
-  const named = (said: string, t: string | undefined) => Boolean(t && plain(t).length > 2 && said.includes(` ${plain(t)} `));
+  const kept = lastFocus.target === call.target ? lastFocus.ask : null;
   for (let n = call.lines.length - 1; n >= 0; n--) {
     const line = call.lines[n], p = plain(line.text);
-    if (line.who === 'puck' && opening && p && opening.includes(p)) continue;
-    const said = ` ${p} `;
-    const byTitle = asks.filter((a) => named(said, a.title));
-    const byProject = asks.filter((a) => named(said, a.project?.name));
-    const ask = byTitle.length === 1 ? byTitle[0] : !byTitle.length && byProject.length === 1 ? byProject[0] : null;
-    if (ask) { lastFocus = { target: call.target, ask }; return ask; }
+    if (line.who === 'puck' && opening && p && ` ${opening} `.includes(` ${p} `)) continue;
+    const found = asks.map((a) => ({ a, at: mentions(line.text, a, asks).filter((i) => line.who === 'you' || !UPCOMING.test(line.text.slice(0, i))) }))
+      .filter((f) => f.at.length).sort((x, y) => x.at[0] - y.at[0]);
+    if (!found.length) continue;
+    // His own words move the focus to a newly named ask; Puck's keep the ask in focus when they name it.
+    const ask = line.who === 'you' ? (found.find((f) => f.a !== kept) ?? found[0]).a : kept && found.some((f) => f.a === kept) ? kept : found[0].a;
+    lastFocus = { target: call.target, ask };
+    return ask;
   }
-  return lastFocus.target === call.target ? lastFocus.ask : null;
+  return kept;
 }
