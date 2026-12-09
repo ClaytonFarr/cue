@@ -283,8 +283,9 @@
   .page :global(.switch input:checked + .track) { background: var(--accent-fill); }
   .page :global(.switch input:checked + .track::after) { transform: translateX(14px); background: var(--on-accent); }
   .page :global(.switch input:focus-visible + .track) { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .page :global(.seg) { display: inline-flex; padding: 2px; border: 1px solid var(--rule-strong); border-radius: var(--radius-s); }
-  .page :global(.seg label) { position: relative; display: inline-flex; align-items: center; height: 22px; padding: 0 var(--sp-2); border-radius: calc(var(--radius-s) - 2px); cursor: pointer; color: var(--muted); font-size: var(--text-s); }
+  /* One height for every control on the page: the toggle matches buttons and selects (--button-h). */
+  .page :global(.seg) { display: inline-flex; box-sizing: border-box; height: var(--button-h); padding: 2px; border: 1px solid var(--rule-strong); border-radius: var(--radius-s); }
+  .page :global(.seg label) { position: relative; display: inline-flex; align-items: center; height: 100%; padding: 0 var(--sp-2); border-radius: calc(var(--radius-s) - 2px); cursor: pointer; color: var(--muted); font-size: var(--text-s); }
   .page :global(.seg input) { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
   .page :global(.seg input:disabled) { cursor: default; }
   .page :global(.seg label:has(input:disabled):not(:has(input:checked))) { opacity: 0.45; cursor: default; }
@@ -296,7 +297,7 @@
   .names { display: grid; min-width: 0; }
   .names > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .email { color: var(--muted); font-size: var(--text-s); }
-  .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--button-h); padding: 0 var(--button-px); font-size: var(--button-fs); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; flex: none; }
+  .btn { display: inline-flex; box-sizing: border-box; align-items: center; gap: 6px; height: var(--button-h); padding: 0 var(--button-px); font-size: var(--button-fs); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); color: var(--fg); text-decoration: none; flex: none; }
   /* One control treatment on this page: outline on the page's own ground, no fill, the same as selects and segments. */
   .page :global(button:not(.ghost, .primary, .danger, .icon, .link)), .page .btn, .page :global(select) { background-color: transparent; }
   .page :global(button:not(.ghost, .primary, .danger, .icon, .link):hover:not(:disabled)), .page .btn:hover, .page :global(select:hover:not(:disabled)) { background-color: var(--hover); }

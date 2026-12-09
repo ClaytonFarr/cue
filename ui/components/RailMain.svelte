@@ -52,7 +52,7 @@
   h2 { margin: 0; font-size: var(--text-m); font-weight: var(--weight-medium); }
   .page { flex: 1; overflow-y: auto; padding: var(--sp-4) var(--sp-5) var(--sp-6); }
   .col { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); max-width: var(--content-w); margin: 0 auto; }
-  .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--button-h); padding: 0 var(--button-px); font-size: var(--button-fs); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); background: var(--bg-raised); color: var(--fg); text-decoration: none; }
+  .btn { display: inline-flex; box-sizing: border-box; align-items: center; gap: 6px; height: var(--button-h); padding: 0 var(--button-px); font-size: var(--button-fs); border: 1px solid var(--rule-strong); border-radius: var(--radius-s); background: var(--bg-raised); color: var(--fg); text-decoration: none; }
   .btn:hover { background: var(--hover); }
   .btn :global(.icon) { color: var(--muted); }
   p { margin: 0; font-size: var(--text-s); }
