@@ -72,7 +72,8 @@ if [ -z "${AMC_INSTANCE:-}" ] && [ -z "${AMC_HOME:-}" ] && [ -d "$OLD" ]; then
   done
   # A ~/.cue without a live checkout holds only what a dev run wrote; keep it aside.
   [ ! -e "$NEW" ] || mv "$NEW" "$NEW.before-move-$(date +%Y%m%d%H%M%S)"
-  echo "Moving your Cue install from its old folder, $OLD, to $NEW…"
+  # Braces: macOS's sh (bash 3.2) in a UTF-8 locale reads the "…" after a bare $NEW as part of the name.
+  echo "Moving your Cue install from its old folder, ${OLD}, to ${NEW}…"
   mv "$OLD" "$NEW"
   # The job files move to the new labels, so install-app finds the runner ID and its folders.
   for F in "$NEW"/launchd/com.amp-malleable-client.*.plist; do
