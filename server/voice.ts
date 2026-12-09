@@ -65,6 +65,17 @@ function codeHash() {
   return h.digest('hex').slice(0, 16);
 }
 
+/** Whether the first start still has to install the Python packages and download the speech models (about 1.5 GB). */
+function firstStart() {
+  // The job's own cache: its environment sets only HOME, so no HF_HOME applies there.
+  const hub = path.join(os.homedir(), '.cache', 'huggingface', 'hub');
+  const list = (d: string) => { try { return fs.readdirSync(d); } catch { return []; } };
+  // A model's folders appear before its download starts: it is there once a snapshot has weights and no part is unfinished.
+  const missing = (m: string) => list(path.join(hub, m, 'blobs')).some((f) => f.endsWith('.incomplete'))
+    || !list(path.join(hub, m, 'snapshots')).some((c) => list(path.join(hub, m, 'snapshots', c)).some((f) => f.endsWith('.safetensors')));
+  return !fs.existsSync(path.join(VOICE_DIR, '.venv')) || ['models--mlx-community--parakeet-tdt-0.6b-v3', 'models--mlx-community--Kokoro-82M-bf16'].some(missing);
+}
+
 let starting: Promise<void> | null = null;
 let startError: string | null = null;
 /** Starts the voice job if it is not running for this server. The first start installs Python packages and
@@ -115,12 +126,12 @@ function ensureJob() {
 /** off: not started. starting: the job runs but the models are loading. ready. error: with the log's last lines. */
 async function status() {
   // While ensureJob runs, the old process can still answer: it may be about to restart.
-  if (starting) return { state: 'starting' as const };
+  if (starting) return { state: 'starting' as const, downloading: firstStart() };
   if (startError) return { state: 'error' as const, error: startError };
   const h = await health();
   if (h?.loaded) return { state: 'ready' as const, calls: h.calls, memory: h.memory };
   const job = await jobInfo(LABEL);
-  if (job.pid) return { state: 'starting' as const };
+  if (job.pid) return { state: 'starting' as const, downloading: firstStart() };
   if (job.loaded && job.lastExit) {
     const tail = fs.existsSync(logFile(LABEL)) ? fs.readFileSync(logFile(LABEL), 'utf8').trim().split('\n').slice(-3).join('\n') : '';
     return { state: 'error' as const, error: `The voice process stopped (exit ${job.lastExit}). ${tail}` };

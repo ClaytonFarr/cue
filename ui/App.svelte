@@ -11,7 +11,7 @@
   import { purgeThreadCaches } from './lib/thread.svelte.ts';
   import { purgeMarkdownCaches } from './lib/markdown.ts';
   import { purgePuckCache } from './lib/puck.svelte.ts';
-  import { purgeCall } from './lib/voice.svelte.ts';
+  import { call, inCall, purgeCall } from './lib/voice.svelte.ts';
   import { dialogs } from './lib/dialog.svelte.ts';
   import Icon from './components/Icon.svelte';
   import Modal from './components/Modal.svelte';
@@ -22,6 +22,7 @@
   import type { Box } from './components/RailSide.svelte';
   import { loadSchedules, purgeSchedules } from './lib/schedules.svelte.ts';
   import FloatingCall from './components/FloatingCall.svelte';
+  import TalkMode from './components/TalkMode.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { preloadViews, views } from './lib/views.ts';
   import SignIn from './components/SignIn.svelte';
@@ -83,6 +84,7 @@
   }
   // A connection demo state shows its screen and never polls or reloads.
   const demo = demoState();
+  if (demo?.call) Object.assign(call, { lines: [], ...demo.call, focus: true });
   if (demo?.connection) {
     refuseAccess('Demo state', 'connection');
     accessBlocked = accessError();
@@ -436,11 +438,7 @@
     </aside>
     {/if}
     <main>
-      <FloatingCall current={view === 'puck' ? `puck:${puckId ?? ''}` : view === 'space' ? `${childId ? 'chat' : 'space'}:${childId ?? spaceId}` : view === 'chat' ? `chat:${chatId}` : view === 'new' ? 'new:' : view} onopen={(target) => {
-        if (target.kind === 'puck') { puckId = target.thread; go('puck'); }
-        else if (target.thread) open(target.thread, target.kind === 'space' ? 'space' : 'chat');
-        else go('new');
-      }} />
+      <FloatingCall current={view === 'puck' ? `puck:${puckId ?? ''}` : view === 'space' ? `${childId ? 'chat' : 'space'}:${childId ?? spaceId}` : view === 'chat' ? `chat:${chatId}` : view === 'new' ? 'new:' : view} />
       <div class="main-content">
       {#if cueSeen}<div class="coordinator-entry" hidden={view !== 'cue'}><CueView active={view === 'cue'} version={tick} workOpen={workOpen} projectNames={Object.fromEntries((data?.projects ?? []).map((p: any) => [p.id, p.name]))} titles={Object.fromEntries(all.map((i: any) => [i.id, i.title]))} onwork={toggleWork} onpuck={() => { puckId = null; go('puck'); }} /></div>{/if}
       {#if coordinatorSeen}<div class="coordinator-entry" hidden={view !== 'coordinator'}>{#await views.coordinator() then { default: CoordinatorView }}<CoordinatorView active={view === 'coordinator'} requestedTopic={coordinatorTopic} ontopic={id => { coordinatorTopic = id; setUrl(true); }} />{:catch}{@render unopened()}{/await}</div>{/if}
@@ -481,6 +479,14 @@
   </div>
 {/if}
 
+{#if !accessBlocked && call.focus && (inCall() || call.error) && call.target}
+  {@const p = find(call.thread ?? call.target.thread)}
+  <TalkMode project={p?.projectId ? { id: p.projectId, name: p.projectName } : call.target.project ?? null} onopen={(target) => {
+    if (target.kind === 'puck') { puckId = target.thread; go('puck'); }
+    else if (target.thread) open(target.thread, target.kind === 'space' ? 'space' : 'chat');
+    else go('new');
+  }} />
+{/if}
 {#if !accessBlocked}<Dialogs /><VoiceSetup />{/if}
 <!-- Demo States are for developers only: in the rail above Settings, or at the bottom left on screens without the rail. -->
 {#if (developer || demo) && (accessBlocked || !recoveryReady)}<DemoStates preview={FAKE_PREVIEW} floating />{/if}

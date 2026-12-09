@@ -7,6 +7,7 @@
  * Other areas add their states to DEMO_STATES: a group, a label, and the answers they need.
  */
 import { sampleAnswer, sampleCue, sampleOn, type SampleLevel } from './sample-data.ts';
+import type { call } from './voice.svelte.ts';
 
 export type DemoAnswer = 'hang' | { status: number; body: unknown; delay?: number };
 export type DemoState = {
@@ -19,6 +20,8 @@ export type DemoState = {
   connection?: 'reconnecting' | 'failed';
   /** With Sample Data on, the sample world this state's asks come from (the default: a normal day). */
   level?: SampleLevel;
+  /** A call shown in Talk mode, without a microphone or the voice process: End and Mute work, nothing is heard or sent. */
+  call?: Partial<Pick<typeof call, 'state' | 'downloading' | 'lines' | 'error' | 'target' | 'thread'>>;
 };
 
 const KEY = 'amc:demo', DEV = 'amc:demo-dev';
@@ -67,6 +70,8 @@ function scheduleAnswer(p: string): DemoAnswer | undefined {
 /** Amp's device sign-in, as the helper returns it (server/sign-in.ts); the link opens Amp's real page with a made-up code. */
 const SIGN_IN = ok({ url: 'https://ampcode.com/auth/cli/device?user_code=K7P-4QX-2MD', code: 'K7P-4QX-2MD' });
 
+const TALK_LINES = [{ who: 'you' as const, text: 'Hello, are you there?', at: 1 }, { who: 'puck' as const, text: "I'm here. What do you need?", at: 2 }];
+
 export const DEMO_STATES: DemoState[] = [
   { id: 'opening', group: 'Startup and Sign-In', label: 'Opening', answer: p => p === 'settings' || p === 'signed-in' ? 'hang' : undefined },
   { id: 'slow', group: 'Startup and Sign-In', label: 'Slow Open', level: 'few', answer: p => p === 'settings' ? ok({}, 3000) : p === 'cue' ? ok(sampleCue('few'), 2500) : p === 'cue/catch-up' ? ok({ read: 0, asks: [], skipped: [], checked: 3, waiting: 0, first: false }, 6000) : data('few')(p) },
@@ -86,6 +91,12 @@ export const DEMO_STATES: DemoState[] = [
   { id: 'work-failed', group: 'Work Drawer', label: "Work Didn't Load", answer: p => p === 'sidebar' || p === 'coordinator' ? fail(502, { error: "Work didn't load (demo)" }) : undefined },
   { id: 'schedules-show', group: 'Schedules', label: 'Show Schedules', answer: (p, m) => m === 'GET' && !sampleOn() ? scheduleAnswer(p) : undefined },
   { id: 'schedules-failed', group: 'Schedules', label: "Schedules Didn't Load", answer: p => p === 'automations' ? fail(502, { error: "Schedules didn't load (demo)" }) : undefined },
+  { id: 'talk-download', group: 'Talk Mode', label: 'First Call Downloading', call: { state: 'preparing', downloading: true, target: { kind: 'puck', thread: null, title: 'Puck' } } },
+  { id: 'talk-listen', group: 'Talk Mode', label: 'Listening', call: { state: 'listening', target: { kind: 'puck', thread: 'T-preview-puck', title: 'Puck' }, thread: 'T-preview-puck', lines: TALK_LINES } },
+  { id: 'talk-speak', group: 'Talk Mode', label: 'Speaking', call: { state: 'speaking', target: { kind: 'puck', thread: 'T-preview-puck', title: 'Puck' }, thread: 'T-preview-puck', lines: [...TALK_LINES, { who: 'you', text: 'What is waiting on me in Field Notes?', at: 3 }, { who: 'puck', text: 'One thing in Field Notes waits on you: whether the comment export includes private reviewer comments. The export is ready either way.', at: 4 }] } },
+  { id: 'talk-work', group: 'Talk Mode', label: 'Working in a Project Chat', call: { state: 'working', target: { kind: 'chat', thread: 'T-preview-field', title: 'Comment export boundaries', project: { id: 'demo-field-notes', name: 'Field Notes' } }, thread: 'T-preview-field', lines: [{ who: 'you', text: 'Leave the private comments out and run the export again.', at: 1 }] } },
+  { id: 'talk-space', group: 'Talk Mode', label: 'Hearing You in a Space', call: { state: 'hearing', target: { kind: 'space', thread: 'T-preview-studio', title: 'Studio launch', project: { id: 'demo-studio', name: 'Studio' } }, thread: 'T-preview-studio', lines: [] } },
+  { id: 'talk-failed', group: 'Talk Mode', label: 'Call Failed', call: { state: 'error', error: 'The call disconnected. Call again to reconnect.', target: { kind: 'puck', thread: null, title: 'Puck' } } },
   { id: 'none', group: 'Amount of Data', label: 'No Asks', level: 'none', answer: data('none') },
   { id: 'few', group: 'Amount of Data', label: 'A Few Asks', level: 'few', answer: data('few') },
   { id: 'many', group: 'Amount of Data', label: 'Many Asks', level: 'many', answer: data('many') },

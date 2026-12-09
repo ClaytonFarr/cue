@@ -1,5 +1,6 @@
 import type { PipecatClient } from '@pipecat-ai/client-js';
 import { api, BASE, BROWSER_SPEECH, store } from './api.ts';
+import { speechMeter as browserMeter } from './browser-speech.svelte.ts';
 import { confirmAction } from './dialog.svelte.ts';
 import { wire, type Attachment } from './files.ts';
 
@@ -12,8 +13,10 @@ import { wire, type Attachment } from './files.ts';
 export type CallState = 'idle' | 'preparing' | 'connecting' | 'listening' | 'hearing' | 'speaking' | 'working' | 'error';
 export type Line = { who: 'you' | 'puck'; text: string; at: number };
 export type Mode = 'condensed' | 'verbatim';
-export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: string | null; title: string; newChat?: { where: string; dir?: string; project?: string; model?: string; effort?: string; fast?: boolean } };
-export const callLabels: Record<CallState, string> = { idle: '', preparing: 'Getting ready · loading the speech models', connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', speaking: 'Speaking', working: 'Working', error: 'Call failed' };
+export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: string | null; title: string; newChat?: { where: string; dir?: string; project?: string; model?: string; effort?: string; fast?: boolean };
+  /** The project it belongs to, for Talk mode's colour and label, when the Work list does not name it. */
+  project?: { id: string; name: string } };
+export const callLabels: Record<CallState, string> = { idle: '', preparing: 'Getting ready', connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', speaking: 'Speaking', working: 'Working', error: 'Call failed' };
 
 export const call = $state({
   state: 'idle' as CallState,
@@ -32,6 +35,10 @@ export const call = $state({
   /** Whether the engine lets the page pick the speaker (WebKit: only with setSinkId). */
   speakerPick: typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype,
   muted: false,
+  /** While preparing: the first call downloads the speech models once. */
+  downloading: false,
+  /** Talk mode, the full-window view of the call (ui/components/TalkMode.svelte). Every call opens it; Minimize keeps the call. */
+  focus: false,
 });
 
 let client: PipecatClient | null = null;
@@ -73,11 +80,34 @@ const browserCall = () => import('./browser-call.svelte.ts').catch(() => {
 let gen = 0;
 /** Puck's voice: the transport hands over the remote track; the page plays it, so the page picks the speaker. */
 let audio: HTMLAudioElement | null = null;
+/** Puck's loudness for Talk mode's motion. The context is made during the click that starts the call, since WebKit
+ *  keeps a context made later suspended. It only measures: the audio element plays the voice. */
+let meterContext: AudioContext | null = null;
+let meter: AnalyserNode | null = null;
 function play(track: MediaStreamTrack) {
   audio ??= Object.assign(document.createElement('audio'), { autoplay: true });
   audio.srcObject = new MediaStream([track]);
   if (call.speaker && call.speakerPick) (audio as any).setSinkId(call.speaker).catch(() => {});
   audio.play().catch(() => {});
+  try {
+    if (meterContext) {
+      meter = meterContext.createAnalyser();
+      meter.fftSize = 512;
+      meterContext.createMediaStreamSource(new MediaStream([track])).connect(meter);
+    }
+  } catch {
+    meter = null; // Talk mode falls back to a speaking rhythm
+  }
+}
+const samples = new Float32Array(512);
+/** 0 to 1, how loud the reply is right now; null when it cannot be measured here. */
+export function speechLevel(analyser: AnalyserNode | null = BROWSER_SPEECH ? browserMeter() : meter): number | null {
+  // A suspended context reads silence: Talk mode then uses its speaking rhythm instead.
+  if (!analyser || analyser.context.state !== 'running') return null;
+  analyser.getFloatTimeDomainData(samples);
+  let sum = 0;
+  for (const v of samples) sum += v * v;
+  return Math.min(1, Math.sqrt(sum / samples.length) * 4);
 }
 let working = false;
 let userTalking = false;
@@ -101,8 +131,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Starts a call at this destination; a new conversation is created only on its first input. */
 export async function startCall(target: CallTarget, onthread: (id: string) => void = () => {}) {
+  if (!BROWSER_SPEECH && !meterContext) try { meterContext = new AudioContext(); } catch {}
+  void meterContext?.resume().catch(() => {});
   if (inCall()) {
-    if (call.thread === target.thread && call.target?.kind === target.kind) return;
+    if (call.thread === target.thread && call.target?.kind === target.kind) return void (call.focus = true);
     if (!(await confirmAction({ title: 'Switch Calls?', body: `End the call with ${call.target?.title ?? 'this chat'} and call ${target.title}?`, action: 'End and Call', danger: true }))) return;
     await endCall();
   }
@@ -118,6 +150,8 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
   call.thread = thread;
   call.target = { ...target };
   call.state = 'preparing';
+  call.downloading = false;
+  call.focus = true;
   working = userTalking = botTalking = false;
   if (BROWSER_SPEECH) {
     try {
@@ -133,8 +167,9 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     // The voice process starts on the first call; its first start loads the models. It exits 5 s after the last
     // contact when no call runs (voice/server.py), so this runs again just before the offer.
     const ready = async () => {
-      let s = await api<{ state: string; error?: string }>('voice/warm', {});
+      let s = await api<{ state: string; error?: string; downloading?: boolean }>('voice/warm', {});
       for (let i = 0; s.state !== 'ready'; i++) {
+        call.downloading = Boolean(s.downloading);
         if (s.state === 'error') throw new Error(s.error ?? 'The voice process failed to start');
         if (i > 3600) throw new Error('The voice process did not start in 15 minutes');
         await sleep(250); // the models load in about 3.5 s; a 1 s poll added up to 1 s
@@ -146,6 +181,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
       return !gone();
     };
     if (!(await ready())) return;
+    call.downloading = false;
     call.state = 'connecting';
     // Pipecat loads with the first call, not with the page.
     const [{ PipecatClient }, { SmallWebRTCTransport }] = await Promise.all([import('@pipecat-ai/client-js'), import('@pipecat-ai/small-webrtc-transport')]);
@@ -229,8 +265,10 @@ export async function endCall() {
   session = null;
   const c = client;
   client = null;
-  if (call.state !== 'error') call.state = 'idle';
+  if (call.state !== 'error') call.state = 'idle', call.focus = false;
   call.muted = false;
+  meter = null;
+  void meterContext?.suspend().catch(() => {}); // startCall resumes it
   if (BROWSER_SPEECH) await browserCall().then((b) => b.endBrowserCall(), () => {});
   await c?.disconnect().catch(() => {});
   if (audio) audio.srcObject = null;
@@ -245,6 +283,7 @@ export function purgeCall() {
   call.error = null;
   call.route = null;
   call.state = 'idle';
+  call.focus = false;
 }
 
 export function setMode(mode: Mode) {
@@ -273,3 +312,5 @@ export function toggleMute() {
 }
 
 export const inCall = () => call.state !== 'idle' && call.state !== 'error';
+/** The call's state in a few words, the same in Talk mode, the floating bar and the composer. */
+export const callStatus = () => call.error || (call.muted ? 'Muted' : call.state === 'preparing' && call.downloading ? 'Downloading speech models' : callLabels[call.state]);

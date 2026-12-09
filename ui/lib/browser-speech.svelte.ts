@@ -286,6 +286,9 @@ type Phonon = import('phonon-tts').PhononTTS;
 let tts: Phonon | null = null;
 let loadGeneration = 0;
 let context: AudioContext | null = null;
+let meter: AnalyserNode | null = null;
+/** The lifelike voice's output while it reads, for Talk mode's motion; null for system voices, which can't be measured. */
+export const speechMeter = () => (context && meter ? meter : null);
 let stopStream: AbortController | null = null;
 let finishPlayback: (() => void) | null = null;
 
@@ -360,6 +363,9 @@ async function speakNeural(text: string, id: number) {
   if (voice.url && !model.voices.includes(voice.id)) await model.addVoice(voice.id, voice.url);
   if (id !== speechGeneration) return;
   const audio = context = new AudioContext({ sampleRate: model.sampleRate });
+  const out = meter = audio.createAnalyser();
+  out.fftSize = 512;
+  out.connect(audio.destination);
   await audio.resume();
   if (id !== speechGeneration) return;
   const abort = stopStream = new AbortController();
@@ -372,7 +378,7 @@ async function speakNeural(text: string, id: number) {
     const buffer = audio.createBuffer(1, pcm.length, model.sampleRate);
     buffer.getChannelData(0).set(pcm);
     const node = last = audio.createBufferSource();
-    node.buffer = buffer; node.connect(audio.destination);
+    node.buffer = buffer; node.connect(out);
     at = Math.max(at, audio.currentTime); node.start(at); at += buffer.duration;
   }
   if (id !== speechGeneration) return;

@@ -176,7 +176,7 @@ How what the client builds maps to Amp (the Amp facts are in the [capability map
 
 ## Open decisions
 
-- Talk-mode presentation for Cue (a large persona with talk-and-listen) beyond the current call controls.
+- Talk mode's visuals: how a call shows a picture, table or diff that speech cannot carry (the first [Talk mode](voice-input-design.md#talk-mode-leaning-2026-12-09) is built without them).
 - Backlog ideas, with nothing waiting on an answer ([capability map](capability-map.md)): tabs, a Space's status groups and Space post writes.
 - Open P3 items from the last review: raw Amp text when a fresh read fails during a send; the first page read after a helper restart can still fail if Amp rejects it; Leave Out has no undo.
 - Longer term (vision, not to build): how end users of published software can shape their own version without it feeling like development, and whether their changes can flow back upstream. See the [Shaper doc](shaper.md).

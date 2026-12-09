@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { call, callLabels, endCall, inCall, toggleMute, type CallTarget } from '../lib/voice.svelte.ts';
+  import { call, callStatus, endCall, inCall, toggleMute } from '../lib/voice.svelte.ts';
   import Icon from './Icon.svelte';
-  let { current, onopen }: { current: string; onopen: (target: CallTarget) => void } = $props();
+  let { current }: { current: string } = $props();
   const key = $derived(call.target ? `${call.target.kind}:${call.thread ?? ''}` : '');
 </script>
 
-{#if (inCall() || call.error) && call.target && current !== key}
+{#if (inCall() || call.error) && call.target && current !== key && !call.focus}
   <div class="floating-call" aria-label="Active call">
-    <button class="ghost title" onclick={() => call.target && onopen(call.target)}>{call.target.title}</button>
-    <span role={call.error ? 'alert' : 'status'}>{call.error || (call.muted ? 'Muted' : callLabels[call.state])}</span>
+    <!-- The title opens Talk mode again; the call's chat is one step further, from Talk mode. -->
+    <button class="ghost title" onclick={() => (call.focus = true)} title="Open Talk mode">{call.target.title}</button>
+    <span role={call.error ? 'alert' : 'status'}>{callStatus()}</span>
     {#if inCall()}
     <button class="icon" aria-label={call.muted ? 'Unmute' : 'Mute'} aria-pressed={call.muted} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} /></button>
     <button class="end" onclick={() => endCall()}>End</button>
