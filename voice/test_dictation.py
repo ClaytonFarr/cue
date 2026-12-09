@@ -171,7 +171,7 @@ class HandlerTests(unittest.IsolatedAsyncioTestCase):
             "web": web, "time": self.clock, "os": types.SimpleNamespace(_exit=self.exit, environ={"AMC_VOICE_KEY": "test-key"}),
             "asyncio": types.SimpleNamespace(Task=asyncio.Task, create_task=asyncio.create_task,
                 shield=asyncio.shield, timeout=asyncio.timeout, get_running_loop=lambda: self.loop),
-            "SmallWebRTCRequestHandler": Mock, "HOLD_SECS": 5, "DICTATION_HOLD_SECS": 60,
+            "SmallWebRTCRequestHandler": Mock, "HOLD_SECS": 5, "WARM_SECS": 60,
             "loaded": True, "logger": Mock(), "memory_counters": lambda: {"mlx_cache_bytes": 0}})
         with patch.dict("sys.modules", stt_parakeet=self.stt):
             self.app = namespace["app"]("unused", 4319)

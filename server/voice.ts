@@ -148,6 +148,9 @@ function sameSite(req: http.IncomingMessage) {
 }
 route('POST', '/voice/start', async (req) => {
   sameSite(req);
+  // A pointer on the mic or Talk loads the models ahead of the click, but never starts the first download unasked.
+  const body: any = await readJSON(req).catch(() => ({}));
+  if (body?.prewarm && firstStart()) return status();
   void ensureJob();
   return status();
 });
@@ -262,6 +265,10 @@ export class Bridge {
   private unsub: (() => void) | null = null;
   private closed = false;
 
+  /** A Space's feed: its agent answers with posts, which members see; its own transcript is not the answer. */
+  private posts = new Map<string, any>();
+  private seenPosts = new Set<string>();
+  private spokenUntil = 0;
   private resyncing = false;
   /** Only finish a turn after observing agent activity and posting its message. */
   private sent = false;
@@ -345,6 +352,8 @@ export class Bridge {
       const s = this.deps.threadSocket(this.id);
       if (!this.busy) {
         this.seen = new Set(s.log.map((e) => e.params?.messageId ?? e.params?.message?.messageId).filter(Boolean));
+        if (s.spaceChat) this.feed(s.spaceChat.params, false);
+        this.seenPosts = new Set(this.posts.keys());
         this.blocks.clear(); this.emitted.clear(); this.ended.clear();
         this.any = false;
         this.sent = this.running = false;
@@ -403,6 +412,7 @@ export class Bridge {
       this.fail('archive', Object.assign(new Error('The chat was archived'), { fatal: true }));
       return;
     }
+    if (this.space() && e.method === 'space_chat') return this.feed(e.params, true);
     if (!this.busy) return;
     const p = e.params ?? {};
     // A reconnect replays the thread between amc_reset and amc_resumed. The replay is skipped: text already spoken
@@ -413,6 +423,7 @@ export class Bridge {
       // The turn ended while the socket was down. Only a turn that was posted and seen running can end.
       if (this.sent && this.running && this.deps.threadSocket(this.id).agentState === 'idle') this.done();
     } else if (this.resyncing) return;
+    else if (this.space() && (e.method === 'message_added' || e.method === 'delta')) return;
     else if (e.method === 'message_added') {
       const m = p.message;
       if (m?.role !== 'assistant' || this.seen.has(m.messageId) || this.ended.has(m.messageId)) return;
@@ -460,7 +471,27 @@ export class Bridge {
     }
   }
 
+  private space() { return this.target?.kind === 'space'; }
+
+  /** Merges a `space_chat` event (it can carry only new or edited posts) and speaks each new agent post once, while a
+   *  turn is open or up to 30 s after it ended, in case the post arrives just after the agent goes idle. */
+  private feed(p: any, speak: boolean) {
+    for (const post of p?.messages ?? []) {
+      if (!post?.messageId) continue;
+      const known = this.posts.has(post.messageId);
+      this.posts.set(post.messageId, post);
+      if (!speak || known || this.seenPosts.has(post.messageId) || post.author?.type !== 'agent') continue;
+      if (!this.busy && Date.now() > this.spokenUntil) continue;
+      this.seenPosts.add(post.messageId);
+      const text = (post.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text ?? '').join('\n\n').trim();
+      if (!text) continue;
+      this.out({ type: 'text', text, messageId: post.messageId });
+      this.out({ type: 'message_end', messageId: post.messageId, tools: false });
+    }
+  }
+
   private done() {
+    this.spokenUntil = Date.now() + 30_000;
     this.busy = false;
     this.out({ type: 'done' });
   }

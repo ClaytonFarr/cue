@@ -9,9 +9,9 @@ WebRTC also opens interface-bound UDP and mDNS sockets. The helper forwards sign
   POST  /transcribe  bounded PCM WAV -> {text, ms}
   POST  /typed   authenticated typed input/attachments -> acknowledgement from the same chat bridge
 
-It exits by itself (code 0, so launchd does not restart it) as soon as the last call ends, which frees all its memory
-(about 2 GB); the next call starts it again (about 3.5 s to load). Warm, offer and ICE hold it for HOLD_SECS;
-dictation holds it while working and for 60 seconds afterwards. Health never extends its life.
+It exits by itself (code 0, so launchd does not restart it) WARM_SECS (10 minutes) after the last call or dictation,
+which frees all its memory (about 2 GB); the next use starts it again (seconds to load). Warm, offer and ICE hold it for
+HOLD_SECS; a call holds it while it runs and a dictation while it transcribes. Health never extends its life.
 Each call's log and recording stay for the last KEEP_CALLS calls only.
 
 The audio itself goes peer to peer between the page and this process. Call state, the live transcript and
@@ -73,7 +73,8 @@ HOME = Path(os.environ.get("AMC_HOME", Path.home() / ".cue"))
 LOG_DIR = HOME / "logs" / "voice"
 STATE = HOME / "state" / "voice-greetings.json"
 HOLD_SECS = max(1.0, float(os.environ.get("AMC_VOICE_HOLD_SECS", 5)))
-DICTATION_HOLD_SECS = 60
+# After a call or a dictation the models stay loaded this long, so the next one starts at once (about 2 GB meanwhile).
+WARM_SECS = max(1.0, float(os.environ.get("AMC_VOICE_WARM_SECS", 600)))
 KEEP_CALLS = int(os.environ.get("AMC_VOICE_KEEP_CALLS", 5))
 loaded = False
 
@@ -301,7 +302,7 @@ def app(bridge: str, port: int) -> web.Application:
     calls: set[asyncio.Task] = set()
     active = {"call": None}
     jobs: set[asyncio.Task] = set()
-    idle: dict = {"timer": None, "seen": time.monotonic(), "dictation_until": 0, "uploading": False}
+    idle: dict = {"timer": None, "seen": time.monotonic(), "warm_until": 0, "uploading": False}
 
     def seen():
         """Explicit warm/set-up activity holds the exit for HOLD_SECS."""
@@ -309,14 +310,14 @@ def app(bridge: str, port: int) -> web.Application:
         idle_check()
 
     def idle_check():
-        """With no call, exit once nothing has set up a call for HOLD_SECS: at once when a call ends, since its
-        set-up was long ago, and HOLD_SECS after the start when no call comes."""
+        """With no call or dictation running, exit once nothing has set one up for HOLD_SECS and the last one ended
+        WARM_SECS ago; HOLD_SECS after the start when nothing comes."""
         if idle["timer"]:
             idle["timer"].cancel()
         idle["timer"] = None
         if calls or jobs or idle["uploading"]:
             return
-        wait = max(idle["seen"] + HOLD_SECS, idle["dictation_until"]) - time.monotonic()
+        wait = max(idle["seen"] + HOLD_SECS, idle["warm_until"]) - time.monotonic()
         if wait > 0:
             idle["timer"] = asyncio.get_running_loop().call_later(wait, idle_check)
         else:
@@ -342,6 +343,7 @@ def app(bridge: str, port: int) -> web.Application:
                 if active["call"] is call:
                     active["call"] = None
                 calls.discard(task)
+                idle["warm_until"] = time.monotonic() + WARM_SECS
                 idle_check()
 
             t.add_done_callback(ended)
@@ -408,7 +410,7 @@ def app(bridge: str, port: int) -> web.Application:
                     text = await transcribe(pcm)
                     return {"text": text, "ms": round((time.monotonic() - started) * 1000)}
                 finally:
-                    idle["dictation_until"] = time.monotonic() + DICTATION_HOLD_SECS
+                    idle["warm_until"] = time.monotonic() + WARM_SECS
 
             task = asyncio.create_task(work())
             jobs.add(task)

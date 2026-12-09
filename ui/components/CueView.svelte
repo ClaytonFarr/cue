@@ -2,7 +2,7 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH } from '../lib/api.ts';
-  import { startCall } from '../lib/voice.svelte.ts';
+  import { prewarmVoice, startCall } from '../lib/voice.svelte.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
@@ -387,7 +387,7 @@
 {#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if doneNote(a)}{' · '}{doneNote(a)}{/if}</span><span class="when">{dayWord(a.updatedAt)}</span></button>{/snippet}
 {#snippet puckImage()}<LivePuck src={puck.settings?.avatar.image ?? ''} />{/snippet}
 {#snippet wv()}<span class="wv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
-{#snippet talk()}<button class="talk-big" onclick={e => (composer ? composer.talk(e.currentTarget) : talkNow(false, e.currentTarget))}>{@render wv()}Talk</button>{/snippet}
+{#snippet talk()}<button class="talk-big" onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={e => (composer ? composer.talk(e.currentTarget) : talkNow(false, e.currentTarget))}>{@render wv()}Talk</button>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
 {#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}

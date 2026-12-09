@@ -105,6 +105,26 @@ test('Space uses exactly one normal composer post, never an extra agent-only app
   await h.message({ type: 'close' });
   assert.equal(h.counts().cancels, 0);
 });
+test('Space: the agent\'s new post is the spoken answer, not its transcript, before and just after it goes idle', async () => {
+  const h = harness('project-puck');
+  const post = (id: string, type: string, text: string) => ({ messageId: id, author: { type }, content: [{ type: 'text', text }] });
+  (h.socket as any).spaceChat = { method: 'space_chat', params: { messages: [post('P-old', 'agent', 'An older answer.')] } };
+  await h.message({ type: 'hello', protocol: 2, kind: 'space', thread: 'T-selected' });
+  await h.message({ type: 'say', text: 'Can you hear me?' });
+  h.event({ method: 'agent_state', params: { state: 'working' } });
+  h.event({ method: 'delta', params: { messageId: 'M-transcript', state: 'generating', blocks: [{ type: 'text', text: 'Posting a reply.' }] } });
+  // Amp may send only the new posts; the older one is repeated here and must not be read again.
+  h.event({ method: 'space_chat', params: { messages: [post('P-old', 'agent', 'An older answer.'), post('P-mine', 'user', 'Can you hear me?'), post('P-reply', 'agent', 'Yes, I hear you.')] } });
+  h.event({ method: 'space_chat', params: { messages: [post('P-reply', 'agent', 'Yes, I hear you.')] } });
+  const spoken = () => h.ws.output.filter(x => x.type === 'text').map(x => x.text);
+  assert.deepEqual(spoken(), ['Yes, I hear you.']);
+  assert.ok(h.ws.output.some(x => x.type === 'message_end' && x.messageId === 'P-reply' && x.tools === false));
+  h.event({ method: 'agent_state', params: { state: 'idle' } });
+  assert.equal(h.ws.output.at(-1).type, 'done');
+  h.event({ method: 'space_chat', params: { messages: [post('P-late', 'agent', 'One more thing.')] } });
+  assert.deepEqual(spoken(), ['Yes, I hear you.', 'One more thing.']);
+  await h.message({ type: 'close' });
+});
 test('archived chat refused at hello before opening or sending', async () => {
   const h = harness();
   h.metadata.archived = true;

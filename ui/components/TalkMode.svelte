@@ -39,7 +39,8 @@
     return () => clearInterval(topicTimer);
   });
 
-  const where = $derived(target?.kind === 'puck' ? 'Talking with Puck' : [target?.kind === 'space' ? 'Space' : project ? null : 'Chat', project?.name].filter(Boolean).join(' · '));
+  // One small line names the project, only when it says more than the title does.
+  const where = $derived(target?.kind === 'puck' ? 'Talking with Puck' : project && project.name.toLowerCase() !== target?.title.toLowerCase() ? project.name : '');
   const heading = $derived(target?.kind === 'puck' ? topic || 'Puck' : target?.title ?? '');
 
   // The latest words: what you said last, and Puck's answer to it once there is one.
@@ -109,9 +110,9 @@
     if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('dialog'))) { e.preventDefault(); minimize(); }
   }}>
   <header>
-    <p class="where">{where}</p>
+    {#if where}<p class="where">{where}</p>{/if}
     <h1>{heading}</h1>
-    {#if target?.kind === 'space'}<p class="note">Members see your words</p>{/if}
+    {#if target?.kind === 'space'}<p class="note">What you say is posted to this Space, where its members can read it</p>{/if}
   </header>
 
   <div class="stage"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} /></div></div>
@@ -161,8 +162,9 @@
   h1 { margin: var(--sp-1) 0 0; font-size: clamp(28px, 4.2vw, 48px); line-height: 1.1; font-weight: var(--weight-medium); text-wrap: balance; }
   .note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--text-s); }
   .stage { display: flex; align-items: center; justify-content: center; min-height: 0; width: 100%; padding: var(--sp-4) 0; }
-  .figure { height: 100%; max-height: 62vh; display: flex; align-items: flex-end; transform-origin: 50% 95%; transition: opacity .3s; }
-  .figure :global(.live-puck), .figure :global(.live-puck-body) { height: 100%; }
+  .figure { height: 100%; max-height: 62vh; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 95%; transition: opacity .3s; }
+  /* The eye layer covers the image's own box: a box wider than the image would draw the eyes beside it. */
+  .figure :global(.live-puck), .figure :global(.live-puck-body) { height: 100%; width: fit-content; }
   .figure :global(img.puck) { height: 100%; width: auto; max-width: 80vw; object-fit: contain; display: block; }
   .now { text-align: center; width: min(760px, 100%); min-height: 7.5em; }
   .state { margin: 0; font-size: clamp(22px, 3vw, 32px); font-weight: var(--weight-medium); color: var(--fg); }

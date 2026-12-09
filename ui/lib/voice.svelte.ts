@@ -312,5 +312,12 @@ export function toggleMute() {
 }
 
 export const inCall = () => call.state !== 'idle' && call.state !== 'error';
+let prewarmed = 0;
+/** The pointer reached the mic or Talk: load the Mac speech models now, so the click starts at once. Not the first download. */
+export function prewarmVoice() {
+  if (BROWSER_SPEECH || inCall() || Date.now() - prewarmed < 30_000) return;
+  prewarmed = Date.now();
+  void api('voice/start', { prewarm: true }).catch(() => {});
+}
 /** The call's state in a few words, the same in Talk mode, the floating bar and the composer. */
 export const callStatus = () => call.error || (call.muted ? 'Muted' : call.state === 'preparing' && call.downloading ? 'Downloading speech models' : callLabels[call.state]);
