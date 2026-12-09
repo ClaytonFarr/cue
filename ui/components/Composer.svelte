@@ -25,7 +25,7 @@
   import { createDictation, dictation } from '../lib/dictation.svelte.ts';
   import { createBrowserDictation, browserDictation } from '../lib/browser-speech.svelte.ts';
   import { parakeet } from '../lib/browser-stt.svelte.ts';
-  import { call, followCallThread, inCall, sendTypedToCall, startCall, type CallTarget } from '../lib/voice.svelte.ts';
+  import { call, followCallThread, inCall, prewarmVoice, sendTypedToCall, startCall, type CallTarget } from '../lib/voice.svelte.ts';
   import { CUE_THEMES, cueTheme } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import Icon from './Icon.svelte';
@@ -155,8 +155,9 @@
   async function dictate(from?: HTMLElement | null) {
     if (FAKE_PREVIEW) return;
     if (recording.recording) await recording.stop();
-    else if (!recording.busy && !recording.canRetry) await requestVoice('dictate', () => (!disposed ? recording.start() : undefined), from);
+    else if (!recording.busy && !recording.canRetry) await requestVoice('dictate', () => { if (disposed) return; void focusText(); return recording.start(); }, from);
   }
+  const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   // Talk: why it cannot start here, or ''.
   const talkOff = $derived(FAKE_PREVIEW ? 'Voice is off in this preview' : callDisabled);
   const live = $derived(Boolean(voiceTarget && call.thread === voiceTarget.thread && call.target?.kind === voiceTarget.kind && inCall()));
@@ -251,24 +252,18 @@
   </label>
   <div class="actions">
     {#if recording.busy || recording.canRetry}
-      {#if BROWSER_SPEECH}
-        <button onclick={discard} title="Discard this dictation; keep the existing draft (Esc)">Discard</button>
-      {:else}
-        <button class="icon" onclick={discard} aria-label="Cancel dictation"><Icon name="close" /></button>
-      {/if}
-      <span class="record-state" role="status">{recording.recording ? (BROWSER_SPEECH ? 'Recording Dictation' : 'Recording') : recording.preparing ? (BROWSER_SPEECH ? 'Preparing Dictation' : 'Allow the microphone') : recording.readiness === 'starting' ? 'Getting ready · loading the speech models' : recording.showTranscribing ? (BROWSER_SPEECH ? 'Finishing Dictation…' : 'Transcribing…') : ''}</span>
-      {#if recording.recording}
-        {#if !BROWSER_SPEECH}<meter aria-hidden="true" min="0" max="1" value={Math.min(1, recording.level * 5)}></meter>{/if}
-        <span aria-hidden="true">{Math.floor(recording.elapsed / 60)}:{String(Math.floor(recording.elapsed % 60)).padStart(2, '0')}</span>
-        {#if recording.readiness === 'starting'}<span class="record-state">Getting ready</span>{/if}
-      {/if}
+      <!-- One dictation row (docs/voice-input-design.md, Dictation): what is happening, Cancel, and Stop while recording.
+           The buttons keep focus in the box, where the words land. -->
+      <button class="dict-btn" onmousedown={(e) => e.preventDefault()} onclick={discard} title="Discard this take. Your draft stays (Esc)">{recording.canRetry ? 'Discard' : 'Cancel'}</button>
+      <span class="record-state" role="status">
+        {#if recording.recording}<span class="rec-dot" aria-hidden="true" style:transform="scale({1 + Math.min(1, recording.level * 5) * 0.6})"></span>Recording <span class="clock">{clock(recording.elapsed)}</span>
+        {:else if 'downloading' in recording && recording.downloading}Downloading voice · about 1.5 GB, only once · <span class="clock">{clock(recording.elapsed)}</span>
+        {:else if recording.preparing}{BROWSER_SPEECH ? 'Starting dictation…' : 'Starting the mic…'}
+        {:else if recording.transcribing}{BROWSER_SPEECH ? 'Finishing…' : recording.readiness === 'starting' ? 'Loading voice, then transcribing…' : 'Transcribing…'}{/if}
+      </span>
       <span class="grow"></span>
       {#if recording.canRetry}<button onclick={() => recording.retry()}>Retry</button>{/if}
-      {#if BROWSER_SPEECH}
-        <button disabled={!recording.recording} onclick={() => recording.stop()} title="Stop recording and add the words to your draft; does not send">Finish Dictation</button>
-      {:else}
-        <button class="cb cmic rec" disabled={!recording.recording} aria-label="Stop dictation" aria-pressed={recording.recording} onclick={() => recording.stop()}>{@render g('mic')}</button>
-      {/if}
+      {#if recording.recording}<button class="dict-btn stop" onmousedown={(e) => e.preventDefault()} onclick={() => recording.stop()} title="Stop and add the words to your draft. Nothing is sent">Stop</button>{/if}
     {:else}
       {#if menu}
         <button type="button" class="cb cplus" aria-label="More actions" title="More actions" popovertarget={menuId}>{@render g('plus')}</button>
@@ -279,7 +274,7 @@
       <span class="grow"></span>
       {@render extra?.()}
       {#if voiceTarget && live}<VoiceControls target={voiceTarget} />{/if}
-      <button type="button" class="cb cmic" onclick={(e) => dictate(e.currentTarget)} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is off in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? `Dictate · Dictation Type: ${parakeet.enabled ? 'More Accurate' : 'Built-In'} (⇧⌘D)` : 'Dictate (⇧⌘D)'}>{@render g('mic')}</button>
+      <button type="button" class="cb cmic" onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={(e) => dictate(e.currentTarget)} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is off in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? `Dictate · Dictation Type: ${parakeet.enabled ? 'More Accurate' : 'Built-In'} (⇧⌘D)` : 'Dictate (⇧⌘D)'}>{@render g('mic')}</button>
     {/if}
     {#if stopFirst}
       <button type="button" class="cb cgo stop" onclick={() => onstop?.()} aria-label="Stop" title="Stop the agent">{@render g('stop')}</button>
@@ -299,7 +294,7 @@
   {/if}
   {#if recording.error}<p class="voice-error" role="alert">{recording.error}</p>{/if}
   {#if sendError}<p class="voice-error" role="alert">{sendError}</p>{/if}
-  {#if recording.message}<p class="record-state" role="status">{recording.message}</p>{/if}
+  {#if recording.message && !recording.busy && !recording.canRetry}<p class="record-state note" role="status">{recording.message}</p>{/if}
 </div>
 
 <style>
@@ -315,7 +310,6 @@
   .ctools { display: flex; }
   .cb { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 32px; min-width: 32px; padding: 0; border-color: transparent; border-radius: 16px; background: none; color: var(--muted); }
   .cb:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
-  .cb.rec { background: var(--danger); color: var(--bg); }
   .cb.cgo { padding: 0 12px 0 9px; margin-left: var(--sp-1); background: var(--fg); color: var(--bg); }
   .cb.cgo:hover:not(:disabled) { background: var(--fg); color: var(--bg); opacity: 0.85; }
   .cb.cgo:disabled { background: var(--bg-subtle); color: var(--faint); }
@@ -330,7 +324,12 @@
   .cmenu :global(.citem:hover), .cmenu :global(.citem:focus-visible) { background: var(--hover); }
   .record-state { color: var(--muted); font-size: var(--text-s); }
   .voice-error { color: var(--danger); font-size: var(--text-s); margin: var(--sp-2); }
-  meter { width: 64px; height: 10px; }
+  .record-state { display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--sp-2); }
+  p.record-state.note { display: block; margin: var(--sp-1) var(--sp-2) 0; padding: 0; }
+  .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); transition: transform 0.1s; }
+  .clock { font-variant-numeric: tabular-nums; }
+  .dict-btn { height: 32px; border-radius: 16px; }
+  .dict-btn.stop { background: var(--fg); color: var(--bg); border-color: transparent; padding: 0 var(--sp-4); }
   .grow { flex: 1; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .files { list-style: none; margin: 0 0 var(--sp-1); padding: 0 var(--sp-1); display: flex; flex-wrap: wrap; gap: var(--sp-1); }

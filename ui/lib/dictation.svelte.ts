@@ -17,6 +17,8 @@ export function createDictation(ontext: (text: string) => void) {
     transcribing: false,
     showTranscribing: false,
     busy: false,
+    /** First use: the speech models are downloading (about 1.5 GB, once); recording starts when they are ready. */
+    downloading: false,
     error: null as string | null,
     elapsed: 0, // seconds
     level: 0, // RMS, normalized to 0..1
@@ -84,7 +86,7 @@ export function createDictation(ontext: (text: string) => void) {
     finish = null;
     settleStop?.();
     settleStop = stopped = null;
-    Object.assign(state, { recording: false, preparing: false, transcribing: false,
+    Object.assign(state, { recording: false, preparing: false, downloading: false, transcribing: false,
       showTranscribing: false, busy: false, error: null, elapsed: 0, level: 0,
       readiness: 'idle', message: '', canRetry: false, capped: false, ms: null });
     release();
@@ -115,6 +117,7 @@ export function createDictation(ontext: (text: string) => void) {
     try {
       const { response, data } = await request('warm', abort.signal);
       if (!current(id) || (!state.recording && !state.preparing)) return;
+      if (data.state === 'starting' && data.downloading) return void download(id);
       state.readiness = response.ok && data.state === 'ready' ? 'ready'
         : data.state === 'error' ? 'error' : 'starting';
       if (state.recording || state.preparing) {
@@ -127,6 +130,39 @@ export function createDictation(ontext: (text: string) => void) {
     if (current(id) && (state.recording || state.preparing)) {
       warmTimer = setTimeout(() => void warm(id), 2000);
     }
+  }
+
+  /**
+   * First use: the speech models are downloading (about 1.5 GB, once). The few words recorded so far are dropped, the
+   * composer says so with a clock, and recording starts by itself once the models are ready. Cancel stops it all.
+   */
+  async function download(id: number) {
+    if (recorder) {
+      recorder.ondataavailable = recorder.onstop = recorder.onerror = null;
+      if (recorder.state !== 'inactive') recorder.stop();
+      recorder = null;
+    }
+    stopMedia();
+    stopWarm();
+    Object.assign(state, { recording: false, preparing: false, downloading: true, elapsed: 0, message: '' });
+    const since = Date.now();
+    tick = setInterval(() => { if (current(id)) state.elapsed = (Date.now() - since) / 1000; }, 1000);
+    try {
+      for (;;) {
+        await wait(abort.signal);
+        const { data } = await request('warm', abort.signal);
+        if (!current(id)) return;
+        if (data.state === 'ready') break;
+        if (data.state === 'error') throw new Error(data.error ?? 'The voice process failed to start');
+        if (Date.now() - since > 2 * START_TIMEOUT) throw new Error('The speech models did not download in 30 minutes');
+      }
+    } catch (error) {
+      if (current(id)) failed(error);
+      return;
+    }
+    // Ready: record now, as the click asked. start() resets this take and takes the mic again.
+    busy(false);
+    void start();
   }
 
   function wait(signal: AbortSignal) {
@@ -187,7 +223,8 @@ export function createDictation(ontext: (text: string) => void) {
     clearTimeout(labelTimer);
     settleStop?.();
     settleStop = null;
-    state.transcribing = state.showTranscribing = state.preparing = state.recording = false;
+    clearInterval(tick);
+    state.transcribing = state.showTranscribing = state.preparing = state.recording = state.downloading = false;
     state.canRetry = !!take;
     state.error = `${error instanceof Error ? error.message : String(error)}${take ? '. The recording is kept.' : ''}`;
     state.message = '';
@@ -219,11 +256,13 @@ export function createDictation(ontext: (text: string) => void) {
         if (response.status === 503 && (data.state === 'starting' || data.error === 'starting')) {
           if (Date.now() >= deadline) throw new Error('The voice process did not start in 15 minutes');
           state.readiness = 'starting';
-          state.message = typeof data.message === 'string' ? data.message : 'Getting ready · loading the speech models';
+          state.downloading = Boolean(data.downloading);
+          state.message = '';
           const warmed = await request('warm', signal);
           if (!current(id)) return;
           if (warmed.response.ok && warmed.data.state === 'ready') {
             state.readiness = 'ready';
+            state.downloading = false;
             state.message = state.showTranscribing ? 'Transcribing…' : '';
           }
           await wait(signal);
@@ -271,8 +310,9 @@ export function createDictation(ontext: (text: string) => void) {
         echoCancellation: false,
         ...(call.mic ? { deviceId: { exact: call.mic } } : {}),
       } });
-      if (!current(id) || inCall()) {
+      if (!current(id) || inCall() || state.downloading) {
         acquired.getTracks().forEach((track) => track.stop());
+        if (state.downloading) return; // the download records again once the models are ready
         if (current(id)) failed(new Error('The call is using the mic'));
         return;
       }

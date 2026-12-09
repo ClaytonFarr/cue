@@ -130,6 +130,41 @@ test('records before warm resolves; double stop inserts once, preview URL and PC
   assert.equal(h.d.readiness, 'ready');
 });
 
+test('first use: a download drops the early take, says so, and records by itself once ready', async (t) => {
+  const h = setup(t);
+  let ready = false;
+  h.warm(() => response(ready ? { state: 'ready' } : { state: 'starting', downloading: true }));
+  await h.d.start(); await turn(); await turn();
+  assert.equal(h.d.downloading, true);
+  assert.equal(h.d.recording, false);
+  assert.equal(h.d.busy, true); // Cancel stays available and the mic button stays out of the way
+  assert.equal(h.tracks[0].stops, 1); // the mic is released while it downloads
+  assert.equal(h.requests.filter((r) => r.url.endsWith('/transcribe')).length, 0); // nothing waits behind 1.5 GB
+  await h.advance(2000); await turn();
+  assert.equal(h.d.downloading, true);
+  assert.equal(h.d.elapsed, 2);
+  ready = true;
+  await h.advance(2000); await turn(); await turn();
+  assert.equal(h.d.downloading, false);
+  assert.equal(h.d.recording, true);
+  assert.equal(h.tracks.length, 2);
+  await h.d.stop();
+  assert.deepEqual(h.inserted, ['hello']);
+});
+
+test('first use: Cancel during the download stops it and records nothing', async (t) => {
+  const h = setup(t);
+  h.warm(() => response({ state: 'starting', downloading: true }));
+  await h.d.start(); await turn(); await turn();
+  assert.equal(h.d.downloading, true);
+  h.d.cancel();
+  await h.advance(6000); await turn();
+  assert.equal(h.d.downloading, false);
+  assert.equal(h.d.recording, false);
+  assert.equal(h.tracks.length, 1);
+  assert.equal(dictation.active, false);
+});
+
 test('late mic permission is stopped after cancel/destroy, without acquiring another composer', async (t) => {
   const h = setup(t), pending = deferred();
   h.permission(pending);
