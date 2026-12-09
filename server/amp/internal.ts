@@ -36,7 +36,6 @@ export const amp = {
   metadata: (thread: string) => internal('getThreadMetadata', { thread, includeStartedThreads: false }),
   update: (thread: string, fields: Record<string, unknown>) => internal('updateThread', { thread, ...fields }),
   addLabel: (thread: string, label: string) => internal('updateThread', { thread, labels: { add: [label] } }),
-  archive: (thread: string, archived = true) => internal('archiveThread', { thread, archived }),
   markRead: (threadID: string) => internal('markThreadRead', { threadID }),
   markUnread: (threadID: string) => internal('markThreadUnread', { threadID }),
   remove: (thread: string) => internal('deleteThread', { thread }),

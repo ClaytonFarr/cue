@@ -2,6 +2,7 @@
   import { ago, api, store, INSTALL_COMMAND } from '../lib/api.ts';
   import { chatMenu, projectMenu, type MenuItem } from '../lib/actions.ts';
   import { showError } from '../lib/dialog.svelte.ts';
+  import { changed, settle } from '../lib/optimistic.svelte.ts';
   import AddProject from './AddProject.svelte';
   import AddSpace from './AddSpace.svelte';
   import { prefetch } from '../lib/thread.svelte.ts';
@@ -70,6 +71,11 @@
     const s = Math.max(0, Math.round((Date.parse(iso) - at) / 1000));
     return s < 60 ? `in ${s} s` : `in ${Math.round(s / 60)} min`;
   }
+
+  // Archive, delete and rename show at once (lib/optimistic.svelte.ts); each is dropped once Amp's list agrees.
+  $effect(() => {
+    if (data) settle([...data.pinned, ...data.spaces, ...data.recent, ...data.projects.flatMap((p) => [...p.spaces, ...p.chats])]);
+  });
 
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
   let renaming = $state<string | null>(null);
@@ -187,6 +193,7 @@
 
 {#snippet row(c: Item, nested = false)}
   {@const sch = schedulesOn(c.id, c.kind === 'space')}
+  {#if !changed.gone[c.id]}
   <li>
     {#if renaming === c.id}
       <!-- svelte-ignore a11y_autofocus -->
@@ -202,6 +209,7 @@
       </button>
     {/if}
   </li>
+  {/if}
 {/snippet}
 
 {#snippet none()}<li class="none">None</li>{/snippet}

@@ -151,6 +151,11 @@ const fixtureReader = async (prompt: string) => {
 const delivery = new Map<string, 'ok' | 'late' | 'drop'>(), hiddenReceipts = new Set<string>();
 // Fixture work archived through /cue-preview/archive: it takes no new direction, and its queued legs wait.
 const archivedWork = new Set<string>();
+// Chats archived from the chat menu (not deleted: Settings > Archived lists them). Archive, unarchive, rename and delete
+// answer after about the CLI's 0.4 s, so the optimistic menu shows (ui/lib/optimistic.svelte.ts); "Research connection
+// error" refuses each, to show the undo and its message.
+const archivedChats = new Set<string>();
+const REFUSES = 'T-preview-error';
 const workMessage = (thread: string, messageId: string) => chats.get(thread)?.events.some(e => e.method === 'message_added' && (e.params.message as any)?.messageId === messageId);
 // Opened on first use: previews share one HOME, and the journal's lifecycle lock admits one helper (a second preview,
 // such as the one test-preview.ts starts, then has direction off instead of failing to start).
@@ -268,7 +273,7 @@ server.on('request', async (req, res) => {
       if (p === '/composer-settings') return json(res, 200, { sendBehavior: 'steer', enterKey: 'send', suggestedReplies: false });
       if (p === '/models') return json(res, 200, { models: [{ id: 'preview', label: 'Preview Fixture', summary: 'No model calls', description: 'In-memory fake replies', featured: true, staffPick: false, startsNewThreads: true, effort: null, efforts: [], connectionOnly: false, notice: null, enabled: true, billing: null }] });
       if (p === '/sidebar') {
-        const rows = [...chats.values()].map(c => {
+        const rows = [...chats.values()].filter(c => !archivedChats.has(c.id)).map(c => {
           const f = cueFixtures.find(f => f.thread === c.id), project = fixtureProjects[cueFixtures.findIndex(f => f.thread === c.id)];
           return { id: c.id, title: c.title, kind: 'chat', updatedAt: new Date().toISOString(), unread: false, state: 'idle', pinned: c.id === 'T-preview-welcome', projectId: f ? project.id : null, projectName: f ? project.name : null, repo: null, model: 'preview', status: null, archived: false };
         });
@@ -280,7 +285,8 @@ server.on('request', async (req, res) => {
       if (p === '/automations') return json(res, 200, [...fixtureSchedules.values()].map(({ prompt, ...a }) => a));
       const sched = /^\/automations\/([\w-]+)$/.exec(p);
       if (sched) return fixtureSchedules.has(sched[1]) ? json(res, 200, fixtureSchedules.get(sched[1])) : json(res, 404, { error: 'Automation not found' });
-      if (['/projects', '/projects/archived', '/archived', '/boxes', '/runner/dirs'].includes(p)) return json(res, 200, []);
+      if (p === '/archived') return json(res, 200, [...archivedChats].map(id => ({ id, title: chats.get(id)!.title, kind: 'chat', projectName: null, updatedAt: new Date().toISOString() })));
+      if (['/projects', '/projects/archived', '/boxes', '/runner/dirs'].includes(p)) return json(res, 200, []);
       if (p === '/puck') return json(res, 200, [puckConversation, olderPuckConversation]);
       // ?avatar=<Amp avatar ID> on the page shows that Amp avatar on Home, as a user who picked it in Amp sees it.
       const avatarID = (() => { try { return new URL(req.headers.referer ?? '').searchParams.get('avatar'); } catch { return null; } })();
@@ -298,6 +304,20 @@ server.on('request', async (req, res) => {
       }
     }
     if (req.method === 'POST') {
+      const chatAct = /^\/chats\/(T-[\w-]+)\/(archive|unarchive|rename|delete)$/.exec(p);
+      if (chatAct && chats.has(chatAct[1])) {
+        const [, id, act] = chatAct;
+        await wait(400);
+        if (id === REFUSES) return json(res, 502, { error: "Amp didn't answer just now." });
+        if (act === 'archive') archivedChats.add(id);
+        if (act === 'unarchive') archivedChats.delete(id);
+        if (act === 'delete') (chats.delete(id), archivedChats.delete(id));
+        if (act === 'rename') {
+          if (typeof body.title !== 'string' || !body.title.trim()) return json(res, 400, { error: 'Empty title' });
+          chats.get(id)!.title = body.title.trim().slice(0, 256);
+        }
+        return json(res, 200, { ok: true, fake: true });
+      }
       const schedAct = /^\/automations\/([\w-]+)\/(enabled|delete)$/.exec(p);
       if (schedAct) {
         const a = fixtureSchedules.get(schedAct[1]);

@@ -28,11 +28,13 @@ function logCliFailure(what: string, detail: string, key?: string) {
   console.error(`account CLI: ${what}${tail ? `: ${tail}` : ''}`);
 }
 
-export async function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<string> {
+/** `gone`: output that means the thread no longer exists; the call then fails with 404, as Amp's private calls answered. */
+type RunOptions = { cwd?: string; timeoutMs?: number; gone?: RegExp };
+export async function amp(args: string[], opts: RunOptions = {}): Promise<string> {
   await ownLoginCurrent();
   return run(args, opts);
 }
-function run(args: string[], opts: { cwd?: string; timeoutMs?: number }): Promise<string> {
+function run(args: string[], opts: RunOptions): Promise<string> {
   // stdin must be closed: with a pipe, `amp -x` waits to read a prompt from it.
   return new Promise((resolve, reject) => {
     const e = env();
@@ -55,11 +57,28 @@ function run(args: string[], opts: { cwd?: string; timeoutMs?: number }): Promis
       }
       // The CLI reads its saved login itself: if that changed during the call, its output counts only once it names the same person.
       if (code === 0) (VERIFIED_AUTH ? ownLoginCurrent() : Promise.resolve()).then(() => resolve(out), reject);
+      // Like a success, a "not found" counts only once the saved login still names the same person.
+      else if (opts.gone?.test(err || out)) (VERIFIED_AUTH ? ownLoginCurrent() : Promise.resolve()).then(() => reject(Object.assign(new Error('Amp no longer has this.'), { status: 404 })), reject);
       else if (VERIFIED_AUTH) { logCliFailure(`amp ${args.slice(0, 2).join(' ')} exited ${code}${e.AMP_API_KEY ? '' : ' (own login)'}`, err || out, e.AMP_API_KEY); void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
       else reject(new Error(`amp ${args[0]} ${args[1] ?? ''}: ${(err || out || `exit ${code}`).trim().slice(0, 500)}`));
     });
   });
 }
+
+/**
+ * Thread changes through the CLI (docs/amp-routes.md, Calls Cue makes). A paired test (`pnpm test:cli-parity`) found the
+ * same result as Amp's private calls on chats, Spaces and Puck conversations. A missing thread exits 1 with wording that
+ * differs per command; `delete` reports success for one already gone. A title goes after `--`, so one that starts with
+ * "-" is not read as an option.
+ */
+const GONE = /\bthread\b[^\n]*\b(not found|does not exist)\b/i;
+const quiet = () => {};
+export const threadCommands = {
+  archive: (id: string) => amp(['threads', 'archive', id], { gone: GONE }).then(quiet),
+  unarchive: (id: string) => amp(['threads', 'archive', '--unarchive', id], { gone: GONE }).then(quiet),
+  rename: (id: string, title: string) => amp(['threads', 'rename', id, '--', title], { gone: GONE }).then(quiet),
+  remove: (id: string) => amp(['threads', 'delete', id], { gone: GONE }).then(quiet),
+};
 
 const THREAD_RE = /T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 

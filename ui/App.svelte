@@ -256,9 +256,16 @@
   const all = $derived(data ? [...data.pinned, ...data.projects.flatMap((p: any) => [...p.spaces, ...p.chats]), ...data.spaces, ...data.recent] : []);
   const find = (id: string | null) => all.find((i: any) => i.id === id);
 
+  // Refreshes overlap (timer, focus, after a change); a list that started earlier never replaces a newer one, or a chat
+  // just archived could come back from a list read before the archive (lib/optimistic.svelte.ts).
+  let refreshes = 0, applied = 0;
   async function refresh() {
+    const n = ++refreshes;
     try {
-      data = await api('sidebar');
+      const d = await api('sidebar');
+      if (n < applied) return;
+      applied = n;
+      data = d;
       listError = null;
     } catch (e: any) {
       listError = e.message;

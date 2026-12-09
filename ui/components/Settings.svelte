@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick as nextTick } from 'svelte';
   import { ago, api } from '../lib/api.ts';
+  import { showThread } from '../lib/optimistic.svelte.ts';
   import Icon from './Icon.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
   import { CUE_THEMES, cueTheme, setCueTheme } from '../lib/cue-theme.svelte.ts';
@@ -115,10 +116,12 @@
     busy[id] = true;
     error = null;
     try {
+      // A chat shows as restored at once (the CLI call takes about 0.4 s); a refusal undoes it.
+      if (archivedKind === 'chats') { restored[id] = true; showThread(id); }
       await api(archivedKind === 'chats' ? `chats/${id}/unarchive` : `projects/${id}/unarchive`, {});
       restored[id] = true;
       onchange();
-    } catch (e: any) { error = e.message; }
+    } catch (e: any) { restored[id] = false; error = `Couldn't unarchive it. ${e.message}`; }
     busy[id] = false;
   }
 </script>

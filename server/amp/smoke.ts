@@ -8,7 +8,7 @@
 import '../env.ts';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { amp as cli, newOrbChat } from './cli.ts';
+import { amp as cli, newOrbChat, threadCommands } from './cli.ts';
 import { amp, wsToken } from './internal.ts';
 import { connections, whoPays } from './billing.ts';
 import { threadSocket, type ThreadSocket } from './threadSocket.ts';
@@ -108,7 +108,7 @@ if (full) {
     await check('label, mark read, archive', async () => {
       await amp.addLabel(id, 'smoke');
       await amp.markRead(id);
-      await amp.archive(id);
+      await threadCommands.archive(id);
       const meta: any = await amp.metadata(id);
       if (!meta.archived && !meta.meta?.archived) return 'archived flag not visible in metadata';
     });

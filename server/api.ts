@@ -3,7 +3,7 @@ import type http from 'node:http';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import crypto from 'node:crypto';
-import { amp as cli, currentUserId, newOrbChat, newRunnerChat, runner } from './amp/cli.ts';
+import { amp as cli, currentUserId, newOrbChat, newRunnerChat, runner, threadCommands as threads } from './amp/cli.ts';
 import { amp, internal, startPuck } from './amp/internal.ts';
 import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
@@ -409,7 +409,7 @@ route('POST', '/chats/(T-[\\w-]+)/rename', async (req, _r, m) => {
 });
 route('POST', '/chats/(T-[\\w-]+)/pin', async (req, _r, m) => amp.update(m[1], { pinned: Boolean((await readJSON(req)).pinned) }));
 route('POST', '/chats/(T-[\\w-]+)/unread', (_q, _r, m) => amp.markUnread(m[1]));
-route('POST', '/chats/(T-[\\w-]+)/unarchive', (_q, _r, m) => amp.archive(m[1], false));
+route('POST', '/chats/(T-[\\w-]+)/unarchive', (_q, _r, m) => threads.unarchive(m[1]));
 route('POST', '/chats/(T-[\\w-]+)/delete', (_q, _r, m) => amp.remove(m[1]));
 
 route('GET', '/puck', () => puckConversations());
@@ -517,7 +517,7 @@ route('POST', '/chats/(T-[\\w-]+)/messages/(M-\\w+)/edit', async (req, _r, m) =>
 });
 route('POST', '/chats/(T-[\\w-]+)/queued/([\\w-]+)/remove', async (_q, _r, m) => threadSocket(m[1]).call((s) => s.removeQueued(m[2])));
 route('POST', '/chats/(T-[\\w-]+)/read', (_q, _r, m) => amp.markRead(m[1]));
-route('POST', '/chats/(T-[\\w-]+)/archive', (_q, _r, m) => amp.archive(m[1]));
+route('POST', '/chats/(T-[\\w-]+)/archive', (_q, _r, m) => threads.archive(m[1]));
 route('POST', '/chats/(T-[\\w-]+)/label', async (req, _r, m) => amp.addLabel(m[1], (await readJSON(req)).label));
 
 /**

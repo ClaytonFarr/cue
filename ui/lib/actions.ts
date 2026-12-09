@@ -1,5 +1,6 @@
 import { api } from './api.ts';
 import { confirmAction, showError } from './dialog.svelte.ts';
+import { hideThread } from './optimistic.svelte.ts';
 
 /** Chat actions shared by the sidebar menu and the chat header (modeled on the Codex app's chat menu). */
 /** `hint` is one quiet line under the label that says what the item opens. */
@@ -17,7 +18,16 @@ export function chatMenu(c: { id: string; title: string; pinned: boolean; kind?:
     { label: 'Mark as Unread', run: () => done(api(`chats/${c.id}/unread`, {})) },
     { label: 'Copy Link', run: () => navigator.clipboard.writeText(ampUrl(c.id)), separator: true },
     { label: 'Open in Amp', run: () => window.open(ampUrl(c.id), '_blank', 'noreferrer') },
-    { label: 'Archive', run: () => done(api(`chats/${c.id}/archive`, {})).then(() => o.onremoved?.()), separator: true },
+    {
+      label: 'Archive',
+      separator: true,
+      // Shown at once; the CLI call takes about 0.4 s, and a refusal brings the chat back with a message.
+      run: () => {
+        const archived = hideThread(c.id, () => api(`chats/${c.id}/archive`, {}), `Couldn't archive “${c.title}”. It's back where it was.`);
+        o.onremoved?.();
+        return archived.then(o.onchange);
+      },
+    },
     {
       label: 'Delete',
       danger: true,

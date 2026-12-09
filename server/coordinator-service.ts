@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CUE_BACKGROUND, puckConversation, sidebar } from './sidebar.ts';
 import { allMessages, findHistoryMessage, lastReply, ownWords } from './amp/history.ts';
-import { amp as cli } from './amp/cli.ts';
+import { amp as cli, threadCommands as threads } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
 import { cueCatchUp, CUE_FIRST_DAYS, type CueCaughtUp, type CueSaid } from './cue-producer.ts';
@@ -228,7 +228,7 @@ const askPuck = puckAsker({
   start: async title => { const thread = await startPuck(); await amp.update(thread, { title }).catch(() => {}); return thread; },
   last: lastReply,
   send: (thread, prompt) => threadSocket(thread).call(s => s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() })).then(() => {}),
-  archive: async thread => { await amp.archive(thread); },
+  archive: thread => threads.archive(thread),
   unarchived: { read: () => { try { const v = JSON.parse(fs.readFileSync(readingsFile(), 'utf8')); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } },
     write: ids => { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(readingsFile(), JSON.stringify(ids), { mode: 0o600 }); } },
 });
