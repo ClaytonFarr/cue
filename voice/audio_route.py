@@ -26,7 +26,7 @@ def devices() -> list[dict]:
 def classify(items: list[dict]) -> tuple[str, str, str]:
     """Returns (route, confidence, reason). route is "headphones" or "speakers".
     When unsure it says speakers: a wrong "headphones" makes the bot hear itself, while a wrong
-    "speakers" only makes talking over it a little slower."""
+    "speakers" only means he cannot talk over it (the mic is shut while it speaks) and uses Stop instead."""
     out = next((d for d in items if d.get("coreaudio_default_audio_output_device") == "spaudio_yes"), None)
     mic = next((d for d in items if d.get("coreaudio_default_audio_input_device") == "spaudio_yes"), None)
     if out is None:
@@ -35,6 +35,10 @@ def classify(items: list[dict]) -> tuple[str, str, str]:
     source = out.get("coreaudio_output_source", "")
     transport = out.get("coreaudio_device_transport", "").replace("coreaudio_device_type_", "")
     label = f"{name!r} ({transport})"
+    if transport == "builtin" and (HEADPHONE.search(name) or HEADPHONE.search(source)):
+        # The Mac's own jack ("External Headphones") is named for headphones whatever is plugged in: on a Mac Studio
+        # it is often speakers (2026-12-09: Puck heard himself there). A wrong "speakers" costs only talking over him.
+        return "speakers", "medium", f"output {label} is the Mac's jack, which may drive speakers"
     if HEADPHONE.search(name) or HEADPHONE.search(source):
         return "headphones", "high", f"output {label} is named like headphones"
     if SPEAKER.search(name) or transport in ("builtin", "displayport", "hdmi", "airplay"):

@@ -74,7 +74,10 @@
     : neuralSpeech.status === 'error' ? 'This device could not start lifelike voices.'
     : natural ? 'Sounds like a person. Runs on this device.'
     : `Sounds like a person. Downloads ${mb(PHONON_BYTES)} once and runs on this device. Built-In is used until then.`);
-  const process = $derived(status?.state === 'ready' ? 'Running' : status?.state === 'starting' ? 'Starting' : status?.state === 'error' ? 'Stopped with an error' : 'Not running');
+  // Running says why: a call or dictation holds it, or it stops by itself soon (2026-12-09: Clayton saw "Running" long
+  // after his call and could not tell it was keeping the next call fast).
+  const stopsIn = (s: number) => s >= 60 ? `${Math.ceil(s / 60)} min` : `${s} s`;
+  const process = $derived(status?.state === 'ready' ? (status.calls ? 'In a call' : status.exitIn != null ? `Ready · stops in ${stopsIn(status.exitIn)}` : 'Running') : status?.state === 'starting' ? 'Starting' : status?.state === 'error' ? 'Stopped with an error' : 'Not running');
 </script>
 
 <section class="group" aria-labelledby="voice-heading">
@@ -164,7 +167,7 @@
       <span class="value" role="status">{process}{#if status?.memory?.physical_footprint_bytes} · {(status.memory.physical_footprint_bytes / 1e9).toFixed(1)} GB{/if}
         <button onclick={stop} disabled={stopping || !status || status.state === 'off'}>Stop</button></span>
     </div>
-    <p class="note">Starts when you dictate or call, and stops by itself when idle.</p>
+    <p class="note">Starts when you dictate or call, and stays ready 10 minutes after, so the next one starts at once.</p>
     {#if error || status?.error}<p class="note error" role="alert">{error || status.error}</p>{/if}
   {/if}
 </section>

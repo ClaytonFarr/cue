@@ -129,7 +129,7 @@ It checks what Cue needs and gets what is missing:
 - Apple's Command Line Tools: it opens Apple's installer, and you run the line again when that finishes.
 - Node and pnpm: it uses a Node on your Mac when one is 24, 25, 26 or 22.14 or later in 22.x, including Homebrew's. Otherwise it puts a private Node 24 in `~/.cue/node` that only Cue uses. Your Mac's own Node, PATH and shell setup don't change.
 - The Amp CLI and its sign-in: it asks before it runs [Amp's installer](https://ampcode.com/install), then runs `amp login`. Amp's installer may add `~/.local/bin` to your shell profile.
-- `uv`, for voice: it asks before it runs [uv's installer](https://docs.astral.sh/uv/), which may also add `~/.local/bin` to your shell profile. Cue works without it. Voice needs an Apple Silicon Mac, and the first call downloads about 1.5 GB of speech models.
+- `uv`, for voice: it asks before it runs [uv's installer](https://docs.astral.sh/uv/), which may also add `~/.local/bin` to your shell profile. Cue works without it. Voice needs an Apple Silicon Mac, and the first call downloads about 2.8 GB of speech models.
 
 Then it downloads Cue into `~/.cue/live`, builds the app, opens it, and ends with a summary. Cue is `Cue.app` in the Applications folder in your home folder (`~/Applications`, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal. You don't manage a copy of the repo; Cue keeps its own.
 

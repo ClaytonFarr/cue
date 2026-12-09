@@ -10,6 +10,7 @@ WebRTC also opens interface-bound UDP and mDNS sockets. The helper forwards sign
   POST  /typed   authenticated typed input/attachments -> acknowledgement from the same chat bridge
 
 It exits by itself (code 0, so launchd does not restart it) WARM_SECS (10 minutes) after the last call or dictation,
+or PREWARM_SECS (3 minutes) after a start that no call or dictation used,
 which frees all its memory (about 2 GB); the next use starts it again (seconds to load). Warm, offer and ICE hold it for
 HOLD_SECS; a call holds it while it runs and a dictation while it transcribes. Health never extends its life.
 Each call's log and recording stay for the last KEEP_CALLS calls only.
@@ -17,7 +18,7 @@ Each call's log and recording stay for the last KEEP_CALLS calls only.
 The audio itself goes peer to peer between the page and this process. Call state, the live transcript and
 mode changes travel as RTVI messages on the WebRTC data channel:
   to the page:   {"type": "voice-state", ...}  {"type": "voice-line", "who": "you"|"puck", "text": ...}
-  from the page: client-message "set-mode" {"mode": "condensed"|"verbatim"}, "set-route" {"route": ...}
+  from the page: client-message "set-mode" {"mode": "condensed"|"verbatim"}, "stop-speaking" (the Stop button)
 
 Parakeet, Smart Turn and Kokoro run here. The selected chat's normal agent answers; an optional
 fresh Sonnet renderer condenses its written response for speech, without a separate conversation.
@@ -75,6 +76,9 @@ STATE = HOME / "state" / "voice-greetings.json"
 HOLD_SECS = max(1.0, float(os.environ.get("AMC_VOICE_HOLD_SECS", 5)))
 # After a call or a dictation the models stay loaded this long, so the next one starts at once (about 2 GB meanwhile).
 WARM_SECS = max(1.0, float(os.environ.get("AMC_VOICE_WARM_SECS", 600)))
+# A start with no call or dictation (Home opening, the pointer on Talk) keeps them this long only (2026-12-09: Clayton
+# saw the engine still running long after his call; every visit to Home kept about 2 GB for 10 minutes).
+PREWARM_SECS = min(WARM_SECS, max(1.0, float(os.environ.get("AMC_VOICE_PREWARM_SECS", 180))))
 KEEP_CALLS = int(os.environ.get("AMC_VOICE_KEEP_CALLS", 5))
 loaded = False
 STARTED = time.monotonic()  # this process's start, for the call log's start timings
@@ -223,6 +227,10 @@ class Call:
                     self.send({"type": "voice-typed-result", "requestId": request_id,
                                "thread": self.thread, "error": str(error)})
                 return
+            if msg.type == "stop-speaking":
+                self.event("stop_speaking", {})
+                await self.brain.stop_speaking()
+                return
             if msg.type in ("devices", "diag"):
                 self.event(f"page_{msg.type}", msg.data or {})
             if msg.type == "set-mode" and (msg.data or {}).get("mode") in ("condensed", "verbatim"):
@@ -370,7 +378,10 @@ def app(bridge: str, port: int) -> web.Application:
         return web.json_response({"ok": True})
 
     async def health(_req):
-        return web.json_response({"ok": True, "loaded": loaded, "calls": len(calls),
+        # Seconds until it exits by itself; null while a call or dictation holds it. Settings shows it.
+        exit_in = None if calls or jobs or idle["uploading"] else \
+            max(0, round(max(idle["seen"] + HOLD_SECS, idle["warm_until"]) - time.monotonic()))
+        return web.json_response({"ok": True, "loaded": loaded, "calls": len(calls), "exit_in": exit_in,
                                   "transcribing": len(jobs), "memory": memory_counters()})
 
     async def warm(req):
@@ -472,7 +483,7 @@ def app(bridge: str, port: int) -> web.Application:
 
     async def begin(_a):
         seen()  # the models just loaded for a call that the page is setting up
-        idle["warm_until"] = time.monotonic() + WARM_SECS  # a prewarm, or a call that never came, still keeps them
+        idle["warm_until"] = time.monotonic() + PREWARM_SECS  # a prewarm, or a call that never came, still keeps them
 
     a.on_startup.append(begin)
     a.on_shutdown.append(stop)

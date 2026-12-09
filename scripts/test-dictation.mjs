@@ -140,7 +140,7 @@ test('first use: a download drops the early take, says so, and records by itself
   assert.equal(h.d.recording, false);
   assert.equal(h.d.busy, true); // Cancel stays available and the mic button stays out of the way
   assert.equal(h.tracks[0].stops, 1); // the mic is released while it downloads
-  assert.equal(h.requests.filter((r) => r.url.endsWith('/transcribe')).length, 0); // nothing waits behind 1.5 GB
+  assert.equal(h.requests.filter((r) => r.url.endsWith('/transcribe')).length, 0); // nothing waits behind 2.8 GB
   await h.advance(2000); await turn();
   assert.equal(h.d.downloading, true);
   assert.equal(h.d.elapsed, 2);

@@ -25,6 +25,7 @@ class Processor:
     def create_task(self, coro): return asyncio.create_task(coro)
     async def process_frame(self, *args): pass
     async def push_frame(self, frame, *args): self.output.append(frame)
+    async def broadcast_interruption(self): self.output.append(frames.InterruptionFrame())
 processor.FrameProcessor = Processor
 processor.FrameDirection = object
 def isolated_module(name):
@@ -250,6 +251,67 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.01)
         self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["Still spoken."])
         await brain.close()
+
+    async def test_stop_button_drops_the_rest_of_the_answer(self):
+        class Backend:
+            def __init__(self): self.answers = asyncio.Queue()
+            async def submit(self, text): pass
+            async def close(self): pass
+            async def responses(self):
+                while True: yield await self.answers.get()
+        backend = Backend()
+        brain = front.FrontBrain(backend)
+        brain.warm()
+        gate = asyncio.Event()
+        async def stream():
+            yield "First clause, "
+            await gate.wait()
+            yield "then the rest."
+        backend.answers.put_nowait(stream())
+        await asyncio.sleep(0.01)
+        await brain.stop_speaking()
+        gate.set()
+        await asyncio.sleep(0.01)
+        self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["First clause, "])
+        self.assertTrue(any(isinstance(f, frames.InterruptionFrame) for f in brain.output))  # the voice stops now
+        await brain.close()
+
+    async def test_echo_gate_silences_the_mic_while_puck_speaks_and_just_after(self):
+        # Load only EchoGate's source; importing pipeline would load Pipecat and models.
+        tree = ast.parse(Path(__file__).with_name("pipeline.py").read_text())
+        gate_class = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "EchoGate")
+        clock = [100.0]
+        kinds = {n: type(n, (), {}) for n in ("BotStartedSpeakingFrame", "BotStoppedSpeakingFrame")}
+        Audio = type("InputAudioRawFrame", (), {"__init__": lambda self: setattr(self, "audio", b"\x01\x02" * 4)})
+        namespace = {**kinds, "InputAudioRawFrame": Audio, "FrameProcessor": Processor, "FrameDirection": object,
+                     "ECHO_TAIL_SECS": 0.4, "time": types.SimpleNamespace(monotonic=lambda: clock[0])}
+        exec(compile(ast.Module(body=[gate_class], type_ignores=[]), "EchoGate", "exec"), namespace)
+        events = []
+        gate = namespace["EchoGate"](lambda name, data: events.append(name))
+        async def heard():
+            frame = Audio()
+            await gate.process_frame(frame, None)
+            return frame.audio != bytes(8)
+        self.assertTrue(await heard())
+        await gate.process_frame(kinds["BotStartedSpeakingFrame"](), None)
+        self.assertFalse(await heard())  # his own voice from the speakers
+        await gate.process_frame(kinds["BotStoppedSpeakingFrame"](), None)
+        clock[0] += 0.3
+        self.assertFalse(await heard())  # its last words still echo
+        clock[0] += 0.2
+        self.assertTrue(await heard())
+        self.assertEqual(events, ["mic_held", "mic_open"])
+        self.assertEqual(len(gate.output), 6)  # every frame goes on; only the audio is silenced
+
+    def test_the_macs_own_jack_counts_as_speakers(self):
+        audio_route = isolated_module("audio_route")
+        out = lambda name, transport, source="": [{"_name": name, "coreaudio_device_transport": transport,
+                                                    "coreaudio_output_source": source,
+                                                    "coreaudio_default_audio_output_device": "spaudio_yes"}]
+        self.assertEqual(audio_route.classify(out("External Headphones", "coreaudio_device_type_builtin"))[0], "speakers")
+        self.assertEqual(audio_route.classify(out("MacBook Pro Speakers", "coreaudio_device_type_builtin", "Headphones"))[0], "speakers")
+        self.assertEqual(audio_route.classify(out("AirPods Pro", "coreaudio_device_type_bluetooth"))[0], "headphones")
+        self.assertEqual(audio_route.classify(out("Studio Display Speakers", "coreaudio_device_type_usb"))[0], "speakers")
 
     async def test_bridge_errors_reach_ui_voice_error(self):
         # Load only Call.event's actual source; importing server would load speech models.

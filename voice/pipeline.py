@@ -42,6 +42,9 @@ from stt_parakeet import ParakeetMLXSTTService
 
 KOKORO_VOICE = "af_heart"
 LOW_GATE = 0.4  # VAD loudness gate with headphones (Round 3: 0.6 hears him 1-3 s late)
+# On speakers the mic stays shut this long after Puck's voice stops: its last words still play and echo then. The
+# output reports a stop 0.35 s after its last audio (Pipecat's BOT_VAD_STOP_SECS), so this adds to that.
+ECHO_TAIL_SECS = 0.4
 
 
 @dataclass
@@ -51,7 +54,7 @@ class Config:
     vad_stop_secs: float = 0.2  # silence before Smart Turn judges the turn: the shortest "beat" it waits
     stt_pre_speech_secs: float = 1.0  # audio Parakeet keeps from before the VAD reports speech (Pipecat: 1.0)
     # Audio route. "headphones": no echo, so the low loudness gate (LOW_GATE) hears him at once.
-    # "speakers": gate vad_min_volume, which keeps the bot's echo from interrupting it (rounds 3-4).
+    # "speakers": gate vad_min_volume, and EchoGate shuts the mic while the bot speaks (2026-12-09).
     route: str = "speakers"
     vad_min_volume: float = 0.6  # Silero VAD loudness gate, 0-1 over -110..-10 LUFS (Pipecat: 0.6, about -50 LUFS)
     first_clause: bool = True  # Kokoro: speak a reply's first clause without waiting for the full sentence (round 5)
@@ -97,6 +100,36 @@ class Tap(FrameProcessor):
         name = next((n for t, n in self.LOGGED.items() if isinstance(frame, t)), None)
         if name in self._log and self._on_event:
             self._on_event(name, {"text": frame.text} if name == "transcript" else {})
+        await self.push_frame(frame, direction)
+
+
+class EchoGate(FrameProcessor):
+    """On speakers, Puck never hears himself: while his voice plays, and ECHO_TAIL_SECS after, the mic's audio is
+    replaced with silence. The browser's echo cancellation missed it on Clayton's Mac Studio (external mic and
+    speakers, 2026-12-09): Puck heard "One moment." and answered his own voice. Silence, not dropped frames, keeps
+    the audio's timing for the VAD and Parakeet. He stops Puck with the Stop button instead of talking over him."""
+
+    def __init__(self, on_event=None, **kwargs):
+        super().__init__(**kwargs)
+        self._on_event = on_event or (lambda name, data: None)
+        self._speaking = False
+        self._until = 0.0
+        self._held = False
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, BotStartedSpeakingFrame):
+            self._speaking = True
+        elif isinstance(frame, BotStoppedSpeakingFrame):
+            self._speaking = False
+            self._until = time.monotonic() + ECHO_TAIL_SECS
+        elif isinstance(frame, InputAudioRawFrame):
+            held = self._speaking or time.monotonic() < self._until
+            if held != self._held:
+                self._held = held
+                self._on_event("mic_held" if held else "mic_open", {})
+            if held:
+                frame.audio = bytes(len(frame.audio))
         await self.push_frame(frame, direction)
 
 
@@ -281,7 +314,9 @@ def build(transport, cfg: Config, brain, on_event=None, recorder=None):
     heard = Tap(on_event, log={"transcript"})  # each Parakeet segment, before the turn logic joins them
     turn = Tap(on_event, log={"vad_started", "vad_stopped", "interruption", "bot_started", "bot_stopped"})
     out = Tap(record=recorder.bot if recorder else None)
+    # The recording keeps the echo (mic is before the gate), so a call's log still shows what the mic heard.
+    echo = [EchoGate(on_event)] if cfg.route == "speakers" else []
     pipeline = Pipeline([
-        transport.input(), mic, stt, heard, user_agg, turn, brain, tts, out, transport.output(), assistant_agg,
+        transport.input(), mic, *echo, stt, heard, user_agg, turn, brain, tts, out, transport.output(), assistant_agg,
     ])
     return pipeline, user_agg

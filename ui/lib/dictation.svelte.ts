@@ -18,7 +18,7 @@ export function createDictation(ontext: (text: string) => void) {
     transcribing: false,
     showTranscribing: false,
     busy: false,
-    /** First use: the speech models are downloading (about 1.5 GB, once); recording starts when they are ready. */
+    /** First use: the speech models are downloading (about 2.8 GB, once); recording starts when they are ready. */
     downloading: false,
     error: null as string | null,
     elapsed: 0, // seconds
@@ -137,7 +137,7 @@ export function createDictation(ontext: (text: string) => void) {
   }
 
   /**
-   * First use: the speech models are downloading (about 1.5 GB, once). The few words recorded so far are dropped, the
+   * First use: the speech models are downloading (about 2.8 GB, once). The few words recorded so far are dropped, the
    * composer says so with a clock, and recording starts by itself once the models are ready. Cancel stops it all.
    */
   async function download(id: number) {

@@ -261,7 +261,7 @@
       <button type="button" class="cb cmic dict-stop" onmousedown={(e) => e.preventDefault()} onclick={() => recording.stop()} aria-label="Stop dictation" title="Stop and add the words to your draft. Nothing is sent (Esc discards)">{@render g('stop')}</button>
     {:else if recording.busy || recording.canRetry}
       <span class="record-state">
-        {#if 'downloading' in recording && recording.downloading}Downloading voice · about 1.5 GB, only once{#if !recording.transcribing}{' · '}<span class="clock">{clock(recording.elapsed)}</span>{/if}
+        {#if 'downloading' in recording && recording.downloading}Downloading voice · about 2.8 GB, only once{#if !recording.transcribing}{' · '}<span class="clock">{clock(recording.elapsed)}</span>{/if}
         {:else if recording.preparing}{BROWSER_SPEECH ? 'Starting dictation…' : 'Starting the mic…'}
         {:else if recording.transcribing}{BROWSER_SPEECH ? 'Finishing…' : recording.readiness === 'starting' ? 'Loading voice, then transcribing…' : 'Transcribing…'}{/if}
       </span>

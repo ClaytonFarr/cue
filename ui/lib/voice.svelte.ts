@@ -37,6 +37,10 @@ export const call = $state({
   muted: false,
   /** While preparing: the first call downloads the speech models once. */
   downloading: false,
+  /** The first download's bytes so far and in all, from the helper; null when it does not know. */
+  download: null as { bytes: number; total: number } | null,
+  /** This start downloaded the models, so loading them takes longer than usual (about 20 s, not 3 s). */
+  firstRun: false,
   /** Talk mode, the full-window view of the call (ui/components/TalkMode.svelte). Every call opens it; Minimize keeps the call. */
   focus: false,
 });
@@ -154,7 +158,8 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
   call.thread = thread;
   call.target = { ...target };
   call.state = 'preparing';
-  call.downloading = false;
+  call.downloading = call.firstRun = false;
+  call.download = null;
   call.focus = true;
   working = userTalking = botTalking = false;
   clearTimeout(botPause);
@@ -175,10 +180,11 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     // The voice process starts on the first call; its first start loads the models. It exits 5 s after the last
     // contact when no call runs (voice/server.py), so this runs again just before the offer.
     const ready = async () => {
-      let s = await api<{ state: string; error?: string; downloading?: boolean }>('voice/warm', {});
+      let s = await api<{ state: string; error?: string; downloading?: boolean; bytes?: number; total?: number }>('voice/warm', {});
       for (let i = 0; s.state !== 'ready'; i++) {
         call.downloading = Boolean(s.downloading);
-        if (s.downloading) start.downloaded = true;
+        call.download = s.downloading && s.total ? { bytes: s.bytes ?? 0, total: s.total } : null;
+        if (s.downloading) start.downloaded = call.firstRun = true;
         if (s.state === 'error') throw new Error(s.error ?? 'The voice process failed to start');
         if (i > 3600) throw new Error('The voice process did not start in 15 minutes');
         await sleep(250); // the models load in about 3.5 s; a 1 s poll added up to 1 s
@@ -315,6 +321,13 @@ export function setSpeaker(id: string) {
   call.speaker = id;
   store.set('voice:speaker', id);
   if (call.speakerPick && audio) (audio as any).setSinkId(id).catch(() => {});
+}
+
+/** The Stop button: Puck stops talking and skips the rest of this answer; the chat's work goes on. On speakers it is
+ *  the way to cut him off, because the Mac call does not listen while he talks (voice/pipeline.py, EchoGate). */
+export function stopSpeaking() {
+  if (BROWSER_SPEECH) return void browserCall().then((b) => b.stopBrowserReading(), () => {});
+  if (client?.connected) client.sendClientMessage('stop-speaking', {});
 }
 
 export function toggleMute() {

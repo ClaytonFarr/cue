@@ -9,7 +9,7 @@
   import { api } from '../lib/api.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
-  import { call, callStatus, endCall, inCall, speechLevel, startCall, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callStatus, endCall, inCall, speechLevel, startCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
   import { pretending } from '../lib/demo-states.ts';
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import Icon from './Icon.svelte';
@@ -53,6 +53,7 @@
   const clock = window.setInterval(() => (now = Date.now()), 1000);
   $effect(() => { if (call.state === 'preparing') since = Date.now(); });
   const waited = $derived(Math.max(0, Math.round((now - since) / 1000)));
+  const gb = (n: number) => (n / 1e9).toFixed(1);
   const clockText = $derived(`${Math.floor(waited / 60)}:${String(waited % 60).padStart(2, '0')}`);
 
   // Chrome voice reports a failed read-aloud as an error while the call goes on: only a call that stopped has ended.
@@ -63,7 +64,7 @@
   const listening = $derived(live && !call.muted && (call.state === 'listening' || call.state === 'hearing'));
   const word = $derived(call.error && !live ? 'Ended'
     : call.muted ? 'Muted'
-    : call.state === 'preparing' ? (call.downloading ? 'Downloading' : 'Starting')
+    : call.state === 'preparing' ? (call.downloading ? 'Downloading' : call.firstRun ? 'Loading' : 'Starting')
     : call.state === 'connecting' ? 'Connecting'
     : call.state === 'working' ? 'Working'
     : reduced && talking ? 'Speaking' // with reduced motion his mouth stays still, so the word says it
@@ -127,7 +128,9 @@
     {#if call.error && !live}
       <p class="detail error" role="alert">{call.error}</p>
     {:else if call.state === 'preparing' && call.downloading}
-      <p class="detail">Voice models · about 1.5 GB, only once · <span class="clock">{clockText}</span></p>
+      <p class="detail">Voice models, only once · {call.download ? `${gb(call.download.bytes)} of ${gb(call.download.total)} GB` : 'about 2.8 GB'} · <span class="clock">{clockText}</span></p>
+    {:else if call.state === 'preparing' && call.firstRun}
+      <p class="detail">Voice models · about 20 s the first time · <span class="clock">{clockText}</span></p>
     {:else if call.state === 'preparing' && waited >= 3}
       <p class="detail clock">{clockText}</p>
     {:else if call.error}
@@ -140,6 +143,7 @@
   <footer>
     {#if live}
       <button class="round" aria-pressed={call.muted} aria-label={call.muted ? 'Unmute' : 'Mute'} title={call.muted ? 'Unmute' : 'Mute'} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} size={20} /></button>
+      {#if call.state === 'speaking'}<button class="round" aria-label="Stop Talking" title="Stop Talking" onclick={stopSpeaking}><Icon name="stop" size={20} /></button>{/if}
       <button class="end" onclick={() => endCall()}><Icon name="hangup" size={20} />End</button>
       <button class="min" title="The call goes on in the corner (Esc)" onclick={minimize}>Minimize</button>
     {:else}

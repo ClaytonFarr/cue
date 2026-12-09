@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { call, callStatus, endCall, inCall, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callStatus, endCall, inCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
   import Icon from './Icon.svelte';
   let { current }: { current: string } = $props();
   const key = $derived(call.target ? `${call.target.kind}:${call.thread ?? ''}` : '');
@@ -12,6 +12,7 @@
     <span role={call.error ? 'alert' : 'status'}>{callStatus()}</span>
     {#if inCall()}
     <button class="icon" aria-label={call.muted ? 'Unmute' : 'Mute'} aria-pressed={call.muted} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} /></button>
+    {#if call.state === 'speaking'}<button class="icon" aria-label="Stop Talking" title="Stop Talking" onclick={stopSpeaking}><Icon name="stop" /></button>{/if}
     <button class="end" onclick={() => endCall()}>End</button>
     {:else}<button onclick={() => { call.error = null; }}>Dismiss</button>{/if}
   </div>

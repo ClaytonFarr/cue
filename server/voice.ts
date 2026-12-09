@@ -43,7 +43,7 @@ function stamp(): Stamp | null {
   }
 }
 
-type Health = { ok: boolean; loaded: boolean; calls: number; memory?: unknown };
+type Health = { ok: boolean; loaded: boolean; calls: number; exit_in?: number | null; memory?: unknown };
 async function health(): Promise<Health | null> {
   try {
     const r = await fetch(`http://127.0.0.1:${VOICE_PORT}/health`, { signal: AbortSignal.timeout(1500) });
@@ -65,21 +65,31 @@ function codeHash() {
   return h.digest('hex').slice(0, 16);
 }
 
-/** Whether the first start still has to install the Python packages and download the speech models (about 1.5 GB). */
+// The job's own cache: its environment sets only HOME, so no HF_HOME applies there.
+const HUB = path.join(os.homedir(), '.cache', 'huggingface', 'hub');
+const MODELS = ['models--mlx-community--parakeet-tdt-0.6b-v3', 'models--mlx-community--Kokoro-82M-bf16'];
+/** The two models' weights on Hugging Face: Parakeet 2.51 GB and Kokoro 0.33 GB (D, 2026-12-09). */
+export const MODEL_BYTES = 2_840_000_000;
+const list = (d: string) => { try { return fs.readdirSync(d); } catch { return []; } };
+/** Bytes of the speech models on disk so far, finished and unfinished parts, for the first download's progress. */
+function downloadedBytes() {
+  let n = 0;
+  for (const m of MODELS) for (const f of list(path.join(HUB, m, 'blobs'))) { try { n += fs.statSync(path.join(HUB, m, 'blobs', f)).size; } catch {} }
+  return Math.min(n, MODEL_BYTES);
+}
+
+/** Whether the first start still has to install the Python packages and download the speech models (about 2.8 GB). */
 function firstStart() {
-  // The job's own cache: its environment sets only HOME, so no HF_HOME applies there.
-  const hub = path.join(os.homedir(), '.cache', 'huggingface', 'hub');
-  const list = (d: string) => { try { return fs.readdirSync(d); } catch { return []; } };
   // A model's folders appear before its download starts: it is there once a snapshot has weights and no part is unfinished.
-  const missing = (m: string) => list(path.join(hub, m, 'blobs')).some((f) => f.endsWith('.incomplete'))
-    || !list(path.join(hub, m, 'snapshots')).some((c) => list(path.join(hub, m, 'snapshots', c)).some((f) => f.endsWith('.safetensors')));
-  return !fs.existsSync(path.join(VOICE_DIR, '.venv')) || ['models--mlx-community--parakeet-tdt-0.6b-v3', 'models--mlx-community--Kokoro-82M-bf16'].some(missing);
+  const missing = (m: string) => list(path.join(HUB, m, 'blobs')).some((f) => f.endsWith('.incomplete'))
+    || !list(path.join(HUB, m, 'snapshots')).some((c) => list(path.join(HUB, m, 'snapshots', c)).some((f) => f.endsWith('.safetensors')));
+  return !fs.existsSync(path.join(VOICE_DIR, '.venv')) || MODELS.some(missing);
 }
 
 let starting: Promise<void> | null = null;
 let startError: string | null = null;
 /** Starts the voice job if it is not running for this server. The first start installs Python packages and
- *  downloads about 1.5 GB of models; later starts load the models in about 3.5 s. */
+ *  downloads about 2.8 GB of models; later starts load the models in about 3.5 s. */
 function ensureJob() {
   starting ??= (async () => {
     startError = null;
@@ -123,15 +133,21 @@ function ensureJob() {
   return starting;
 }
 
+/** The start's state while the job is not ready: with the first download's progress while it runs. */
+function startingState() {
+  const downloading = firstStart();
+  return { state: 'starting' as const, downloading, ...(downloading && { bytes: downloadedBytes(), total: MODEL_BYTES }) };
+}
+
 /** off: not started. starting: the job runs but the models are loading. ready. error: with the log's last lines. */
 async function status() {
   // While ensureJob runs, the old process can still answer: it may be about to restart.
-  if (starting) return { state: 'starting' as const, downloading: firstStart() };
+  if (starting) return startingState();
   if (startError) return { state: 'error' as const, error: startError };
   const h = await health();
-  if (h?.loaded) return { state: 'ready' as const, calls: h.calls, memory: h.memory };
+  if (h?.loaded) return { state: 'ready' as const, calls: h.calls, exitIn: h.exit_in ?? null, memory: h.memory };
   const job = await jobInfo(LABEL);
-  if (job.pid) return { state: 'starting' as const, downloading: firstStart() };
+  if (job.pid) return startingState();
   if (job.loaded && job.lastExit) {
     const tail = fs.existsSync(logFile(LABEL)) ? fs.readFileSync(logFile(LABEL), 'utf8').trim().split('\n').slice(-3).join('\n') : '';
     return { state: 'error' as const, error: `The voice process stopped (exit ${job.lastExit}). ${tail}` };

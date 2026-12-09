@@ -286,6 +286,10 @@ async function reply(s: Session, text: string) {
   show(s);
 }
 
+export function stopBrowserReading() {
+  if (session?.speaking && browserSpeech.key === 'call') stopSpeech();
+}
+
 export function muteBrowserCall(muted: boolean) {
   const s = session;
   if (!s?.mic) return;
