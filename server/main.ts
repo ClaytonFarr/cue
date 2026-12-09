@@ -38,6 +38,7 @@ if (VERIFIED_AUTH) {
     console.log(held === 'AMP_SIGNED_OUT' ? 'not signed in to Amp; waiting for amp login'
       : heldWhy === 'refused' ? 'Amp refused the saved key; waiting for a new sign-in (Sign In Again, or amp login), checking every 20 s'
       : heldWhy === 'unreachable' ? 'could not reach Amp to confirm the key; trying again in 20 s'
+      : heldWhy === 'renewed' ? 'the saved Amp sign-in had expired and the Amp CLI renewed it; restarting with it in 20 s'
       : 'could not confirm the Amp key; trying again in 20 s');
     const restart = (why: string) => { if (process.uptime() > 15) { console.log(`${why}; restarting`); process.exit(0); } };
     setInterval(() => { if (held === 'AMP_SIGNED_OUT' && cliSignedIn()) restart('signed in to Amp'); }, 2000).unref();

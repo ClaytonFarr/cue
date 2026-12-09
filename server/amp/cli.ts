@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS, RUNNER_ID } from '../config.ts';
 import { freshToken, tokenSource } from '../token.ts';
-import { VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild } from '../account-auth.ts';
+import { LOCAL_AUTH, VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, useOwnCliLogin, usesOwnCliLogin } from '../account-auth.ts';
+
+/** The CLI refusing `amp login`'s session token in AMP_API_KEY (server/account-auth.ts, ownLogin). */
+const sessionRefused = (err: string) => LOCAL_AUTH && !usesOwnCliLogin() && /AMP_API_KEY holds an OAuth session token/.test(err);
 
 /** Supported route: the Amp CLI. */
 export const AMP_BIN = process.env.AMC_AMP_BIN ?? 'amp';
@@ -19,15 +22,20 @@ function env() {
  * Why an account CLI call failed, for the helper's log only (never the page): the CLI's own last lines, with anything
  * that looks like a key removed. Without it a failure logs only "Account CLI failed", which names no cause.
  */
-function logCliFailure(what: string, detail: string) {
-  const tail = detail.replace(/sgamp_[\w-]+/g, 'sgamp_…').replace(/(api[_-]?key|token)(["':= ]+)[^\s"']+/gi, '$1$2…').trim().split('\n').slice(-5).join(' | ').slice(0, 600);
+function logCliFailure(what: string, detail: string, key?: string) {
+  // The key the CLI was given, anything key-like, and any long token-shaped run (JWTs, session tokens) are removed.
+  let text = detail;
+  if (key) text = text.split(key).join('…');
+  const tail = text.replace(/sgamp_[\w-]+/g, 'sgamp_…').replace(/(api[_-]?key|token)(["':= ]+)[^\s"']+/gi, '$1$2…')
+    .replace(/[A-Za-z0-9._~+\/=-]{24,}/g, '…').trim().split('\n').slice(-5).join(' | ').slice(0, 600);
   console.error(`account CLI: ${what}${tail ? `: ${tail}` : ''}`);
 }
 
 export function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<string> {
   // stdin must be closed: with a pipe, `amp -x` waits to read a prompt from it.
   return new Promise((resolve, reject) => {
-    const p = spawn(AMP_BIN, args, { cwd: opts.cwd, env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const e = env();
+    const p = spawn(AMP_BIN, args, { cwd: opts.cwd, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
     if (VERIFIED_AUTH) trackAccountChild(p);
     let out = '';
     let err = '';
@@ -45,7 +53,9 @@ export function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } =
         try { accountToken(); } catch (e) { reject(e); return; }
       }
       if (code === 0) resolve(out);
-      else if (VERIFIED_AUTH) { logCliFailure(`amp ${args.slice(0, 2).join(' ')} exited ${code}`, err || out); void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
+      // `amp login`'s session token: run the same command again with the CLI's own login.
+      else if (sessionRefused(err)) { useOwnCliLogin(); amp(args, opts).then(resolve, reject); }
+      else if (VERIFIED_AUTH) { logCliFailure(`amp ${args.slice(0, 2).join(' ')} exited ${code}`, err || out, e.AMP_API_KEY); void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
       else reject(new Error(`amp ${args[0]} ${args[1] ?? ''}: ${(err || out || `exit ${code}`).trim().slice(0, 500)}`));
     });
   });
@@ -89,7 +99,8 @@ export function newRunnerChat(text: string, dir: string, labels: string[] = [], 
   const args = ['-x', text, '--executor', `runner:${id}`, '--runner-dir', dir, '--no-archive-after-execute', '--stream-json', ...newChatArgs({ ...o, attach: [] })];
   for (const l of labels) args.push('--label', l);
   return new Promise((resolve, reject) => {
-    const p = spawn(AMP_BIN, args, { cwd: dir, env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const e = env();
+    const p = spawn(AMP_BIN, args, { cwd: dir, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
     if (VERIFIED_AUTH) trackAccountChild(p);
     let buf = '';
     let err = '';
@@ -111,8 +122,10 @@ export function newRunnerChat(text: string, dir: string, labels: string[] = [], 
       if (VERIFIED_AUTH) { logCliFailure(`amp -x could not start (${AMP_BIN})`, e.message); void confirmAccount('CLI could not start'); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
       else reject(e);
     });
-    p.on('exit', (code) => {
-      if (VERIFIED_AUTH && code !== 0) { logCliFailure(`amp -x exited ${code}`, err); void confirmAccount(`CLI amp -x exited ${code}`); reject(Object.assign(new Error('Account CLI failed; the chat may or may not have started'), { status: 502 })); return; }
+    p.on('close', (code) => {
+      // `amp login`'s session token was refused before any chat started: start it again with the CLI's own login.
+      if (!done && code !== 0 && sessionRefused(err)) { useOwnCliLogin(); newRunnerChat(text, dir, labels, o, id).then(resolve, reject); return; }
+      if (VERIFIED_AUTH && code !== 0) { logCliFailure(`amp -x exited ${code}`, err, e.AMP_API_KEY); void confirmAccount(`CLI amp -x exited ${code}`); reject(Object.assign(new Error('Account CLI failed; the chat may or may not have started'), { status: 502 })); return; }
       if (!done) reject(new Error(VERIFIED_AUTH ? 'Account CLI returned no thread ID; outcome unknown' : `amp -x exited ${code}: ${err.trim().slice(0, 500)}`));
     });
   });

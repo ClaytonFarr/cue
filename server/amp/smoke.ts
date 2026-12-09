@@ -12,7 +12,8 @@ import { amp as cli, newOrbChat } from './cli.ts';
 import { amp, wsToken } from './internal.ts';
 import { connections, whoPays } from './billing.ts';
 import { threadSocket, type ThreadSocket } from './threadSocket.ts';
-import { tokenSource } from '../token.ts';
+import { initializeLocalAuth, tokenSource } from '../token.ts';
+import { LOCAL_AUTH } from '../account-auth.ts';
 
 const full = process.argv.includes('--full');
 let failed = 0;
@@ -36,6 +37,8 @@ function waitFor(s: ThreadSocket, pred: (m: string, p: any) => boolean, ms = 90_
   });
 }
 
+// A deploy runs this inside the Mac helper's environment (verified local mode): verify the key first, as the helper does.
+if (LOCAL_AUTH) await initializeLocalAuth();
 console.log(`token: ${tokenSource()}`);
 let sample = '';
 await check('listSidebarRecentThreads', async () => {

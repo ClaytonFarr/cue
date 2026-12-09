@@ -1,4 +1,4 @@
-import { type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS } from './config.ts';
@@ -10,6 +10,67 @@ export const VERIFIED_AUTH = ACCOUNT_AUTH || LOCAL_AUTH;
 let credential: string | undefined;
 let userID: string | undefined;
 let localHome: string | undefined;
+/**
+ * `amp login` now saves an OAuth session token, which is short-lived, and the CLI refuses it in AMP_API_KEY (O,
+ * 2026-12-09). Then Cue runs the CLI with the person's own login, which the CLI renews itself, and takes each renewed
+ * token only after Amp confirms it names the same person. An access token (sgamp_) keeps the pinned, isolated CLI.
+ */
+let ownLogin = false;
+/** Re-reads the key the CLI saved (server/token.ts); set by the local helper. */
+let reloadSaved: (() => string | null) | undefined;
+export const usesOwnCliLogin = () => ownLogin;
+/** The CLI refused the session token in AMP_API_KEY (server/amp/cli.ts): use its own login from now on. */
+export function useOwnCliLogin() { if (LOCAL_AUTH) ownLogin = true; }
+export function setSavedKeyReader(read: () => string | null) { reloadSaved = read; }
+/** The person's own environment for the CLI, without an environment key or Cue's settings. */
+function ownCliEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.AMP_API_KEY;
+  for (const k of Object.keys(env)) if (k.startsWith('AMC_') || k.startsWith('CUE_')) delete env[k];
+  return env;
+}
+/** Runs the CLI with the person's own login, output discarded. Any call lets the CLI renew a short-lived session. */
+export function runOwnCli(args: string[], timeoutMs = 20_000): Promise<number | null> {
+  return new Promise(resolve => {
+    const p = spawn(process.env.AMC_AMP_BIN ?? 'amp', args, { env: ownCliEnv(), stdio: 'ignore' });
+    const t = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+    p.on('error', () => { clearTimeout(t); resolve(null); });
+    p.on('close', code => { clearTimeout(t); resolve(code); });
+  });
+}
+/** The account a key names, or null; the status tells a refused key (401/403) from other failures. */
+async function identityOf(key: string): Promise<{ status: number; id: string | null }> {
+  const r = await fetch('https://ampcode.com/api/internal?getUserInfo', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+    headers: new Headers({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ method: 'getUserInfo', params: {} }),
+  });
+  const id = r.ok ? (await r.json().catch(() => null))?.result?.id : (await r.body?.cancel(), null);
+  return { status: r.status, id: typeof id === 'string' ? id : null };
+}
+let renewing: Promise<boolean> | undefined;
+/**
+ * A short-lived session token was refused: let the CLI renew its saved login, then take the renewed token if Amp
+ * confirms it names the same person. Never another account, and never an access token's pinned session.
+ */
+export function renewLocalSession(): Promise<boolean> {
+  if (!LOCAL_AUTH || stopped || !reloadSaved || !userID || /^sgamp_/.test(credential ?? '')) return Promise.resolve(false);
+  renewing ??= (async () => {
+    try {
+      await runOwnCli(['runner', 'list']);
+      const next = reloadSaved!();
+      if (!next || next === credential || stopped) return false;
+      const { id } = await identityOf(next);
+      if (id !== userID || stopped) return false;
+      credential = next;
+      ownLogin = true;
+      console.error('account: took the renewed Amp sign-in');
+      return true;
+    } catch { return false; }
+    finally { renewing = undefined; }
+  })();
+  return renewing;
+}
 let ready = false;
 let stopped = false;
 let starting: Promise<void> | undefined;
@@ -62,7 +123,11 @@ export function confirmAccount(reason: string): Promise<boolean> {
         headers: new Headers({ Authorization: `Bearer ${used}`, 'Content-Type': 'application/json' }),
         body: JSON.stringify({ method: 'getUserInfo', params: {} }),
       });
-      if (r.status === 401 || r.status === 403) { stopAccountAuth(`${reason}; identity check refused (${r.status})`); return false; }
+      if (r.status === 401 || r.status === 403) {
+        await r.body?.cancel();
+        if (await renewLocalSession()) return !stopped;
+        stopAccountAuth(`${reason}; identity check refused (${r.status})`); return false;
+      }
       if (!r.ok) { await r.body?.cancel(); console.error(`account check after ${reason}: identity read failed (${r.status}); session kept`); return !stopped; }
       const id = (await r.json().catch(() => null))?.result?.id;
       if (id !== userID) { stopAccountAuth(`${reason}; identity ${typeof id === 'string' ? 'changed' : 'unreadable'}`); return false; }
@@ -98,7 +163,7 @@ function isolatedEnv(token: string): NodeJS.ProcessEnv {
 }
 
 /** Only the explicitly supplied account key enters helper CLI children. */
-export function accountEnv() { return isolatedEnv(accountToken()); }
+export function accountEnv() { const t = accountToken(); return LOCAL_AUTH && ownLogin ? ownCliEnv() : isolatedEnv(t); }
 export function accountUserId() { accountToken(); return userID!; }
 export function accountToken() {
   if (!ready || stopped || !credential) throw unavailable();
@@ -167,7 +232,7 @@ export function initializeAccountAuth(localCredential?: string): Promise<void> {
 }
 
 /** Original HTTP payloads, without redirect credential forwarding or mutation retries. */
-export async function accountFetch(url: string, init: RequestInit = {}): Promise<Response> {
+export async function accountFetch(url: string, init: RequestInit = {}, renewed = false): Promise<Response> {
   const target = new URL(url);
   if (target.origin !== 'https://ampcode.com' || target.username || target.password) throw unavailable();
   const headers = new Headers(init.headers);
@@ -178,6 +243,8 @@ export async function accountFetch(url: string, init: RequestInit = {}): Promise
     const response = await fetch(url, { ...init, headers, redirect: 'error', signal: AbortSignal.any(signals) });
     if (response.status === 401 || response.status === 403) {
       await response.body?.cancel();
+      // A short-lived sign-in that expired: renew it once and repeat the request.
+      if (!renewed && await renewLocalSession()) return accountFetch(url, init, true);
       if (!(await confirmAccount(`HTTP ${response.status} from ${target.pathname}`))) throw unavailable();
       // The account is still valid; only this item was refused. Not a 401/403, which the page treats as signed out.
       throw Object.assign(new Error('Amp refused this item for your account'), { status: 404, refused: true });
