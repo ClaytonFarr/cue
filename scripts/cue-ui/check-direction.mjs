@@ -115,7 +115,8 @@ try{
   // 5b. Evidence opens on a summary; the transcript is one step deeper in the same sheet, and back returns to the summary.
   click('See Evidence');wait('!!document.querySelector(".ev-summary")');
   shot('evidence-summary');
-  const sum=ev('return document.querySelector(".ev-summary").innerText');
+  // textContent: the sheet's headings are uppercased by CSS (fc80119), which innerText would apply.
+  const sum=ev('return document.querySelector(".ev-summary").textContent');
   ck(/Checkout charges \$249/.test(sum)&&/Sources/.test(sum)&&/so far/.test(sum)&&ev('return !document.querySelector(".side .evidence-view")'),'evidence opens on a short summary with sources and what was directed so far, no transcript yet');
   click('Reading layout evidence · Exact source message','.ev-summary');wait("!!document.querySelector('.side .evidence-view')");
   ck(ev('return document.activeElement?.classList.contains("ev-back")&&!document.querySelector(".ev-summary")'),'a source opens its transcript in the same sheet, focus on ‹ Evidence');
