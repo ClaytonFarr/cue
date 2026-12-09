@@ -136,7 +136,7 @@ The installer checks your tools first and lists anything missing before it chang
 
 **Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
-**Update.** Use Apply when the foot of Work shows "Update ready", or run `pnpm mac:update` in the cloned folder.
+**Update.** Cue doesn't check for updates unless you turn it on in Settings › Updates › Check Every. Check Now there, or `pnpm mac:update` in the cloned folder, still updates at any time. When the foot of Work shows "Update ready", press Apply.
 
 **If something fails.** The installer says what failed and which log to read, usually `~/.cue/logs/install.log`, whose end it shows. Fix what it names and run `pnpm mac:install` again; it is safe to run again at any time. Once Cue is running, its log is `~/.cue/logs/server.log`.
 

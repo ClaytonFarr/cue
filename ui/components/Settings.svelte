@@ -217,7 +217,7 @@
             <label for="install">Install Updates</label>
             <select id="install" value={prefs.updates} onchange={(e) => save({ updates: e.currentTarget.value as 'auto' | 'ask' })}><option value="auto">Automatically</option><option value="ask">When I Apply</option></select>
           </div>
-          <p class="note">Cue installs updates itself, with no Terminal. The sidebar says when one also needs <code>pnpm mac:update</code>.</p>
+          <p class="note">Cue checks GitHub for updates only when you press Check Now, run <code>pnpm mac:update</code>, or choose a time in Check Every. It installs them itself, with no Terminal; the sidebar says when one also needs <code>pnpm mac:update</code>.</p>
         </div>
         <div class="item set">
           <label for="every">Check Every</label>
@@ -296,6 +296,7 @@
   .page :global(.value) { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--muted); }
   .page :global(.note) { margin: 2px 0 0; max-width: 60ch; text-wrap: balance; color: var(--muted); font-size: var(--text-s); }
   .page :global(.note.error) { color: var(--danger); }
+  .page :global(.note code) { white-space: nowrap; }
   .buttons { display: flex; gap: var(--sp-2); flex: none; }
   /* A choice's state line: what the choice means on the left, its Turn On or Download button, or progress, on the right. */
   .page :global(.set.state) { flex-wrap: nowrap; align-items: flex-start; margin-top: var(--sp-2); }

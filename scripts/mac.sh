@@ -166,7 +166,8 @@ Cue is installed and open.
               Find it with Spotlight. To keep it in the Dock: Control-click its icon there › Options › Keep in Dock.
   Background: Cue runs a small local service while the app is open, and stops it when you quit.
               You can close Terminal.
-  Update:     Apply in Cue when the foot of Work shows "Update ready", or in this folder: pnpm mac:update
+  Update:     Cue does not check by itself. Use Check Now in Settings › Updates (or turn on Check Every),
+              or in this folder: pnpm mac:update
   Uninstall:  quit Cue, then: rm -rf "$APP" "$CUE_DIR"
 DONE
     fi

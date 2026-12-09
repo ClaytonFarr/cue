@@ -19,7 +19,7 @@ export type AppSettings = {
   /** Shows Demo States (ui/lib/demo-states.ts) in this Cue. Set by hand in settings.json; no switch in the UI. */
   developer: boolean;
 };
-const DEFAULTS: AppSettings = { theme: null, runner: null, updates: 'ask', checkEverySecs: 3600, applyAfterSecs: 60, developer: false };
+const DEFAULTS: AppSettings = { theme: null, runner: null, updates: 'ask', checkEverySecs: 0, applyAfterSecs: 60, developer: false };
 const file = () => path.join(PATHS.state, 'settings.json');
 
 export function appSettings(): AppSettings {
