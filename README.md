@@ -120,14 +120,11 @@ Cue is not published as a downloadable app yet. You can build it from source as 
 
 You need:
 
-- macOS 26.2 or later (the app's web view needs it)
-- Xcode Command Line Tools, to build the app: `xcode-select --install`
-- Node 24 and pnpm 9.15.9. Node 22.14 or later in 22.x, and Node 25 or 26, also work; Node 20 and 23 do not. `node -v` and, in the cloned folder, `pnpm -v` show which you have.
-  - If `node -v` already shows one of those, you do not need nvm. If `pnpm -v` does not show 9.15.9, run `corepack enable pnpm`. If `corepack` is not found (Node 25 and later do not include it), run `npm install -g pnpm@9.15.9` instead (with `sudo` if it reports a permission error).
-  - With nvm: in the cloned folder, run `nvm install`, which installs Node 24 from `.nvmrc`, then `corepack enable pnpm`. In each new Terminal window, run `nvm use` there first.
-  - Without nvm: install Node 24 (LTS) from [nodejs.org](https://nodejs.org/), then run `corepack enable pnpm` (with `sudo` if it reports a permission error).
+- macOS 26.2 or later, and the Xcode Command Line Tools: `xcode-select --install`
+- Node 24. Node 22.14 or later in 22.x, 25 and 26 also work; 20 and 23 do not. `node -v` shows yours. If you need a new one, either run `nvm install` in the cloned folder (it reads `.nvmrc`; then run `nvm use` there in each new Terminal window), or install Node 24 from [nodejs.org](https://nodejs.org/).
+- pnpm 9.15.9 (`pnpm -v` in the cloned folder shows yours): `corepack enable pnpm`. If `corepack` is not found (Node 25 and later do not include it), run `npm install -g pnpm@9.15.9`. Add `sudo` if either reports a permission error.
 - The [Amp CLI](https://ampcode.com/install), signed in: `amp login`
-- For voice: an Apple Silicon Mac and `uv` (`brew install uv`). First use downloads about 1.5 GB of speech models.
+- Optional, for voice: an Apple Silicon Mac and `uv` (`brew install uv`). First use downloads about 1.5 GB of speech models.
 
 ```sh copy Copy Commands
 git clone https://github.com/ClaytonFarr/cue cue
@@ -135,13 +132,17 @@ cd cue
 pnpm mac:install
 ```
 
-The installer checks your tools first and tells you what is missing. Then it builds `Cue.app` in the Applications folder in your home folder (`~/Applications`, not the main `/Applications`), opens it, and ends with a short summary: where the app is, how to update and how to uninstall. Each step's output goes to `~/.cue/logs/install.log`, replaced on each run; `CUE_VERBOSE=1` shows it in Terminal instead. Run it again at any time to repair the install.
+The installer checks your tools first and lists anything missing before it changes anything. Then it builds the app, opens it, and ends with a summary of where the app is and how to update and uninstall. Cue is `Cue.app` in the Applications folder in your home folder (`~/Applications`, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal.
 
-Cue is a normal Mac app: find it with Spotlight, and keep it in the Dock if you like. While it is open it runs a small local service, which stops when you quit, so you can close Terminal. To uninstall, quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. If you used voice, the speech models are in `~/.cache/huggingface/hub`. Cue may also keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it.
+**Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
-Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)). If this computer is not signed in to Amp when Cue starts, Sign In with Amp opens Amp's sign-in in your browser and Cue continues by itself once you confirm. It is the same sign-in as `amp login` in Terminal, so either one works.
+**Update.** Use Apply when the foot of Work shows "Update ready", or run `pnpm mac:update` in the cloned folder.
 
-To update, use Apply when the foot of Work shows "Update ready", or run `pnpm mac:update` in the cloned folder. Cue checks your Amp account once when it starts: after you sign in to Amp as someone else, quit and reopen Cue.
+**If something fails.** The installer says what failed and which log to read, usually `~/.cue/logs/install.log`, whose end it shows. Fix what it names and run `pnpm mac:install` again; it is safe to run again at any time. Once Cue is running, its log is `~/.cue/logs/server.log`.
+
+**Uninstall.** Quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. Voice models are in `~/.cache/huggingface/hub`. Cue may keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it.
+
+Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)).
 
 ### Develop
 
