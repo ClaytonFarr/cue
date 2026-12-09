@@ -106,10 +106,19 @@ step "Installing dependencies…" pnpm install --frozen-lockfile --config.confir
 # Cue can't keep its records without this native module; stop here rather than open an app that can't load Home.
 node -e 'new (require("better-sqlite3"))(":memory:").close()' ||
   die "better-sqlite3 did not install for Node $(node -v). Use Node 24 (nvm install), then: rm -rf node_modules && pnpm mac:install"
-step "Setting up Cue's background service…" env AMC_REPO_URL="$ORIGIN" pnpm install-app
-step "Building the Mac app…" sh shell/mac/build.sh
 APP=$(sh shell/mac/build.sh --print-dest)
 BIN="$APP/Contents/MacOS/Cue"
+# Quit the app first: quitting it (SIGTERM) stops its helper, whose own update watcher would otherwise deploy into
+# the same checkout and state at the same time as this install. Opening it again at the end starts the new build.
+# Only the app itself is quit: a window-only copy (--no-helper) has other arguments.
+QUIT=""
+for P in $(pgrep -fx "$BIN" || true); do kill "$P" 2>/dev/null || true; QUIT=1; done
+for _ in $(seq 1 40); do pgrep -fx "$BIN" >/dev/null || break; sleep 0.5; done
+# A second app would start the server while the first one still stops it.
+! pgrep -fx "$BIN" >/dev/null || die "the app did not quit within 20 s; quit it, then run this again"
+# A step that fails after this reopens the app, on the build it had: an update that fails leaves Cue as it was.
+reopen() { RC=$?; if [ "$RC" -ne 0 ] && [ -n "$QUIT" ] && [ -x "$BIN" ]; then open -n -g "$APP" && echo "mac:$CMD: Cue reopened; see $CUE_DIR/logs/server.log" >&2; fi; }
+trap reopen EXIT
 # Test copies installed before 2026-12-09 put their app in <home>/Applications, where Spotlight can't find it. It
 # now lives in ~/Applications: quit and remove the old one, so only one app owns this copy's service.
 OLDTEST="$CUE_DIR/Applications/${APP##*/}"
@@ -118,21 +127,23 @@ if [ -n "${AMC_INSTANCE:-}" ] && [ "$OLDTEST" != "$APP" ] && [ -d "$OLDTEST" ]; 
   for _ in $(seq 1 40); do pgrep -fx "$OLDTEST/Contents/MacOS/Cue" >/dev/null || break; sleep 0.5; done
   rm -rf "$OLDTEST"
 fi
-
-# Reopen the app so the new build runs. Quitting it (SIGTERM) stops the helper; opening it starts the helper again,
-# and the helper its runner. Only the app itself is quit: a window-only copy (--no-helper) has other arguments.
-for P in $(pgrep -fx "$BIN" || true); do kill "$P" 2>/dev/null || true; done
-for _ in $(seq 1 40); do pgrep -fx "$BIN" >/dev/null || break; sleep 0.5; done
-# A second app would start the server while the first one still stops it.
-! pgrep -fx "$BIN" >/dev/null || die "the app did not quit within 20 s; quit it, then run this again"
+# The launcher marks a build .start-ok once it has run 10 s; only a mark made after this point counts (below).
+mkdir -p "$CUE_DIR/state"; STARTED="$CUE_DIR/state/update-started"; touch "$STARTED"
+step "Setting up Cue's background service…" env AMC_REPO_URL="$ORIGIN" pnpm install-app
+step "Building the Mac app…" sh shell/mac/build.sh
 echo "Opening Cue…"
 open -n -g "$APP"
+QUIT=""
 
-S=""
-for _ in $(seq 1 60); do
+# Done only when the helper answers from the build just installed: when that build fails to start, the launcher
+# runs an older one, which answers too (docs/build-plan.md, Updates).
+WANT=$(basename "$(readlink "$CUE_DIR/builds/current")")
+S=""; RUNNING=""
+for _ in $(seq 1 75); do
   S=$("$BIN" --status 2>/dev/null || true)
-  if echo "$S" | grep -q '\.server: running$' &&
-    [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$PORT/api/health" || true)" = 200 ]; then
+  RUNNING=$(curl -s -m 3 "http://127.0.0.1:$PORT/api/health" 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).build??"")}catch{}})' || true)
+  # The new build answers, and the launcher has counted its start as good since this update began (it ran 10 s).
+  if echo "$S" | grep -q '\.server: running$' && [ "$RUNNING" = "$WANT" ] && [ "$CUE_DIR/builds/$WANT/.start-ok" -nt "$STARTED" ]; then
     echo "$S" >> "$LOG"
     if [ -n "${AMC_INSTANCE:-}" ]; then
       cat <<DONE
@@ -164,4 +175,6 @@ DONE
   sleep 1
 done
 echo "$S"
+[ -z "$RUNNING" ] || [ "$RUNNING" = "$WANT" ] || die "the new build ($WANT) did not start, so Cue is running an older one ($RUNNING); see $CUE_DIR/logs/server.log"
+[ "$RUNNING" != "$WANT" ] || die "the new build ($WANT) answers but keeps restarting; see $CUE_DIR/logs/server.log"
 die "Cue's background service does not answer on port $PORT; see $CUE_DIR/logs/server.log"

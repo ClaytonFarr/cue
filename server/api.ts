@@ -9,7 +9,7 @@ import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
 import { archived, projects, puckConversation, puckConversations, sidebar, sidebarChanged, spaceIds, spaceThreads } from './sidebar.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
-import { BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
+import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
 import { apply, buildId, checkNow, deploy, launcherState, uiHash, updateSettingsChanged, updateState, events } from './deploy.ts';
@@ -70,7 +70,8 @@ async function agentModeOf(id: string) {
   return meta?.agentMode ?? meta?.meta?.agentMode ?? 'smart';
 }
 
-route('GET', '/health', () => ({ ok: true, mode: MODE, base: BASE, pid: process.pid }));
+// `build`: the build this process runs from, so `pnpm mac:update` can tell the new build from a fallback to an older one.
+route('GET', '/health', () => ({ ok: true, mode: MODE, base: BASE, pid: process.pid, build: MODE === 'live' ? path.basename(APP_ROOT) : null }));
 route('GET', '/status', async () => ({ mode: MODE, base: BASE, token: tokenSource(), authentication: VERIFIED_AUTH ? { ownerId: accountUserId(), credentialPolicy: 'restart-only' } : null, runnerId: RUNNER_ID, runner: MODE === 'live' ? await runnerState() : null, lastGood: LAST_GOOD, buildId: buildId(), live: liveState() }));
 /** Who is signed in, as Settings > Account shows it: the name, email and picture from Amp's profile. */
 route('GET', '/account', async () => {

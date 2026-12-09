@@ -134,7 +134,8 @@ await startJob({
   keepAlive: 'always',
 });
 for (let i = 0; i < 60; i++) {
-  const ok = await fetch(`http://127.0.0.1:${LIVE_PORT}/api/health`).then((r) => r.ok).catch(() => false);
+  // Only the build just deployed counts: a fallback to an older build answers too.
+  const ok = await fetch(`http://127.0.0.1:${LIVE_PORT}/api/health`).then((r) => (r.ok ? r.json() : null)).then((h) => h?.build === deploy.buildId).catch(() => false);
   if (ok) {
     console.log(`live app: http://127.0.0.1:${LIVE_PORT}/  (build ${deploy.buildId})`);
     console.log(`last-good launcher: ${path.join(PATHS.builds, 'last-good', 'launch-last-good.command')} (after the second deploy)`);
@@ -142,4 +143,4 @@ for (let i = 0; i < 60; i++) {
   }
   await new Promise((r) => setTimeout(r, 500));
 }
-throw new Error(`The server did not answer; see ${path.join(PATHS.logs, 'server.log')}`);
+throw new Error(`The new build (${deploy.buildId}) did not answer; see ${path.join(PATHS.logs, 'server.log')}`);

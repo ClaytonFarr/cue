@@ -104,7 +104,7 @@ server.on('request', async (req, res) => {
   }
   const url = req.url ?? '/';
   // Health answers, so the Mac app opens the page instead of waiting on "Starting Cue".
-  if (held && url.split('?')[0] === `${BASE}api/health`) return sendJSON(res, 200, { ok: true, mode: MODE, base: BASE, pid: process.pid, held, ...(heldWhy ? { why: heldWhy } : {}) });
+  if (held && url.split('?')[0] === `${BASE}api/health`) return sendJSON(res, 200, { ok: true, mode: MODE, base: BASE, pid: process.pid, build: MODE === 'live' ? path.basename(APP_ROOT) : null, held, ...(heldWhy ? { why: heldWhy } : {}) });
   // The page's Sign In button (server/sign-in.ts): only while held, since a held helper is what the page offers it for.
   if (held && url.split('?')[0] === `${BASE}api/sign-in`) return signIn(req, res);
   if (held && url.startsWith(`${BASE}api/`)) return sendJSON(res, 503, { error: held === 'AMP_SIGNED_OUT' ? 'Not signed in to Amp. Run amp login, then come back.' : 'Could not confirm your Amp account', code: held, ...(heldWhy ? { why: heldWhy } : {}) });

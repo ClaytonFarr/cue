@@ -209,7 +209,8 @@ export function check(opts: { force?: boolean; retry?: boolean } = {}): Promise<
       return { changed: false };
     }
     if (!opts.force && deploy.ready?.sha === sha && fs.existsSync(path.join(PATHS.builds, deploy.ready.buildId))) return save(), { changed: false, ready: true };
-    if (!opts.force && !opts.retry && sha === deploy.failedSha && !(deploy.retryAt && Date.now() >= Date.parse(deploy.retryAt))) return save(), { changed: false };
+    // A skipped failed commit says so, so no caller reads the skip as up to date.
+    if (!opts.force && !opts.retry && sha === deploy.failedSha && !(deploy.retryAt && Date.now() >= Date.parse(deploy.retryAt))) return save(), { changed: false, error: deploy.error ?? 'The last update failed' };
     const step = (s: string | null) => ((deploy.step = s), save());
     let out = '';
     let retry = false;
