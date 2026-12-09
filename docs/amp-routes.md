@@ -1,6 +1,8 @@
 # Amp routes: how Cue calls Amp
 
-Status 2026-12-08. Every call Cue makes to Amp, which of them Amp has published, and why Cue needs the ones it hasn't. Which capability uses which call, and whether Amp's own app has it, is in the [capability map](capability-map.md). Marks: D (documented), O (observed), I (inferred or untested).
+Status 2026-12-09. Every call Cue makes to Amp, which of them Amp has published, whether a public route can now do the same job, and why Cue needs the ones it hasn't. Which capability uses which call, and whether Amp's own app has it, is in the [capability map](capability-map.md). Marks: D (documented), O (observed), I (inferred or untested).
+
+**In short (2026-12-09):** Cue gets data out of Amp in two ways: the `amp` CLI (public) and the calls Amp's own apps make (private: `/api/internal`, the thread WebSocket and a few direct requests). Amp's public HTTP API, the [External API v2](#amps-public-http-api-external-api-v2), announced thread routes on 2026-12-02. With a scoped personal access token it can start orb threads, read thread lists, metadata and messages, and post follow-ups. It cannot replace the private calls yet: it has no live output, Puck, runner threads, dialogs, queue edits, waiting flag or newest-first reads, and it refuses the legacy token Cue holds. The CLI can already take over some private writes (archive, rename, delete, label), but each fully replaces its private call only once tested on Puck conversations and Spaces. What to ask Amp for is in [Requests for Amp](#requests-for-amp).
 
 ## Why Cue uses unpublished calls
 
@@ -18,8 +20,8 @@ How Cue treats them:
 The route names (SDK, CLI, API, Agent, Message, Unpublished, App only, Own, None) are defined in the capability map's [How to read it](capability-map.md#how-to-read-it). Cue calls Amp through two of them: the CLI and unpublished calls.
 
 - **CLI:** the `amp` command (D, CLI help). It updates itself.
-- **SDK:** `@ampcode/sdk`, which wraps the CLI (D). Cue does not use it.
-- **API:** Puck MCP, Amp's documented server at `https://ampcode.com/mcp`; its limits are in the map's [Puck](capability-map.md#puck) findings. The External API v2 (below) refuses the access token. Cue uses neither.
+- **SDK:** `@ampcode/sdk` (TypeScript) and `amp-sdk` (Python), which run the CLI (D, SDK docs). Cue does not use them.
+- **API:** Amp's two documented servers. Puck MCP (`https://ampcode.com/mcp`); its limits are in the map's [Puck](capability-map.md#puck) findings. The External API v2 (`https://ampcode.com/api/v2`, [below](#amps-public-http-api-external-api-v2)), which takes a scoped personal access token and refuses the legacy token Cue holds (O, 2026-12-09). Cue uses neither.
 - **Unpublished:** calls Amp's own apps make that Amp has not documented: internal methods, the thread connection Amp's apps use for live output, and a few direct requests. An internal method often refuses with HTTP 200 and `{"ok":false,"error":{"code":…}}` (O 2026-12-08: `thread-not-found`, `rate-limit-exceeded`). Cue reads only the code: `thread-not-found` is gone (404); any other refusal shows as "Amp didn't answer just now." (502). The log gets the method and code, never Amp's message.
 - **Agent:** an agent thread calls an Amp tool such as `manage_amp`. Each turn takes about 10-25 s and some model usage.
 - **App only:** only Amp's signed-in app or page can do it.
@@ -28,57 +30,59 @@ The route names (SDK, CLI, API, Agent, Message, Unpublished, App only, Own, None
 
 Every call to Amp in `server/`, with its route and what Cue uses it for. The page itself loads only Puck's avatar thumbnails from `ampcode.com/puck/avatars/`, which need no sign-in; his full image comes through Cue's server. `pnpm check:map` fails when the code makes a call this table does not list, when the table lists a call the code no longer makes, or when a route is not SDK, API, CLI or Unpublished. Cue makes no SDK or API call today.
 
-| Call | Route | What Cue uses it for | Where |
-| --- | --- | --- | --- |
-| `amp -ox` | CLI | Start a chat in an orb, with or without a project | `server/amp/cli.ts` |
-| `amp -x` | CLI | Start a chat on the Mac runner, in a chosen folder | `server/amp/cli.ts` |
-| `amp account list` | CLI | The signed-in user's ID | `server/amp/cli.ts` |
-| `amp login` | CLI | Sign In with Amp, while signed out or after Couldn't Reconnect: the device link and code it prints without a terminal | `server/sign-in.ts` |
-| `amp runner list` | CLI | Find the Mac runner | `server/runner.ts`, `server/install.ts`, smoke test |
-| `amp runner dirs list` | CLI | Folders the runner serves (New Chat) | `server/amp/cli.ts`, `server/install.ts` |
-| `amp runner dirs add` | CLI | Add a folder to the runner | `server/amp/cli.ts` |
-| `amp runner dirs remove` | CLI | Remove a folder from the runner | `server/amp/cli.ts` |
-| `amp projects list` | CLI | Projects in Work and in Settings > Archived | `server/sidebar.ts`, `server/api.ts` |
-| `amp projects create` | CLI | Add a project | `server/api.ts` |
-| `amp projects update` | CLI | Rename a project | `server/api.ts` |
-| `amp projects archive` | CLI | Archive or unarchive a project (`archive` or `unarchive`) | `server/api.ts` |
-| `amp spaces create` | CLI | New Space without a project | `server/api.ts` |
-| `amp threads search` | CLI | Puck conversations (`puck:true archived:false`); with the person's own login, renewing `amp login`'s short-lived session (`archived:false --limit 1`) | `server/sidebar.ts`, `server/account-auth.ts`, `server/token.ts` |
-| `amp threads delete` | CLI | Delete the smoke test's throwaway chat | `server/amp/smoke.ts` |
-| `amp boxes list` | CLI | The Boxes page | `server/api.ts` |
-| `amp config model-providers list` | CLI | Who pays for each model | `server/amp/billing.ts` |
-| `listSidebarRecentThreads` | Unpublished | Work: unread, agent state, waiting flag, origin; Cue catch-up's cheap check | `server/amp/internal.ts` |
-| `listThreads` | Unpublished | Work, Spaces, Puck, archived lists; who owns a work thread before Cue sends to it; with the CLI's `puck:true` search, your latest Puck conversation, for Puck's model when none is pinned | `server/amp/internal.ts` |
-| `getThreadMetadata` | Unpublished | One thread, with the threads it started | `server/amp/internal.ts` |
-| `getThreadMessagesPage` | Unpublished | Chat history, latest first; source checks, receipts and catch-up reports; the model of the latest Puck reply (`usage.model`) | `server/amp/internal.ts` |
-| `updateThread` | Unpublished | Rename, pin, title a Puck conversation; add a label (smoke test) | `server/amp/internal.ts` |
-| `archiveThread` | Unpublished | Archive and unarchive; archive each Cue background reading | `server/amp/internal.ts` |
-| `deleteThread` | Unpublished | Delete a chat or Space | `server/amp/internal.ts` |
-| `markThreadRead` | Unpublished | Mark read on open | `server/amp/internal.ts` |
-| `markThreadUnread` | Unpublished | Mark as Unread | `server/amp/internal.ts` |
-| `listAgentModes` | Unpublished | The model menu | `server/amp/internal.ts` |
-| `listAutomations` | Unpublished | Schedules on their work | `server/amp/internal.ts` |
-| `getAutomation` | Unpublished | One schedule's task | `server/amp/internal.ts` |
-| `updateAutomation` | Unpublished | Pause or resume a schedule | `server/amp/internal.ts` |
-| `deleteAutomation` | Unpublished | Delete a schedule | `server/amp/internal.ts` |
-| `getAgentSettings` | Unpublished | Enter key, steer or queue, suggested replies, theme, Puck's avatar and model | `server/api.ts` |
-| `getUserInfo` | Unpublished | Who is signed in (Settings > Account); verifies the owner at start and again after a refused call | `server/api.ts`, `server/account-auth.ts` |
-| `POST /api/thread-actors` | Unpublished | A thread WebSocket's token; a new Puck conversation | `server/amp/internal.ts` |
-| `GET /user-content/attachments/` | Unpublished | Images in chats, through Cue's server | `server/api.ts` |
-| `GET /puck/avatars/` | Unpublished | Puck's avatar image on Home, through Cue's server so the page can find his eyes; no sign-in | `server/puck-avatar.ts` |
-| `client_resume` | Unpublished | Live output from the thread's version; the queue for Mark Not Sent | `server/amp/threadSocket.ts` |
-| `client_reauthorize` | Unpublished | Keep a thread WebSocket open | `server/amp/threadSocket.ts` |
-| `client_append_user_msg` | Unpublished | Send a message, a Cue direction or a Puck reading | `server/amp/threadSocket.ts` |
-| `client_steer_queued_msg` | Unpublished | Steer | `server/amp/threadSocket.ts` |
-| `client_reorder_queued_msgs` | Unpublished | Move a queued message | `server/amp/threadSocket.ts` |
-| `client_remove_queued_msg` | Unpublished | Remove a queued message | `server/amp/threadSocket.ts` |
-| `client_cancel` | Unpublished | Interrupt | `server/amp/threadSocket.ts` |
-| `client_edit_message` | Unpublished | Edit an earlier message and rerun | `server/amp/threadSocket.ts` |
-| `client_post_space_chat_message` | Unpublished | Post to a Space as yourself | `server/amp/threadSocket.ts` |
-| `client_update_thread_feature` | Unpublished | Fast speed for the next message | `server/api.ts` |
-| `client_retry` | Unpublished | Retry on an out-of-usage banner | `server/api.ts` |
-| `executor_plugin_message` | Unpublished | Carries a dialog answer | `server/amp/threadSocket.ts` |
-| `plugin.ui.respond` | Unpublished | Answer a dialog | `server/amp/threadSocket.ts` |
+Route says whether the call is public (CLI) or private (Unpublished). **Public option** says whether a public route can do the same job today: the CLI, or the External API v2 (paths under `/api/v2`, D from Amp's OpenAPI spec, 2026-12-09; none tried, because Cue holds no scoped token). "Partly" names what the public route lacks. A v2 route also needs a scoped personal access token, which Cue does not have ([below](#amps-public-http-api-external-api-v2)).
+
+| Call | Route | What Cue uses it for | Where | Public option (2026-12-09) |
+| --- | --- | --- | --- | --- |
+| `amp -ox` | CLI | Start a chat in an orb, with or without a project | `server/amp/cli.ts` | Is public (CLI) |
+| `amp -x` | CLI | Start a chat on the Mac runner, in a chosen folder | `server/amp/cli.ts` | Is public (CLI) |
+| `amp account list` | CLI | The signed-in user's ID | `server/amp/cli.ts` | Is public (CLI) |
+| `amp login` | CLI | Sign In with Amp, while signed out or after Couldn't Reconnect: the device link and code it prints without a terminal | `server/sign-in.ts` | Is public (CLI) |
+| `amp runner list` | CLI | Find the Mac runner | `server/runner.ts`, `server/install.ts`, smoke test | Is public (CLI) |
+| `amp runner dirs list` | CLI | Folders the runner serves (New Chat) | `server/amp/cli.ts`, `server/install.ts` | Is public (CLI) |
+| `amp runner dirs add` | CLI | Add a folder to the runner | `server/amp/cli.ts` | Is public (CLI) |
+| `amp runner dirs remove` | CLI | Remove a folder from the runner | `server/amp/cli.ts` | Is public (CLI) |
+| `amp projects list` | CLI | Projects in Work and in Settings > Archived | `server/sidebar.ts`, `server/api.ts` | Is public (CLI) |
+| `amp projects create` | CLI | Add a project | `server/api.ts` | Is public (CLI) |
+| `amp projects update` | CLI | Rename a project | `server/api.ts` | Is public (CLI) |
+| `amp projects archive` | CLI | Archive or unarchive a project (`archive` or `unarchive`) | `server/api.ts` | Is public (CLI) |
+| `amp spaces create` | CLI | New Space without a project | `server/api.ts` | Is public (CLI) |
+| `amp threads search` | CLI | Puck conversations (`puck:true archived:false`); with the person's own login, renewing `amp login`'s short-lived session (`archived:false --limit 1`) | `server/sidebar.ts`, `server/account-auth.ts`, `server/token.ts` | Is public (CLI) |
+| `amp threads delete` | CLI | Delete the smoke test's throwaway chat | `server/amp/smoke.ts` | Is public (CLI) |
+| `amp boxes list` | CLI | The Boxes page | `server/api.ts` | Is public (CLI) |
+| `amp config model-providers list` | CLI | Who pays for each model | `server/amp/billing.ts` | Is public (CLI) |
+| `listSidebarRecentThreads` | Unpublished | Work: unread, agent state, waiting flag, origin; Cue catch-up's cheap check | `server/amp/internal.ts` | Partly: v2 `GET /user/threads` has agent state (including `awaiting_approval`), unread, last read, pinned, `parentThreadID` (the Space, for a thread directly in one) and last user message time. It lacks the question flag and status text, the last turn's message ID, who sent the last message, `readThrough`, the source chain and joined Space, so catch-up and Work still need this |
+| `listThreads` | Unpublished | Work, Spaces, Puck, archived lists; who owns a work thread before Cue sends to it; with the CLI's `puck:true` search, your latest Puck conversation, for Puck's model when none is pinned | `server/amp/internal.ts` | Partly: v2 `GET /user/threads` and `GET /threads/{id}/metadata`. Neither says whether a thread is a Space or a Puck conversation (no `agentMode`), and neither lists archived threads. CLI `amp threads list --include-archived --json` lists archived threads; whether its JSON gives the agent mode is untested (I) |
+| `getThreadMetadata` | Unpublished | One thread, with the threads it started | `server/amp/internal.ts` | Partly: v2 metadata gives `parentThreadID`, not the threads a thread started; CLI `amp threads search parent:<id>` lists direct children. v2 also has `subThreads`; whether they match started threads is untested (I) |
+| `getThreadMessagesPage` | Unpublished | Chat history, latest first; source checks, receipts and catch-up reports; the model of the latest Puck reply (`usage.model`) | `server/amp/internal.ts` | Partly: v2 `GET /threads/{id}/messages`, oldest first only (no tail read), and only message ID, version, time and author are stable (D). CLI `amp threads export` reads the whole thread, with no paging |
+| `updateThread` | Unpublished | Rename, pin, title a Puck conversation; add a label (smoke test) | `server/amp/internal.ts` | Rename: CLI `amp threads rename`. Label: CLI `amp threads label`. Pin and Puck titles: none for Cue; v2's experimental `PATCH` takes only Sign in with Amp tokens |
+| `archiveThread` | Unpublished | Archive and unarchive; archive each Cue background reading | `server/amp/internal.ts` | Partly: CLI `amp threads archive` (`--unarchive` restores) for chats; Puck conversations (Cue's background readings) and Spaces untested (I) |
+| `deleteThread` | Unpublished | Delete a chat or Space | `server/amp/internal.ts` | Partly: CLI `amp threads delete` for chats; Spaces untested (I). v2 `DELETE` is for admin apps only |
+| `markThreadRead` | Unpublished | Mark read on open | `server/amp/internal.ts` | None for Cue; v2's experimental read route takes only Sign in with Amp tokens |
+| `markThreadUnread` | Unpublished | Mark as Unread | `server/amp/internal.ts` | None for Cue; v2's experimental unread route takes only Sign in with Amp tokens |
+| `listAgentModes` | Unpublished | The model menu | `server/amp/internal.ts` | None (agent tools only) |
+| `listAutomations` | Unpublished | Schedules on their work | `server/amp/internal.ts` | None (agent tools only) |
+| `getAutomation` | Unpublished | One schedule's task | `server/amp/internal.ts` | None (agent tools only) |
+| `updateAutomation` | Unpublished | Pause or resume a schedule | `server/amp/internal.ts` | None (agent tools only) |
+| `deleteAutomation` | Unpublished | Delete a schedule | `server/amp/internal.ts` | None (agent tools only) |
+| `getAgentSettings` | Unpublished | Enter key, steer or queue, suggested replies, theme, Puck's avatar and model | `server/api.ts` | None (agent `manage_amp` only) |
+| `getUserInfo` | Unpublished | Who is signed in (Settings > Account); verifies the owner at start and again after a refused call | `server/api.ts`, `server/account-auth.ts` | Partly: v2 `GET /actor` gives the user ID and scopes, no name, email or picture; CLI `amp account list` gives the ID |
+| `POST /api/thread-actors` | Unpublished | A thread WebSocket's token; a new Puck conversation | `server/amp/internal.ts` | Socket token: none. New Puck conversation: Puck MCP `new_puck_conversation`; v2 `POST /threads` starts orb threads only |
+| `GET /user-content/attachments/` | Unpublished | Images in chats, through Cue's server | `server/api.ts` | None |
+| `GET /puck/avatars/` | Unpublished | Puck's avatar image on Home, through Cue's server so the page can find his eyes; no sign-in | `server/puck-avatar.ts` | None (needs no sign-in) |
+| `client_resume` | Unpublished | Live output from the thread's version; the queue for Mark Not Sent | `server/amp/threadSocket.ts` | None for a personal token: v2 has no live output; its thread-list event stream takes only Sign in with Amp tokens |
+| `client_reauthorize` | Unpublished | Keep a thread WebSocket open | `server/amp/threadSocket.ts` | None (transport) |
+| `client_append_user_msg` | Unpublished | Send a message, a Cue direction or a Puck reading | `server/amp/threadSocket.ts` | Partly: v2 `POST /threads/{id}/messages` for your own orb threads and Spaces; it returns the message ID. Not runner threads, Puck, images or a client-chosen message ID. CLI `amp threads continue <id> -x` sends a turn (no queue control). Puck MCP `puck` sends to Puck, but only to the MCP client's own conversation |
+| `client_steer_queued_msg` | Unpublished | Steer | `server/amp/threadSocket.ts` | Partly: `steer: true` on the v2 post |
+| `client_reorder_queued_msgs` | Unpublished | Move a queued message | `server/amp/threadSocket.ts` | None |
+| `client_remove_queued_msg` | Unpublished | Remove a queued message | `server/amp/threadSocket.ts` | None |
+| `client_cancel` | Unpublished | Interrupt | `server/amp/threadSocket.ts` | None |
+| `client_edit_message` | Unpublished | Edit an earlier message and rerun | `server/amp/threadSocket.ts` | None |
+| `client_post_space_chat_message` | Unpublished | Post to a Space as yourself | `server/amp/threadSocket.ts` | Unclear: a v2 post to your own Space messages its agent (D); whether it shows as your Space post is untested |
+| `client_update_thread_feature` | Unpublished | Fast speed for the next message | `server/api.ts` | None |
+| `client_retry` | Unpublished | Retry on an out-of-usage banner | `server/api.ts` | None |
+| `executor_plugin_message` | Unpublished | Carries a dialog answer | `server/amp/threadSocket.ts` | None |
+| `plugin.ui.respond` | Unpublished | Answer a dialog | `server/amp/threadSocket.ts` | None |
 
 ## Cue's own calls
 
@@ -110,12 +114,56 @@ These are Cue's local routes. They add no Amp call; each reuses calls in the tab
 - **In an orb (`server/account-auth.ts`):** `AMC_ACCOUNT_AUTH=1` uses one named account key after checking its owner through `getUserInfo {}` (`result.id`), with its own CLI home. `AMC_LOCAL_AUTH=1` does the same for a key chosen by the rules above, on a helper that is not a portal: the Mac app's helper and `pnpm dev`. **`amp login`'s session token:** the current CLI saves a short-lived OAuth session token in `secrets.json`, not an `sgamp_` access token, and refuses it in `AMP_API_KEY` ("AMP_API_KEY holds an OAuth session token, which is short-lived") (O, 2026-12-09, the owner's Mac). Cue's handling (decided 2026-12-09; I, tested with a fake CLI only): when Cue's key is the one `amp login` saved, every CLI call runs with the person's own login from the start (their `HOME` and `PATH`, no `AMP_API_KEY`, no other settings), as in Terminal. Before, Cue passed its pinned key in `AMP_API_KEY` from an empty home and fell back to the own login after a refusal; calls in flight at the switch failed, so the first catch-up after each start failed (O, the owner's laptop). The CLI acts as whoever its saved login names, so before each CLI call and each Amp request Cue re-reads the saved token and takes it only if `getUserInfo` names the verified person, and otherwise ends the session. Requests and the CLI use the same key. When Amp refuses the token Cue holds, Cue runs `amp threads search` that way so the CLI renews it, and takes the renewed token on the same check; a start whose saved session expired renews it and restarts within 20 s. An environment key or a Keychain-only key never uses the saved login: it keeps the pinned, isolated CLI and must be an `sgamp_` access token. A file the CLI is rewriting fails only that call; a CLI call that finished after the saved login changed counts only once Amp confirms the same person. That a CLI call renews the saved session is inferred from the CLI's message, not documented. `amp logout` calls `/api/auth/oauth-logout` to revoke the session (I, from the CLI's strings). A changed key needs a restart. The orb's live Cue (`scripts/account-helper.mjs`, service `account-portal`) runs from its own clean checkout of `origin/main` and serves that checkout's built UI (`AMC_UI_DIR`), not Vite, so edits in another checkout never reach it; `scripts/update-live-cue.sh` updates it, building before the restart. Under an environment key, `amp account list` reports an override without a user ID, so it cannot check the owner (O).
 - **Scope:** Cue uses the token only for the signed-in person's own account, from a helper they run, on their Mac or in their own orb. It never sends the token anywhere but Amp.
 - **Signing in from the page (2026-12-08):** Cue's Sign In with Amp button runs the CLI's own `amp login` in the helper. Run without a terminal, it prints a device link (`https://ampcode.com/auth/cli/device?user_code=…`) and a code to match, then waits for the person to confirm in the browser (O). The helper opens the link and the page shows the code. On confirmation the CLI saves its key in `secrets.json`, which Cue already reads, so this is the same sign-in as `amp login` in Terminal and a Terminal sign-in also counts. Untested live: confirming in Amp and Cue continuing after it (the restart that follows a new key was tested on its own).
-- **Sign in with Amp (OAuth) can't replace it (D, 2026-12-08):** Amp's OAuth clients give an app the person's identity and only the scopes `amp.api:workspace.members:read`, `amp.api:projects:read`, `amp.git:read` and `amp.git:write`, and each needs a server-side client secret made by a workspace admin for a deployed app. Cue needs threads, Spaces, Puck and the CLI, which only an access token or the CLI's key reaches.
+- **Sign in with Amp (OAuth) can't replace it (D, 2026-12-09):** Amp's OpenAPI spec now lists thread scopes for Sign in with Amp (`amp.api:threads.meta:read`, `amp.api:threads.contents:read`, `amp.api:threads:write`), but says Sign in with Amp applications "are not generally available", and a workspace admin must register each one (CLI `amp oauth-clients create`). Earlier, Workspace Settings → External API Apps showed thread scopes as "Not yet available for Sign in with Amp apps" (O, date not recorded; not re-checked). Such a token reaches only the app's workspace, never personal threads. Cue needs threads, Spaces, Puck and the CLI, which only an access token or the CLI's key reaches.
+- **A scoped personal access token (announced 2026-12-02):** Settings → Access Tokens makes one with chosen scopes (D, news post "Threads HTTP API"). It is a second credential: the External API v2 takes it, and Cue's private calls and the CLI keep using the legacy token (whether they accept a personal access token is untested, I). With `amp.api:threads:write` the agent acts with the owner's full access, "not limited to the token's other scopes" (D); a workspace-scoped token loses personal threads, so Cue would need one covering all of the owner's resources, stored like the legacy token. Whether this account can make one now is untested: when Cue last checked (date not recorded), that page redirected to general settings for this account (O).
 
-## The External API v2
+## Amp's public HTTP API (External API v2)
 
-- **Purpose:** Amp's API docs say it is for workspace data integrations, and that "for integrations and automations using the Amp product itself" you should use the CLI or SDK. Even fully unlocked, it covers less than Cue needs: no Spaces, Puck, dialogs or live transcript.
-- **The access token:** returns 401 on every endpoint (about 60 ms).
-- **Scoped personal access token** (`/settings/access-tokens` in the spec): reads your threads, starts orb threads, sends messages. That page redirects to general settings for this account, and no setting turns it on.
-- **Sign in with Amp (OAuth):** needed for the experimental writes (rename, labels, pin, snooze, archive, read and unread, and the event stream). Workspace Settings → External API Apps can create a server-side or native app, but its thread scopes show "Not yet available for Sign in with Amp apps".
-- **M2M app** (same page): reads workspace threads and members, and deletes threads. It cannot start threads, send messages, or see pinned or unread state. It acts for one workspace, so it likely cannot see threads in personal projects. Its only gain would be a supported route for reading threads.
+Checked 2026-12-09 against Amp's news post "Threads HTTP API" (2026-12-02) and the OpenAPI spec at `https://ampcode.com/api/v2/openapi.json`, documented at `ampcode.com/api/external` (D unless marked).
+
+**What it is:** Amp has one public HTTP API, `https://ampcode.com/api/v2`. The "Threads HTTP API" is not a second API: it announced thread routes in v2 for personal access tokens. The spec lists a deprecated personal-token scope name (`amp.api:threads:create`), so some of these routes predate the post (I). The rest of v2 serves workspace admin integrations: an admin-made machine-to-machine (M2M) app reads workspace threads, members, projects, groups, entitlements, model provider keys and usage. The spec's intro still says to use the CLI or SDK "for integrations and automations using the Amp product itself". It does not replace the CLI, the SDK, Puck MCP or the private calls.
+
+| Credential | Who makes it | What it reaches in v2 |
+| --- | --- | --- |
+| Scoped personal access token | Each person, in Settings → Access Tokens; a workspace admin can turn them off | Acts as the person: their own threads, reads of threads shared with them, starts orb threads and posts to their own orb threads and Spaces. Scopes `amp.api:threads.meta:read`, `amp.api:threads.contents:read`, `amp.api:threads:write`, plus `amp.git:read` and `amp.git:write` for cloning and pushing project repositories over HTTPS (not v2 routes). Can be limited to one workspace |
+| Service account token | A workspace admin | The same, as the service account, always limited to its workspace |
+| Sign in with Amp (OAuth) | An app a workspace admin registers; not generally available | The user's threads in the app's workspace only. The only credential for the event stream and the experimental writes |
+| M2M app | A workspace admin | Reads every thread of the workspace and deletes threads; cannot start threads or post |
+| Legacy access token (`sgamp_`, what Cue holds) | Settings → Access Tokens | Nothing: 401 on `/actor` and `/user/threads` (O, 2026-12-09) |
+
+**Thread routes a personal token can use:**
+
+- `POST /threads` starts an orb thread: `message`, and optional `project`, `title`, `labels`, `agentMode`, `orbProvider`, `orbSize`, `orbSandbox` and `spaceID` (start it inside a Space). Orbs only, never a runner or Puck. Whether `agentMode` takes a model ID, as the SDK's `mode` does, is untested (I).
+- `POST /threads/{id}/messages` posts a follow-up: `message` and `steer`. Only to your own orb threads and your own Spaces. It queues while the agent works and returns the `messageID`. Text only.
+- `GET /user/threads` lists the threads you created, most recently updated first, as Amp's sidebar does. It leaves out archived and empty threads and threads others shared with you. Pages are offsets.
+- `GET /threads/{id}/metadata` gives `agentState` (`working`, `idle`, `awaiting_approval` or `error`; it can trail the agent by about 10 s), `unread`, `lastReadAt`, `pinned`, `archived`, `parentThreadID` (the Space, for a thread in one), `stats` (`messageCount`, `userMessageCount`, `lastUserMessageAt`), `labels`, `creatorUserID` and `projectID`.
+- `GET /threads/{id}/messages` reads messages oldest first, up to 100 a page. Only `messageID`, `messageVersion`, `createdAt` and `authorUserID` are stable; Amp says the other fields can change.
+- `GET /actor` gives the user ID and the token's scopes.
+
+**Not for a personal token:** the live thread-list stream `GET /workspace/threads/events` (Sign in with Amp only, experimental); the experimental `PATCH /experimental/threads/{id}` (rename, labels, pin, snooze, archive) and read and unread (Sign in with Amp only, and "Contact the Amp team for access"); `DELETE /threads/{id}` and `GET /threads/{id}/usage` (M2M only); the workspace thread list `GET /workspace/threads` (M2M and Sign in with Amp), which alone has search (`query`), `updatedAfter`, `orderBy` and newest-first `sort`; and the projects routes. The spec hides the experimental routes and the `/inference` routes (Sign in with Amp only) from its docs.
+
+**What it lacks that Cue needs:** live output, Puck conversations, runner threads (Cue's Mac chats), questions and approvals, queue edits, interrupt, edit and rerun, retry, Fast, images in follow-ups, the waiting flag and status text, newest-first reads, a thread's kind (Space, Puck or ordinary), archived lists, Space posts and the Space feed, schedules, the model list, settings and attachments.
+
+## What should change in Cue
+
+Leaning (2026-12-09), for Clayton to decide:
+
+- **Keep the private calls for now.** v2 covers only part of each job (Public option, above), and it needs a second credential.
+- **Simpler now, with no new credential (open):** move archive and unarchive, rename and delete to the CLI (`amp threads archive`, `rename` and `delete`), and the smoke test's label to `amp threads label`. This removes `archiveThread` only if the CLI archives Puck conversations, since Cue archives each background reading, and `deleteThread` only if it deletes Spaces (both untested, I). `updateThread` stays for pin and Puck titles. The cost is a CLI process per call instead of one HTTP request (time not measured). A Space rename is refused either way.
+- **With a scoped personal access token (open):** Cue direction could post to orb work with v2 `POST /threads/{id}/messages`. Its returned `messageID` is a receipt from Amp, which is better than looking for the message afterwards. But Cue's journal picks the message ID before it sends, and v2 has no idempotency key, so a lost response would still leave a send unconfirmed. Work on the Mac runner would stay on the private socket. Catch-up's cheap check could read `GET /user/threads`, but that lacks the waiting flag and the last turn's message ID, which catch-up depends on.
+- **Test before deciding:** make a scoped token, then run read-only checks: `/actor`, `/user/threads` against Work, one thread's messages against `getThreadMessagesPage`, and whether a v2 post to a Space shows as a post.
+
+## Requests for Amp
+
+Amp's founders offered to add to the API. In priority order, each one says what it lets Cue drop or do. Worded to send as is:
+
+1. **Waiting and turn state on the v2 thread.** `agentState` already reports approvals. Add the "waiting on you" flag for questions and its status text, who sent the last message, and the message ID of the last finished turn. Then a client can tell what needs the person from `GET /api/v2/user/threads` alone.
+2. **Changed-since on the personal list.** `updatedAfter` (with `orderBy=updatedAt`) on `GET /api/v2/user/threads`, as the workspace list has, so a client polls only what changed.
+3. **A live stream for personal tokens.** Open the thread-list event stream (`/workspace/threads/events`) to personal access tokens, and add a stream of one thread's new messages and agent state. Today only the private thread WebSocket gives live output.
+4. **Newest-first message reads.** `order=desc` or a `before` cursor on `GET /threads/{id}/messages`, and a stable content-block schema. Reading the latest reply of a long thread now means paging through all of it.
+5. **A thread's kind, and Spaces.** Say whether a thread is a Space, a Puck conversation or ordinary work (`parentThreadID` already links a thread directly in a Space); list a Space's threads, archived ones too; read a Space's chat feed and post to it as yourself.
+6. **Puck over HTTP.** Start a Puck conversation and send to a chosen one, with the reply streamed (or a `conversationID` on Puck MCP's `puck` tool).
+7. **More of the composer on `POST /messages`.** Runner threads, images, an idempotency key or client-chosen message ID, interrupt, the queue (list, remove, reorder), the model and Fast switch, and answering a question or approval.
+8. **Thread writes for personal tokens.** Open the experimental `PATCH` (rename, pin, archive, labels) and read and unread to personal access tokens.
+9. **Schedules, models and the Space catch-up.** List, pause, resume and delete a thread's schedules; list the models and efforts the account can pick, with who pays; read and dismiss a person's "Since you've been gone" summary in a Space.
+10. **One token.** Let the legacy access token, or one full-access scope, reach v2, so a client needs one credential instead of two.
