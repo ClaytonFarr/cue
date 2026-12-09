@@ -65,18 +65,20 @@
     checking = false;
   }
   let applying = $state(false);
-  /** Apply makes the ready build current; a server change restarts Cue's service and the page reloads by itself. */
+  /** Update installs it: makes a ready build current, or first prepares an available one (Install: Manually). A server change restarts Cue's service and the page reloads by itself. */
   async function applyNow() {
     applying = true;
     error = null;
-    await api('update/apply', { sha: upd?.ready?.sha }).catch((e) => (error = e.message));
+    await api('update/apply', { sha: (upd?.ready ?? upd?.available)?.sha }).catch((e) => (error = e.message));
     st = await api('status').catch(() => st);
+    // A long Update can outlast the request; while it still runs, its step says so instead of a network error.
+    if (st?.live?.update?.step) error = null;
     if (st) onstatus(st);
     applying = false;
   }
   const upd = $derived(st?.live?.update ?? null);
   const updateNote = $derived(
-    !upd ? '' : upd.step ? upd.step : upd.ready ? 'An update is ready to apply' : st?.live?.deployError ? "The last update didn't go live" : upd.checkedAt ? `Up to date · checked ${ago(upd.checkedAt)}` : '',
+    !upd ? '' : upd.step ? `Updating · ${upd.step}` : upd.ready ? 'An update is ready' : st?.live?.deployError ? "The last update didn't go live" : upd.available ? 'An update is available' : upd.checkedAt ? `Up to date · checked ${ago(upd.checkedAt)}` : '',
   );
   /** The runner is a choice only when Amp's own app also runs one on this Mac. */
   const runnerChoice = $derived(Boolean(prefs && st?.runner && (st.runner.ampApp || prefs.runner === 'amp-app')));
@@ -221,7 +223,7 @@
             <label for="install">Install Updates</label>
             <select id="install" value={prefs.updates} onchange={(e) => save({ updates: e.currentTarget.value as 'auto' | 'ask' })}><option value="auto">Automatically</option><option value="ask">Manually</option></select>
           </div>
-          <p class="note">Cue checks GitHub when you press Check Now, or at the time you choose above. When an update is ready, an Apply button appears here.</p>
+          <p class="note">Cue checks GitHub when you press Check Now, or at the time you choose above. When there's an update, an Update button appears here.</p>
         </div>
         {#if prefs.updates === 'auto'}
           <div class="item set">
@@ -233,7 +235,7 @@
           <span class="value">{updateNote}</span>
           <span class="buttons">
             <button onclick={checkNow} disabled={checking || applying || Boolean(upd.step)}>Check Now{#if checking}<span class="spinner"></span>{/if}</button>
-            {#if upd.ready && !upd.step}<button class="primary" onclick={applyNow} disabled={applying || checking}>Apply{#if applying}<span class="spinner"></span>{/if}</button>{/if}
+            {#if (upd.ready || upd.available) && !upd.step}<button class="primary" onclick={applyNow} disabled={applying || checking}>Update{#if applying}<span class="spinner"></span>{/if}</button>{/if}
           </span>
         </div>
       </section>

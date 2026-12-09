@@ -12,7 +12,7 @@ import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
-import { apply, buildId, checkNow, deploy, launcherState, uiHash, updateSettingsChanged, updateState, events } from './deploy.ts';
+import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, updateSettingsChanged, updateState, events } from './deploy.ts';
 import { ensureRunner, macRunnerId, runnerState } from './runner.ts';
 import { authFetch, tokenSource } from './token.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
@@ -100,7 +100,7 @@ route('POST', '/settings', async (req) => {
   return next;
 });
 
-/** Updates (server/deploy.ts): Check Now, and Apply for a ready update. Only the live app updates itself. */
+/** Updates (server/deploy.ts): Check Now, and Update: apply a ready update, or prepare and apply an available one. Only the live app updates itself. */
 function updatesHere() {
   if (MODE !== 'live' || LAST_GOOD) throw httpError(409, 'Only the live app updates itself');
 }
@@ -108,8 +108,11 @@ route('POST', '/update/check', () => (updatesHere(), checkNow()));
 route('POST', '/update/apply', async (req) => {
   updatesHere();
   const { sha } = await readJSON<{ sha?: string }>(req);
-  if (!deploy.ready || (sha && deploy.ready.sha !== sha)) throw httpError(409, 'That update is no longer the ready one');
-  return apply(sha);
+  if (deploy.ready && (!sha || deploy.ready.sha === sha)) return apply(sha);
+  if (!deploy.available || (sha && deploy.available.sha !== sha)) throw httpError(409, 'That update is no longer the one shown');
+  const r = await deployNow({ retry: true });
+  if (r.error) throw httpError(500, `The update didn't install: ${r.error.split('\n')[0]}`);
+  return r;
 });
 
 /** Server-sent events: the build and UI hash on connect (pages reload when the UI hash changes), update state changes, deploys. */

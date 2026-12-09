@@ -37,7 +37,7 @@
     live?: {
       deployError: { sha: string | null; message: string } | null;
       fallback: { from: string; running: string; reason: string | null } | null;
-      update?: { ready: { sha: string; subject: string; applyAt: string | null } | null; launcherChanged: boolean };
+      update?: { ready: { sha: string; subject: string; applyAt: string | null } | null; available?: { sha: string; subject: string } | null; launcherChanged: boolean };
     } | null;
     selected: string | null;
     view: string;
@@ -57,7 +57,7 @@
   let applying = $state(false);
   async function applyUpdate() {
     applying = true;
-    await api('update/apply', { sha: live?.update?.ready?.sha }).catch(() => {});
+    await api('update/apply', { sha: (live?.update?.ready ?? live?.update?.available)?.sha }).catch(() => {});
     applying = false;
   }
   let now = $state(Date.now());
@@ -272,13 +272,14 @@
   </div>
 
   {#if lastGood}<div class="foot"><p class="muted build">Last-good build</p></div>{/if}
-  {#if live?.update?.ready || macUpdate}
+  {#if live?.update?.ready || live?.update?.available || macUpdate}
     <div class="foot update" role="status">
-      {#if live?.update?.ready}
+      {#if live?.update?.ready || live?.update?.available}
         {@const r = live.update.ready}
-        <div class="ready" title="{r.sha.slice(0, 8)} {r.subject}">
-          <span class="what">Update ready{#if r.applyAt}<span class="muted">&nbsp;· {until(r.applyAt, now)}</span>{/if}</span>
-          <button class="primary" onclick={applyUpdate} disabled={applying}>{r.applyAt ? 'Apply Now' : 'Apply'}</button>
+        {@const u = (r ?? live.update.available)!}
+        <div class="ready" title="{u.sha.slice(0, 8)} {u.subject}">
+          <span class="what">{r ? 'Update ready' : 'Update available'}{#if r?.applyAt}<span class="muted">&nbsp;· {until(r.applyAt, now)}</span>{/if}</span>
+          <button class="primary" onclick={applyUpdate} disabled={applying}>{r?.applyAt ? 'Update Now' : 'Update'}{#if applying}<span class="spinner"></span>{/if}</button>
         </div>
       {/if}
       {#if macUpdate}

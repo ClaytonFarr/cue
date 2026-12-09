@@ -27,6 +27,8 @@ type DeployState = {
   step: string | null;
   /** When the helper last fetched origin. */
   checkedAt?: string | null;
+  /** Install: Manually: a newer commit on origin/main, found by a check and not prepared until the person asks (Update). */
+  available?: { sha: string; subject: string } | null;
   /** A commit that passed every check and is built, waiting to go live (`apply`). */
   ready?: { sha: string; buildId: string; at: string; subject: string } | null;
   /** Automatic updates: when the ready build goes live. */
@@ -191,24 +193,35 @@ export async function startCheck(dir: string, timeoutMs = 20_000): Promise<strin
 const RETRY_MS = 5 * 60_000;
 
 /**
- * Updates (docs/build-plan.md, "Updates"): one model. `check` looks for a new commit on origin/main and prepares it
- * (install, checks, build, start check) into a build folder: the update is then ready. `apply` makes the ready build
- * current. The `updates` setting says who applies it: the watcher after `applyAfterSecs` (auto), or the person, with
- * Apply in the sidebar's foot (ask). Ship and `pnpm install-app` apply at once (`deployNow`).
+ * Updates (docs/build-plan.md, "Updates"): one model. `check` looks for a new commit on origin/main. With Install:
+ * Automatically (auto) it prepares it (install, checks, build, start check) into a build folder, the update is then
+ * ready, and the watcher applies it after `applyAfterSecs`. With Manually (ask) it only marks the commit available, and
+ * Update (the sidebar's foot, Settings) prepares and applies it. `apply` makes the ready build current. Ship and
+ * `pnpm install-app` apply at once (`deployNow`).
  */
 // `retry`: an explicit update (pnpm mac:update, Check Now) tries a commit that failed before, rather than skipping it
 // quietly and keeping the old build (2026-12-09: a test copy kept showing old screens after mac:update).
-export function check(opts: { force?: boolean; retry?: boolean } = {}): Promise<DeployResult> {
+// `prepare: false` (Install: Manually) only looks: a new commit becomes `available`, and Update prepares and applies it
+// (2026-12-09: Check Now ran the install and build, so it read as doing the update).
+export function check(opts: { force?: boolean; retry?: boolean; prepare?: boolean } = {}): Promise<DeployResult> {
   return withLock('live', async (): Promise<DeployResult> => {
     await fetchOrigin();
     deploy.checkedAt = new Date().toISOString();
     const sha = await gitOk(PATHS.live, 'rev-parse', 'origin/main');
     if (!opts.force && sha === deploy.sha && target('current')) {
       dropReady();
+      deploy.available = null;
       save();
       return { changed: false };
     }
     if (!opts.force && deploy.ready?.sha === sha && fs.existsSync(path.join(PATHS.builds, deploy.ready.buildId))) return save(), { changed: false, ready: true };
+    if (opts.prepare === false) {
+      if (deploy.ready) dropReady();
+      const subject = (await git(PATHS.live, 'log', '-1', '--format=%s', sha)).out.trim().slice(0, 200);
+      deploy.available = { sha, subject };
+      save();
+      return { changed: false, available: true };
+    }
     // A skipped failed commit says so, so no caller reads the skip as up to date.
     if (!opts.force && !opts.retry && sha === deploy.failedSha && !(deploy.retryAt && Date.now() >= Date.parse(deploy.retryAt))) return save(), { changed: false, error: deploy.error ?? 'The last update failed' };
     const step = (s: string | null) => ((deploy.step = s), save());
@@ -247,7 +260,7 @@ export function check(opts: { force?: boolean; retry?: boolean } = {}): Promise<
       }
       dropReady();
       const subject = (await git(PATHS.live, 'log', '-1', '--format=%s', sha)).out.trim().slice(0, 200);
-      Object.assign(deploy, { ready: { sha, buildId: id, at: new Date().toISOString(), subject }, error: null, failedSha: null, retryAt: null, step: null });
+      Object.assign(deploy, { ready: { sha, buildId: id, at: new Date().toISOString(), subject }, available: null, error: null, failedSha: null, retryAt: null, step: null });
       save();
       console.log(`update ready: ${id}`);
       return { changed: false, ready: true };
@@ -303,7 +316,7 @@ export function apply(sha?: string): Promise<DeployResult> {
   });
 }
 
-type DeployResult = { changed: boolean; serverChange?: boolean; ready?: boolean; error?: string };
+type DeployResult = { changed: boolean; serverChange?: boolean; ready?: boolean; available?: boolean; error?: string };
 
 /** Check and apply at once: `pnpm install-app` and Ship. */
 export async function deployNow(opts: { force?: boolean; retry?: boolean } = {}): Promise<DeployResult> {
@@ -329,7 +342,7 @@ function scheduleApply() {
 async function tick(opts: { retry?: boolean } = {}) {
   clearTimeout(checkTimer);
   try {
-    await check(opts);
+    await check({ ...opts, prepare: appSettings().updates === 'auto' });
   } catch (e: any) {
     console.error('update check:', e.message);
   }
@@ -366,6 +379,7 @@ export function updateState() {
     checkedAt: deploy.checkedAt ?? null,
     step: deploy.step,
     ready: deploy.ready ? { sha: deploy.ready.sha, subject: deploy.ready.subject, at: deploy.ready.at, applyAt: deploy.applyAt ?? null } : null,
+    available: deploy.available ?? null,
     current: deploy.sha,
     launcherChanged: launcherChanged(),
   };

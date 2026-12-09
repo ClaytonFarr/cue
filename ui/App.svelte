@@ -170,7 +170,7 @@
   let data = $state<any>(null);
   let listError = $state<string | null>(null);
   type Live = { deployError: { sha: string | null; at: string | null; message: string } | null; fallback: { from: string; running: string; reason: string | null } | null; update?: Update };
-  type Update = { mode: 'auto' | 'ask'; checkedAt: string | null; step: string | null; ready: { sha: string; subject: string; at: string; applyAt: string | null } | null; launcherChanged: boolean };
+  type Update = { mode: 'auto' | 'ask'; checkedAt: string | null; step: string | null; ready: { sha: string; subject: string; at: string; applyAt: string | null } | null; available?: { sha: string; subject: string } | null; launcherChanged: boolean };
   type Runner = { choice: 'own' | 'amp-app' | null; own: { id: string; running: boolean }; ampApp: string | null; using: string | null };
   let status = $state<{ lastGood: boolean; buildId: string; runner?: Runner; live: Live | null } | null>(null);
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
