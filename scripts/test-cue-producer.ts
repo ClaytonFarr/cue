@@ -182,6 +182,17 @@ test('a failed reading backs off instead of calling Puck every few minutes, and 
   assert.equal(w.puck(), 2, 'the same thread is read again once the longer gap passes');
 });
 
+test('a failure clears once nothing is left to read, such as when the failed work is archived', async () => {
+  const threads = [{ id: 'T-a', daysAgo: 1, text: 'Q?' }];
+  const w = watcher(threads);
+  w.answer('not json');
+  await assert.rejects(w.run());
+  assert.equal((await w.run()).failures, 1, 'still failing while the work waits to be read');
+  threads.length = 0;
+  assert.equal((await w.run()).failures, 0, 'nothing left to read is not a failed check');
+  assert.equal(w.puck(), 1);
+});
+
 test('a signal change with the same reply (for example a rename) costs no Puck call', async () => {
   const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Q?' }]);
   await w.run();

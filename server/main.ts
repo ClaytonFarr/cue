@@ -15,6 +15,8 @@ import { signIn, signingIn } from './sign-in.ts';
 
 /** The verified local helper started without a confirmed Amp key: why, as the code the page reads. */
 let held: 'AMP_SIGNED_OUT' | 'ACCOUNT_ACCESS_UNAVAILABLE' | null = null;
+/** For ACCOUNT_ACCESS_UNAVAILABLE: Amp refused the key, couldn't be reached, or its answer couldn't be confirmed. */
+let heldWhy: string | undefined;
 
 // The same owner boundary protects verification and the authenticated account app.
 const portalOrigin = process.env.AMC_PORTAL_ORIGIN ?? process.env.PUBLIC_URL;
@@ -32,7 +34,11 @@ if (VERIFIED_AUTH) {
     // launcher treats as a restart) once a key appears, or after a minute to try again, so each key is verified from a
     // clean start. It never exits before the launcher's 10-second start check, which would count as a failed build.
     held = e?.code === 'AMP_SIGNED_OUT' ? 'AMP_SIGNED_OUT' : 'ACCOUNT_ACCESS_UNAVAILABLE';
-    console.log(held === 'AMP_SIGNED_OUT' ? 'not signed in to Amp; waiting for amp login' : 'could not confirm the Amp key; trying again in 20 s');
+    heldWhy = held === 'ACCOUNT_ACCESS_UNAVAILABLE' ? e?.why ?? 'unconfirmed' : undefined;
+    console.log(held === 'AMP_SIGNED_OUT' ? 'not signed in to Amp; waiting for amp login'
+      : heldWhy === 'refused' ? 'Amp refused the saved key; waiting for a new sign-in (Sign In Again, or amp login), checking every 20 s'
+      : heldWhy === 'unreachable' ? 'could not reach Amp to confirm the key; trying again in 20 s'
+      : 'could not confirm the Amp key; trying again in 20 s');
     const restart = (why: string) => { if (process.uptime() > 15) { console.log(`${why}; restarting`); process.exit(0); } };
     setInterval(() => { if (held === 'AMP_SIGNED_OUT' && cliSignedIn()) restart('signed in to Amp'); }, 2000).unref();
     // Every 20 s, so a key that only failed because the network was down comes back well inside the page's
@@ -97,10 +103,10 @@ server.on('request', async (req, res) => {
   }
   const url = req.url ?? '/';
   // Health answers, so the Mac app opens the page instead of waiting on "Starting Cue".
-  if (held && url.split('?')[0] === `${BASE}api/health`) return sendJSON(res, 200, { ok: true, mode: MODE, base: BASE, pid: process.pid, held });
+  if (held && url.split('?')[0] === `${BASE}api/health`) return sendJSON(res, 200, { ok: true, mode: MODE, base: BASE, pid: process.pid, held, ...(heldWhy ? { why: heldWhy } : {}) });
   // The page's Sign In button (server/sign-in.ts): only while held, since a held helper is what the page offers it for.
   if (held && url.split('?')[0] === `${BASE}api/sign-in`) return signIn(req, res);
-  if (held && url.startsWith(`${BASE}api/`)) return sendJSON(res, 503, { error: held === 'AMP_SIGNED_OUT' ? 'Not signed in to Amp. Run amp login, then come back.' : 'Could not confirm your Amp account', code: held });
+  if (held && url.startsWith(`${BASE}api/`)) return sendJSON(res, 503, { error: held === 'AMP_SIGNED_OUT' ? 'Not signed in to Amp. Run amp login, then come back.' : 'Could not confirm your Amp account', code: held, ...(heldWhy ? { why: heldWhy } : {}) });
   if (url.startsWith(`${BASE}api/`)) return handleApi(req, res);
   if (vite) return vite.middlewares(req, res);
   serveStatic(uiRoot(), new URL(url, 'http://x').pathname.slice(BASE.length - 1), res);

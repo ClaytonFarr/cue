@@ -105,10 +105,16 @@ export function accountToken() {
   return credential;
 }
 
+/**
+ * Why the start-up identity read failed, so the page can say what helps: Amp refused the key (sign in again), Amp
+ * couldn't be reached (the network), or the answer couldn't be confirmed.
+ */
+export type AccountFailure = 'refused' | 'unreachable' | 'unconfirmed';
 /** One exact-credential identity read before listening, with no inherited session or fallback. */
 export function initializeAccountAuth(localCredential?: string): Promise<void> {
   if (stopped) return Promise.reject(unavailable());
   starting ??= (async () => {
+    let why: AccountFailure = 'unconfirmed';
     try {
       if (ACCOUNT_AUTH === LOCAL_AUTH) throw unavailable();
       const owner = ACCOUNT_AUTH ? process.env.AMC_PORTAL_OWNER_ID : undefined;
@@ -116,12 +122,14 @@ export function initializeAccountAuth(localCredential?: string): Promise<void> {
       if (!supplied?.trim() || (ACCOUNT_AUTH ? process.env.AMC_ACCOUNT_AUTH !== '1' || !owner || !/^user_[A-Za-z0-9]+$/.test(owner) : process.env.AMC_LOCAL_AUTH !== '1')) throw unavailable();
       if (ACCOUNT_AUTH) isolatedEnv(supplied);
       // `amp account list` names the environment override, not its authenticated user.
+      why = 'unreachable';
       const response = await fetch('https://ampcode.com/api/internal?getUserInfo', {
         method: 'POST', redirect: 'error',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
         headers: { Authorization: `Bearer ${supplied}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ method: 'getUserInfo', params: {} }),
       });
+      why = response.status === 401 || response.status === 403 ? 'refused' : 'unconfirmed';
       if (!response.ok || !response.body) {
         await response.body?.cancel();
         throw unavailable();
@@ -152,7 +160,7 @@ export function initializeAccountAuth(localCredential?: string): Promise<void> {
       ready = true;
     } catch {
       stopAccountAuth();
-      throw unavailable();
+      throw Object.assign(unavailable(), { why });
     }
   })();
   return starting;

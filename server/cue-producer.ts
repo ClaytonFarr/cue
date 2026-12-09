@@ -323,6 +323,9 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   const quiet = (waiting: number): CueCaughtUp => ({ read: 0, asks: [], skipped: [], checked: work.length, waiting, first, failures: state.failures });
   // After a failure the gap doubles, up to 16 times, so a broken reading cannot call Puck every few minutes.
   const gap = (ports.gapMs ?? CUE_GAP_MS) * 2 ** Math.min(state.failures, 4);
+  // Nothing left to read (the failed work was answered or archived since): no reading is still failing, so the page
+  // must not keep saying it couldn't check.
+  if (!fresh.length && state.failures) { state.failures = 0; ports.state.write(state); }
   if (!fresh.length || (state.lastReadAt !== null && now - state.lastReadAt < gap)) {
     if (first) ports.state.write(state);
     return quiet(fresh.length);

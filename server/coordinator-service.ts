@@ -9,7 +9,7 @@ import { CUE_BACKGROUND, puckConversation, sidebar } from './sidebar.ts';
 import { allMessages, findHistoryMessage, lastReply } from './amp/history.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
-import { cueCatchUp, CUE_FIRST_DAYS } from './cue-producer.ts';
+import { cueCatchUp, CUE_FIRST_DAYS, type CueCaughtUp } from './cue-producer.ts';
 import { startPuck } from './amp/internal.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import Database from 'better-sqlite3';
@@ -243,14 +243,16 @@ function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PAT
  * thread list with its waiting flag (no model call); flagged work becomes an ask with no model, and a one-shot Puck
  * reading runs only for finished work without the flag. It never sends to the work threads it reads.
  */
-let catching: Promise<unknown> | null = null;
+let catching: Promise<CueCaughtUp> | null = null;
 /** Cue has never checked this account's work: the next catch-up is the first look (the last week), which takes longer. */
 export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }
 /** now: the person pressed Try Now, so a reading is due even inside the longer gap that follows a failed one. */
-export function cueCatchUpNow(now = false) {
+export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   const service = cueKnowledge();
   const ownerId = accountUserId();
   // One sidebar read serves both the settle check and the work list.
+  // Try Now while another catch-up runs: that one may wait out the gap, so read again once it ends.
+  if (now && catching) return catching.catch(() => {}).then(() => cueCatchUpNow(true));
   let listed: ReturnType<typeof sidebar> | undefined;
   const items = () => (listed ??= sidebar());
   catching ??= cueCatchUp(service, {

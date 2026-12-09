@@ -53,6 +53,8 @@
   /** Couldn't Reconnect's Sign In Again: Amp's sign-in, for an account Amp no longer accepts. */
   let signingIn = $state(false);
   let canSignIn = $state(false);
+  /** Why the helper can't confirm the account (server/main.ts): 'refused' asks for a new sign-in, 'unreachable' the network. */
+  let heldWhy = $state<string | undefined>();
   /** Sign In Again and Cancel replace the button that had focus; focus moves to the new screen's title. */
   async function showSignIn(on: boolean) { signingIn = on; await nextTick(); document.querySelector<HTMLElement>('.boot h1')?.focus(); }
   async function reconnect(auto = true) {
@@ -64,6 +66,8 @@
       try {
         const r = await fetch(`${BASE}api/status`, { cache: 'no-store' });
         const j = await r.json().catch(() => ({}));
+        // Amp refused the saved key: waiting won't help, so say so now and offer the sign-in.
+        if (j.why === 'refused') break;
         if (r.ok || r.status === 401 || r.status === 403 || (j.code !== 'ACCOUNT_ACCESS_UNAVAILABLE' && r.status < 500)) {
           // A refusal soon after the last reload is the same outage: the page stays on Reconnecting until a minute has
           // passed, so it reloads at most once a minute, and after three reloads in five minutes it stops on Couldn't
@@ -79,7 +83,9 @@
       } catch { /* The helper is restarting. */ }
     }
     // Sign In Again only where it can help: a helper waiting for an account it can confirm.
-    canSignIn = await fetch(`${BASE}api/health`, { cache: 'no-store' }).then(r => r.json()).then(j => Boolean(j.held), () => false);
+    const health = await fetch(`${BASE}api/health`, { cache: 'no-store' }).then(r => r.json(), () => ({}));
+    canSignIn = Boolean(health?.held);
+    heldWhy = health?.why;
     reconnectFailed = true;
   }
   // A connection demo state shows its screen and never polls or reloads.
@@ -380,8 +386,13 @@
       <h1 tabindex="-1">Sign In to Amp</h1>
       <SignIn again oncancel={() => showSignIn(false)} />
     {:else if accessKind() === 'connection'}
-      <h1 tabindex="-1">Couldn't Reconnect</h1><p>Check your internet connection, then try again.</p>
-      <div class="actions"><button class="primary" onclick={() => reconnect(false)}>Try Again</button>{#if canSignIn}<button class="link" onclick={() => showSignIn(true)}>Sign In Again</button>{/if}</div>
+      {#if heldWhy === 'refused' && canSignIn}
+        <h1 tabindex="-1">Sign In to Amp Again</h1><p>Amp no longer accepts this computer's sign-in.</p>
+        <div class="actions"><button class="primary" onclick={() => showSignIn(true)}>Sign In Again</button><button class="link" onclick={() => reconnect(false)}>Try Again</button></div>
+      {:else}
+        <h1 tabindex="-1">Couldn't Reconnect</h1><p>{heldWhy === 'unreachable' ? 'Cue couldn\'t reach Amp. Check your internet connection, then try again.' : 'Cue couldn\'t confirm your Amp account. Try again, or sign in again.'}</p>
+        <div class="actions"><button class="primary" onclick={() => reconnect(false)}>Try Again</button>{#if canSignIn}<button class="link" onclick={() => showSignIn(true)}>Sign In Again</button>{/if}</div>
+      {/if}
     {:else if accessKind() === 'signedout'}
       <h1>Sign In to Amp</h1>
       <SignIn />

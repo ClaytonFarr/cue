@@ -44,7 +44,7 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
     method: method ?? (body === undefined ? 'GET' : 'POST'),
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch(e => { throw Object.assign(e, { unreachable: true }); });
   const scope = r.headers.get('X-AMC-Recovery-Scope');
   const j = await r.json().catch(() => ({}));
   if (scope && (r.ok || accessScope() !== null)) acceptScope(scope);

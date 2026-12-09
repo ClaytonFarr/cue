@@ -15,6 +15,15 @@ function env() {
   return tokenSource() === 'cli' ? process.env : { ...process.env, AMP_API_KEY: t };
 }
 
+/**
+ * Why an account CLI call failed, for the helper's log only (never the page): the CLI's own last lines, with anything
+ * that looks like a key removed. Without it a failure logs only "Account CLI failed", which names no cause.
+ */
+function logCliFailure(what: string, detail: string) {
+  const tail = detail.replace(/sgamp_[\w-]+/g, 'sgamp_…').replace(/(api[_-]?key|token)(["':= ]+)[^\s"']+/gi, '$1$2…').trim().split('\n').slice(-5).join(' | ').slice(0, 600);
+  console.error(`account CLI: ${what}${tail ? `: ${tail}` : ''}`);
+}
+
 export function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } = {}): Promise<string> {
   // stdin must be closed: with a pipe, `amp -x` waits to read a prompt from it.
   return new Promise((resolve, reject) => {
@@ -27,7 +36,7 @@ export function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } =
     const t = setTimeout(() => p.kill(VERIFIED_AUTH ? 'SIGKILL' : 'SIGTERM'), opts.timeoutMs ?? 60_000);
     p.on('error', e => {
       clearTimeout(t);
-      if (VERIFIED_AUTH) { void confirmAccount('CLI could not start'); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
+      if (VERIFIED_AUTH) { logCliFailure(`amp ${args[0]} could not start (${AMP_BIN})`, e.message); void confirmAccount('CLI could not start'); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
       else reject(e);
     });
     p.on('close', (code) => {
@@ -36,7 +45,7 @@ export function amp(args: string[], opts: { cwd?: string; timeoutMs?: number } =
         try { accountToken(); } catch (e) { reject(e); return; }
       }
       if (code === 0) resolve(out);
-      else if (VERIFIED_AUTH) { void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
+      else if (VERIFIED_AUTH) { logCliFailure(`amp ${args.slice(0, 2).join(' ')} exited ${code}`, err || out); void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
       else reject(new Error(`amp ${args[0]} ${args[1] ?? ''}: ${(err || out || `exit ${code}`).trim().slice(0, 500)}`));
     });
   });
@@ -99,11 +108,11 @@ export function newRunnerChat(text: string, dir: string, labels: string[] = [], 
     });
     p.stderr.on('data', (d) => (err += d));
     p.on('error', e => {
-      if (VERIFIED_AUTH) { void confirmAccount('CLI could not start'); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
+      if (VERIFIED_AUTH) { logCliFailure(`amp -x could not start (${AMP_BIN})`, e.message); void confirmAccount('CLI could not start'); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
       else reject(e);
     });
     p.on('exit', (code) => {
-      if (VERIFIED_AUTH && code !== 0) { void confirmAccount(`CLI amp -x exited ${code}`); reject(Object.assign(new Error('Account CLI failed; the chat may or may not have started'), { status: 502 })); return; }
+      if (VERIFIED_AUTH && code !== 0) { logCliFailure(`amp -x exited ${code}`, err); void confirmAccount(`CLI amp -x exited ${code}`); reject(Object.assign(new Error('Account CLI failed; the chat may or may not have started'), { status: 502 })); return; }
       if (!done) reject(new Error(VERIFIED_AUTH ? 'Account CLI returned no thread ID; outcome unknown' : `amp -x exited ${code}: ${err.trim().slice(0, 500)}`));
     });
   });
