@@ -89,7 +89,8 @@
   }
   // A connection demo state shows its screen and never polls or reloads.
   const demo = demoState();
-  if (demo?.call) Object.assign(call, { lines: [], focus: true, ...demo.call });
+  // A demo call's lines come once Cue is on screen, as in a real call, so the talk can open the ask it names.
+  if (demo?.call) { const lines = demo.call.lines ?? []; Object.assign(call, { focus: true, ...demo.call, lines: [] }); setTimeout(() => { if (call.target) call.lines = lines; }, 1500); }
   if (demo?.connection) {
     refuseAccess('Demo state', 'connection');
     accessBlocked = accessError();

@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import type { PipecatClient } from '@pipecat-ai/client-js';
 import { api, BASE, BROWSER_SPEECH, store } from './api.ts';
 import { speechMeter as browserMeter } from './browser-speech.svelte.ts';
@@ -13,13 +14,14 @@ import { wire, type Attachment } from './files.ts';
 export type CallState = 'idle' | 'preparing' | 'connecting' | 'listening' | 'hearing' | 'speaking' | 'working' | 'error';
 export type Line = { who: 'you' | 'puck'; text: string; at: number };
 export type Mode = 'condensed' | 'verbatim';
+export type Ask = { id?: string; project: { id: string | null; name: string } | null; title: string; question?: string };
 export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: string | null; title: string; newChat?: { where: string; dir?: string; project?: string; model?: string; effort?: string; fast?: boolean };
   /** The project it belongs to, for Talk mode's colour and label, when the Work list does not name it. */
   project?: { id: string; name: string };
   /** Cue's first spoken line (Talk on Home: what is on deck); Puck's chat sees it with the first turn. */
   opening?: string;
   /** Home's asks in order, for Talk mode's header and colour: the first is in focus, and the talk moves it. */
-  asks?: { id?: string; project: { id: string | null; name: string } | null; title: string; question?: string }[];
+  asks?: Ask[];
   /** What is on deck (Home's asks), sent with the first spoken turn of a call Cue opened. */
   deck?: string };
 export const callLabels: Record<CallState, string> = { idle: '', preparing: 'Getting ready', connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', speaking: 'Speaking', working: 'Working', error: 'Call failed' };
@@ -51,6 +53,10 @@ export const call = $state({
   micPrompt: 'none' as 'none' | 'asking' | 'allowed',
   /** Talk mode, the full-window view of the call (ui/components/TalkMode.svelte). Every call opens it; Minimize keeps the call. */
   focus: false,
+  /** The ask the call is on, the one thing Talk mode's header, the call bar, Home and the page agree on. In Cue it is
+   *  the page he is on (an ask, or Home's null); the talk moves it by opening that ask (CueView). Elsewhere the talk
+   *  sets it itself. */
+  onAsk: null as Ask | null,
 });
 
 let client: PipecatClient | null = null;
@@ -194,6 +200,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     await endCall();
   }
   const thread = target.thread;
+  call.onAsk = null;
   const my = ++gen;
   const callSession = crypto.randomUUID();
   session = callSession;
@@ -408,9 +415,9 @@ const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
  *   and the header jumped to IDeaS). His own lines move the focus wherever they point.
  * - Of several asks in one line, the first one named wins; the ask already in focus stays when the line names it.
  * - Cue's own opening, which lists the deck, never sets a focus. */
-type Ask = NonNullable<CallTarget['asks']>[number];
 // The last ask the talk named, kept per call: the lines keep only the last 50, and an old mention must not fall out.
-let lastFocus: { target: CallTarget | null; ask: Ask | null } = { target: null, ask: null };
+// Each line is decided once (its key): scanning again must not re-apply "move off the kept ask" and flip between two asks.
+let lastFocus: { target: CallTarget | null; ask: Ask | null; key: string } = { target: null, ask: null, key: '' };
 const UPCOMING = /\b(next|then|after that|afterwards|later|after this|also|another|second|move on to|come back to|we can get to|get to)\W+(?:\w+\W+){0,4}$/i;
 function mentions(text: string, ask: Ask, asks: Ask[]): number[] {
   const at: number[] = [], low = text.toLowerCase();
@@ -437,20 +444,38 @@ function mentions(text: string, ask: Ask, asks: Ask[]): number[] {
 // Cue's own words, which Puck says all the time: never a name for an ask.
 const APP_WORDS = /^(talk|home|puck|cue|work|space|chat|amp)$/i;
 const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-export function callFocus() {
+function talkAsk() {
   const asks = call.target?.asks ?? [];
   const opening = plain(call.target?.opening ?? '');
   const kept = lastFocus.target === call.target ? lastFocus.ask : null;
   for (let n = call.lines.length - 1; n >= 0; n--) {
-    const line = call.lines[n], p = plain(line.text);
+    const line = call.lines[n], p = plain(line.text), key = `${line.at}:${line.who}:${line.text}`;
+    if (kept && key === lastFocus.key) return kept;
     if (line.who === 'puck' && opening && p && ` ${opening} `.includes(` ${p} `)) continue;
     const found = asks.map((a) => ({ a, at: mentions(line.text, a, asks).filter((i) => line.who === 'you' || !UPCOMING.test(line.text.slice(0, i))) }))
       .filter((f) => f.at.length).sort((x, y) => x.at[0] - y.at[0]);
     if (!found.length) continue;
     // His own words move the focus to a newly named ask; Puck's keep the ask in focus when they name it.
     const ask = line.who === 'you' ? (found.find((f) => f.a !== kept) ?? found[0]).a : kept && found.some((f) => f.a === kept) ? kept : found[0].a;
-    lastFocus = { target: call.target, ask };
+    lastFocus = { target: call.target, ask, key };
     return ask;
   }
   return kept;
 }
+
+/** The ask the call is on (call.onAsk). */
+export const callFocus = () => call.onAsk;
+/** Who acts when the talk turns to an ask: Cue opens it (and its page then sets call.onAsk); with no host the talk
+ *  sets call.onAsk itself. A host may decline, so the header never shows an ask the page does not. */
+let focusHost: ((ask: Ask) => void) | null = null;
+export function setFocusHost(host: ((ask: Ask) => void) | null) { focusHost = host; }
+// Only a change in what the talk names acts: going back to Home is not undone by an older line.
+let proposed: { target: CallTarget | null; ask: Ask | null } = { target: null, ask: null };
+$effect.root(() => {
+  $effect(() => {
+    const ask = talkAsk(), target = call.target;
+    if (!ask || (proposed.target === target && proposed.ask === ask)) return;
+    proposed = { target, ask };
+    untrack(() => (focusHost ? focusHost(ask) : (call.onAsk = ask)));
+  });
+});

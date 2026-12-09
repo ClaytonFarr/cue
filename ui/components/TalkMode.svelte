@@ -242,15 +242,20 @@
   .fly { height: 100%; display: flex; align-items: flex-end; justify-content: center; }
   /* Every row but the stage has a fixed height, so Puck's size and place never change with the title, the state line,
      the dots or the buttons (Clayton, 2026-12-09: he jumped when the dots or "Working" came and went). */
-  header { --title: clamp(26px, 3.2vw, 40px); text-align: center; max-width: 900px; height: calc(26px + var(--sp-2) + 2.3 * var(--title) + var(--sp-2) + var(--text-s) * 1.5); overflow: hidden; }
+  header { --title: clamp(26px, 3.2vw, 40px); text-align: center; max-width: 900px; height: calc(24px + 6px + 2.3 * var(--title) + var(--sp-2) + var(--text-s) * 1.5); overflow: hidden; }
   header h1 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* The theme's own type (ui/lib/cue.css): the project as Home labels it, the title as Home's ask heading, larger. */
-  .where { margin: 0; height: 26px; }
-  .pill { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12px; line-height: 1; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--fg); background: color-mix(in srgb, var(--project, var(--fg)) 16%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--project, var(--fg)) 45%, transparent); transition: background-color .6s ease; }
-  .pill i { width: 8px; height: 8px; border-radius: 4px; background: var(--project, var(--muted)); }
-  .pill.neutral { background: color-mix(in srgb, var(--fg) 6%, var(--bg)); box-shadow: inset 0 0 0 1px var(--rule-strong); color: var(--muted); }
+  .where { margin: 0; height: 24px; }
+  /* The pill follows the theme's own controls: a soft tint with no border by default, square where the theme is square,
+     and a hard ink border in Neo-Brutal (Clayton, 2026-12-09: a pass across themes; not every theme wants a border). */
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 11px; border-radius: min(12px, var(--radius-m, 12px)); font-size: 12px; line-height: 1; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--fg); background: color-mix(in srgb, var(--project, var(--fg)) 18%, var(--bg)); transition: background-color .6s ease; }
+  .pill i { width: 7px; height: 7px; border-radius: 4px; background: var(--project, var(--muted)); }
+  .pill.neutral { background: color-mix(in srgb, var(--fg) 7%, var(--bg)); color: var(--muted); }
   .pill.neutral i { background: var(--muted); }
-  h1 { margin: var(--sp-2) 0 0; font-family: var(--cue-display, var(--font)); font-size: var(--title); line-height: 1.15; font-weight: var(--weight-medium); letter-spacing: -.025em; text-wrap: balance; }
+  :global([data-cue-controls=hard]) .pill { box-shadow: inset 0 0 0 2px var(--fg); color: var(--fg); }
+  :global([data-cue-controls=outline]) .pill { box-shadow: inset 0 0 0 1px var(--rule-strong); }
+  :global([data-cue-controls=square]) .pill i, :global([data-cue-controls=outline]) .pill i { border-radius: 0; }
+  h1 { margin: 6px 0 0; font-family: var(--cue-display, var(--font)); font-size: var(--title); line-height: 1.15; font-weight: var(--weight-medium); letter-spacing: -.025em; text-wrap: balance; }
   :global([data-cue-heading=serif]) h1 { font-weight: 400; letter-spacing: -.01em; }
   .note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--text-s); }
   .stage { display: flex; align-items: center; justify-content: center; min-height: 0; width: 100%; padding: var(--sp-4) 0; }
@@ -308,7 +313,8 @@
   .ear.thinking span { animation: think 1.6s ease-in-out infinite; }
   @keyframes think { 0%, 100% { opacity: .2; } 40% { opacity: .8; } }
   .ear.quiet { visibility: hidden; }
-  .live-state { font-size: var(--text-l); font-weight: var(--weight-regular); color: var(--muted); line-height: 24px; }
+  /* The state label answers the pill at the top: the same small tracked capitals, so the two frame Puck. */
+  .live-state { font-size: 12px; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); line-height: 24px; }
   @keyframes ear { 50% { height: 34px; } }
   @media (prefers-reduced-motion: reduce) { .ear.hearing span { animation: none; height: 22px; } .ear.thinking span { animation: none; opacity: .6; } }
   .ref { position: absolute; right: var(--sp-6, 32px); top: 50%; transform: translateY(-50%); width: min(320px, 22vw); max-height: 50vh; overflow: auto; padding: var(--sp-4); border-radius: var(--radius-l); background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--rule); text-align: left; }

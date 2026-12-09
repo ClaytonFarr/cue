@@ -13,8 +13,22 @@ from brain import _text
 # Every turn he finishes gets a short spoken acknowledgement before the agent thinks, unless an answer has already
 # begun or he is talking again (Clayton, 2026-12-09: "always", not only after a question; never while he talks).
 # 25 s of silence after a remark made him ask "Are you still there?" (O, his call of 2026-12-09).
+# The line fits the turn (Clayton, 2026-12-09: "Got it" answered a question wrongly, and one line every time grows stale):
+# a question gets a line that says he will look; anything else, that he is on it. Each kind takes its lines in turn, so
+# the same words never come twice running. If the answer is still not under way STILL_SECS later, one more short line
+# says he is still on it, for the newest turn only.
 ACK_SECS = 0.3
-ACK_LINES = ("Okay, one moment.", "Got it.", "Sure, let me look.", "Mm-hm, one sec.", "Right, give me a moment.", "Okay.")
+STILL_SECS = 15.0
+ACK_QUESTION = ("Let me check.", "Let me look.", "Good question, one moment.", "Let me see.")
+ACK_OTHER = ("On it.", "Okay, one moment.", "Sure.", "Okay, on it.")
+ACK_STILL = ("Still on it.", "Still working on that.", "Almost there.")
+# "Do the export again." is an instruction: a helper verb counts only before a subject.
+QUESTION = re.compile(r"^\s*((what|what's|how|why|when|where|who|which)\b|(is|are|can|could|would|do|does|did|should|will|have|has)\s+(you|we|i|it|they|this|that|he|she|there)\b)", re.I)
+
+
+def ack_kind(text):
+    """Returns question when the turn asks something; other for a remark, a go-ahead or an instruction."""
+    return "question" if text.rstrip().endswith("?") or QUESTION.match(text) else "other"
 
 
 class FrontBrain(FrameProcessor):
@@ -30,7 +44,8 @@ class FrontBrain(FrameProcessor):
         self._generation = 0
         self._closed = False
         self._answered = 0  # answers that began speaking
-        self._acks = 0
+        self._acks = {"question": 0, "other": 0, "still": 0}
+        self._turns = 0  # turns sent, so only the newest turn's wait says "still on it"
 
     def warm(self):
         if self._reader is None:
@@ -95,20 +110,31 @@ class FrontBrain(FrameProcessor):
             await self.puck.submit(text)
             self._on_event("puck_sent", {"text": text})
             if not self._closed:
+                self._turns += 1
                 if not stop:  # a stop needs no "let me look"
-                    self.create_task(self._ack(answered))
+                    self.create_task(self._ack(answered, ack_kind(text), self._turns))
         except Exception as error:
             self._closed = True
             self._on_event("puck_error", {"error": str(error)})
 
-    async def _ack(self, answered):
-        """Says a short line when no answer has begun ACK_SECS after the turn was sent. It is local speech only: the
-        chat never sees it, and an answer that arrives meanwhile is spoken after it."""
+    async def _ack(self, answered, kind, turn):
+        """Says a short line when no answer has begun ACK_SECS after the turn was sent, and one more STILL_SECS later.
+        It is local speech only: the chat never sees it, and an answer that arrives meanwhile is spoken after it."""
         await asyncio.sleep(ACK_SECS)
-        if self._closed or self._answered != answered or not self._quiet.is_set():
+        if not self._waiting(answered, turn, newest=False):
             return
-        line = ACK_LINES[self._acks % len(ACK_LINES)]
-        self._acks += 1
+        await self._say(ACK_QUESTION if kind == "question" else ACK_OTHER, kind)
+        await asyncio.sleep(STILL_SECS)
+        if self._waiting(answered, turn, newest=True):
+            await self._say(ACK_STILL, "still")
+
+    def _waiting(self, answered, turn, newest):
+        return (not self._closed and self._answered == answered and self._quiet.is_set()
+                and (not newest or turn == self._turns))
+
+    async def _say(self, lines, kind):
+        line = lines[self._acks[kind] % len(lines)]
+        self._acks[kind] += 1
         await self.push_frame(LLMFullResponseStartFrame())
         await self.push_frame(LLMTextFrame(line))
         await self.push_frame(LLMFullResponseEndFrame())

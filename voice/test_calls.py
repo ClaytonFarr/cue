@@ -169,6 +169,12 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         await responses.aclose()
         await backend.close()
 
+    def test_ack_kind_hears_instructions_as_instructions(self):
+        for text in ("What's waiting on me?", "Do you have the draft", "Can we skip it", "Is there a deadline"):
+            self.assertEqual(front.ack_kind(text), "question", text)
+        for text in ("Do the export again.", "Have a look at pricing.", "Can't say.", "Yeah, let's look at that."):
+            self.assertEqual(front.ack_kind(text), "other", text)
+
     async def test_front_acknowledges_a_turn_the_agent_has_not_started_answering(self):
         class Backend:
             def __init__(self): self.answers = asyncio.Queue()
@@ -181,26 +187,34 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         brain = front.FrontBrain(backend, on_event=lambda name, data: events.append((name, data)))
         brain.warm()
         acks = lambda: [d["line"] for n, d in events if n == "ack_spoken"]
-        with patch.object(front, "ACK_SECS", 0.02):
+        with patch.object(front, "ACK_SECS", 0.02), patch.object(front, "STILL_SECS", 0.1):
             await brain._submit("What's waiting on me?")
             await asyncio.sleep(0.05)
             texts = [f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)]
-            self.assertEqual(texts, ["Okay, one moment."])  # nothing came: the call says it heard him
-            # A remark or a go-ahead gets one too, right after it, and a different line each time.
+            self.assertEqual(texts, ["Let me check."])  # a question: he will look, never "Got it"
+            # A remark or a go-ahead gets a line that fits it, right after it.
             await brain._submit("Yeah, let's look at that.")
             await asyncio.sleep(0.05)
-            self.assertEqual(acks(), ["Okay, one moment.", "Got it."])
+            self.assertEqual(acks(), ["Let me check.", "On it."])
+            # A long wait gets one "still on it", for the newest turn only.
+            await asyncio.sleep(0.12)
+            self.assertEqual(acks(), ["Let me check.", "On it.", "Still on it."])
+            # The next question takes the next question line: no repeat running.
+            await brain._submit("How about the pricing doc?")
+            await asyncio.sleep(0.05)
+            self.assertEqual(acks()[-1], "Let me look.")
             # Not while he is talking again: no back-channel over his words.
+            n = len(acks())
             brain._quiet.clear()
             await brain._submit("And the pricing doc.")
             await asyncio.sleep(0.05)
-            self.assertEqual(len(acks()), 2)
+            self.assertEqual(len(acks()), n)
             brain._quiet.set()
-            # An answer that begins in time gets no acknowledgement.
+            # An answer that begins in time gets no acknowledgement, and no "still" later.
             brain.output.clear()
             await brain._submit("Thanks.")
             backend.answers.put_nowait("You're welcome.")
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(0.2)
             self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["You're welcome."])
         await brain.close()
 

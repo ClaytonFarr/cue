@@ -2,7 +2,7 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH, INSTALL_COMMAND } from '../lib/api.ts';
-  import { call, callFocus, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, startCall, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, setFocusHost, startCall, toggleMute } from '../lib/voice.svelte.ts';
   import { talkDeck, talkOpening } from '../lib/talk-opening.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
@@ -79,23 +79,34 @@
     await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
       asks: snapshot ? ordered.slice(0, 10).map(a => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question })) : undefined }), from);
   }
-  // A minimized call lives on Home's Puck, its controls where Talk was; elsewhere it is the corner bar (Clayton, 2026-12-09).
-  const homeCall = $derived(active && !selected && !pane && Boolean(snapshot) && inCall() && call.target?.kind === 'puck');
-  $effect(() => { dock.home = homeCall; });
-  onDestroy(() => { dock.home = false; });
-  // The screen follows the talk (Clayton, 2026-12-09): when the talk moves to an ask while the call is minimized on Home,
-  // that ask opens as if he clicked it. Each ask opens once, so going back to Home is not undone.
-  let followed: string | null = null;
+  // A minimized Puck call lives in Cue itself (Clayton, 2026-12-09): on Home under Home's Puck, where Talk was; on an
+  // ask in place of the composer, with Puck. The corner bar is for other pages, and for Cue while a pane covers it.
+  const puckCall = $derived(inCall() && call.target?.kind === 'puck');
+  const cueCall = $derived(active && !pane && Boolean(snapshot) && puckCall);
+  const homeCall = $derived(cueCall && !selected);
+  const deck = $derived(call.target?.asks ?? []);
+  let typing = $state(false); // Type Instead: the composer comes back for this call
+  $effect(() => { if (!inCall()) typing = false; });
+  // After Type Instead on an ask the composer has no call controls, so the corner bar comes back.
+  $effect(() => { dock.home = cueCall && !(selected && typing); });
+  onDestroy(() => { dock.home = false; setFocusHost(null); });
+  // One state (Clayton, 2026-12-09: the header showed a feature while he was back on Home): in Cue the call is on the
+  // page he is on, Home or an ask, and the talk moves it by opening that ask, as if he clicked it.
+  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question });
+  $effect(() => { if (active && puckCall) call.onAsk = current ? askInfo(current) : null; });
+  let pendingAsk = $state<string | null>(null);
+  $effect(() => { const a = snapshot && pendingAsk ? asks.find(x => x.id === pendingAsk) : undefined; if (snapshot) pendingAsk = null; if (a && active && inCall()) void choose(a); });
   $effect(() => {
-    const f = callFocus(), a = f?.id ? asks.find(x => x.id === f.id) : undefined;
-    if (!a || !inCall() || call.focus || a.id === followed) return;
-    // Only from Home, or from the ask it opened last: never off an ask or pane he opened himself, and an ask named
-    // while he was elsewhere is not opened when he comes back.
-    const free = active && !pane && (!selected || selected === followed);
-    followed = a.id;
-    if (free && selected !== a.id) void choose(a);
+    if (!active) return void setFocusHost(null);
+    // Not while a pane is open or a reply is being written: the talk then leaves the page, and the header, as they are.
+    setFocusHost((ask) => {
+      // Before Home has read its asks, the move waits for them.
+      if (!snapshot) return void (pendingAsk = ask.id ?? null);
+      const a = ask.id ? asks.find(x => x.id === ask.id) : undefined;
+      if (!a || pane || (selected && drafts[selected]?.trim()) || (typing && (homeDraft.trim() || document.activeElement === field)) || a.id === selected) return;
+      void choose(a);
+    });
   });
-  $effect(() => { if (!inCall()) followed = null; });
   const themeIds = Object.keys(CUE_THEMES);
   let strip = $state<HTMLElement>();
   // The bar opens on the current theme: focus its radio and centre it within the strip only, so the page never scrolls sideways.
@@ -457,7 +468,8 @@
     selected = a.id; work = null; pane = null; correcting = null;
     drafts[a.id] ??= store.get(`compose:cue:${a.id}`) ?? '';
     try { split = JSON.parse(store.get(`cue:split:${a.id}`) ?? 'null'); } catch { split = null; }
-    await tick(); subjectHeading?.focus({ preventScroll: true });
+    // Opened by the talk under Talk mode, the page must not take focus from it.
+    await tick(); if (!call.focus) subjectHeading?.focus({ preventScroll: true });
   }
   // Details opens on the conversation an ask came from, its message marked.
   async function openPane(next: 'overview' | 'evidence', source?: CueSource | null) {
@@ -520,7 +532,11 @@
   <button class="hc-round" aria-pressed={call.muted} aria-label={call.muted ? 'Unmute' : 'Mute'} title={call.muted ? 'Unmute' : 'Mute'} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} size={18} /></button>
   <button class="hc-pill hc-end" onclick={() => endCall()}><Icon name="hangup" size={16} />End</button>
   <button class="hc-pill" onclick={() => { flyFrom.rect = null; call.focus = true; }}>Open</button></span>
+  <!-- What's on deck: a dot per ask, the one the call is on in its project's colour, so he knows more are coming. -->
+  <span class="hc-deck" aria-label={deck.length > 1 ? `${deck.findIndex(a => a.id === call.onAsk?.id) + 1 || 'None'} of ${deck.length} on deck` : undefined}>{#if deck.length > 1}{#each deck as a (a.id)}<i class:on={a.id === call.onAsk?.id} style={a.id === call.onAsk?.id ? cueProjectStyle(a.project?.id) : ''}></i>{/each}{/if}</span>
 </div>{/snippet}
+<!-- On an ask the call takes the composer's place: Puck small, as on Home, over the same controls (Clayton, 2026-12-09). -->
+{#snippet askCall()}<div class="ask-call"><span class="dock-puck">{@render puckImage()}</span>{@render homeControls()}<button class="text-btn type-instead" onclick={() => (typing = true)}>Type Instead</button></div>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
 {#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
@@ -636,7 +652,9 @@
     {/if}
     <footer class="dock" hidden={Boolean(work)} bind:offsetHeight={dockH}>
       <div class="deck"><button class="work-toggle" aria-label="Work" title="Work (⌘B)" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}><svg viewBox="0 0 24 24" class="pi" aria-hidden="true"><path d={glyph('menu')} /></svg></button><button class="play" aria-expanded={pane === 'overview'} onclick={() => pane === 'overview' ? closePane() : openPane('overview')}>{@render pi('up')}What's in Play</button></div>
-      {#if snapshot && (!selected || (current && subject(current.subject)))}
+      {#if cueCall && !typing}
+        {#if selected}{@render askCall()}{:else}<div class="ask-call"><button class="text-btn type-instead" onclick={() => (typing = true)}>Type Instead</button></div>{/if}
+      {:else if snapshot && (!selected || (current && subject(current.subject)))}
         <!-- While What's in Play is open the box is a Puck draft, as on Home: what changed there goes to Puck, never to a work thread. -->
         <!-- A settled ask takes no reply (the helper refuses one), so its box is Puck's too, unless a reply was being
              written when it settled: that draft stays in view, and Send says the ask is resolved. -->
@@ -832,6 +850,14 @@
   .hc-round { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
   .hc-round[aria-pressed='true'] { background: var(--accent-fill); color: var(--on-accent); }
   .hc-pill { height: 44px; padding: 0 18px; border-radius: 22px; display: inline-flex; align-items: center; gap: 8px; }
+  .hc-deck { display: flex; justify-content: center; gap: 6px; height: 8px; }
+  .hc-deck i { width: 6px; height: 6px; margin-top: 1px; border-radius: 3px; background: var(--rule-strong); opacity: .5; }
+  .hc-deck i.on { width: 8px; height: 8px; margin-top: 0; border-radius: 4px; background: var(--project); opacity: 1; }
+  .ask-call { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .dock-puck { display: block; height: 76px; }
+  .dock-puck :global(.live-puck), .dock-puck :global(.live-puck-body) { height: 100%; width: fit-content; }
+  .dock-puck :global(img.puck) { height: 100%; width: auto; display: block; }
+  .type-instead { font-size: 13px; }
   .hc-end { background: var(--danger-fill); color: var(--on-fill); border-color: transparent; }
   .hc-end:hover { background: var(--danger-fill-hover); }
 </style>
