@@ -34,6 +34,9 @@ class FrontBrain(FrameProcessor):
     async def _listen(self):
         try:
             async for text in self.puck.responses():
+                if text is None:
+                    self._on_event("puck_done", {})
+                    continue
                 generation = self._generation
                 await self._quiet.wait()
                 if generation != self._generation:
@@ -42,7 +45,6 @@ class FrontBrain(FrameProcessor):
                 await self.push_frame(LLMTextFrame(text))
                 await self.push_frame(LLMFullResponseEndFrame())
                 self._on_event("brain_done", {"text": text})
-                self._on_event("puck_done", {})
         except asyncio.CancelledError:
             raise
         except Exception as error:

@@ -117,7 +117,8 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await backend.render(written), puck.spoken_text(written))
             self.assertEqual(len(inputs), 2)  # Verbatim does not call a model
 
-    async def test_condense_collects_complete_final_output_once(self):
+    async def test_condense_speaks_each_answer_before_the_agent_goes_idle(self):
+        # A spoken turn while the agent works steers it, so the run (and "done") can outlast several answers.
         backend = puck.PuckBackend("fake")
         ws = FakeSocket()
         await ws.incoming.get()
@@ -125,14 +126,20 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         rendered = []
         async def render(text):
             rendered.append(text)
-            return "Summary including final decision."
+            return f"Summary of {text}"
         backend.render = render
-        for event in [{"type": "text", "text": "First part."}, {"type": "message_end"},
-                      {"type": "text", "text": "Final decision."}, {"type": "message_end"}, {"type": "done"}]:
+        for event in [{"type": "text", "text": "Progress."}, {"type": "message_end", "tools": True},
+                      {"type": "text", "text": "First answer."}, {"type": "message_end"}]:
             ws.incoming.put_nowait(event)
         responses = backend.responses()
-        self.assertEqual(await anext(responses), "Summary including final decision.")
-        self.assertEqual(rendered, ["First part.\nFinal decision.\n"])
+        self.assertEqual(await anext(responses), "Progress.")  # progress before a tool is read as written
+        self.assertEqual(await asyncio.wait_for(anext(responses), 1), "Summary of First answer.")  # no "done" yet
+        ws.incoming.put_nowait({"type": "text", "text": "Second answer."})
+        ws.incoming.put_nowait({"type": "message_end"})
+        ws.incoming.put_nowait({"type": "done"})
+        self.assertEqual(await anext(responses), "Summary of Second answer.")
+        self.assertIsNone(await anext(responses))  # idle comes only with "done"
+        self.assertEqual(rendered, ["First answer.", "Second answer."])
         await responses.aclose()
         await backend.close()
 
@@ -166,7 +173,8 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             async def responses(self):
                 while True: yield await self.answers.get()
         backend = Backend()
-        brain = front.FrontBrain(backend)
+        events = []
+        brain = front.FrontBrain(backend, on_event=lambda name, data: events.append(name))
         messages = []
         context = types.SimpleNamespace(get_messages=lambda: messages)
         for text in ("Hello", "Thanks", "Please do the whole task"):
@@ -185,6 +193,12 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)],
                          ["All of this response, including the final unpunctuated words"])
         self.assertIsInstance(brain.output[-1], frames.LLMFullResponseEndFrame)
+        self.assertNotIn("puck_done", events)  # an answer while the agent still works keeps the call working
+        spoken = len(brain.output)
+        backend.answers.put_nowait(None)
+        await asyncio.sleep(0)
+        self.assertEqual(events[-1], "puck_done")
+        self.assertEqual(len(brain.output), spoken)  # idle is not speech
         await brain._submit("stop")
         self.assertEqual(backend.cancelled, 1)
         self.assertEqual(backend.sent[-1], "stop")

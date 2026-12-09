@@ -148,7 +148,7 @@ class PuckBackend:
     async def responses(self):
         """One reader for the whole call; submissions never wait for an answer."""
         await self.warm()
-        message, final = "", ""
+        message = ""
         while True:
             event = await self._events.get()
             kind = event.get("type")
@@ -157,22 +157,16 @@ class PuckBackend:
             elif kind == "text":
                 message += event["text"]
             elif kind in ("message_end", "done"):
+                # Each finished answer is spoken when it ends. Waiting for the agent to go idle held every answer
+                # while the person kept talking: each spoken turn steers the running agent, so it never went idle.
                 if message:
                     self.last_full = message
-                    if self.mode == "condensed" and not event.get("tools"):
-                        final += message + "\n"
-                        rendered = ""
-                    else:
-                        rendered = spoken_text(message)
+                    rendered = await self.render(message) if self.mode == "condensed" and not event.get("tools") else spoken_text(message)
                     message = ""
                     if rendered:
                         yield rendered
-                if kind == "done" and final:
-                    self.last_full = final
-                    rendered = await self.render(final)
-                    final = ""
-                    if rendered:
-                        yield rendered
+                if kind == "done":
+                    yield None  # the agent is idle: the call goes back to listening
             elif kind == "error":
                 raise RuntimeError(event.get("error", "Voice failed"))
 
