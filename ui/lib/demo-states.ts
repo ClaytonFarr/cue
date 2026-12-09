@@ -21,7 +21,7 @@ export type DemoState = {
   /** With Sample Data on, the sample world this state's asks come from (the default: a normal day). */
   level?: SampleLevel;
   /** A call shown in Talk mode, without a microphone or the voice process: End and Mute work, nothing is heard or sent. */
-  call?: Partial<Pick<typeof call, 'state' | 'downloading' | 'download' | 'firstRun' | 'micPrompt' | 'lines' | 'error' | 'target' | 'thread'>>;
+  call?: Partial<Pick<typeof call, 'state' | 'downloading' | 'download' | 'firstRun' | 'micPrompt' | 'lines' | 'error' | 'target' | 'thread' | 'focus'>>;
 };
 
 const KEY = 'amc:demo', DEV = 'amc:demo-dev';
@@ -96,6 +96,7 @@ export const DEMO_STATES: DemoState[] = [
   { id: 'talk-loading', group: 'Talk Mode', label: 'First Call Loading', call: { state: 'preparing', micPrompt: 'allowed', firstRun: true, target: { kind: 'puck', thread: null, title: 'Puck' } } },
   { id: 'talk-listen', group: 'Talk Mode', label: 'Listening', call: { state: 'listening', target: { kind: 'puck', thread: 'T-preview-puck', title: 'Puck', asks: [{ project: { id: 'demo-field-notes', name: 'Field Notes' }, title: 'Comment export boundaries' }, { project: { id: 'demo-studio', name: 'Studio' }, title: 'Launch date' }] }, thread: 'T-preview-puck', lines: TALK_LINES } },
   { id: 'talk-speak', group: 'Talk Mode', label: 'Speaking', call: { state: 'speaking', target: { kind: 'puck', thread: 'T-preview-puck', title: 'Puck', asks: [{ project: { id: 'demo-field-notes', name: 'Field Notes' }, title: 'Comment export boundaries' }, { project: { id: 'demo-studio', name: 'Studio' }, title: 'Launch date' }] }, thread: 'T-preview-puck', lines: [...TALK_LINES, { who: 'you', text: 'What is waiting on me in Field Notes?', at: 3 }, { who: 'puck', text: 'One thing in Field Notes waits on you: whether the comment export includes private reviewer comments. The export is ready either way.', at: 4 }] } },
+  { id: 'talk-min', group: 'Talk Mode', label: 'Minimized on Home', call: { state: 'working', focus: false, target: { kind: 'puck', thread: 'T-preview-puck', title: 'Puck', asks: [{ project: { id: 'demo-field-notes', name: 'Field Notes' }, title: 'Comment export boundaries' }, { project: { id: 'demo-studio', name: 'Studio' }, title: 'Launch date' }] }, thread: 'T-preview-puck', lines: TALK_LINES } },
   { id: 'talk-puck-work', group: 'Talk Mode', label: 'Puck Working, Nothing in Focus', call: { state: 'working', target: { kind: 'puck', thread: null, title: 'Puck' } } },
   { id: 'talk-work', group: 'Talk Mode', label: 'Working in a Project Chat', call: { state: 'working', target: { kind: 'chat', thread: 'T-preview-field', title: 'Comment export boundaries', project: { id: 'demo-field-notes', name: 'Field Notes' } }, thread: 'T-preview-field', lines: [{ who: 'you', text: 'Leave the private comments out and run the export again.', at: 1 }] } },
   { id: 'talk-space', group: 'Talk Mode', label: 'Hearing You in a Space', call: { state: 'hearing', target: { kind: 'space', thread: 'T-preview-studio', title: 'Studio launch', project: { id: 'demo-studio', name: 'Studio' } }, thread: 'T-preview-studio', lines: [] } },

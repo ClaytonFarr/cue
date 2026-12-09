@@ -89,7 +89,7 @@
   }
   // A connection demo state shows its screen and never polls or reloads.
   const demo = demoState();
-  if (demo?.call) Object.assign(call, { lines: [], ...demo.call, focus: true });
+  if (demo?.call) Object.assign(call, { lines: [], focus: true, ...demo.call });
   if (demo?.connection) {
     refuseAccess('Demo state', 'connection');
     accessBlocked = accessError();

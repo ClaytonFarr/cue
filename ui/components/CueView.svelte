@@ -2,7 +2,7 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH, INSTALL_COMMAND } from '../lib/api.ts';
-  import { prewarmVoice, startCall } from '../lib/voice.svelte.ts';
+  import { call, inCall, prewarmVoice, startCall } from '../lib/voice.svelte.ts';
   import { talkDeck, talkOpening } from '../lib/talk-opening.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
@@ -482,7 +482,8 @@
 {#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if doneNote(a)}{' · '}{doneNote(a)}{/if}</span><span class="when">{dayWord(a.updatedAt)}</span></button>{/snippet}
 {#snippet puckImage()}<LivePuck src={puck.settings?.avatar.image ?? ''} />{/snippet}
 {#snippet wv()}<span class="wv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
-{#snippet talk()}<button class="talk-big" onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={e => (composer ? composer.talk(e.currentTarget) : talkNow(false, e.currentTarget))}>{@render wv()}Talk</button>{/snippet}
+<!-- No Talk while a call is on; its place stays, so Home does not move (Clayton, 2026-12-09). -->
+{#snippet talk()}<button class="talk-big" style:visibility={inCall() ? 'hidden' : null} onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={e => (composer ? composer.talk(e.currentTarget) : talkNow(false, e.currentTarget))}>{@render wv()}Talk</button>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
 {#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
 {#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
@@ -502,7 +503,7 @@
 {#snippet fr(w: (typeof finished)[number])}<button class="ur finished" data-thread={w.id} style={cueProjectStyle(w.projectId)} onclick={() => openThread(w.id)}><span class="lp">{w.projectName ?? 'Personal'}</span><span class="t"><b>{w.title}</b>{#if w.status}{` · ${w.status}`}{/if}</span><span class="when">{w.commits ? `${w.commits} commit${w.commits === 1 ? '' : 's'}` : new Date(w.finishedAt!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></button>{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
-<svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); const big = document.querySelector<HTMLElement>('section.cue .talk-big'); void (composer ? composer.talk(big) : talkNow(false, big)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
+<svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); if (inCall()) { call.focus = true; return; } const big = document.querySelector<HTMLElement>('section.cue .talk-big'); void (composer ? composer.talk(big) : talkNow(false, big)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
     {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}

@@ -163,7 +163,8 @@
   const talkOff = $derived(FAKE_PREVIEW ? 'Voice is off in this preview' : callDisabled);
   const live = $derived(Boolean(voiceTarget && call.thread === voiceTarget.thread && call.target?.kind === voiceTarget.kind && inCall()));
   const stopFirst = $derived(Boolean(onstop) && !text.trim() && !files.length && !recording.busy && !recording.canRetry);
-  const talkFirst = $derived(!text.trim() && !files.length && !live && !recording.busy && !recording.canRetry && Boolean(ontalk || voiceTarget));
+  // No Talk while any call is on: the call has its own controls (Clayton, 2026-12-09: Talk mid-call confused him).
+  const talkFirst = $derived(!text.trim() && !files.length && !inCall() && !recording.busy && !recording.canRetry && Boolean(ontalk || voiceTarget));
   /** Talk, as the main button does (Home's Space key uses it too); `from` is the button pressed, where setup opens. */
   export async function talk(from?: HTMLElement | null) {
     if (!ontalk) return phone(from);
@@ -211,7 +212,7 @@
     if (!field?.getClientRects().length) return;
     if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
     if (e.metaKey && e.shiftKey && !e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); void dictate(); }
-    else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === 'Slash') { e.preventDefault(); void talk(); }
+    else if (e.ctrlKey && e.shiftKey && !e.metaKey && e.code === 'Slash') { e.preventDefault(); if (inCall()) call.focus = true; else void talk(); } // mid-call it opens the call, never another
     else if (e.key === 'Escape' && (recording.busy || recording.canRetry)) { e.preventDefault(); discard(); }
   }
 

@@ -387,3 +387,19 @@ export function prewarmVoice() {
 }
 /** The call's state in a few words, the same in Talk mode, the floating bar and the composer. */
 export const callStatus = () => call.error || (call.muted ? 'Muted' : call.micPrompt === 'asking' ? 'Allow the microphone' : call.state === 'preparing' && call.downloading ? 'Downloading speech models' : callLabels[call.state]);
+const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** The ask the talk is on, for Talk mode and the call bar: the first of Home's asks, until a spoken line names another
+ * ask's title, else its project. No model reads the talk: a plain match on Home's own words. */
+type Ask = NonNullable<CallTarget['asks']>[number];
+// The last ask the talk named, kept per call: the lines keep only the last 50, and an old mention must not fall out.
+let lastFocus: { target: CallTarget | null; ask: Ask | null } = { target: null, ask: null };
+export function callFocus() {
+  const asks = call.target?.asks ?? [];
+  const named = (said: string, t: string | undefined) => Boolean(t && plain(t).length > 2 && said.includes(` ${plain(t)} `));
+  for (let n = call.lines.length - 1; n >= 0; n--) {
+    const said = ` ${plain(call.lines[n].text)} `;
+    const ask = asks.find((a) => named(said, a.title)) ?? asks.find((a) => named(said, a.project?.name));
+    if (ask) { lastFocus = { target: call.target, ask }; return ask; }
+  }
+  return (lastFocus.target === call.target ? lastFocus.ask : null) ?? asks[0] ?? null;
+}

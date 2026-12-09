@@ -11,7 +11,7 @@
   import { api } from '../lib/api.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
-  import { call, callStatus, flyFrom, endCall, inCall, speechLevel, startCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callFocus, callStatus, flyFrom, endCall, inCall, speechLevel, startCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
   import { pretending } from '../lib/demo-states.ts';
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import Icon from './Icon.svelte';
@@ -46,20 +46,7 @@
   const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const echo = (t: string) => { const p = plain(t); return t.trim().endsWith('?') || (Boolean(p) && call.lines.some((l) => l.who === 'you' && `${plain(l.text)} `.startsWith(`${p} `))); };
   // The ask in focus (Clayton, 2026-12-09: the top shows what is being worked on, and the colour says which project).
-  // A call from Home starts on the ask its opening named; a line that names another ask's title, or its project,
-  // moves the focus there. No model reads the talk: a plain match on Home's own words.
-  let focused = $state(0);
-  $effect(() => { void target?.asks; focused = 0; });
-  $effect(() => {
-    const asks = target?.asks ?? [], line = call.lines.at(-1);
-    if (!asks.length || !line) return;
-    const said = ` ${plain(line.text)} `;
-    const hit = (t: string | undefined) => Boolean(t && plain(t).length > 2 && said.includes(` ${plain(t)} `));
-    const i = asks.findIndex((a) => hit(a.title));
-    const j = i >= 0 ? i : asks.findIndex((a) => hit(a.project?.name));
-    if (j >= 0) focused = j;
-  });
-  const focus = $derived(target?.asks?.[focused] ?? null);
+  const focus = $derived(callFocus());
   // A Puck call shows the ask in focus, else the topic Amp gave the conversation, else nothing: \"Puck\" told him nothing.
   const heading = $derived(target?.kind === 'puck' ? (focus?.title || (topic && !echo(topic) ? topic : '')) : target?.title ?? '');
   const shownProject = $derived(target?.kind === 'puck' ? focus?.project ?? null : project);
@@ -98,7 +85,7 @@
 
   // Chrome voice reports a failed read-aloud as an error while the call goes on: only a call that stopped has ended.
   // One sign each for the two states that matter (Clayton, 2026-12-09): listening shows a row of dots that rises with
-  // his voice, and talking shows Puck's mouth moving with the line he says. Other states show one word.
+  // his voice, and talking shows Puck bobbing with the line he says. Other states show one word.
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const talking = $derived(live && !call.muted && call.state === 'speaking');
   const listening = $derived(live && !call.muted && (call.state === 'listening' || call.state === 'hearing'));
@@ -107,7 +94,7 @@
     : call.state === 'preparing' ? 'Starting'
     : call.state === 'connecting' ? 'Connecting'
     // Working shows in Puck (he looks up and away) and a breathing ground, not as a word (Clayton, 2026-12-09).
-    : reduced && talking ? 'Speaking' // with reduced motion his mouth stays still, so the word says it
+    : reduced && talking ? 'Speaking' // with reduced motion he stays still, so the word says it
     : '');
   // Screen readers still hear every state.
   // Hearing too says Listening: a change per utterance would talk over the call.
@@ -146,7 +133,8 @@
   }
 
   // Puck's motion follows the call: he breathes while listening, leans in while you talk, sways while he works, and
-  // talks with his mouth while he speaks, with a little bounce. With reduced motion he stays still.
+  // bobs with his voice while he speaks. With reduced motion he stays still. No drawn mouth for now (Clayton,
+  // 2026-12-09: it showed as a small dark oval); live-puck.ts keeps its mouth option for a later try.
   let frame = 0, level = 0;
   function step(t: number) {
     frame = requestAnimationFrame(step);
@@ -157,8 +145,7 @@
     const heard = speaking ? (speechLevel() ?? 0.35 + 0.35 * Math.abs(Math.sin(s * 9.5) * Math.sin(s * 3.1))) : 0;
     level += (heard - level) * (heard > level ? 0.5 : 0.15);
     let y = 0, sx = 1, sy = 1, r = 0;
-    // With a mouth he only bobs a little; an avatar whose face was not found keeps the bigger bounce as his sign.
-    const b = (figure.querySelector<HTMLElement>('.live-puck')?.dataset.mouth === 'found' ? 1 : 3.5) * level;
+    const b = 3.5 * level;
     if (speaking) { y = -b * 0.8; sx = 1 + b * 0.025; sy = 1 - b * 0.02; r = Math.sin(s * 2.3) * 1.5; }
     else if (call.state === 'hearing') { sx = sy = 1.03; }
     else if (call.state === 'working') { r = Math.sin(s * 1.4) * 2; }
@@ -177,8 +164,6 @@
   onDestroy(() => { cancelAnimationFrame(frame); clearInterval(clock); clearInterval(topicTimer); });
 
   const minimize = () => { if (call.error) call.error = null; call.focus = false; };
-  // His mouth follows the voice: wide on loud syllables, shut between words.
-  const mouth = () => (call.state === 'speaking' && !call.muted ? Math.min(1, Math.max(0, level - 0.25) * 2.2) : 0);
 </script>
 
 <div class="talk-mode" class:working={call.state === 'working' && !call.muted} transition:fade|global={{ duration: reduced ? 0 : 380 }} bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={shownProject ? cueProjectStyle(shownProject.id) : ''} class:has-project={Boolean(shownProject)} class:puck-call={target?.kind === 'puck'} class:setting-up={setup}
@@ -193,7 +178,7 @@
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
   </header>
 
-  <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} mouth={reduced ? undefined : mouth} gaze={reduced ? undefined : gaze} /></div></div></div></div>
+  <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} gaze={reduced ? undefined : gaze} /></div></div></div></div>
 
   <div class="now">
     <p class="visually-hidden" role="status" aria-live="polite">{status}</p>
@@ -246,11 +231,13 @@
   .fly { height: 100%; display: flex; align-items: flex-end; justify-content: center; }
   /* Every row but the stage has a fixed height, so Puck's size and place never change with the title, the state line,
      the dots or the buttons (Clayton, 2026-12-09: he jumped when the dots or "Working" came and went). */
-  header { text-align: center; max-width: 900px; height: calc(var(--text-m) * 1.5 + var(--sp-1) + 2.2 * clamp(28px, 4.2vw, 48px) + var(--sp-2) + var(--text-s) * 1.5); overflow: hidden; }
+  header { --title: clamp(26px, 3.2vw, 40px); text-align: center; max-width: 900px; height: calc(18px + var(--sp-2) + 2.3 * var(--title) + var(--sp-2) + var(--text-s) * 1.5); overflow: hidden; }
   header h1 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .where { margin: 0; color: var(--muted); font-size: var(--text-m); }
+  /* The theme's own type (ui/lib/cue.css): the project as Home labels it, the title as Home's ask heading, larger. */
+  .where { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; }
   .has-project .where { color: color-mix(in srgb, var(--project) 70%, var(--fg)); }
-  h1 { margin: var(--sp-1) 0 0; font-size: clamp(28px, 4.2vw, 48px); line-height: 1.1; font-weight: var(--weight-medium); text-wrap: balance; }
+  h1 { margin: var(--sp-2) 0 0; font-family: var(--cue-display, var(--font)); font-size: var(--title); line-height: 1.15; font-weight: var(--weight-medium); letter-spacing: -.025em; text-wrap: balance; }
+  :global([data-cue-heading=serif]) h1 { font-weight: 400; letter-spacing: -.01em; }
   .note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--text-s); }
   .stage { display: flex; align-items: center; justify-content: center; min-height: 0; width: 100%; padding: var(--sp-4) 0; }
   .figure { height: min(100%, 85vw); max-height: 62vh; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 95%; transition: opacity .3s; }
