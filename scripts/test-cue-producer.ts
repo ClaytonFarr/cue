@@ -434,7 +434,7 @@ test('a direction leg still on its way keeps its ask; an unreviewed update settl
   const answered = new Map([['T-a', { gone: false, answeredAt: iso(ask.openedAt + 1000), latest: null }]]);
   const withLeg = { ...rec, directions: [{ id: 'd-1', ask: ask.id, question: ask.question, text: 'Yes', legs: [{ operation: 'op-1', destination: 'T-a', text: 'Yes' }], corrects: null, createdAt: 0 }] } as any;
   assert.deepEqual(cueStale(withLeg, answered, new Set(['op-1'])), []);
-  assert.deepEqual(cueStale(withLeg, answered, new Set()), [], 'a received direction alone keeps the ask, with Correct This');
+  assert.deepEqual(cueStale(withLeg, answered, new Set()), [], 'a received direction alone keeps the ask, with Send a Correction');
   const replied = new Map([['T-a', { gone: false, answeredAt: iso(ask.openedAt + 1000), latest: { message: 'M-a9', at: iso(ask.openedAt + 2000) } }]]);
   assert.deepEqual(cueStale(withLeg, replied, new Set()).map(x => [x.outcome, x.reread]), [['Settled: the work replied to your direction.', true]]);
   const gone = new Map([['T-a', { gone: true, answeredAt: null, latest: null }]]);

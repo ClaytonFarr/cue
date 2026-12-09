@@ -226,8 +226,9 @@
       sentNow?.scrollIntoView({ block: 'nearest' }); sentNow?.focus({ preventScroll: true });
       const mine = dirView?.directions.find(d => d.id === s.id)?.legs ?? [];
       const waiting = mine.filter(l => l.state === 'reserved' && (l.held || l.review));
-      say(waiting.length ? `${waiting.map(l => workName(l.destination)).join(' and ')} waits behind your earlier direction; it goes once that one is received.`
-        : s.legs.length === 1 ? `Sent to ${workName(s.legs[0].destination)}.` : `Sent to ${s.legs.length} pieces of work, each with its own receipt.`);
+      // A reply to one piece of work shows its own status where it was sent, so it needs no toast.
+      if (waiting.length) say(`${waiting.map(l => workName(l.destination)).join(' and ')} waits behind your earlier direction; it goes once that one is received.`);
+      else if (s.legs.length > 1) say(`Sent to ${s.legs.length} pieces of work, each with its own receipt.`);
     } catch (e: any) {
       // The split keeps its ID: if the first try did arrive, sending again finds the same record and sends nothing new.
       error = e instanceof TypeError ? 'Cue could not reach the helper, so it is not known whether this was sent. Send again checks first and cannot send twice.' : failure(e);

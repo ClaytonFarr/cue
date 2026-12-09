@@ -17,25 +17,43 @@
     unconfirmed: 'Not confirmed', cancelled: 'Not sent', missing: 'Delivery record unavailable' })[l.state];
   const when = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   const corrected = (id: string) => directions.some(d => d.corrects === id && d.legs.some(l => l.state !== 'cancelled'));
+  /** A reply sent as written to one piece of work reads as one sent message; a split to several shows each leg. */
+  const single = (d: CueDirectionView) => d.legs.length === 1 && d.legs[0].text === d.text;
 </script>
 
 {#snippet head(thread: string)}{@const w = work(thread)}{#if w.project}<span class="mk">{w.project.name}</span>{/if}<b>{w.title}</b>{/snippet}
+{#snippet resolve(d: CueDirectionView, l: CueLegView)}
+{#if l.state === 'unconfirmed' && l.look === 'absent'}<p class="leg-res">Cue read that work and your words are not there now. Marking it not sent lets later direction to this work go; it is never sent again. <button class="btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'abandon')}>Mark Not Sent</button> <button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'check')}>Check Again</button></p>
+          {:else if l.state === 'unconfirmed'}<p class="leg-res">{l.look === 'queued' ? 'It is waiting in that work’s queue and goes in when the work is free.' : l.look === 'too-soon' ? 'Not in that work yet. Amp can take a while to list a message, so Cue waits 10 minutes and looks twice, minutes apart, before it can mark it not sent.' : 'It may still have arrived. Checking looks again without sending it twice.'} <button class="btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'check')}>Check Again</button></p>
+          {:else if l.state === 'reserved'}<p class="leg-res">{l.archived ? 'This work, or the report it answers, is archived or no longer available. If the work is only archived, unarchive it in Amp and this goes by itself; otherwise, don’t send it.' : l.review ? 'The evidence for this work changed. It goes once you review the update.' : l.held ? 'It goes by itself once the earlier one is received.' : ''}<button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'cancel')}>Don’t Send</button></p>
+          {:else if l.state === 'received' && d.legs.some(o => o.state === 'unconfirmed')}<p class="leg-res quiet">Confirmed. Not resent.</p>{/if}
+{/snippet}
+{#snippet more(d: CueDirectionView)}{#if !corrected(d.id) && d.legs.some(l => l.state !== 'cancelled')}<p class="ho-more"><button class="text-btn" disabled={busy} title="Write a correction; it goes to the same work as a new message, after this one" onclick={() => oncorrect(d.id)}>Send a Correction</button></p>{/if}{/snippet}
 {#each directions as d (d.id)}
+  {#if single(d)}{@const l = d.legs[0]}
+  <section class="handoff sent one" tabindex="-1" data-direction={d.id} aria-label="Your reply at {when(d.createdAt)}">
+    <div class="leg one" data-leg={l.operation} data-state={l.state} tabindex="-1">
+      <p class="msg">{d.text}</p>
+      <p class="meta">{when(d.createdAt)} · to {work(l.destination).title}{d.corrects ? ' · Corrects your earlier reply' : ''} · <span class="st st-{l.state}" role="status">{label(l)}</span></p>
+      {#if d.question && d.question !== question}<p class="meta">Answered an earlier version: “{d.question}”</p>{/if}
+      {@render resolve(d, l)}
+    </div>
+    {@render more(d)}
+  </section>
+  {:else}
   <section class="handoff sent" tabindex="-1" data-direction={d.id} aria-label="Your direction at {when(d.createdAt)}">
     <p class="ho-you"><span>You said</span>“{d.text}”<small>{when(d.createdAt)}{d.corrects ? ' · Corrects your earlier direction' : ''}</small>{#if d.question && d.question !== question}<small class="earlier-q">Answered an earlier version: “{d.question}”</small>{/if}</p>
     <ol class="legs">
       {#each d.legs as l (l.operation)}
         <li class="leg" data-leg={l.operation} data-state={l.state} tabindex="-1" style={cueProjectStyle(work(l.destination).project?.id)}><div class="leg-h">{@render head(l.destination)}<span class="spacer"></span><span class="st st-{l.state}" role="status">{label(l)}</span></div>
           <p>{l.text}</p>
-          {#if l.state === 'unconfirmed' && l.look === 'absent'}<p class="leg-res">Cue read that work and your words are not there now. Marking it not sent lets later direction to this work go; it is never sent again. <button class="btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'abandon')}>Mark Not Sent</button> <button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'check')}>Check Again</button></p>
-          {:else if l.state === 'unconfirmed'}<p class="leg-res">{l.look === 'queued' ? 'It is waiting in that work’s queue and goes in when the work is free.' : l.look === 'too-soon' ? 'Not in that work yet. Amp can take a while to list a message, so Cue waits 10 minutes and looks twice, minutes apart, before it can mark it not sent.' : 'It may still have arrived. Checking looks again without sending it twice.'} <button class="btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'check')}>Check Again</button></p>
-          {:else if l.state === 'reserved'}<p class="leg-res">{l.archived ? 'This work, or the report it answers, is archived or no longer available. If the work is only archived, unarchive it in Amp and this goes by itself; otherwise, don’t send it.' : l.review ? 'The evidence for this work changed. It goes once you review the update.' : l.held ? 'It goes by itself once the earlier one is received.' : ''}<button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation, 'cancel')}>Don’t Send</button></p>
-          {:else if l.state === 'received' && d.legs.some(o => o.state === 'unconfirmed')}<p class="leg-res quiet">Confirmed. Not resent.</p>{/if}
+          {@render resolve(d, l)}
         </li>
       {/each}
     </ol>
-    {#if !corrected(d.id) && d.legs.some(l => l.state !== 'cancelled')}<p class="ho-more"><button class="text-btn" disabled={busy} onclick={() => oncorrect(d.id)}>Correct This</button></p>{/if}
+    {@render more(d)}
   </section>
+  {/if}
 {/each}
 {#if split}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

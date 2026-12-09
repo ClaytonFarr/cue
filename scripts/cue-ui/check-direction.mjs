@@ -85,7 +85,7 @@ try{
   type('#cue-draft','Hold the copy for now.');enter('#cue-draft');
   wait('document.querySelectorAll(".handoff.sent .leg[data-state=unconfirmed]").length===1');
   ck((()=>{const d=get('cue/directions').directions.filter(d=>d.ask==='ask-copy');return d.length===1&&d[0].legs.length===1&&d[0].legs[0].destination==='T-preview-field'&&d[0].legs[0].text==='Hold the copy for now.';})(),'Enter sends the words exactly as written to the work that asked, with no preview');
-  click('Correct This');type('#cue-draft','Publish the copy on Monday.');enter('#cue-draft');
+  click('Send a Correction');type('#cue-draft','Publish the copy on Monday.');enter('#cue-draft');
   wait('/once the earlier one is received/.test(document.querySelector(".handoff.sent:last-of-type, section.cue").innerText)');
   ck(/It goes by itself once the earlier one is received/.test(ev('return document.querySelector("section.cue").innerText')),'a correction behind an unconfirmed direction waits, and says it will go by itself');
   await post('api/cue-preview/delivery',{thread:'T-preview-field',mode:'ok'});
@@ -94,8 +94,8 @@ try{
   ck(true,'once the first is received, the held correction is sent and received without another click');
   click('‹ Home');wait('!!document.querySelector(\'[data-ask="ask-pricing"]\')');openAsk('ask-pricing');
   // 4. Correction: a new direction, the first one unchanged.
-  click('Correct This');
-  ck(ev('return document.querySelector("#cue-draft").placeholder')==='Correct your direction'&&ev('return document.activeElement?.id')==='cue-draft','Correct This puts focus in the composer, labelled as a correction');
+  click('Send a Correction');
+  ck(ev('return document.querySelector("#cue-draft").placeholder')==='Correct your direction'&&ev('return document.activeElement?.id')==='cue-draft','Send a Correction puts focus in the composer, labelled as a correction');
   type('#cue-draft','Go ahead with the price change after the tax check.');moreWork();keepOnly('Annual Pricing');
   ck(/Here’s the correction/.test(ev('return document.querySelector(".handoff:not(.sent)").innerText')),'a correction sent through Send to More Work is shown first, as a correction');
   // Reload during the split: same split comes back, with the same ID.
@@ -106,8 +106,8 @@ try{
   click('Send');wait('document.querySelectorAll(".handoff.sent").length===2');
   const all=get('cue/directions').directions.filter(d=>d.ask==='ask-pricing');
   ck(all.length===2&&all[1].corrects===d1.id&&all[0].text===words,'the correction is a second direction; the first is unchanged');
-  ck(/Corrects your earlier direction/.test(ev('return document.querySelectorAll(".handoff.sent")[1].innerText')),'the correction says what it corrects');
-  ck(ev('return [...document.querySelectorAll(".handoff.sent")].filter(s=>/Correct This/.test(s.innerText)).length')===1,'only the newest direction offers Correct This');
+  ck(/Corrects your earlier (direction|reply)/.test(ev('return document.querySelectorAll(".handoff.sent")[1].innerText')),'the correction says what it corrects');
+  ck(ev('return [...document.querySelectorAll(".handoff.sent")].filter(s=>/Send a Correction/.test(s.innerText)).length')===1,'only the newest direction offers Send a Correction');
   // 5. A repeated send with the same ID changes nothing.
   const again=await post('api/cue/direction',{id:all[1].id,ask:'ask-pricing',text:all[1].text,corrects:d1.id,legs:all[1].legs.map(l=>({destination:l.destination,text:l.text}))});
   const now2=get('cue/directions').directions.filter(d=>d.ask==='ask-pricing');

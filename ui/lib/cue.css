@@ -487,6 +487,10 @@ section.cue .st-dispatching:where(:not(.chat *)){animation:cue-pulse 1.2s ease-i
 section.cue .leg-res:where(:not(.chat *)){display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 0;font-size:14px;color:var(--mute)}
 section.cue .leg-res.quiet:where(:not(.chat *)){font-size:13px}
 section.cue .ho-more:where(:not(.chat *)){margin:8px 0 0}
+section.cue .leg.one:where(:not(.chat *)){padding:0;border:0;background:none;box-shadow:none}
+section.cue .leg.one .msg:where(:not(.chat *)){margin:0;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+section.cue .leg.one .meta:where(:not(.chat *)){margin:4px 0 0;font-size:12.5px;color:var(--mute)}
+section.cue .leg.one .st:where(:not(.chat *)){font-size:inherit}
 section.cue .earlier-q:where(:not(.chat *)){display:block;font-size:12.5px;color:var(--mute)}
 section.cue .leg-h .mk:where(:not(.chat *)){color:var(--c,var(--mute))}
 section.cue .orow em.failed:where(:not(.chat *)){color:var(--alert)}
