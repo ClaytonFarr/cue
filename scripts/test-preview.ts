@@ -288,3 +288,31 @@ for (const account of [false, true]) test(`real helper gates every dispatcher (f
     'import assert from "node:assert/strict"; import {token} from "./server/token.ts"; assert.equal(token(),process.env.AMP_API_KEY);'], { env: localEnv, timeout: 3000, stdio: 'pipe' });
   assert.equal(localToken.status, 0, 'local token behavior is unchanged without portal configuration');
 });
+
+// Browser voice is on in every browser copy (pnpm dev on a computer); the Mac app's draft previews keep Mac voice.
+for (const [mode, speech] of [['dev', true], ['preview', false]] as const) test(`local ${mode} server sets browser speech ${speech}`, { timeout: 30000 }, async t => {
+  fs.mkdirSync(path.resolve('.amp/in/orb-backup'), { recursive: true });
+  const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/local-speech-'));
+  const allocator = http.createServer();
+  allocator.listen(0, '127.0.0.1'); await once(allocator, 'listening');
+  const port = (allocator.address() as import('node:net').AddressInfo).port;
+  await new Promise<void>(r => allocator.close(() => r()));
+  const env = { PATH: process.env.PATH, HOME: home, AMC_HOME: home, PORT: String(port), AMC_MODE: mode, AMC_RUNNER_ID: 'test', AMC_AMP_BIN: '/nonexistent-amp' };
+  const child = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
+  t.after(async () => { if (child.exitCode === null) { child.kill(); await once(child, 'exit'); } });
+  const get = (url: string) => new Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: url }, res => { let body = ''; res.on('data', d => body += d); res.on('end', () => resolve({ status: res.statusCode!, body, headers: res.headers })); }).on('error', reject);
+  });
+  for (let i = 0; ; i++) {
+    try { if ((await get('/api/health')).status === 200) break; } catch {}
+    if (child.exitCode !== null || i > 100) throw new Error(`Helper failed: ${logs}`);
+    await new Promise(r => setTimeout(r, 100));
+  }
+  const clientEnv = /import.meta.env = (\{[^\n]+?\});/.exec((await get('/lib/api.ts')).body);
+  assert(clientEnv, 'Vite must provide the client environment');
+  assert.equal(JSON.parse(clientEnv[1]).VITE_AMC_BROWSER_SPEECH, speech);
+  // No policy header: Chrome's defaults allow the microphone and on-device recognition for the page itself.
+  assert.equal((await get('/')).headers['permissions-policy'], undefined);
+});
