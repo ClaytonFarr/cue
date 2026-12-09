@@ -13,7 +13,11 @@ export function helperEnvironment(parent, home, state) {
     XDG_STATE_HOME: path.join(home, '.local/state'), XDG_CACHE_HOME: path.join(home, '.cache'),
   };
   for (const key of ['PORT', 'PUBLIC_URL', 'CUE_PORTAL_ORIGIN', 'CUE_PORTAL_OWNER_ID', 'CUE_ACCOUNT_ACCESS_TOKEN', 'CUE_SENDING', 'CUE_UI_DIR']) {
-    if (parent[key] !== undefined) env[key] = parent[key];
+    // An orb secret saved before the rename to Cue keeps its AMC_ name (AMC_ACCOUNT_ACCESS_TOKEN): it counts when the
+    // CUE_ name is unset, as in server/env.ts.
+    const old = key === 'CUE_SENDING' ? 'AMC_CUE_SENDING' : key.replace(/^CUE_/, 'AMC_');
+    const value = parent[key] ?? (old !== key ? parent[old] : undefined);
+    if (value !== undefined) env[key] = value;
   }
   return env;
 }

@@ -119,6 +119,12 @@ test('launcher excludes ambient auth, hooks and unrelated configuration', () => 
   assert.equal(env.CUE_SHAPER, undefined);
   assert.equal(env.CUE_ACCOUNT_ACCESS_TOKEN, 'fake-explicit');
   assert.equal(env.HOME, '/isolated');
+  // A secret saved under its name from before the rename still reaches the helper, only under the Cue name.
+  const old = helperEnvironment({ PATH: '/bin', AMC_ACCOUNT_ACCESS_TOKEN: 'fake-old', AMC_SHAPER: '1' }, '/isolated', '/state');
+  assert.equal(old.CUE_ACCOUNT_ACCESS_TOKEN, 'fake-old');
+  assert.equal(old.AMC_ACCOUNT_ACCESS_TOKEN, undefined);
+  assert.equal(old.CUE_SHAPER, undefined);
+  assert.equal(helperEnvironment({ AMC_ACCOUNT_ACCESS_TOKEN: 'fake-old', CUE_ACCOUNT_ACCESS_TOKEN: 'fake-new' }, '/i', '/s').CUE_ACCOUNT_ACCESS_TOKEN, 'fake-new');
 });
 
 test('missing, wrong, malformed owner/configuration fails closed without fallback', async () => {
