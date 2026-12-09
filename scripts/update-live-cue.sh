@@ -4,6 +4,8 @@
 # and restarts last, so the page is down only for the restart. Usage: scripts/update-live-cue.sh [ref]
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
+# Orb services belong to the directory they are started from: always the main checkout, wherever this runs from.
+main=$(dirname "$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)")
 live=${CUE_LIVE_DIR:-$HOME/cue-live}
 ref=${1:-origin/main}
 git -C "$repo" fetch -q origin
@@ -15,6 +17,7 @@ pnpm install --frozen-lockfile --silent
 # A new folder each time: the running helper keeps serving its own build until the restart.
 out="$live/dist/$(git rev-parse --short HEAD)-$(date +%s)"
 AMC_BROWSER_SPEECH=1 AMC_BUILD_OUT="$out" node scripts/build.mjs
+cd "$main"
 amp orb service start account-portal --cwd "$live" --portal --title 'Cue - real account' \
   --command "AMC_PORTAL_OWNER_ID=$AMP_USER_ID AMC_UI_DIR=$out/ui node scripts/account-helper.mjs"
 find "$live/dist" -mindepth 1 -maxdepth 1 ! -path "$out" -exec rm -rf {} +

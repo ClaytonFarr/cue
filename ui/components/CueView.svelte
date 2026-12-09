@@ -18,6 +18,7 @@
   import type { Attachment } from '../lib/files.ts';
   import LivePuck from './LivePuck.svelte';
   import { cueCheckEvery } from '../lib/cue-check.ts';
+  import { sampleOn } from '../lib/sample-data.ts';
 
   let { active = true, version = 0, workOpen = false, projectNames = {}, titles = {}, onwork, onpuck }: { active?: boolean; version?: number; workOpen?: boolean; projectNames?: Record<string, string>; titles?: Record<string, string>; onwork: (keyboard: boolean) => void; onpuck: () => void } = $props();
   type Snapshot = Awaited<ReturnType<CueService['read']>>;
@@ -102,7 +103,8 @@
   const done = $derived(asks.filter(a => a.state === 'resolved'));
   // New: an ask that arrived since Cue first showed Home on this computer, in the last day, that he has not opened.
   let opened = $state<string[]>((() => { try { const v = JSON.parse(store.get('cue:opened') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })());
-  const newSince = Number(store.get('cue:new-since')) || (store.set('cue:new-since', String(Date.now())), Date.now());
+  // Sample Data keeps no visits, so it shows one 3 hours ago: its newest asks carry the mark until opened.
+  const newSince = sampleOn() ? Date.now() - 3 * 3600000 : Number(store.get('cue:new-since')) || (store.set('cue:new-since', String(Date.now())), Date.now());
   const fresh = (a: CueAsk) => a.openedAt > newSince && a.openedAt > now - 86400000 && !opened.includes(a.id);
   const markOpened = (id: string) => { if (opened.includes(id)) return; opened = [...opened, id].slice(-300); store.set('cue:opened', JSON.stringify(opened)); };
   // Finished since you looked (decided 2026-12-08), with no model: his work that finished in the last day, that he has
