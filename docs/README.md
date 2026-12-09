@@ -8,6 +8,7 @@ These files are the source of truth for Cue's decisions and for what Amp exposes
 - [Amp routes](amp-routes.md) - every call Cue makes to Amp, marked CLI (public) or unpublished (private), with the public route that could replace each; why Cue needs the unpublished ones; Cue's own catch-up and direction routes; the credential; Amp's public HTTP API; what should change in Cue; and the requests for Amp.
 - [Amp CLI commands](amp-cli-commands.txt) - the `amp --help` command list that `pnpm check:map` compares against; regenerate it with `pnpm check:map --write-cli-commands`, don't edit it.
 - [Build plan](build-plan.md) - the design reference for the first builds, kept as history; Intent and direction holds the current decisions. It covers decisions, the sidebar and rail, the parity check, install and update, the Shaper loop and agent design.
+- [Changelog rules](changelog.md) - how the daily entry in [CHANGELOG.md](../CHANGELOG.md) is written, checked, published and offered for review.
 - [Design system](design-system.md) - the client's look: tokens, theming, type scale, spacing and shared components.
 - [Voice design](voice-input-design.md) - how dictation, calls and Read Aloud work in the Mac app and in Chrome, the decisions, measurements and what has been checked.
 - [Shaper](shaper.md), [element context](element-context.md) and [prior art](prior-art.md) - the in-app editing layer, set aside in `shaper/`, and what other products teach about it.
