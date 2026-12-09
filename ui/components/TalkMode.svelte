@@ -176,7 +176,7 @@
       <button class="min" title="The call goes on in the corner (Esc)" onclick={minimize}>Minimize</button>
     {:else}
       <button onclick={minimize}>Close</button>
-      {#if target && !pretending()}<button class="primary" onclick={(e) => { const t = target, from = e.currentTarget; if (t) void requestVoice('talk', () => startCall({ ...t, opening: undefined }), from); }}>Call Again</button>{/if}
+      {#if target && !pretending()}<button class="primary" onclick={(e) => { const t = target, from = e.currentTarget; if (t) void requestVoice('talk', () => startCall({ ...t, opening: undefined, deck: undefined }), from); }}>Call Again</button>{/if}
     {/if}
   </footer>
 </div>

@@ -17,7 +17,9 @@ export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: stri
   /** The project it belongs to, for Talk mode's colour and label, when the Work list does not name it. */
   project?: { id: string; name: string };
   /** Cue's first spoken line (Talk on Home: what is on deck); Puck's chat sees it with the first turn. */
-  opening?: string };
+  opening?: string;
+  /** What is on deck (Home's asks), sent with the first spoken turn of a call Cue opened. */
+  deck?: string };
 export const callLabels: Record<CallState, string> = { idle: '', preparing: 'Getting ready', connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', speaking: 'Speaking', working: 'Working', error: 'Call failed' };
 
 export const call = $state({

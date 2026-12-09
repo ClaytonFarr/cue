@@ -271,7 +271,7 @@ route('PATCH', '/voice/offer', forward);
  *  shows it in the chat; typed input in a call never gets it. */
 export const VOICE_NOTE = '(Said on a voice call in Cue. Your reply is read aloud to me.)';
 /** The first turn's note on a call Cue opened (Talk on Home): what Cue already said, so Puck follows on from it. */
-export const openedNote = (opening: string) => `(Said on a voice call in Cue, started from Home. Cue opened with: "${opening}" Your reply is read aloud to me.)`;
+export const openedNote = (opening: string, deck?: string) => `(Said on a voice call in Cue, started from Home. Cue opened with: "${opening}"${deck ? ` On deck, in Home's order:\n${deck}\n` : ' '}Your reply is read aloud to me.)`;
 
 export class Bridge {
   private id = '';
@@ -354,6 +354,7 @@ export class Bridge {
       if (this.target) throw new Error('Already connected');
       if (!['puck', 'chat', 'space', 'new'].includes(m.kind)) throw new Error('Invalid call target');
       if (m.opening !== undefined && (typeof m.opening !== 'string' || m.opening.length > 600)) throw new Error('Invalid opening');
+      if (m.deck !== undefined && (typeof m.deck !== 'string' || m.deck.length > 4000)) throw new Error('Invalid deck');
       if (m.thread && !/^T-[\w-]+$/.test(m.thread)) throw new Error('Invalid thread');
       if (!m.thread && !['new', 'puck'].includes(m.kind)) throw new Error('A thread is required');
       this.target = m;
@@ -366,7 +367,7 @@ export class Bridge {
       if (typeof m.text !== 'string' || (!m.text.trim() && !(m.typed && m.attachments?.length))) throw new Error('Empty message');
       // After the words, so a new chat's title (its first line) stays his.
       const note = !m.typed && !this.noted;
-      const text = note ? `${m.text}\n\n${this.target.opening ? openedNote(this.target.opening) : VOICE_NOTE}` : m.text;
+      const text = note ? `${m.text}\n\n${this.target.opening ? openedNote(this.target.opening, this.target.deck) : VOICE_NOTE}` : m.text;
       if (!this.id) {
         const created = await this.deps.api(this.target.kind === 'puck' ? '/puck' : '/chats', { ...this.target.newChat, attachments: m.typed ? (m.attachments ?? []) : [], text });
         if (note) this.noted = true;

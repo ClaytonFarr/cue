@@ -95,7 +95,8 @@ class FrontBrain(FrameProcessor):
             await self.puck.submit(text)
             self._on_event("puck_sent", {"text": text})
             if not self._closed:
-                self.create_task(self._ack(answered))
+                if text.rstrip().endswith("?"):  # a question waits for an answer; a remark or a go-ahead does not
+                    self.create_task(self._ack(answered))
         except Exception as error:
             self._closed = True
             self._on_event("puck_error", {"error": str(error)})

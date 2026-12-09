@@ -116,6 +116,7 @@ class Session {
   engine: 'parakeet' | 'chrome' = 'chrome';
   /** Cue's opening line, until the first spoken turn carries it to Puck. */
   opening: string | null = null;
+  deck: string | undefined;
   constructor(readonly models: TurnWorker) {}
 }
 let session: Session | null = null;
@@ -168,7 +169,7 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean):
     s.engine = engine;
     s.mic.enabled = !call.muted;
     call.state = 'listening';
-    if (target.opening) { s.opening = target.opening; void reply(s, target.opening); }
+    if (target.opening) { s.opening = target.opening; s.deck = target.deck; void reply(s, target.opening); }
     return true;
   } catch (error) {
     if (session?.models === models) endBrowserCall(); else models.stop();
@@ -207,7 +208,7 @@ async function say(s: Session, spoken: string, attachments: Attachment[] = [], b
   let text = spoken;
   // Taken now, so a second turn during the first one's send does not carry it again; a failed send puts it back.
   const opening = byVoice ? s.opening : null;
-  if (opening) { text = `${spoken}\n\n${openedNote(opening)}`; s.opening = null; }
+  if (opening) { text = `${spoken}\n\n${openedNote(opening, s.deck)}`; s.opening = null; }
   try {
     await send(s, spoken, text, attachments);
   } catch (e) {
@@ -239,7 +240,7 @@ async function send(s: Session, spoken: string, text: string, attachments: Attac
 }
 
 /** The same note as the Mac bridge's `openedNote` (server/voice.ts), so Puck follows on from Cue's opening. */
-const openedNote = (opening: string) => `(Said on a voice call in Cue, started from Home. Cue opened with: "${opening}" Your reply is read aloud to me.)`;
+const openedNote = (opening: string, deck?: string) => `(Said on a voice call in Cue, started from Home. Cue opened with: "${opening}"${deck ? ` On deck, in Home's order:\n${deck}\n` : ' '}Your reply is read aloud to me.)`;
 
 /** Typed while the call is on: the same send, with no spoken line. Resolves with the chat it went to. */
 export async function sendTypedToBrowserCall(text: string, files: Attachment[]) {

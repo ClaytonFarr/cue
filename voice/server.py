@@ -191,7 +191,7 @@ class Call:
                                    thread=self.data.get("thread") or None, on_thread=self._on_thread,
                                    kind=self.data.get("kind") or "puck", title=self.data.get("title") or "",
                                    new_chat=self.data.get("newChat"), on_event=self.event,
-                                   opening=self.data.get("opening"))
+                                   opening=self.data.get("opening"), deck=self.data.get("deck"))
         self.brain = FrontBrain(self.backend, on_event=self.event)
         transport = SmallWebRTCTransport(webrtc_connection=self.conn,
                                          params=TransportParams(audio_in_enabled=True, audio_out_enabled=True))

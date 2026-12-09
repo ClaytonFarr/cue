@@ -41,9 +41,10 @@ _PIECE_END = re.compile(r"[,;:.!?](?=\s)")
 
 class PuckBackend:
     def __init__(self, url, mode="condensed", thread=None, on_thread=None,
-                 kind="puck", title="", new_chat=None, on_event=None, opening=None):
+                 kind="puck", title="", new_chat=None, on_event=None, opening=None, deck=None):
         self.url, self.mode, self.thread = url, mode, thread
         self.opening = opening[:600] if isinstance(opening, str) else None  # the bridge's limit
+        self.deck = deck[:4000] if isinstance(deck, str) and self.opening else None
         self.kind, self.title, self.new_chat = kind, title, new_chat
         self.on_thread = on_thread
         self._on_event = on_event or (lambda name, data: None)
@@ -73,7 +74,8 @@ class PuckBackend:
                     params={"key": os.environ.get("AMC_VOICE_KEY", "")})
                 await self._write({"type": "hello", "protocol": PROTOCOL, "kind": self.kind,
                     "thread": self.thread, "title": self.title, "newChat": self.new_chat, "mode": self.mode,
-                    **({"opening": self.opening} if self.opening else {})})
+                    **({"opening": self.opening} if self.opening else {}),
+                    **({"deck": self.deck} if self.deck else {})})
                 ready = await self._read()
                 if ready.get("type") != "ready":
                     raise RuntimeError(ready.get("error", "Voice bridge not ready"))
@@ -144,7 +146,7 @@ class PuckBackend:
 
         async def connect():
             from brain import ClaudeBackend
-            backend = ClaudeBackend(os.environ.get("VOICE_CONDENSE_MODEL", "sonnet"), CONDENSE_PROMPT)
+            backend = ClaudeBackend(os.environ.get("VOICE_CONDENSE_MODEL", "haiku"), CONDENSE_PROMPT)
             try:
                 await backend._ensure()
             except BaseException:

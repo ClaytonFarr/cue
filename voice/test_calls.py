@@ -190,6 +190,11 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             await brain._submit("And the pricing doc?")
             await asyncio.sleep(0.05)
             self.assertEqual(len([e for e in events if e[0] == "ack_spoken"]), 1)
+            # A remark or a go-ahead is not a question: no acknowledgement, even with no answer.
+            brain._acked_at = -front.ACK_GAP_SECS
+            await brain._submit("Let's dive into that one.")
+            await asyncio.sleep(0.05)
+            self.assertEqual(len([e for e in events if e[0] == "ack_spoken"]), 1)
             # An answer that begins in time gets no acknowledgement.
             brain._acked_at = -front.ACK_GAP_SECS
             brain.output.clear()

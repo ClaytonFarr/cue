@@ -74,11 +74,15 @@ for (const kind of ['new', 'puck']) for (const first of ['typed', 'say']) {
 test('a call Cue opened tells Puck what it said, on the first spoken turn only', async () => {
   const h = harness();
   const opening = 'Hi. One thing needs you in Field Notes: Ship it? Want to take that, or go somewhere else?';
-  await h.message({ type: 'hello', protocol: 2, kind: 'puck', opening });
+  await h.message({ type: 'hello', protocol: 2, kind: 'puck', opening, deck: '1. Field Notes: Export. Ship it?' });
   await h.message({ type: 'say', text: 'Yes, that one' });
   const created = h.api.find(x => x.endpoint === '/puck')!;
-  assert.equal(created.body.text, `Yes, that one\n\n${openedNote(opening)}`);
+  assert.equal(created.body.text, `Yes, that one\n\n${openedNote(opening, '1. Field Notes: Export. Ship it?')}`);
+  assert.ok(created.body.text.includes('Ship it?'));
   assert.ok(!created.body.text.includes(VOICE_NOTE));
+  const big = harness();
+  await big.message({ type: 'hello', protocol: 2, kind: 'puck', opening, deck: 'x'.repeat(4001) });
+  assert.ok(big.ws.output.some(x => x.type === 'error' && /deck/.test(x.error)));
   const bad = harness();
   await bad.message({ type: 'hello', protocol: 2, kind: 'puck', opening: 'x'.repeat(601) });
   assert.ok(bad.ws.output.some(x => x.type === 'error' && /opening/.test(x.error)));
