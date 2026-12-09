@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     config.websiteDataStore = .default()
     config.preferences.setValue(true, forKey: "developerExtrasEnabled")
 
-    main = makeWindow(title: "Amp", autosave: "CueMain")
+    main = makeWindow(title: appName, autosave: "CueMain")
     mainView = makeWebView(config, in: main)
     main.delegate = self
     load()
@@ -131,6 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
   // MARK: Window and page
 
+  /// The window title: the app's own name, Cue, or a test copy's Cue <instance> (build.sh, CFBundleDisplayName).
+  let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Cue"
   func makeWindow(title: String, autosave: String?) -> NSWindow {
     let w = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
@@ -206,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   func webView(_ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
     guard let u = a.request.url else { return nil }
     if !sameOrigin(u) { openOutside(u); return nil }
-    let w = makeWindow(title: "Amp", autosave: u.query?.contains("edit=1") == true ? "CueEditor" : nil)
+    let w = makeWindow(title: appName, autosave: u.query?.contains("edit=1") == true ? "CueEditor" : nil)
     w.delegate = self
     let nv = makeWebView(c, in: w)
     extra.append(w)
@@ -272,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
       if let s = b["url"] as? String, let u = URL(string: s) { openOutside(u) }
     case "openWindow":
       if let s = b["url"] as? String, let u = URL(string: s), sameOrigin(u) {
-        let w = makeWindow(title: "Amp", autosave: nil)
+        let w = makeWindow(title: appName, autosave: nil)
         w.delegate = self
         makeWebView(config, in: w).load(URLRequest(url: u))
         extra.append(w)

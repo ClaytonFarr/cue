@@ -636,8 +636,10 @@
   /* The prototype's surface: the page scrolls under a dock that keeps the reply box at the bottom. */
   .primary { position:relative; }
   /* 52px above the stage is the prototype's space for its project flag (#main padding-top). */
-  .home-scroll,.subject-scroll { flex:1; min-height:0; overflow:auto; padding:52px 20px calc(var(--dock-h) + 8px); scroll-padding-bottom:calc(var(--dock-h) + 8px); }
-  .stage,.subject { max-width:var(--measure); margin:0 auto; overflow-wrap:anywhere; }
+  .home-scroll,.subject-scroll { flex:1; min-height:0; overflow:auto; padding:52px 20px 0; scroll-padding-bottom:calc(var(--dock-h) + 8px); }
+  /* The room under the last row for the dock (its What's in Play pill and composer) is the content's own padding, not
+     the scroller's: WebKit can leave a scroller's bottom padding out of what it scrolls, so a row ended under the pill. */
+  .stage,.subject { max-width:var(--measure); margin:0 auto; padding-bottom:calc(var(--dock-h) + 8px); overflow-wrap:anywhere; }
   .h-greeting .greet { margin:0; }
   .greet-side { display:flex; align-items:center; gap:14px; }
   .hold { margin:16px 0 0; }

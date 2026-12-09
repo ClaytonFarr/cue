@@ -503,10 +503,10 @@
 {#if (developer || demo) && (accessBlocked || !recoveryReady)}<DemoStates preview={FAKE_PREVIEW} floating />{/if}
 {#if !accessBlocked && status?.runner?.ask && !runnerAsked}
   <Modal title="Where Should Chats on This Mac Run?" onclose={() => (runnerAsked = true)}>
-    <p class="ask">Amp's app can also run chats on this Mac. Cue works while Cue is open; Amp's app works only while that app is open. You can change this in Settings.</p>
+    <p class="ask">The Amp desktop app can also run chats on this Mac. Cue works while Cue is open; the Amp desktop app works only while it is open. You can change this in Settings.</p>
     <div class="choices">
       <button onclick={() => chooseRunner('own')} title={status.runner.own.id}>Cue</button>
-      <button onclick={() => chooseRunner('amp-app')} title={status.runner.ampApp ?? ''}>Amp App</button>
+      <button onclick={() => chooseRunner('amp-app')} title={status.runner.ampApp ?? ''}>Amp Desktop App</button>
     </div>
   </Modal>
 {/if}

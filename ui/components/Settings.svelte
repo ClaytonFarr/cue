@@ -191,10 +191,10 @@
             <label for="runner">Run Chats on This Mac In</label>
             <select id="runner" value={prefs!.runner === 'amp-app' ? 'amp-app' : 'own'} onchange={(e) => save({ runner: e.currentTarget.value as 'own' | 'amp-app' })}>
               <option value="own">Cue</option>
-              <option value="amp-app" disabled={!st.runner.ampApp && prefs!.runner !== 'amp-app'}>Amp App{st.runner.ampApp ? '' : ' (not open)'}</option>
+              <option value="amp-app" disabled={!st.runner.ampApp && prefs!.runner !== 'amp-app'}>Amp Desktop App{st.runner.ampApp ? '' : ' (not open)'}</option>
             </select>
           </div>
-          <p class="note">Amp's app can also run chats on this Mac. Each one runs chats only while it is open.</p>
+          <p class="note">The Amp desktop app can also run chats on this Mac. Each one runs chats only while it is open.</p>
         </div>
       </section>
     {/if}
