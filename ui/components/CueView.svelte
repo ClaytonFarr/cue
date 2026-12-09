@@ -124,8 +124,9 @@
   // What waiting costs, when it costs something: the work it blocks, a due date, or an ask left three days or more.
   // A fresh ask says nothing here; its place under Needs You already says it is waiting (metadata audit 2026-12-08).
   const waitText = (a: CueAsk) => a.blocking ? `Blocking ${a.blocking}` : a.dueAt !== null ? `Due ${day(a.dueAt)}` : now - a.openedAt >= 3 * 86400000 ? `Open since ${day(a.openedAt)}` : '';
-  // Home's Done rows: a settled ask says how only when it ended without your answer; "you replied" is the usual case.
-  const doneNote = (a: CueAsk) => { const o = (a.outcome ?? '').replace(/^Settled:\s*/, '').replace(/\.$/, ''); return /^you replied|^the work replied/.test(o) ? '' : /^its work was archived/.test(o) ? 'Work archived or gone' : o; };
+  // Home's Done rows: a settled ask says how only when it ended without your answer in its work, which is the usual case;
+  // an answer given elsewhere names where, and the ask itself quotes it.
+  const doneNote = (a: CueAsk) => { const o = (a.outcome ?? '').replace(/^Settled:\s*/, '').replace(/\.$/, ''); const elsewhere = /^you answered it in (.+?): "/.exec(o); return /^you replied|^the work replied/.test(o) ? '' : /^its work was archived/.test(o) ? 'Work archived or gone' : elsewhere ? `Answered in ${elsewhere[1]}` : o; };
   const dayWord = (t: number) => { const d = day(t); return d[0].toUpperCase() + d.slice(1); };
   /** A moment on the ask and its evidence, in the same day words and to the minute: "Today, 5:39 AM". */
   const stamp = (t: number) => `${dayWord(t)}, ${new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;

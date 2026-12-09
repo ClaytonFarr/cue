@@ -6,10 +6,11 @@ import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CUE_BACKGROUND, puckConversation, sidebar } from './sidebar.ts';
-import { allMessages, findHistoryMessage, lastReply } from './amp/history.ts';
+import { allMessages, findHistoryMessage, lastReply, ownWords } from './amp/history.ts';
+import { amp as cli } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
-import { cueCatchUp, CUE_FIRST_DAYS, type CueCaughtUp } from './cue-producer.ts';
+import { cueCatchUp, CUE_FIRST_DAYS, type CueCaughtUp, type CueSaid } from './cue-producer.ts';
 import { startPuck } from './amp/internal.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import Database from 'better-sqlite3';
@@ -287,6 +288,22 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
             signal: stopped ? `error:${w.finishedAt ?? w.updatedAt}` : w.finished ?? w.updatedAt, updatedAt: w.updatedAt,
             asking: stopped ? (w.status?.trim() ? `Its last status before it stopped: ${w.status.trim()}` : 'Amp shows the error in the work.') : w.asking ?? null, answeredAt: w.answeredAt ?? null, finishedAt: w.finishedAt ?? null, ...(stopped ? { stopped } : {}) };
         });
+    },
+    // The person's own words in every thread they wrote in since then, archived too: Amp's thread list leaves out Puck
+    // chats, where answers are often given (O 2026-12-09), so they come from Puck search. Cue's readings are left out.
+    said: async since => {
+      const [{ threads }, pucks] = await Promise.all([amp.threads({ limit: 100, includeArchived: true }),
+        cli(['threads', 'search', 'puck:true', '--json', '--limit', '100']).then(o => JSON.parse(o) as { id: string; title: string; updatedAt: string }[])]);
+      const found = new Map<string, { title: string; activity: number }>();
+      for (const t of threads) if (t.creatorUserID === ownerId && t.title !== CUE_BACKGROUND && t.userLastInteractedAt > since) found.set(t.id, { title: t.title || 'Untitled', activity: t.userLastInteractedAt });
+      for (const t of pucks) if (t.title !== CUE_BACKGROUND && Date.parse(t.updatedAt) > since) found.set(t.id, { title: t.title || 'Puck', activity: Date.parse(t.updatedAt) });
+      const newest = [...found].sort((a, b) => b[1].activity - a[1].activity);
+      const out: CueSaid[] = [];
+      for (let i = 0; i < newest.length; i += 6) {
+        const part = newest.slice(i, i + 6);
+        (await Promise.all(part.map(([id, t]) => ownWords(id, ownerId, since, t.activity)))).forEach((ws, k) => out.push(...ws.map(w => ({ thread: part[k][0], title: part[k][1].title, ...w }))));
+      }
+      return out;
     },
     report: lastReply,
     interpret: prompt => askPuck(CUE_BACKGROUND, prompt),

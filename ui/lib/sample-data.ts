@@ -94,6 +94,7 @@ type Row = {
 
 const SETTLED_REPLY = 'Settled: you replied in its work.';
 const SETTLED_GONE = 'Settled: its work was archived or is no longer available.';
+const SETTLED_ELSEWHERE = 'Settled: you answered it in Puck: "Bill the menu work at the hourly rate, they asked for it"';
 
 const ROWS: Row[] = [
   // Ledger: the launch Space and its threads.
@@ -204,7 +205,7 @@ const ROWS: Row[] = [
     'Build a custom cake preorder form for the bakery site. Pickup slots, a deposit, and a cutoff before pickup.',
     'The preorder form is built and tested: 30-minute pickup slots, a 25% deposit through their Stripe account, and an email receipt. It is on the staging site.\n\nThe bakery needs the cutoff by {due} to print the new menu cards. Two days before pickup takes more orders but leaves one day to bake. Close cake preorders two days or three days before pickup?',
   ] },
-  { key: 'invoice', kind: 'chat', title: '{lastMonth} invoice for Meadow Bakery', project: 'bakery', hours: 26, gap: 4, status: 'Sent the {lastMonth} invoice', ask: { topic: 'Bakery Invoice', question: 'Bill the extra menu work at the agreed hourly rate?', summary: 'The {lastMonth} invoice covers the retainer plus 6 hours of menu changes they asked for outside it.', turn: 1, settled: SETTLED_REPLY }, turns: [
+  { key: 'invoice', kind: 'chat', title: '{lastMonth} invoice for Meadow Bakery', project: 'bakery', hours: 26, gap: 4, status: 'Sent the {lastMonth} invoice', ask: { topic: 'Bakery Invoice', question: 'Bill the extra menu work at the agreed hourly rate?', summary: 'The {lastMonth} invoice covers the retainer plus 6 hours of menu changes they asked for outside it.', turn: 1, settled: SETTLED_ELSEWHERE }, turns: [
     'Draft the {lastMonth} invoice for Meadow Bakery.',
     'The invoice covers the monthly retainer plus 6 hours of menu changes they asked for outside it.\n\nBill the extra menu work at the agreed hourly rate?',
     'Yes, at the agreed rate. Send it.',

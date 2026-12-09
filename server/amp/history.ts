@@ -66,6 +66,44 @@ export async function findHistoryMessage(id: string, messageId: string) {
   return undefined;
 }
 
+/**
+ * What the owner wrote themselves in a thread after `since` (ms): user messages with their `meta.fromUserID` and no
+ * `fromToolUseID` or `fromExecutorThreadID`, which mark a message another thread sent (O 2026-12-09). Read back from the
+ * end only as far as `since`, at most WORDS_BACK messages, then forward from where the last read ended: each thread
+ * costs a few pages once, then one page per change (`activity`, the caller's change time for it).
+ */
+export type OwnWords = { message: string; at: number; text: string };
+const WORDS_BACK = 1_000;
+const words = new Map<string, { activity: number; next: number; since: number; out: OwnWords[] }>();
+export async function ownWords(id: string, owner: string, since: number, activity: number): Promise<OwnWords[]> {
+  const c = words.get(id);
+  if (c && c.since <= since && c.activity >= activity) return c.out.filter((w) => w.at > since);
+  let from: number;
+  if (c && c.since <= since) from = c.next;
+  else {
+    // Most Puck chats and short threads end before message 200: one probe, then one page from the start.
+    const end = hints.get(id)?.count ?? ((await exists(id, 200)) ? await countAbout(id) : 0);
+    from = end;
+    // Pages of 100 back from the end until one starts before `since`; the count can be 50 short, so the read forward still reaches the end.
+    while (from > 0 && end - from < WORDS_BACK) {
+      from = Math.max(0, from - 100);
+      const first = (await amp.messagesPage(id, from, 1)).messages[0];
+      if (first && Date.parse(first.createdAt) <= since) break;
+    }
+  }
+  const read = await rest(id, from);
+  const fresh = read
+    .filter((m) => m.role === 'user' && m.meta?.fromUserID === owner && !m.meta.fromToolUseID && !m.meta.fromExecutorThreadID && typeof m.meta.sentAt === 'number')
+    .map((m) => ({ message: (m.protocolMessageID ?? m.messageId) as string, at: m.meta.sentAt as number,
+      text: (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim() }))
+    // Cue's own prompts go out under the person's name; a reading whose title change failed must not count as their words.
+    .filter((w) => w.text && !/^Cue (ask reading|answer check)\./.test(w.text));
+  const kept = c && c.since <= since ? c.out : [];
+  const out = [...kept, ...fresh.filter((w) => !kept.some((k) => k.message === w.message))];
+  words.set(id, { activity, next: from + read.length, since: c && c.since <= since ? c.since : since, out });
+  return out.filter((w) => w.at > since);
+}
+
 /** The newest completed assistant reply, from the tail pages only. Undefined when the thread has none yet. */
 /** The newest complete reply; with `stopped`, a reply that failed counts too, so an error stop has a source. */
 export async function lastReply(id: string, stopped = false) {

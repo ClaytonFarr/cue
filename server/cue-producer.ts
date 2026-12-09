@@ -252,6 +252,137 @@ export async function cueSettle(service: CueService, now: Map<string, CueWorkNow
 }
 
 /**
+ * Something the person wrote themselves, in any of their threads: work, Spaces and Puck chats, archived ones too. Never
+ * an agent's relay (a message another thread sent) and never Cue's own readings. `at`: Amp's `meta.sentAt`.
+ */
+export type CueSaid = { thread: string; title: string; message: string; at: number; text: string };
+/**
+ * One answer check gets at most CUE_SAID_CHARS of the person's words, each message clipped to CUE_SAID_ONE; more words
+ * go to consecutive Puck calls in the same check, like readings. The first check looks back at most CUE_HEARD_DAYS, then each check reads only
+ * words it has not read, so its cost follows what the person writes (O 2026-12-09: about 110k characters of his own
+ * words in a busy day, most in one Space).
+ */
+export const CUE_SAID_CHARS = 40_000;
+export const CUE_SAID_ONE = 1_500;
+export const CUE_HEARD_DAYS = 3;
+/** An open ask, its subject's title and when its question was asked. */
+type Heard = { ask: CueRecord['asks'][number]; title: string; at: number };
+/** Words only, for grounding: case, quote marks, Markdown emphasis and punctuation do not count. */
+const words = (t: string) => ` ${t.toLowerCase().replace(/[\u2018\u2019`]/g, "'").replace(/\*\*|__/g, '').replace(/[^\p{L}\p{N}']+/gu, ' ').replace(/'/g, '').trim()} `;
+/**
+ * The quote is the person's own words in that message, whole words only. A short quote ("no", "yes, do it") proves
+ * nothing inside a longer message, so it counts only when it is nearly the whole message.
+ */
+const grounded = (quote: string, text: string) => {
+  const q = words(quote), t = words(text);
+  if (q.trim().length < 2 || !t.includes(q)) return false;
+  return q.trim().split(' ').length >= 3 && q.trim().length >= 12 || t.trim().length <= q.trim().length + 12;
+};
+
+/** One answer check: the asks, then what the person said, oldest first, numbered as given. */
+export function cueHeardPrompt(asks: Heard[], said: CueSaid[]) {
+  const attr = (t: string) => t.replace(/"/g, "'");
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 16) + 'Z';
+  return `Cue answer check. Do not run tools, change anything, or message any thread. Reply with JSON only.
+
+Each ask is a question one of my work threads asked me. Each said is something I wrote myself, in any thread, often a different one. For each ask, decide whether a said written after that ask already answers or decides it, or says it is no longer needed: I chose an option, said yes or no, declined, or said to drop it. Count only my own clear words about that same question; a passing mention, a question back, a plan to decide later or words about another question are not an answer. Names may be misspelled, because I often dictate. When unsure, leave the ask out.
+
+Reply exactly in this shape, with at most one entry per ask:
+{"answered":[{"ask":1,"said":2,"quote":"my words that answer it, copied exactly from that said, misspellings included"}]}
+
+${asks.map((h, i) => `<ask n="${i + 1}" about="${attr(h.title)}" asked="${iso(h.at)}">\n${h.ask.question}\n${h.ask.summary}\n</ask>`).join('\n\n')}
+
+${said.map((s, i) => `<said n="${i + 1}" thread="${attr(s.title)}" at="${iso(s.at)}">\n${clip(s.text.trim(), CUE_SAID_ONE)}\n</said>`).join('\n\n')}`;
+}
+
+/**
+ * Grounded, never repaired: an entry counts only when it names a given ask and said, the said came after that ask's
+ * question, and its quote is the person's own words in that said. Anything else is dropped, so a doubtful entry leaves
+ * the ask open rather than settling it.
+ */
+export function cueParseHeard(reply: string, asks: Heard[], said: CueSaid[]) {
+  const start = reply.indexOf('{'), end = reply.lastIndexOf('}');
+  let value: any;
+  try { value = JSON.parse(reply.slice(start, end + 1)); } catch { return fail(502, "Puck's answer check was not valid JSON; nothing was settled"); }
+  if (!value || typeof value !== 'object' || !Array.isArray(value.answered)) fail(502, "Puck's answer check had no answered list; nothing was settled");
+  const out: { ask: Heard['ask']; said: CueSaid; quote: string }[] = [];
+  for (const e of value.answered as any[]) {
+    const h = Number.isInteger(e?.ask) ? asks[e.ask - 1] : undefined, s = Number.isInteger(e?.said) ? said[e.said - 1] : undefined;
+    const quote = typeof e?.quote === 'string' ? e.quote.trim().replace(/^["\u201c]+|["\u201d]+$/g, '').trim() : '';
+    // Words in the ask's own work are settling's job (cueStale), which keeps an ask with a direction until the work replies.
+    if (!h || !s || e.ask < 1 || e.said < 1 || !(s.at > h.at) || s.thread === h.ask.sources[0].thread || quote.length > 400 || !grounded(quote, s.text)) continue;
+    if (out.some(o => o.ask.id === h.ask.id)) continue;
+    out.push({ ask: h.ask, said: s, quote });
+  }
+  return out;
+}
+
+/**
+ * Asks the person answered somewhere else (decided 2026-12-09). Work often never hears the answer: the person tells
+ * Puck or a Space, which records it elsewhere, so its question stays open in Cue (O 2026-12-09: the Yaqeen contract ask,
+ * declined in a Puck chat on Dec 8 and still open on Dec 9). One Puck reading compares the open asks with what the
+ * person wrote since each was asked, in any thread, and settles those it answers, quoting the words. It runs only when
+ * an ask is new to it, or when the person wrote something new and the gap has passed, so a quiet day costs nothing.
+ */
+/**
+ * at: the last check. checked: for each ask, the newest words it was checked against (absent: never checked).
+ * failed: checks that failed in a row; each one doubles the wait, up to 16 gaps, as readings do.
+ */
+export type CueHeardState = { at: number; checked: Record<string, number>; failed?: number };
+export async function cueHeard(service: CueService, ports: { said: (since: number) => Promise<CueSaid[]>; interpret: (prompt: string) => Promise<string> },
+  state: CueHeardState | undefined, now: number, gapMs: number, askedAt: (a: CueRecord['asks'][number]) => number): Promise<CueHeardState | undefined> {
+  const { record } = await service.read();
+  // An ask with a Cue direction waits for its work's reply (cueStale), so its receipts and Send a Correction stay.
+  const open = record.asks.filter(a => a.state !== 'resolved' && !record.directions.some(d => d.ask === a.id || d.legs.some(l => l.destination === a.sources[0].thread && d.createdAt >= askedAt(a) - CLOCK_SLACK_MS)));
+  if (!open.length) return state;
+  const prior: CueHeardState = state?.checked ? state : { at: 0, checked: {} };
+  const fresh = open.some(a => prior.checked[a.id] === undefined);
+  // A new ask is checked at once, unless the last check failed: then it waits for the gap like the rest.
+  if (now - prior.at < gapMs * 2 ** Math.min(prior.failed ?? 0, 4) && !(fresh && !prior.failed)) return state;
+  const asks = open.map(ask => {
+    const subject = record.subjects.find(s => s.id === ask.subject);
+    return { ask, title: subject && 'title' in subject ? subject.title : '', at: askedAt(ask) };
+  });
+  // Each ask needs only words newer than it was checked against; a minute more covers a device clock behind.
+  const seen = (h: Heard) => prior.checked[h.ask.id] ?? -Infinity;
+  const from = (h: Heard) => Math.max(h.at, seen(h) - CLOCK_SLACK_MS, now - CUE_HEARD_DAYS * 86_400_000);
+  const since = Math.min(...asks.map(from));
+  try {
+    const said = (await ports.said(since)).filter(s => s.at > since && s.text.trim()).sort((a, b) => a.at - b.at);
+    const newest = Math.max(-Infinity, ...said.map(s => s.at));
+    const checked = { ...prior.checked };
+    for (const h of asks) checked[h.ask.id] = Math.max(seen(h), newest, h.at);
+    // Only asks with words they have not been checked against go to Puck.
+    const due = asks.filter(h => said.some(s => s.at > Math.max(h.at, seen(h))));
+    const settled = new Set<string>();
+    for (let i = 0; i < said.length;) {
+      const part: CueSaid[] = [];
+      for (let size = 0; i < said.length && (!part.length || size + Math.min(said[i].text.length, CUE_SAID_ONE) <= CUE_SAID_CHARS); i++) {
+        part.push(said[i]); size += Math.min(said[i].text.length, CUE_SAID_ONE);
+      }
+      const these = due.filter(h => !settled.has(h.ask.id) && part.some(s => s.at > from(h)));
+      if (!these.length) continue;
+      for (const m of cueParseHeard(await ports.interpret(cueHeardPrompt(these, part)), these, part)) {
+        const read = await service.read();
+        const outcome = `Settled: you answered it in ${m.said.title}: "${clip(m.quote, 200)}"`;
+        try { await service.change(read.generation, read.record.revision, { kind: 'settle', id: m.ask.id, outcome }); settled.add(m.ask.id); }
+        catch (e: any) {
+          if (e.status !== 409 && e.status !== 404) throw e;
+          // Changed meanwhile: checked again next time, not marked as checked.
+          if (prior.checked[m.ask.id] === undefined) delete checked[m.ask.id]; else checked[m.ask.id] = prior.checked[m.ask.id];
+        }
+      }
+    }
+    for (const id of Object.keys(checked)) if (!open.some(a => a.id === id)) delete checked[id];
+    return { at: now, checked };
+  } catch (e: any) {
+    // Asks it settled stay settled; the rest is read again after the gap.
+    console.error(`cue answer check failed: ${e.message}`);
+    return { ...prior, at: now, failed: (prior.failed ?? 0) + 1 };
+  }
+}
+
+/**
  * Automatic, economical catch-up (decided 2026-12-07). A cheap check with no Puck call compares each work thread's
  * finished-turn signal with the one saved last time; only threads that finished something new are read, newest first,
  * all in one catch-up, split into consecutive Puck calls of at most CUE_READ_CHARS. A catch-up starts at most once per
@@ -265,7 +396,9 @@ export type CueWork = { thread: string; title: string; project: { id: string | n
   answeredAt?: string | null; finishedAt?: string | null;
   /** The agent stopped with an error; its `asking` then holds Amp's status text, or a stand-in. */
   stopped?: boolean };
-export type CueWatch = { seen: Record<string, string>; cursor: Record<string, string>; lastReadAt: number | null; failures: number };
+export type CueWatch = { seen: Record<string, string>; cursor: Record<string, string>; lastReadAt: number | null; failures: number;
+  /** The last answer check (cueHeard); absent before the first. */
+  heard?: CueHeardState };
 export type CueCatchUpPorts = {
   /** Finished, idle work threads (no Puck conversations) with their cheap change signal. */
   work: () => Promise<CueWork[]>;
@@ -278,6 +411,8 @@ export type CueCatchUpPorts = {
   look?: (threads: string[]) => Promise<Map<string, CueWorkNow>>;
   /** Operation IDs of direction legs still on their way (reserved, sending or not confirmed). */
   inFlight?: () => Promise<Set<string>>;
+  /** What the person wrote themselves since `since` (ms), in any thread; absent: asks never settle by an answer elsewhere. */
+  said?: (since: number) => Promise<CueSaid[]>;
   now?: () => number;
   gapMs?: number;
 };
@@ -295,15 +430,32 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   // never shows Puck an ask the person already answered. A reply the work finished after the person's message is read
   // afresh (at no model cost when flagged) instead of staying folded into the settled ask.
   // Settling is optional: a failed look skips it for this check and never blocks producing asks.
+  let found = new Map<string, CueWorkNow>(), looked = !ports.look;
   if (ports.look) {
     try {
       const threads = [...new Set((await service.read()).record.asks.filter(a => a.state !== 'resolved').map(a => a.sources[0].thread))];
       if (threads.length) {
-        const [found, inFlight] = await Promise.all([ports.look(threads), ports.inFlight ? ports.inFlight() : Promise.resolve(new Set<string>())]);
+        let inFlight: Set<string>;
+        [found, inFlight] = await Promise.all([ports.look(threads), ports.inFlight ? ports.inFlight() : Promise.resolve(new Set<string>())]);
         // Each settled thread is marked for a re-read as it settles, so a later failure cannot lose it.
         await cueSettle(service, found, inFlight, t => { delete state.seen[t]; delete state.cursor[t]; ports.state.write(state); });
       }
+      looked = true;
     } catch (e: any) { console.error(`cue settle skipped: ${e.message}`); }
+  }
+  // Then asks answered in another thread. Its question existed from the reply it came from, when Amp still lists that
+  // reply as the work's newest, else from when Cue raised it. Optional like settling: a failure waits for the next gap.
+  // Without Amp's look, when each question was asked is unknown, so the check waits for a check that has it.
+  if (ports.said && looked) {
+    try {
+      const askedAt = (a: CueRecord['asks'][number]) => {
+        const w = found.get(a.sources[0].thread);
+        return w?.latest && w.latest.message === a.sources[0].message ? Math.min(a.openedAt, Date.parse(w.latest.at)) : a.openedAt;
+      };
+      const heard = await cueHeard(service, { said: ports.said, interpret: ports.interpret }, state.heard, now, ports.gapMs ?? CUE_GAP_MS, askedAt);
+      // A first look saves its state as it finishes, so a failure before then still counts as the first look.
+      if (heard && heard !== state.heard) { state.heard = heard; if (!first) ports.state.write(state); }
+    } catch (e: any) { console.error(`cue answer check skipped: ${e.message}`); }
   }
   const work = (await ports.work()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   let fresh = work.filter(w => state.seen[w.thread] !== w.signal);

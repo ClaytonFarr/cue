@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CueStore } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
-import { cueCatchUp, cueClosingQuestion, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
+import { cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
 const report = (thread: string, message: string, text: string): CueReport =>
@@ -500,4 +500,103 @@ test('a failed look skips settling and still produces flagged asks', async () =>
   w.finish('T-b', '2', 'Tag the release?'); w.flag('T-b', 'Tag the release?'); w.later(CUE_GAP_MS);
   const r = await w.run();
   assert.equal(r.asks.length, 1, 'the open ask on T-a means settling ran, failed, and was skipped');
+});
+
+test('an ask answered in another thread settles, quoting the words; earlier, ungrounded or old words never settle it', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'One new contract role: Yaqeen UX/UI Researcher. It needs your interest decision.' }]);
+  w.answer({ asks: [ask(1, { subject: 'Yaqeen contract', question: 'Are you interested in the Yaqeen UX/UI Researcher contract?' })] });
+  const heard: string[] = [];
+  let check = '{"answered":[]}';
+  const reading = w.ports.interpret;
+  (w.ports as any).interpret = async (p: string) => p.startsWith('Cue answer check') ? (heard.push(p), check) : reading(p);
+  let said: { thread: string; title: string; message: string; at: number; text: string }[] = [];
+  const asked: number[] = [];
+  (w.ports as any).said = async (since: number) => { asked.push(since); return said.filter(s => s.at > since); };
+  await w.run();
+  assert.equal(heard.length, 0, 'no open ask before the reading, so no check');
+  const a = (await w.service.read()).record.asks[0];
+  // As with Yaqeen: the reply finished an hour before Cue raised the ask, and he declined in a Puck chat in between.
+  const replied = a.openedAt - 3_600_000;
+  (w.ports as any).look = async () => new Map([['T-a', { gone: false, answeredAt: null, latest: { message: a.sources[0].message, at: iso(replied) } }]]);
+  said = [
+    { thread: 'T-p', title: 'Job leads summary', message: 'M-p0', at: replied - 60_000, text: 'Skip the Yaqeen-style roles from last week.' },
+    { thread: 'T-p', title: 'Job leads summary', message: 'M-p1', at: replied + 60_000, text: "Okay, let's pass on the Yagin one for the reason you mentioned." },
+  ];
+  // A quote that is not his words is dropped, so the ask stays.
+  check = JSON.stringify({ answered: [{ ask: 1, said: 1, quote: 'I decline the Yaqeen contract' }] });
+  w.later(60_000); await w.run();
+  assert.equal(heard.length, 1, 'a new ask is checked at once');
+  assert.equal(asked[0], replied, 'only words after the reply the ask came from');
+  assert.doesNotMatch(heard[0], /Yaqeen-style/, 'words from before the question are never shown');
+  assert.match(heard[0], /pass on the Yagin one/);
+  assert.equal((await w.service.read()).record.asks[0].state, 'open');
+  // Nothing new said: no reading, however often it checks.
+  w.later(CUE_GAP_MS); await w.run();
+  w.later(CUE_GAP_MS); await w.run();
+  assert.equal(heard.length, 1);
+  // A failed check waits for the gap instead of calling Puck on every check.
+  said.push({ thread: 'T-q', title: 'FIX THE MONEY', message: 'M-q0', at: replied + 90_000, text: 'Hello?' });
+  check = 'not JSON';
+  w.later(CUE_GAP_MS); await w.run();
+  w.later(60_000); await w.run();
+  assert.equal(heard.length, 2);
+  assert.equal((await w.service.read()).record.asks[0].state, 'open');
+  // He says it again, and Puck quotes his own words.
+  said.push({ thread: 'T-q', title: 'FIX THE MONEY', message: 'M-q1', at: replied + 120_000, text: 'No, I already passed on the Yaqeen one.' });
+  check = JSON.stringify({ answered: [{ ask: 1, said: 3, quote: '“I already passed on the yaqeen one”' }] });
+  w.later(CUE_GAP_MS); await w.run();
+  assert.equal(heard.length, 2, 'after a failure the next check waits two gaps');
+  w.later(CUE_GAP_MS); await w.run();
+  assert.equal(heard.length, 3);
+  assert.match(heard[2], /Yagin[\s\S]*Hello\?/, 'after a failed check, the words it missed are read again');
+  const done = (await w.service.read()).record.asks[0];
+  assert.equal(done.state, 'resolved');
+  assert.equal(done.outcome, 'Settled: you answered it in FIX THE MONEY: "I already passed on the yaqeen one"');
+  w.later(CUE_GAP_MS); await w.run();
+  assert.equal(heard.length, 3, 'no open asks, no check');
+});
+
+test('many words go to consecutive answer checks within the size budget; a settled ask leaves the later ones', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Pick a theme?' }, { id: 'T-b', daysAgo: 1, text: 'Ship Friday?' }]);
+  w.flag('T-a', 'Pick a theme?'); w.flag('T-b', 'Ship Friday?');
+  await w.run();
+  const opened = Math.max(...(await w.service.read()).record.asks.map(a => a.openedAt));
+  const said = Array.from({ length: 60 }, (_, i) => ({ thread: 'T-s', title: 'Space', message: `M-${i}`, at: opened + 1000 + i, text: `${i === 0 ? 'Use the dark theme. ' : ''}${'word '.repeat(400)}` }));
+  const heard: string[] = [];
+  (w.ports as any).said = async (since: number) => said.filter(s => s.at > since);
+  (w.ports as any).interpret = async (p: string) => { heard.push(p); return JSON.stringify({ answered: heard.length === 1 ? [{ ask: 1, said: 1, quote: 'Use the dark theme' }] : [] }); };
+  w.later(60_000); await w.run();
+  assert.equal(heard.length, 3, '60 messages of 1,500 characters need three checks of at most 40,000');
+  assert.ok(heard.every(p => p.length < CUE_SAID_CHARS + 2_000));
+  assert.match(heard[0], /Pick a theme\?[\s\S]*Ship Friday\?/);
+  assert.doesNotMatch(heard[1], /Pick a theme\?/, 'the settled ask is not checked again');
+  assert.deepEqual((await w.service.read()).record.asks.map(a => [a.question, a.state]), [['Pick a theme?', 'resolved'], ['Ship Friday?', 'open']]);
+});
+
+test('the answer check settles only on whole words: never words in the ask’s own work, a short quote inside a longer message, or a directed ask', async () => {
+  const t = setup([{ ...report('T-a', 'M-a1', 'Ship it?'), asking: 'Ship it?' }, { ...report('T-b', 'M-b1', 'Merge it?'), asking: 'Merge it?' }, { ...report('T-c', 'M-c1', 'Tag it?'), asking: 'Tag it?' }, { ...report('T-d', 'M-d1', 'Deploy it?'), asking: 'Deploy it?' }]);
+  await cueProduce(t.service, t.ports);
+  const rec = (await t.service.read()).record, at = Math.max(...rec.asks.map(a => a.openedAt)) + 1000;
+  const id = (thread: string) => rec.asks.find(a => a.sources[0].thread === thread)!.id;
+  const said = [
+    { thread: 'T-a', title: 'Thread T-a', message: 'M-1', at, text: 'Yes, ship it today.' },
+    { thread: 'T-p', title: 'Puck', message: 'M-2', at, text: 'I know the merge looks risky, but I want more tests first.' },
+    { thread: 'T-p', title: 'Puck', message: 'M-3', at, text: 'No.' },
+    { thread: 'T-p', title: 'Puck', message: 'M-4', at, text: 'Go ahead and deploy it to production now.' },
+  ];
+  // T-d has a Cue direction: it waits for its work's reply, so it is not even shown.
+  (rec.directions as any[]).push({ ask: id('T-d'), createdAt: at, legs: [{ destination: 'T-d', operation: 'op-1' }] });
+  const store = t.service.read.bind(t.service);
+  (t.service as any).read = async () => { const r = await store(); return { ...r, record: { ...r.record, directions: rec.directions } }; };
+  let prompt = '';
+  const reply = { answered: [{ ask: 1, said: 1, quote: 'Yes, ship it today' }, { ask: 2, said: 2, quote: 'no' }, { ask: 3, said: 3, quote: 'No' }, { ask: 3, said: 4, quote: 'deploy it to production now' }] };
+  const state = await cueHeard(t.service, { said: async () => said, interpret: async p => { prompt = p; return JSON.stringify(reply); } }, undefined, at + 1000, CUE_GAP_MS, a => a.openedAt);
+  assert.doesNotMatch(prompt, /Deploy it\?/);
+  const asks = (await t.service.read()).record.asks;
+  const state1 = (thread: string) => asks.find(a => a.sources[0].thread === thread)!.state;
+  assert.equal(state1('T-a'), 'open', 'words in its own work are settling’s job');
+  assert.equal(state1('T-b'), 'open', '"no" inside "know" is not an answer');
+  assert.equal(state1('T-c'), 'resolved', 'a short quote that is the whole message counts');
+  assert.equal(asks.find(a => a.sources[0].thread === 'T-c')!.outcome, 'Settled: you answered it in Puck: "No"');
+  assert.equal(state?.checked[id('T-d')], undefined);
 });
