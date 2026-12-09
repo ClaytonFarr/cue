@@ -166,7 +166,7 @@ route('GET', '/sidebar', () => sidebar());
 route('GET', '/cue', () => cueKnowledge().read());
 route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131072)));
 // Cheap check first; Puck (the person's Amp usage) runs only for newly finished work, at most once per gap.
-route('POST', '/cue/catch-up', () => cueCatchUpNow());
+route('POST', '/cue/catch-up', async req => cueCatchUpNow((await readJSON(req, 1024))?.now === true));
 // Whether the next catch-up is the first look, so Home can say so while it runs.
 route('GET', '/cue/catch-up', () => ({ first: cueFirstLook() }));
 // Direction on an ask. Sending is on unless AMC_CUE_SENDING=0 (then planning and sending return 501).

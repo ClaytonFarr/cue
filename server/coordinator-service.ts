@@ -246,7 +246,8 @@ function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PAT
 let catching: Promise<unknown> | null = null;
 /** Cue has never checked this account's work: the next catch-up is the first look (the last week), which takes longer. */
 export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }
-export function cueCatchUpNow() {
+/** now: the person pressed Try Now, so a reading is due even inside the longer gap that follows a failed one. */
+export function cueCatchUpNow(now = false) {
   const service = cueKnowledge();
   const ownerId = accountUserId();
   // One sidebar read serves both the settle check and the work list.
@@ -287,6 +288,7 @@ export function cueCatchUpNow() {
       catch { return new Set<string>(); }
     },
     state: { read: () => loadState(ownerId, 'watch'), write: v => saveState(ownerId, 'watch', v) },
+    ...(now ? { gapMs: 0 } : {}),
   }).catch(e => { console.error(`cue catch-up: ${e.status ?? ''} ${e.message}`); throw e; }).finally(() => { catching = null; });
   return catching;
 }

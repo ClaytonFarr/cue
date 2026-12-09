@@ -264,24 +264,30 @@
   let reading = $state(false);
   let checking = false;
   /** waiting: finished work not read yet (the next reading comes after a gap), so the quiet headline is not an all-clear. */
-  let sync = $state<{ ok: boolean; at: number; waiting?: boolean } | null>(null);
-  async function catchUp() {
+  let sync = $state<{ ok: boolean; at: number; waiting?: boolean; why?: string } | null>(null);
+  /** now: Try Now, which shows the check at once and reads even inside the longer gap after a failure. */
+  async function catchUp(now = false) {
     if (checking) return;
     checking = true;
+    if (now) reading = true;
     const slow = setTimeout(() => (reading = true), 1500);
     try {
-      const r = await api<{ asks: { revision: boolean }[]; checked: number; first: boolean; waiting?: number; failures?: number }>('cue/catch-up', {});
+      const r = await api<{ asks: { revision: boolean }[]; checked: number; first: boolean; waiting?: number; failures?: number }>('cue/catch-up', now ? { now: true } : {});
       // A reading that failed is retried after a longer gap; until one works, the quiet answers between are not success.
-      sync = r.failures ? { ok: false, at: Date.now() } : { ok: true, at: Date.now(), waiting: Boolean(r.waiting) };
+      sync = r.failures ? { ok: false, at: Date.now(), why: sync?.why } : { ok: true, at: Date.now(), waiting: Boolean(r.waiting) };
       const added = r.asks.filter(a => !a.revision).length, revised = r.asks.length - added;
       loadWork();
       if (r.asks.length) { await refresh(); say(added ? `${added} new ask${added === 1 ? '' : 's'} from your work.` : `Updated ${revised} ask${revised === 1 ? '' : 's'} from your work.`); }
-    } catch (e: any) { if (e.status !== 403) sync = { ok: false, at: Date.now() }; }
+    } catch (e: any) {
+      // The helper briefly unreachable (such as its restart right after sign-in) is not a failed check: try again shortly.
+      if (e instanceof TypeError && !now) setTimeout(() => void catchUp(), 5000);
+      else if (e.status !== 403) sync = { ok: false, at: Date.now(), why: e.message };
+    }
     finally { clearTimeout(slow); reading = false; checking = false; }
   }
   // Try Now disappears once a check works; focus goes back to Home instead of the page body.
   async function retryCatchUp() {
-    await catchUp();
+    await catchUp(true);
     await tick();
     if (!document.activeElement || document.activeElement === document.body) homeHeading?.focus({ preventScroll: true });
   }
@@ -379,8 +385,9 @@
      finished work still to be read. It carries every caveat (README, No false all-clears), so the area below can say
      "You're all set" once a check has answered. -->
 {#snippet status()}<div class="status" role="status">{#if !snapshot}<p class="sync">{@render pulse()}Getting your work…</p>
-  {:else if sync?.ok === false}<p class="sync failed">Couldn't check for updates. Trying again soon. <button class="text-btn" onclick={retryCatchUp}>Try Now</button></p>
-  {:else if !sync || reading}<p class="sync">{@render pulse()}Checking for updates…</p>
+  {:else if reading}<p class="sync">{@render pulse()}Checking your work…</p>
+  {:else if sync?.ok === false}<p class="sync failed" title={sync.why}>Couldn't check your work for anything new. <button class="text-btn" onclick={retryCatchUp}>Try Now</button></p>
+  {:else if !sync}<p class="sync">{@render pulse()}Checking your work…</p>
   {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}</div>{/snippet}
 <!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
 {#snippet quiet()}{#if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
