@@ -18,6 +18,8 @@ export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: stri
   project?: { id: string; name: string };
   /** Cue's first spoken line (Talk on Home: what is on deck); Puck's chat sees it with the first turn. */
   opening?: string;
+  /** Home's asks in order, for Talk mode's header and colour: the first is in focus, and the talk moves it. */
+  asks?: { project: { id: string | null; name: string } | null; title: string }[];
   /** What is on deck (Home's asks), sent with the first spoken turn of a call Cue opened. */
   deck?: string };
 export const callLabels: Record<CallState, string> = { idle: '', preparing: 'Getting ready', connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', speaking: 'Speaking', working: 'Working', error: 'Call failed' };
@@ -52,6 +54,8 @@ export const call = $state({
 });
 
 let client: PipecatClient | null = null;
+/** Where Talk mode's Puck flies in from: the call bar's Puck, measured as it is clicked (the bar is gone by then). */
+export const flyFrom: { rect: DOMRect | null } = { rect: null };
 let session: string | null = null;
 let onCallThread: (id: string) => void = () => {};
 /** A returning composer takes ownership of the pending destination's draft handoff. */

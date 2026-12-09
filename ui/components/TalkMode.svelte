@@ -6,10 +6,12 @@
    * Minimize keeps the call in the floating bar; Escape minimizes and never ends it.
    */
   import { onDestroy, onMount } from 'svelte';
+  import { cubicInOut } from 'svelte/easing';
+  import { fade } from 'svelte/transition';
   import { api } from '../lib/api.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
-  import { call, callStatus, endCall, inCall, speechLevel, startCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callStatus, flyFrom, endCall, inCall, speechLevel, startCall, stopSpeaking, toggleMute } from '../lib/voice.svelte.ts';
   import { pretending } from '../lib/demo-states.ts';
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import Icon from './Icon.svelte';
@@ -40,12 +42,29 @@
     return () => clearInterval(topicTimer);
   });
 
-  // One small line names the project, only when it says more than the title does.
-  const where = $derived(target?.kind !== 'puck' && project && project.name.toLowerCase() !== target?.title.toLowerCase() ? project.name : '');
-  // Amp often titles a new chat with its first words: his own sentence is not a topic, so Puck's name stays.
+  // Amp often titles a new chat with its first words: his own sentence is not a topic.
   const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const echo = (t: string) => { const p = plain(t); return t.trim().endsWith('?') || (Boolean(p) && call.lines.some((l) => l.who === 'you' && `${plain(l.text)} `.startsWith(`${p} `))); };
-  const heading = $derived(target?.kind === 'puck' ? (topic && !echo(topic) ? topic : 'Puck') : target?.title ?? '');
+  // The ask in focus (Clayton, 2026-12-09: the top shows what is being worked on, and the colour says which project).
+  // A call from Home starts on the ask its opening named; a line that names another ask's title, or its project,
+  // moves the focus there. No model reads the talk: a plain match on Home's own words.
+  let focused = $state(0);
+  $effect(() => { void target?.asks; focused = 0; });
+  $effect(() => {
+    const asks = target?.asks ?? [], line = call.lines.at(-1);
+    if (!asks.length || !line) return;
+    const said = ` ${plain(line.text)} `;
+    const hit = (t: string | undefined) => Boolean(t && plain(t).length > 2 && said.includes(` ${plain(t)} `));
+    const i = asks.findIndex((a) => hit(a.title));
+    const j = i >= 0 ? i : asks.findIndex((a) => hit(a.project?.name));
+    if (j >= 0) focused = j;
+  });
+  const focus = $derived(target?.asks?.[focused] ?? null);
+  // A Puck call shows the ask in focus, else the topic Amp gave the conversation, else nothing: \"Puck\" told him nothing.
+  const heading = $derived(target?.kind === 'puck' ? (focus?.title || (topic && !echo(topic) ? topic : '')) : target?.title ?? '');
+  const shownProject = $derived(target?.kind === 'puck' ? focus?.project ?? null : project);
+  // One small line names the project, only when it says more than the title does.
+  const where = $derived(target?.kind === 'puck' ? (focus?.project?.name ?? '') : project && project.name.toLowerCase() !== target?.title.toLowerCase() ? project.name : '');
 
   // Seconds spent getting ready, so a long first start shows it is moving.
   let now = $state(Date.now());
@@ -87,11 +106,44 @@
     : call.muted ? 'Muted'
     : call.state === 'preparing' ? 'Starting'
     : call.state === 'connecting' ? 'Connecting'
-    : call.state === 'working' ? 'Working'
+    // Working shows in Puck (he looks up and away) and a breathing ground, not as a word (Clayton, 2026-12-09).
     : reduced && talking ? 'Speaking' // with reduced motion his mouth stays still, so the word says it
     : '');
   // Screen readers still hear every state.
-  const status = $derived(setup ? 'Setting up Talk' : word || (talking ? 'Puck is talking' : 'Listening')); // hearing too: a change per utterance would talk over the call
+  // Hearing too says Listening: a change per utterance would talk over the call.
+  const status = $derived(setup ? 'Setting up Talk' : word || (call.state === 'working' ? 'Working' : talking ? 'Puck is talking' : 'Listening'));
+  // Thinking: his eyes drift up and slowly side to side.
+  const gaze = () => call.state === 'working' && !call.muted ? { x: 0.45 * Math.sin(performance.now() / 1700), y: -0.7 } : null;
+
+  // Puck flies between where he was (Home's figure or the call bar) and Talk mode, so nothing jumps (Clayton,
+  // 2026-12-09). The wrapper moves; his own motion runs inside it.
+  const visibleRect = (sel: string) => {
+    for (const el of document.querySelectorAll<HTMLElement>(sel)) {
+      if (el.closest('.talk-mode')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight) return r;
+    }
+    return null;
+  };
+  // On Home he goes back to his own place there; elsewhere to the call bar.
+  const elsewhere = (out: boolean) => {
+    const bar = out ? null : flyFrom.rect;
+    if (!out) flyFrom.rect = null;
+    return visibleRect('section.cue .live-puck img') ?? bar ?? visibleRect('.floating-call .fc-puck');
+  };
+  function fly(node: HTMLElement, { out }: { out: boolean }) {
+    if (reduced) return { duration: 0 };
+    // Measured a microtask later, once the call bar or Home's figure it lands on is in the page. His image, not the
+    // wrapper, is measured: the wrapper fills the stage, and during setup he is drawn small within it.
+    return () => {
+      const from = elsewhere(out), box = node.getBoundingClientRect(), to = node.querySelector('img.puck')?.getBoundingClientRect();
+      if (!from || !to?.width) return { duration: 0 };
+      const k = from.height / to.height, dx = from.left + from.width / 2 - (to.left + to.width / 2), dy = from.bottom - to.bottom;
+      const origin = `${(to.left + to.width / 2 - box.left).toFixed(1)}px ${(to.bottom - box.top).toFixed(1)}px`;
+      return { duration: out ? 420 : 560, easing: cubicInOut,
+        css: (t: number, u: number) => `transform-origin: ${origin}; transform: translate(${(dx * u).toFixed(1)}px, ${(dy * u).toFixed(1)}px) scale(${(1 + (k - 1) * u).toFixed(4)})` };
+    };
+  }
 
   // Puck's motion follows the call: he breathes while listening, leans in while you talk, sways while he works, and
   // talks with his mouth while he speaks, with a little bounce. With reduced motion he stays still.
@@ -129,7 +181,7 @@
   const mouth = () => (call.state === 'speaking' && !call.muted ? Math.min(1, Math.max(0, level - 0.25) * 2.2) : 0);
 </script>
 
-<div class="talk-mode" bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={cueProjectStyle(project?.id)} class:has-project={Boolean(project)} class:setting-up={setup}
+<div class="talk-mode" class:working={call.state === 'working' && !call.muted} transition:fade|global={{ duration: reduced ? 0 : 380 }} bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={shownProject ? cueProjectStyle(shownProject.id) : ''} class:has-project={Boolean(shownProject)} class:puck-call={target?.kind === 'puck'} class:setting-up={setup}
   onkeydown={(e) => {
     // Keys stop here: Home's Space (Talk) and Escape (close a pane) must not act behind Talk mode.
     if (e.key === 'Escape' || e.key === ' ') e.stopPropagation();
@@ -137,11 +189,11 @@
   }}>
   <header class:hidden={setup}>
     {#if where}<p class="where">{where}</p>{/if}
-    <h1>{heading}</h1>
+    {#if heading}<h1>{heading}</h1>{/if}
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
   </header>
 
-  <div class="stage" class:setup><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} mouth={reduced ? undefined : mouth} /></div></div></div>
+  <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} mouth={reduced ? undefined : mouth} gaze={reduced ? undefined : gaze} /></div></div></div></div>
 
   <div class="now">
     <p class="visually-hidden" role="status" aria-live="polite">{status}</p>
@@ -176,7 +228,7 @@
       <button class="min" title="The call goes on in the corner (Esc)" onclick={minimize}>Minimize</button>
     {:else}
       <button onclick={minimize}>Close</button>
-      {#if target && !pretending()}<button class="primary" onclick={(e) => { const t = target, from = e.currentTarget; if (t) void requestVoice('talk', () => startCall({ ...t, opening: undefined, deck: undefined }), from); }}>Call Again</button>{/if}
+      {#if target && !pretending()}<button class="primary" onclick={(e) => { const t = target, from = e.currentTarget; if (t) void requestVoice('talk', () => startCall({ ...t, opening: undefined, deck: undefined, asks: undefined }), from); }}>Call Again</button>{/if}
     {/if}
   </footer>
 </div>
@@ -184,10 +236,14 @@
 <style>
   /* Above the rail and the Work drawer, below menus, toasts and dialogs. The ground is the project's colour, or the
      accent for Puck, so a glance tells which work the call is about. */
-  .talk-mode { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; justify-items: center; padding: var(--sp-6, 32px) var(--sp-5) var(--sp-5); box-sizing: border-box; background: var(--puck-bg); color: var(--fg); outline: none; animation: talk-in .2s ease-out; }
-  .talk-mode.has-project { background: color-mix(in srgb, var(--project) 26%, var(--bg)); }
-  @keyframes talk-in { from { opacity: 0; transform: scale(.985); } }
-  @media (prefers-reduced-motion: reduce) { .talk-mode { animation: none; } }
+  .talk-mode { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; justify-items: center; padding: var(--sp-6, 32px) var(--sp-5) var(--sp-5); box-sizing: border-box; background-color: var(--bg); color: var(--fg); outline: none; transition: background-color .6s ease; }
+  /* Neutral until a project is in focus, as on Home; then that project's colour, crossfading when the talk moves. */
+  .talk-mode.has-project { background-color: color-mix(in srgb, var(--project) 26%, var(--bg)); }
+  /* Working: the ground breathes slowly. */
+  .talk-mode.working { animation: breathe 3.2s ease-in-out infinite; }
+  @keyframes breathe { 50% { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--fg) 5%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .talk-mode { transition: none; } .talk-mode.working { animation: none; } }
+  .fly { height: 100%; display: flex; align-items: flex-end; justify-content: center; }
   /* Every row but the stage has a fixed height, so Puck's size and place never change with the title, the state line,
      the dots or the buttons (Clayton, 2026-12-09: he jumped when the dots or "Working" came and went). */
   header { text-align: center; max-width: 900px; height: calc(var(--text-m) * 1.5 + var(--sp-1) + 2.2 * clamp(28px, 4.2vw, 48px) + var(--sp-2) + var(--text-s) * 1.5); overflow: hidden; }

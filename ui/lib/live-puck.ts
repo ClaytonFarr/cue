@@ -144,7 +144,7 @@ export function findMouth(px: Uint8ClampedArray, w: number, eyes: [Eye, Eye]): {
 /** Starts Puck. `figure` leans, `body` breathes and hops, `canvas` covers `img` and draws the moving eyes. With
  *  `mouth` (0 shut to 1 wide), his mouth opens and closes with it, as in Amp's own talking Puck. */
 export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLImageElement, canvas: HTMLCanvasElement,
-  opts: { mouth?: () => number } = {}) {
+  opts: { mouth?: () => number; gaze?: () => { x: number; y: number } | null } = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let eyes: [Eye, Eye] | null = null;
   let lips: ReturnType<typeof findMouth> | null = null;
@@ -252,7 +252,9 @@ export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLI
     const dt = Math.min(0.1, last === null ? 1 / 60 : (t - last) / 1000);
     last = t;
     const ease = reduced ? 1 : 1 - Math.exp(-dt * 18);
-    gaze = { x: gaze.x + (target.x - gaze.x) * ease, y: gaze.y + (target.y - gaze.y) * ease };
+    // An owner's gaze (Talk mode while the agent works: he looks up and away, thinking) wins over the pointer.
+    const held = opts.gaze?.(), goal = held ?? target, k = ease * (held ? 0.25 : 1);
+    gaze = { x: gaze.x + (goal.x - gaze.x) * k, y: gaze.y + (goal.y - gaze.y) * k };
     let shut = 0;
     if (blinkAt !== null) {
       const s = (t - blinkAt) / 1000;

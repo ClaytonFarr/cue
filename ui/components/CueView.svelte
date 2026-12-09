@@ -75,7 +75,8 @@
     // Before Home has read the asks it cannot say what is on deck: that call opens as any other.
     const deck = ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
     const opening = snapshot ? talkOpening(deck, working) : undefined;
-    await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined }), from);
+    await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
+      asks: snapshot ? ordered.slice(0, 10).map(a => ({ project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '' })) : undefined }), from);
   }
   const themeIds = Object.keys(CUE_THEMES);
   let strip = $state<HTMLElement>();
