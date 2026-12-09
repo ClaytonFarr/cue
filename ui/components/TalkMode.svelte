@@ -64,12 +64,15 @@
   type Step = { name: string; state: 'done' | 'current' | 'next'; text: string; bar?: number };
   const steps = $derived.by(() => {
     const list: Step[] = [];
-    if (call.micPrompt !== 'none') list.push({ name: 'Microphone', state: call.micPrompt === 'allowed' ? 'done' : 'current', text: call.micPrompt === 'allowed' ? 'Allowed' : 'macOS is asking: choose Allow' });
+    // Always listed, so a first call shows the mic is settled even when macOS did not need to ask.
+    list.push(call.micPrompt === 'asking' ? { name: 'Microphone', state: 'current', text: 'macOS is asking: choose Allow' } : { name: 'Microphone', state: 'done', text: 'Allowed' });
     if (call.firstRun) list.push(call.downloading
       ? { name: 'Voice models', state: 'current', text: `${call.download ? `${gb(call.download.bytes)} of ${gb(call.download.total)} GB` : 'About 2.8 GB'} · ${stepClock}`, bar: call.download ? call.download.bytes / call.download.total : undefined }
-      : { name: 'Voice models', state: 'done', text: 'Downloaded, once' });
-    list.push(call.downloading ? { name: 'Getting ready', state: 'next', text: '' }
-      : { name: 'Getting ready', state: 'current', text: call.firstRun ? `About 15 seconds, this time only · ${stepClock}` : 'A few seconds' });
+      : { name: 'Voice models', state: 'done', text: 'Downloaded' });
+    // What the wait is: the models that hear him and speak for Puck load into memory (O: 4 to 17 s the first time).
+    const load = 'Loading speech and voice into memory';
+    list.push(call.downloading ? { name: load, state: 'next', text: '' }
+      : { name: load, state: 'current', text: call.firstRun ? `Up to 20 seconds the first time · ${stepClock}` : 'A few seconds' });
     return list;
   });
   const clockText = $derived(`${Math.floor(waited / 60)}:${String(waited % 60).padStart(2, '0')}`);
@@ -104,9 +107,9 @@
     let y = 0, sx = 1, sy = 1, r = 0;
     // With a mouth he only bobs a little; an avatar whose face was not found keeps the bigger bounce as his sign.
     const b = (figure.querySelector<HTMLElement>('.live-puck')?.dataset.mouth === 'found' ? 1 : 3.5) * level;
-    if (speaking) { y = -b * 2.5; sx = 1 + b * 0.025; sy = 1 - b * 0.02; r = Math.sin(s * 2.3) * 1.5; }
-    else if (call.state === 'hearing') { sx = sy = 1.035; y = -1; }
-    else if (call.state === 'working') { r = Math.sin(s * 1.4) * 5; y = Math.sin(s * 2.8) * 1.5; }
+    if (speaking) { y = -b * 0.8; sx = 1 + b * 0.025; sy = 1 - b * 0.02; r = Math.sin(s * 2.3) * 1.5; }
+    else if (call.state === 'hearing') { sx = sy = 1.03; }
+    else if (call.state === 'working') { r = Math.sin(s * 1.4) * 2; }
     else { const b = Math.sin(s * 1.7) * 0.012; sx = 1 - b / 2; sy = 1 + b; }
     // He sways around his middle, so his centre never leaves the window's centre; the squash keeps his feet down.
     figure.style.transform = `translateY(${(y - 45).toFixed(2)}%) rotate(${r.toFixed(2)}deg) translateY(45%) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
@@ -143,7 +146,7 @@
   <div class="now">
     <p class="visually-hidden" role="status" aria-live="polite">{status}</p>
     {#if setup}
-      <p class="setup-title">Setting up Talk, once</p>
+      <p class="setup-title">Setting up Talk</p>
       <ol class="steps">
         {#each steps as step (step.name)}
           <li class={step.state}><span class="mark" aria-hidden="true">{#if step.state === 'done'}<Icon name="check" size={12} />{/if}</span>
@@ -185,7 +188,10 @@
   .talk-mode.has-project { background: color-mix(in srgb, var(--project) 26%, var(--bg)); }
   @keyframes talk-in { from { opacity: 0; transform: scale(.985); } }
   @media (prefers-reduced-motion: reduce) { .talk-mode { animation: none; } }
-  header { text-align: center; max-width: 900px; }
+  /* Every row but the stage has a fixed height, so Puck's size and place never change with the title, the state line,
+     the dots or the buttons (Clayton, 2026-12-09: he jumped when the dots or "Working" came and went). */
+  header { text-align: center; max-width: 900px; height: calc(var(--text-m) * 1.5 + var(--sp-1) + 2.2 * clamp(28px, 4.2vw, 48px) + var(--sp-2) + var(--text-s) * 1.5); overflow: hidden; }
+  header h1 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .where { margin: 0; color: var(--muted); font-size: var(--text-m); }
   .has-project .where { color: color-mix(in srgb, var(--project) 70%, var(--fg)); }
   h1 { margin: var(--sp-1) 0 0; font-size: clamp(28px, 4.2vw, 48px); line-height: 1.1; font-weight: var(--weight-medium); text-wrap: balance; }
@@ -219,11 +225,12 @@
   .steps .done .mark { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
   .bar { display: block; width: 220px; height: 3px; margin-top: 6px; border-radius: 2px; background: color-mix(in srgb, var(--fg) 12%, transparent); }
   .bar span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
-  .now { text-align: center; width: min(760px, 100%); min-height: 7.5em; }
+  .now { text-align: center; width: min(760px, 100%); height: 8em; }
+  .setting-up .now, .now:has(.error) { height: auto; }
   .state { margin: 0; font-size: clamp(22px, 3vw, 32px); font-weight: var(--weight-medium); color: var(--fg); }
   .detail { margin: var(--sp-2) auto 0; max-width: 520px; color: var(--muted); text-wrap: balance; }
   .detail.error { color: var(--danger); }
-  footer { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-4); }
+  footer { min-height: 52px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-4); }
   .round { width: 52px; height: 52px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
   .round[aria-pressed='true'] { background: var(--accent-fill); color: var(--on-accent); }
   .end { height: 52px; padding: 0 var(--sp-5); border-radius: 26px; display: inline-flex; align-items: center; gap: var(--sp-2); background: var(--danger-fill); color: var(--on-fill); border-color: transparent; font-size: var(--text-m); }
