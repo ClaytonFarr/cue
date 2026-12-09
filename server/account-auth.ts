@@ -19,9 +19,11 @@ const listeners = new Set<() => void>();
 const unavailable = () => Object.assign(new Error('Account authentication unavailable; replace the configured secret and restart the helper'), { status: 503 });
 
 /** A refusal is terminal for this process. Never substitute a different identity. */
-export function stopAccountAuth(reason = 'unspecified') {
+export function stopAccountAuth(reason?: string) {
   if (stopped) return;
-  console.error(`account session stopped: ${reason}`);
+  // Only a refusal mid-session says why. Quitting (Ctrl-C) and a start that could not sign in stop quietly: the helper
+  // already says it is waiting for a sign-in, or retrying.
+  if (reason) console.error(`Amp account session stopped: ${reason}`);
   const wasReady = ready;
   stopped = true;
   ready = false;
