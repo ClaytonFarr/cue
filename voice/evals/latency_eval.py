@@ -68,8 +68,11 @@ class Sink(Pass):
         self.marks = marks
 
     async def process_frame(self, frame, direction: FrameDirection):
-        if isinstance(frame, TTSAudioRawFrame) and "first_audio" not in self.marks:
-            self.marks["first_audio"] = time.monotonic()
+        if isinstance(frame, TTSAudioRawFrame):
+            # first_sound: any speech, such as the acknowledgement. first_audio: the answer's (after it reached the voice).
+            self.marks.setdefault("first_sound", time.monotonic())
+            if "answer_pushed" in self.marks:
+                self.marks.setdefault("first_audio", time.monotonic())
         await super().process_frame(frame, direction)
 
 
@@ -137,6 +140,8 @@ async def one(audio: np.ndarray, cfg: Config, agent: float, mode: str, reply: st
 
     def on_event(name, data):
         events.append((time.monotonic(), name))
+        if name in ("brain_start", "brain_done"):
+            marks.setdefault("answer_pushed", time.monotonic())
         if name in ("vad_stopped", "puck_sent") or name.startswith("transcript"):
             marks.setdefault(name, time.monotonic())
         if name == "transcript":
@@ -176,11 +181,15 @@ async def one(audio: np.ndarray, cfg: Config, agent: float, mode: str, reply: st
     rel = lambda k: round(marks[k] - e, 3) if k in marks else None  # noqa: E731
     return {"heard": marks.get("heard", ""), "vad_stop": rel("vad_stopped"), "transcript": rel("transcript"),
             "turn_end": rel("turn_end"), "sent": rel("puck_sent"), "agent_done": rel("agent_done"),
-            "render_first": rel("render_first"), "first_audio": rel("first_audio")}
+            "render_first": rel("render_first"), "first_sound": rel("first_sound"), "first_audio": rel("first_audio")}
 
 
 async def main(a):
+    import front
     import stt_parakeet
+
+    if a.no_ack:
+        front.ACK_SECS = 1e9
     import tts_kokoro_mlx
 
     t = time.monotonic()
@@ -193,7 +202,7 @@ async def main(a):
         r["said"] = u
         rows.append(r)
         print(json.dumps(r), flush=True)
-    for k in ("vad_stop", "transcript", "turn_end", "first_audio"):
+    for k in ("vad_stop", "transcript", "turn_end", "first_sound", "first_audio"):
         v = [r[k] for r in rows if r[k] is not None]
         if v:
             print(f"{k:12s} median {statistics.median(v):.2f} s   max {max(v):.2f} s", file=sys.stderr)
@@ -211,4 +220,6 @@ if __name__ == "__main__":
     p.add_argument("--fallback", type=float, default=Config.smart_stop_secs)
     p.add_argument("--voice", default="Samantha")
     p.add_argument("--long", action="store_true", help="a reply long enough to be condensed")
+    p.add_argument("--no-ack", action="store_true", help="no spoken acknowledgement (front.ACK_SECS), as before 2026-12-09. With the acknowledgement and an "
+                   "--agent near 1 s, first_audio can catch its end rather than the answer's start")
     asyncio.run(main(p.parse_args()))

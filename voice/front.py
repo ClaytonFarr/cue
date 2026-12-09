@@ -10,6 +10,12 @@ from pipecat.frames.frames import (
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from brain import _text
 
+# A turn the agent has not started answering this long after it was sent gets a short spoken acknowledgement, so the
+# call never sits silent while Amp's agent thinks (2026-12-09: Clayton found Talk slow; the agent's wait is most of it).
+ACK_SECS = 0.8
+ACK_GAP_SECS = 8.0  # at most one acknowledgement in this long, so steering a working agent does not chatter
+ACK_LINES = ("One moment.", "Okay.", "Sure, one sec.")
+
 
 class FrontBrain(FrameProcessor):
     def __init__(self, puck, *, on_event=None, **kwargs):
@@ -23,6 +29,9 @@ class FrontBrain(FrameProcessor):
         self._quiet.set()
         self._generation = 0
         self._closed = False
+        self._answered = 0  # answers that began speaking
+        self._acks = 0
+        self._acked_at = -ACK_GAP_SECS
 
     def warm(self):
         if self._reader is None:
@@ -42,6 +51,7 @@ class FrontBrain(FrameProcessor):
                     await self._quiet.wait()
                     if generation != self._generation:
                         continue
+                    self._answered += 1
                     await self.push_frame(LLMFullResponseStartFrame())
                     await self.push_frame(LLMTextFrame(text))
                     await self.push_frame(LLMFullResponseEndFrame())
@@ -59,6 +69,7 @@ class FrontBrain(FrameProcessor):
                         if generation != self._generation:
                             break
                         if not spoken:
+                            self._answered += 1
                             await self.push_frame(LLMFullResponseStartFrame())
                             # Talk mode shows this first clause now, not an older line, until the whole answer is in.
                             self._on_event("brain_start", {"text": piece.strip()})
@@ -80,11 +91,30 @@ class FrontBrain(FrameProcessor):
             # Even an explicit stop is recorded as the user's normal chat turn.
             if re.fullmatch(r"\s*(stop|cancel|cancel that|stop working)[.!?]?\s*", text, re.I):
                 await self.puck.cancel()
+            answered = self._answered  # before submit: its first-turn connect can take a moment
             await self.puck.submit(text)
             self._on_event("puck_sent", {"text": text})
+            if not self._closed:
+                self.create_task(self._ack(answered))
         except Exception as error:
             self._closed = True
             self._on_event("puck_error", {"error": str(error)})
+
+    async def _ack(self, answered):
+        """Says a short line when no answer has begun ACK_SECS after the turn was sent. It is local speech only: the
+        chat never sees it, and an answer that arrives meanwhile is spoken after it."""
+        await asyncio.sleep(ACK_SECS)
+        now = asyncio.get_running_loop().time()
+        if (self._closed or self._answered != answered or not self._quiet.is_set()
+                or now - self._acked_at < ACK_GAP_SECS):
+            return
+        self._acked_at = now
+        line = ACK_LINES[self._acks % len(ACK_LINES)]
+        self._acks += 1
+        await self.push_frame(LLMFullResponseStartFrame())
+        await self.push_frame(LLMTextFrame(line))
+        await self.push_frame(LLMFullResponseEndFrame())
+        self._on_event("ack_spoken", {"line": line})
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)

@@ -6,7 +6,7 @@
   import { onDestroy } from 'svelte';
   import puckArt from '../assets/puck.webp';
 
-  let { src }: { src: string } = $props();
+  let { src, mouth }: { src: string; mouth?: () => number } = $props();
   let figure = $state<HTMLElement>();
   let body = $state<HTMLElement>();
   let canvas = $state<HTMLCanvasElement>();
@@ -19,7 +19,7 @@
     stop?.(); stop = null;
     const { startLivePuck } = await import('../lib/live-puck.ts');
     if (mine !== gen || !figure || !body || !canvas || !img.isConnected) return;
-    stop = startLivePuck(figure, body, img, canvas);
+    stop = startLivePuck(figure, body, img, canvas, { mouth });
   }
   // A new avatar: the old one stops at once, and the new one starts when its image loads.
   $effect(() => { void src; return () => { gen++; stop?.(); stop = null; }; });

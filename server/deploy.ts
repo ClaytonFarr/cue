@@ -196,7 +196,9 @@ const RETRY_MS = 5 * 60_000;
  * current. The `updates` setting says who applies it: the watcher after `applyAfterSecs` (auto), or the person, with
  * Apply in the sidebar's foot (ask). Ship and `pnpm install-app` apply at once (`deployNow`).
  */
-export function check(opts: { force?: boolean } = {}): Promise<DeployResult> {
+// `retry`: an explicit update (pnpm mac:update, Check Now) tries a commit that failed before, rather than skipping it
+// quietly and keeping the old build (2026-12-09: a test copy kept showing old screens after mac:update).
+export function check(opts: { force?: boolean; retry?: boolean } = {}): Promise<DeployResult> {
   return withLock('live', async (): Promise<DeployResult> => {
     await fetchOrigin();
     deploy.checkedAt = new Date().toISOString();
@@ -207,7 +209,7 @@ export function check(opts: { force?: boolean } = {}): Promise<DeployResult> {
       return { changed: false };
     }
     if (!opts.force && deploy.ready?.sha === sha && fs.existsSync(path.join(PATHS.builds, deploy.ready.buildId))) return save(), { changed: false, ready: true };
-    if (!opts.force && sha === deploy.failedSha && !(deploy.retryAt && Date.now() >= Date.parse(deploy.retryAt))) return save(), { changed: false };
+    if (!opts.force && !opts.retry && sha === deploy.failedSha && !(deploy.retryAt && Date.now() >= Date.parse(deploy.retryAt))) return save(), { changed: false };
     const step = (s: string | null) => ((deploy.step = s), save());
     let out = '';
     let retry = false;
@@ -303,7 +305,7 @@ export function apply(sha?: string): Promise<DeployResult> {
 type DeployResult = { changed: boolean; serverChange?: boolean; ready?: boolean; error?: string };
 
 /** Check and apply at once: `pnpm install-app` and Ship. */
-export async function deployNow(opts: { force?: boolean } = {}): Promise<DeployResult> {
+export async function deployNow(opts: { force?: boolean; retry?: boolean } = {}): Promise<DeployResult> {
   const c = await check(opts);
   if (c.error) return c;
   return c.ready ? apply() : c;
@@ -323,10 +325,10 @@ function scheduleApply() {
   if (at) applyTimer = setTimeout(() => apply(r!.sha).catch((e) => console.error('update:', e.message)), Math.max(0, at - Date.now()));
 }
 
-async function tick() {
+async function tick(opts: { retry?: boolean } = {}) {
   clearTimeout(checkTimer);
   try {
-    await check();
+    await check(opts);
   } catch (e: any) {
     console.error('update check:', e.message);
   }
@@ -336,7 +338,7 @@ async function tick() {
 
 /** Checks now (Check Now), then on the usual schedule. */
 export async function checkNow() {
-  await tick();
+  await tick({ retry: true });
   return updateState();
 }
 

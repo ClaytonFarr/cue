@@ -99,20 +99,46 @@ export function findEyes(px: Uint8ClampedArray, w: number, h: number): [Eye, Eye
   return out[0] && out[1] && Math.max(out[0].iris.r, out[1].iris.r) / Math.min(out[0].iris.r, out[1].iris.r) < 1.45 ? [out[0], out[1]] : null;
 }
 
-/** Starts Puck. `figure` leans, `body` breathes and hops, `canvas` covers `img` and draws the moving eyes. */
-export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLImageElement, canvas: HTMLCanvasElement) {
+/**
+ * Where his mouth is, in image pixels: the darkest crease under the eyes, below the nose. Amp's 3D Puck opens a real
+ * mouth while he talks; a picture has none, so Talk mode draws its opening here. `d` is the distance between the eyes.
+ */
+export function findMouth(px: Uint8ClampedArray, w: number, eyes: [Eye, Eye]): { x: number; y: number; d: number } | null {
+  const cx = (eyes[0].x + eyes[1].x) / 2, ey = (eyes[0].y + eyes[1].y) / 2, d = Math.abs(eyes[1].x - eyes[0].x);
+  let best = { y: 0, lum: Infinity };
+  for (let y = Math.round(ey + d * 0.5); y <= ey + d * 0.95; y++) {
+    let sum = 0, n = 0;
+    for (let x = Math.round(cx - d * 0.3); x <= cx + d * 0.3; x++) {
+      const i = (y * w + x) * 4;
+      if (px[i + 3] < 200) continue;
+      sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; n++;
+    }
+    if (n > d * 0.4 && sum / n < best.lum) best = { y, lum: sum / n };
+  }
+  // No face below the eyes (a transparent or unusual avatar): no mouth, and Talk mode keeps the bigger bounce.
+  return best.lum === Infinity ? null : { x: cx, y: best.y, d };
+}
+
+/** Starts Puck. `figure` leans, `body` breathes and hops, `canvas` covers `img` and draws the moving eyes. With
+ *  `mouth` (0 shut to 1 wide), his mouth opens and closes with it, as in Amp's own talking Puck. */
+export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLImageElement, canvas: HTMLCanvasElement,
+  opts: { mouth?: () => number } = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let eyes: [Eye, Eye] | null = null;
+  let lips: ReturnType<typeof findMouth> | null = null;
   try {
     const c = document.createElement('canvas');
     c.width = img.naturalWidth; c.height = img.naturalHeight;
     const g = c.getContext('2d', { willReadFrequently: true })!;
     g.drawImage(img, 0, 0);
-    eyes = findEyes(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    const px = g.getImageData(0, 0, c.width, c.height).data;
+    eyes = findEyes(px, c.width, c.height);
+    if (eyes && opts.mouth) lips = findMouth(px, c.width, eyes);
   } catch {
     // An image from another origin cannot be read: Puck still leans and hops, with the eyes as painted.
   }
   figure.dataset.eyes = eyes ? 'found' : 'none';
+  if (opts.mouth) figure.dataset.mouth = lips ? 'found' : 'none';
   const ctx = canvas.getContext('2d')!;
   let gaze = { x: 0, y: 0 }, target = { x: 0, y: 0 }, lean = { x: 0, y: 0 };
   let blinkAt: number | null = null, seenAt = 0, last: number | null = null, frame = 0, drawn = false;
@@ -139,18 +165,31 @@ export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLI
     wander();
   }, 1500 + Math.random() * 2500));
 
-  function draw(shut: number) {
+  function draw(shut: number, open = 0) {
     // Layout size, not the leaning on-screen box: the canvas leans with the image.
     const bw = img.clientWidth, dpr = devicePixelRatio || 1;
     const cw = Math.round(bw * dpr), ch = Math.round(img.clientHeight * dpr);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
-    // At rest with open eyes, the painted eyes show as they are.
-    if (!eyes || (Math.abs(gaze.x) + Math.abs(gaze.y) < 0.004 && shut < 0.01)) return (drawn = false);
+    // At rest with open eyes and a shut mouth, the painted face shows as it is.
+    const look = eyes && (Math.abs(gaze.x) + Math.abs(gaze.y) >= 0.004 || shut >= 0.01);
+    const talk = lips && open > 0.03;
+    if (!look && !talk) return (drawn = false);
     const k = (bw / img.naturalWidth) * dpr;
     ctx.setTransform(k, 0, 0, k, 0, 0);
-    for (const e of eyes) {
+    if (talk) {
+      // The opening hangs from the painted crease: wider and deeper with the voice, dark inside, lit at its rim.
+      const { x, y, d } = lips!, rw = d * (0.24 + 0.08 * open), rh = d * 0.2 * open;
+      ctx.save();
+      ctx.beginPath(); ctx.ellipse(x, y + rh * 0.55, rw, rh, 0, 0, Math.PI * 2);
+      const inside = ctx.createRadialGradient(x, y + rh * 0.8, 0, x, y + rh * 0.55, rw);
+      inside.addColorStop(0, 'rgb(52 16 18)'); inside.addColorStop(1, 'rgb(18 8 8)');
+      ctx.fillStyle = inside; ctx.fill();
+      ctx.strokeStyle = eyes ? `rgb(${eyes[0].lid} / 0.9)` : 'rgb(0 0 0 / 0.4)'; ctx.lineWidth = Math.max(1, d * 0.025); ctx.stroke();
+      ctx.restore();
+    }
+    if (look) for (const e of eyes!) {
       const room = Math.max(0, e.r * 0.9 - e.iris.r);
       let ox = e.iris.x - e.x + gaze.x * room, oy = e.iris.y - e.y + gaze.y * room * 0.8;
       const d = Math.hypot(ox, oy);
@@ -203,8 +242,9 @@ export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLI
       lean = { x: lean.x + (gaze.x - lean.x) * e2, y: lean.y + (gaze.y - lean.y) * e2 };
       figure.style.transform = `perspective(900px) rotateY(${(lean.x * 12).toFixed(2)}deg) rotateX(${(-lean.y * 6).toFixed(2)}deg) rotate(${(lean.x * 2.5).toFixed(2)}deg)`;
     }
-    draw(shut);
-    const moving = Math.abs(target.x - gaze.x) + Math.abs(target.y - gaze.y) > 0.002 || blinkAt !== null || (!reduced && Math.abs(gaze.x - lean.x) + Math.abs(gaze.y - lean.y) > 0.002);
+    draw(shut, opts.mouth?.() ?? 0);
+    // Talking, he moves every frame; the mouth's owner stops it by unmounting him.
+    const moving = Boolean(opts.mouth) || Math.abs(target.x - gaze.x) + Math.abs(target.y - gaze.y) > 0.002 || blinkAt !== null || (!reduced && Math.abs(gaze.x - lean.x) + Math.abs(gaze.y - lean.y) > 0.002);
     if (moving) wake();
     else last = null;
   }

@@ -492,11 +492,7 @@
 
 {#if !accessBlocked && call.focus && (inCall() || call.error) && call.target}
   {@const p = find(call.thread ?? call.target.thread)}
-  <TalkMode project={p?.projectId ? { id: p.projectId, name: p.projectName } : call.target.project ?? null} onopen={(target) => {
-    if (target.kind === 'puck') { puckId = target.thread; go('puck'); }
-    else if (target.thread) open(target.thread, target.kind === 'space' ? 'space' : 'chat');
-    else go('new');
-  }} />
+  <TalkMode project={p?.projectId ? { id: p.projectId, name: p.projectName } : call.target.project ?? null} />
 {/if}
 {#if !accessBlocked}<Dialogs /><VoiceSetup />{/if}
 <!-- Demo States are for developers only: in the rail above Settings, or at the bottom left on screens without the rail. -->

@@ -115,7 +115,7 @@ console.log('deploy origin/main');
 // mac:install again repairs it, as Home's "Cue Isn't Fully Installed" says.
 const sqliteBroken = fs.existsSync(path.join(PATHS.live, 'node_modules')) &&
   spawnSync(process.execPath, ['-e', 'new (require("better-sqlite3"))(":memory:").close()'], { cwd: PATHS.live, stdio: 'ignore' }).status !== 0;
-const d = await deployNow({ force: sqliteBroken || !fs.existsSync(path.join(PATHS.builds, 'current')) });
+const d = await deployNow({ force: sqliteBroken || !fs.existsSync(path.join(PATHS.builds, 'current')), retry: true });
 if (d.error) throw new Error(d.error);
 
 // The server job runs the launcher, kept outside the build folders so a bad push cannot change it. It runs

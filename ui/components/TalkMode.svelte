@@ -1,20 +1,21 @@
 <script lang="ts">
   /**
    * Talk mode (docs/voice-input-design.md, Talk mode): every call opens this full-window view. Puck large, what the
-   * call is about in big type, its state in one word, and the line Puck is speaking, with Mute, End and Minimize.
+   * call is about in big type, one sign of whether he listens or talks, and the line he is saying, with Mute, End and
+   * Minimize.
    * Minimize keeps the call in the floating bar; Escape minimizes and never ends it.
    */
   import { onDestroy, onMount } from 'svelte';
   import { api } from '../lib/api.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
-  import { call, callStatus, endCall, inCall, speechLevel, startCall, toggleMute, type CallTarget } from '../lib/voice.svelte.ts';
+  import { call, callStatus, endCall, inCall, speechLevel, startCall, toggleMute } from '../lib/voice.svelte.ts';
   import { pretending } from '../lib/demo-states.ts';
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import Icon from './Icon.svelte';
   import LivePuck from './LivePuck.svelte';
 
-  let { project = null, onopen }: { project?: { id: string; name: string } | null; onopen: (target: CallTarget) => void } = $props();
+  let { project = null }: { project?: { id: string; name: string } | null } = $props();
   loadPuck();
 
   let root = $state<HTMLElement>();
@@ -64,18 +65,23 @@
   const clockText = $derived(`${Math.floor(waited / 60)}:${String(waited % 60).padStart(2, '0')}`);
 
   // Chrome voice reports a failed read-aloud as an error while the call goes on: only a call that stopped has ended.
-  // One word. Hearing him reads as Listening: Puck leans in, which says the rest.
-  const big = $derived(call.error && !live ? 'Ended'
+  // One sign each for the two states that matter (Clayton, 2026-12-09): listening shows a row of dots that rises with
+  // his voice, and talking shows Puck's mouth moving with the line he says. Other states show one word.
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const talking = $derived(live && !call.muted && call.state === 'speaking');
+  const listening = $derived(live && !call.muted && (call.state === 'listening' || call.state === 'hearing'));
+  const word = $derived(call.error && !live ? 'Ended'
     : call.muted ? 'Muted'
     : call.state === 'preparing' ? (call.downloading ? 'Downloading' : 'Starting')
     : call.state === 'connecting' ? 'Connecting'
     : call.state === 'working' ? 'Working'
-    : call.state === 'speaking' ? 'Speaking'
-    : 'Listening');
+    : reduced && talking ? 'Speaking' // with reduced motion his mouth stays still, so the word says it
+    : '');
+  // Screen readers still hear every state.
+  const status = $derived(word || (talking ? 'Puck is talking' : 'Listening')); // hearing too: a change per utterance would talk over the call
 
   // Puck's motion follows the call: he breathes while listening, leans in while you talk, sways while he works, and
-  // bounces with his own voice while he speaks. With reduced motion he stays still.
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // talks with his mouth while he speaks, with a little bounce. With reduced motion he stays still.
   let frame = 0, level = 0;
   function step(t: number) {
     frame = requestAnimationFrame(step);
@@ -86,7 +92,9 @@
     const heard = speaking ? (speechLevel() ?? 0.35 + 0.35 * Math.abs(Math.sin(s * 9.5) * Math.sin(s * 3.1))) : 0;
     level += (heard - level) * (heard > level ? 0.5 : 0.15);
     let y = 0, sx = 1, sy = 1, r = 0;
-    if (speaking) { y = -level * 9; sx = 1 + level * 0.09; sy = 1 - level * 0.07; r = Math.sin(s * 2.3) * 3; }
+    // With a mouth he only bobs a little; an avatar whose face was not found keeps the bigger bounce as his sign.
+    const b = (figure.querySelector<HTMLElement>('.live-puck')?.dataset.mouth === 'found' ? 1 : 3.5) * level;
+    if (speaking) { y = -b * 2.5; sx = 1 + b * 0.025; sy = 1 - b * 0.02; r = Math.sin(s * 2.3) * 1.5; }
     else if (call.state === 'hearing') { sx = sy = 1.035; y = -1; }
     else if (call.state === 'working') { r = Math.sin(s * 1.4) * 5; y = Math.sin(s * 2.8) * 1.5; }
     else { const b = Math.sin(s * 1.7) * 0.012; sx = 1 - b / 2; sy = 1 + b; }
@@ -104,12 +112,8 @@
   onDestroy(() => { cancelAnimationFrame(frame); clearInterval(clock); clearInterval(topicTimer); });
 
   const minimize = () => { if (call.error) call.error = null; call.focus = false; };
-  function showConversation() {
-    if (!target) return;
-    const t = target;
-    minimize();
-    onopen(t);
-  }
+  // His mouth follows the voice: wide on loud syllables, shut between words.
+  const mouth = () => (call.state === 'speaking' && !call.muted ? Math.min(1, Math.max(0, level - 0.25) * 2.2) : 0);
 </script>
 
 <div class="talk-mode" bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={cueProjectStyle(project?.id)} class:has-project={Boolean(project)}
@@ -124,10 +128,11 @@
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
   </header>
 
-  <div class="stage"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} /></div></div>
+  <div class="stage"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} mouth={reduced ? undefined : mouth} /></div></div>
 
   <div class="now">
-    <p class="state" role="status" aria-live="polite">{big}</p>
+    <p class="visually-hidden" role="status" aria-live="polite">{status}</p>
+    {#if word}<p class="state">{word}</p>{/if}
     {#if call.error && !live}
       <p class="detail error" role="alert">{call.error}</p>
     {:else if call.state === 'preparing' && call.downloading}
@@ -136,8 +141,10 @@
       <p class="detail clock">{clockText}</p>
     {:else if call.error}
       <p class="detail error" role="alert">{call.error}</p>
-    {:else if spoken}
-      <p class="reply">{spoken}</p>
+    {:else if talking}
+      {#if spoken}<p class="reply">{spoken}</p>{/if}
+    {:else if listening}
+      <div class="ear" class:hearing={call.state === 'hearing'} aria-hidden="true">{#each Array(5) as _}<span></span>{/each}</div>
     {/if}
   </div>
 
@@ -150,7 +157,6 @@
       <button onclick={minimize}>Close</button>
       {#if target && !pretending()}<button class="primary" onclick={(e) => { const t = target, from = e.currentTarget; if (t) void requestVoice('talk', () => startCall(t), from); }}>Call Again</button>{/if}
     {/if}
-    {#if target && (call.thread || target.kind !== 'puck')}<button class="link show" onclick={showConversation}>Show Conversation</button>{/if}
   </footer>
 </div>
 
@@ -187,7 +193,13 @@
   .end:hover { background: var(--danger-fill-hover); }
   .min { height: 52px; padding: 0 var(--sp-4); border-radius: 26px; }
   .clock { font-variant-numeric: tabular-nums; }
-  /* Quiet: a way out to the chat, not part of the call. */
-  .show { flex-basis: 100%; text-align: center; color: var(--muted); font-size: var(--text-s); text-decoration: none; opacity: .75; }
-  .show:hover, .show:focus-visible { opacity: 1; text-decoration: underline; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Listening: five dots in the accent, resting low; they rise in a wave while he talks. */
+  .ear { display: flex; justify-content: center; align-items: center; gap: 10px; height: 44px; margin-top: var(--sp-2); }
+  .ear span { width: 10px; height: 10px; border-radius: 5px; background: var(--accent); opacity: .45; transition: opacity .2s; }
+  .ear.hearing span { opacity: 1; animation: ear 0.9s ease-in-out infinite; }
+  .ear.hearing span:nth-child(2) { animation-delay: .12s; } .ear.hearing span:nth-child(3) { animation-delay: .24s; }
+  .ear.hearing span:nth-child(4) { animation-delay: .36s; } .ear.hearing span:nth-child(5) { animation-delay: .48s; }
+  @keyframes ear { 50% { height: 34px; } }
+  @media (prefers-reduced-motion: reduce) { .ear.hearing span { animation: none; height: 22px; } }
 </style>

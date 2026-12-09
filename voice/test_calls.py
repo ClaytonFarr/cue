@@ -161,6 +161,36 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         await responses.aclose()
         await backend.close()
 
+    async def test_front_acknowledges_a_turn_the_agent_has_not_started_answering(self):
+        class Backend:
+            def __init__(self): self.answers = asyncio.Queue()
+            async def submit(self, text): pass
+            async def close(self): pass
+            async def responses(self):
+                while True: yield await self.answers.get()
+        backend = Backend()
+        events = []
+        brain = front.FrontBrain(backend, on_event=lambda name, data: events.append((name, data)))
+        brain.warm()
+        with patch.object(front, "ACK_SECS", 0.02):
+            await brain._submit("What's waiting on me?")
+            await asyncio.sleep(0.05)
+            texts = [f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)]
+            self.assertEqual(texts, ["One moment."])  # nothing came: the call says it heard him
+            self.assertIn(("ack_spoken", {"line": "One moment."}), events)
+            # A second turn soon after does not chatter, even with no answer yet.
+            await brain._submit("And the pricing doc?")
+            await asyncio.sleep(0.05)
+            self.assertEqual(len([e for e in events if e[0] == "ack_spoken"]), 1)
+            # An answer that begins in time gets no acknowledgement.
+            brain._acked_at = -front.ACK_GAP_SECS
+            brain.output.clear()
+            await brain._submit("Thanks.")
+            backend.answers.put_nowait("You're welcome.")
+            await asyncio.sleep(0.05)
+            self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["You're welcome."])
+        await brain.close()
+
     async def test_front_speaks_a_streamed_answer_piece_by_piece_and_drops_it_on_interruption(self):
         class Backend:
             def __init__(self): self.answers = asyncio.Queue()
