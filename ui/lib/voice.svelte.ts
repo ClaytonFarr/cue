@@ -130,13 +130,17 @@ function play(track: MediaStreamTrack) {
   try {
     if (meterContext) {
       meter = meterContext.createAnalyser();
-      meter.fftSize = 512;
+      // About 21 ms at 48 kHz, fine enough for the mouth's vowel reading; little smoothing, so syllables show.
+      meter.fftSize = 1024;
+      meter.smoothingTimeConstant = 0.3;
       meterContext.createMediaStreamSource(new MediaStream([track])).connect(meter);
     }
   } catch {
     meter = null; // Talk mode falls back to a speaking rhythm
   }
 }
+/** The analyser on Puck's reply, for his mouth (ui/lib/mouth.ts); null when the reply cannot be measured here. */
+export const speechAnalyser = () => (BROWSER_SPEECH ? browserMeter() : meter);
 const samples = new Float32Array(512);
 /** 0 to 1, how loud the reply is right now; null when it cannot be measured here. */
 export function speechLevel(analyser: AnalyserNode | null = BROWSER_SPEECH ? browserMeter() : meter): number | null {

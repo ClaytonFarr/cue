@@ -7,6 +7,8 @@
  * unchanged.
  */
 
+import { SHUT, type MouthShape } from './mouth.ts';
+
 export type Eye = { x: number; y: number; r: number; iris: { x: number; y: number; r: number }; sclera: string; lid: string };
 
 /** An eye's colours as `r g b`, so a drawing can add an alpha. */
@@ -105,7 +107,7 @@ export function findEyes(px: Uint8ClampedArray, w: number, h: number): [Eye, Eye
  * width, so the opening fits his face. `d` is the distance between the eyes. Amp's 3D Puck opens a real mouth while
  * he talks; a picture has none, so Talk mode draws its opening here.
  */
-export function findMouth(px: Uint8ClampedArray, w: number, eyes: [Eye, Eye]): { x: number; y: number; d: number; w: number } | null {
+export function findMouth(px: Uint8ClampedArray, w: number, eyes: [Eye, Eye]): { x: number; y: number; d: number; w: number; sag: number } | null {
   const cx = (eyes[0].x + eyes[1].x) / 2, ey = (eyes[0].y + eyes[1].y) / 2, d = Math.abs(eyes[1].x - eyes[0].x);
   const h = px.length / 4 / w;
   const lum = (x: number, y: number) => {
@@ -138,13 +140,28 @@ export function findMouth(px: Uint8ClampedArray, w: number, eyes: [Eye, Eye]): {
     return Math.abs(x - cx);
   };
   const half = Math.min(d * 0.6, Math.max(d * 0.22, (edge(-1) + edge(1)) / 2));
-  return { x: cx, y: best.y, d, w: half };
+  // How the crease bends: the darkest row near each end, against the middle (a frown's ends sit lower).
+  const corner = (dir: number) => {
+    const x = cx + dir * half * 0.85;
+    let at = best.y, low = Infinity;
+    for (let y = Math.round(best.y - d * 0.12); y <= best.y + d * 0.12; y++) {
+      if (y < 1 || y >= h - 1) continue;
+      const l = (lum(x - 1, y) + lum(x, y) + lum(x + 1, y)) / 3;
+      if (l < low) { low = l; at = y; }
+    }
+    return at;
+  };
+  const sag = Math.max(-half * 0.4, Math.min(half * 0.4, (corner(-1) + corner(1)) / 2 - best.y));
+  return { x: cx, y: best.y, d, w: half, sag };
 }
 
+const rgb = (c: string) => c.split(' ').map(Number);
+const tone = (c: number[], k: number, a = 1) => `rgb(${c.map(v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)).join(' ')} / ${a})`;
+
 /** Starts Puck. `figure` leans, `body` breathes and hops, `canvas` covers `img` and draws the moving eyes. With
- *  `mouth` (0 shut to 1 wide), his mouth opens and closes with it, as in Amp's own talking Puck. */
+ *  `mouth` (ui/lib/mouth.ts), lips drawn over his painted mouth open, spread, round and press with his voice. */
 export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLImageElement, canvas: HTMLCanvasElement,
-  opts: { mouth?: () => number; gaze?: () => { x: number; y: number } | null } = {}) {
+  opts: { mouth?: () => MouthShape; gaze?: () => { x: number; y: number } | null } = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let eyes: [Eye, Eye] | null = null;
   let lips: ReturnType<typeof findMouth> | null = null;
@@ -172,7 +189,7 @@ export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLI
   };
   // Home stays mounted, hidden, behind other views: there he does nothing, and reads no layout on pointer moves.
   let visible = true;
-  const seen = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
+  const seen = new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible && opts.mouth) wake(); });
   const wake = () => { if (visible) frame ||= requestAnimationFrame(step); };
   const follow = (e: PointerEvent) => {
     if (!visible) return;
@@ -187,7 +204,55 @@ export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLI
     wander();
   }, 1500 + Math.random() * 2500));
 
-  function draw(shut: number, open = 0) {
+  /** Strokes a path softly: the path is drawn far off the canvas and only its blurred shadow lands in place, which
+   *  works where the canvas has no blur filter (WebKit). */
+  function soft(path: (dx: number) => void, width: number, color: string, blur: number, k: number) {
+    const off = img.naturalWidth + 1000; // past the image's right edge, whatever its size
+    ctx.save();
+    ctx.shadowColor = color; ctx.shadowBlur = blur * k; ctx.shadowOffsetX = off * k;
+    ctx.strokeStyle = '#000'; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); path(-off); ctx.stroke();
+    ctx.restore();
+  }
+
+  function lipsAt(m: MouthShape, k: number) {
+    const { x, y, w: half, sag } = lips!, skin = rgb(eyes![0].lid);
+    const spread = Math.max(0, m.wide), round = Math.max(0, -m.wide);
+    const hw = half * (1 + 0.18 * spread - 0.38 * round + 0.05 * m.press) * (1 - 0.08 * m.open * (1 - spread));
+    const up = half * 0.16 * m.open * (1 + 0.7 * round), down = half * 0.62 * m.open * (1 - 0.4 * spread + 0.15 * round);
+    const lip = half * 0.03 * (1 - 0.5 * m.press);
+    const n = 24, upper: [number, number][] = [], lower: [number, number][] = [];
+    for (let i = 0; i <= n; i++) {
+      const t = -1 + (2 * i) / n, px = x + t * hw, bulge = 1 - t * t;
+      const base = y + sag * ((px - x) / half) ** 2;
+      upper.push([px, base - (lip + up) * bulge ** 0.75]);
+      lower.push([px, base + (lip + down) * bulge ** 0.6]);
+    }
+    const line = (pts: [number, number][], dx = 0, dy = (_: number) => 0) => pts.forEach(([px, py], i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, px + dx, py + dy(i)));
+    const crease = (dx: number) => { for (let i = 0; i <= n; i++) { const px = x + (-1.1 + (2.2 * i) / n) * half; (i ? ctx.lineTo : ctx.moveTo).call(ctx, px + dx, y + sag * ((px - x) / half) ** 2); } };
+    const gap = 2 * lip + up + down, g = Math.min(1, gap / (half * 0.5));
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, Math.max(m.open / 0.08, m.press));
+    // The painted crease goes under the skin, so only the drawn lips show.
+    soft(crease, half * 0.12, tone(skin, 0.04, Math.min(1, 4 * g + m.press)), half * 0.06, k);
+    if (m.open > 0.02) {
+      // The lower lip catches light; the upper one shades the opening.
+      soft((dx) => line(lower, dx, (i) => (half * 0.05 + half * 0.04 * g) * Math.sin((Math.PI * i) / n) ** 0.6), half * (0.07 + 0.03 * g), tone(skin, 0.45, 0.45 - 0.08 * g), half * 0.035, k);
+      soft((dx) => line(upper, dx, () => -half * (0.025 + 0.02 * g)), half * (0.05 + 0.05 * g), tone(skin, -0.75, 0.3 + 0.2 * g), half * 0.04, k);
+      ctx.beginPath(); line(upper); line([...lower].reverse()); ctx.closePath();
+      const top = Math.min(...upper.map(p => p[1])), bottom = Math.max(...lower.map(p => p[1]));
+      const inside = ctx.createLinearGradient(0, top, 0, bottom);
+      inside.addColorStop(0, tone(skin, -0.62 - 0.15 * g)); inside.addColorStop(0.65, tone(skin, -0.7 - 0.1 * g)); inside.addColorStop(1, tone(skin, -0.42 - 0.1 * g));
+      ctx.fillStyle = inside; ctx.fill();
+      ctx.strokeStyle = tone(skin, -0.85, 0.6); ctx.lineWidth = Math.max(0.6 / k, half * 0.012); ctx.stroke();
+    } else {
+      // Pressed shut: a firmer seam.
+      soft(crease, half * 0.04 * (1 + m.press), tone(skin, -0.75, 0.5 + 0.3 * m.press), half * 0.02, k);
+    }
+    ctx.restore();
+  }
+
+  function draw(shut: number, m: MouthShape = SHUT) {
     // Layout size, not the leaning on-screen box: the canvas leans with the image.
     const bw = img.clientWidth, dpr = devicePixelRatio || 1;
     const cw = Math.round(bw * dpr), ch = Math.round(img.clientHeight * dpr);
@@ -196,22 +261,11 @@ export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLI
     ctx.clearRect(0, 0, cw, ch);
     // At rest with open eyes and a shut mouth, the painted face shows as it is.
     const look = eyes && (Math.abs(gaze.x) + Math.abs(gaze.y) >= 0.004 || shut >= 0.01);
-    const talk = lips && open > 0.03;
+    const talk = lips && eyes && (m.open > 0.01 || m.press > 0.05);
     if (!look && !talk) return (drawn = false);
     const k = (bw / img.naturalWidth) * dpr;
     ctx.setTransform(k, 0, 0, k, 0, 0);
-    if (talk) {
-      // The opening hangs from the painted crease: wider and deeper with the voice, dark inside, lit at its rim.
-      // As wide as his painted mouth; it opens downward from the crease, about half as deep as it is wide at most.
-      const { x, y, w: half } = lips!, rw = half * (0.85 + 0.15 * open), rh = half * 0.5 * open;
-      ctx.save();
-      ctx.beginPath(); ctx.ellipse(x, y + rh * 0.55, rw, rh, 0, 0, Math.PI * 2);
-      const inside = ctx.createRadialGradient(x, y + rh * 0.8, 0, x, y + rh * 0.55, rw);
-      inside.addColorStop(0, 'rgb(52 16 18)'); inside.addColorStop(1, 'rgb(18 8 8)');
-      ctx.fillStyle = inside; ctx.fill();
-      ctx.strokeStyle = eyes ? `rgb(${eyes[0].lid} / 0.9)` : 'rgb(0 0 0 / 0.4)'; ctx.lineWidth = Math.max(1, half * 0.05); ctx.stroke();
-      ctx.restore();
-    }
+    if (talk) lipsAt(m, k);
     if (look) for (const e of eyes!) {
       const room = Math.max(0, e.r * 0.9 - e.iris.r);
       let ox = e.iris.x - e.x + gaze.x * room, oy = e.iris.y - e.y + gaze.y * room * 0.8;
@@ -267,7 +321,7 @@ export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLI
       lean = { x: lean.x + (gaze.x - lean.x) * e2, y: lean.y + (gaze.y - lean.y) * e2 };
       figure.style.transform = `perspective(900px) rotateY(${(lean.x * 12).toFixed(2)}deg) rotateX(${(-lean.y * 6).toFixed(2)}deg) rotate(${(lean.x * 2.5).toFixed(2)}deg)`;
     }
-    draw(shut, opts.mouth?.() ?? 0);
+    draw(shut, opts.mouth?.());
     // Talking, he moves every frame; the mouth's owner stops it by unmounting him.
     const moving = Boolean(opts.mouth) || Math.abs(target.x - gaze.x) + Math.abs(target.y - gaze.y) > 0.002 || blinkAt !== null || (!reduced && Math.abs(gaze.x - lean.x) + Math.abs(gaze.y - lean.y) > 0.002);
     if (moving) wake();
@@ -302,6 +356,8 @@ export function startLivePuck(figure: HTMLElement, body: HTMLElement, img: HTMLI
   // A blink needs the eyes; with reduced motion he does not blink or wander, as in Amp.
   if (eyes && !reduced) blink();
   if (!reduced) wander();
+  // A talking Puck draws every frame from the start, not from his first blink or glance.
+  if (opts.mouth) wake();
   return () => {
     window.removeEventListener('pointermove', follow);
     figure.removeEventListener('click', poke);

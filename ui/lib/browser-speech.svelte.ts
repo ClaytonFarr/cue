@@ -369,7 +369,8 @@ async function speakNeural(text: string, id: number) {
   if (id !== speechGeneration) return;
   const audio = context = new AudioContext({ sampleRate: model.sampleRate });
   const out = meter = audio.createAnalyser();
-  out.fftSize = 512;
+  out.fftSize = 1024; // the mouth reads vowels from it (ui/lib/mouth.ts)
+  out.smoothingTimeConstant = 0.3;
   out.connect(audio.destination);
   await audio.resume();
   if (id !== speechGeneration) return;

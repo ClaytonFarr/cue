@@ -5,8 +5,9 @@
    */
   import { onDestroy } from 'svelte';
   import puckArt from '../assets/puck.webp';
+  import type { MouthShape } from '../lib/mouth.ts';
 
-  let { src, mouth, gaze }: { src: string; mouth?: () => number; gaze?: () => { x: number; y: number } | null } = $props();
+  let { src, mouth, gaze }: { src: string; mouth?: () => MouthShape; gaze?: () => { x: number; y: number } | null } = $props();
   let figure = $state<HTMLElement>();
   let body = $state<HTMLElement>();
   let canvas = $state<HTMLCanvasElement>();

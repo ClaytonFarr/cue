@@ -11,7 +11,8 @@
   import { api } from '../lib/api.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
-  import { call, callFocus, callStatus, flyFrom, endCall, inCall, micLevel, speechLevel, startCall, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callFocus, callStatus, flyFrom, endCall, inCall, micLevel, speechAnalyser, speechLevel, startCall, toggleMute } from '../lib/voice.svelte.ts';
+  import { followVoice } from '../lib/mouth.ts';
   import { pretending } from '../lib/demo-states.ts';
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import Icon from './Icon.svelte';
@@ -147,9 +148,11 @@
   }
 
   // Puck's motion follows the call: he breathes while listening, leans in while you talk, sways while he works, and
-  // bobs with his voice while he speaks. With reduced motion he stays still. No drawn mouth for now (Clayton,
-  // 2026-12-09: it showed as a small dark oval); live-puck.ts keeps its mouth option for a later try.
+  // bobs with his voice while he speaks. With reduced motion he stays still.
   let frame = 0, level = 0;
+  // His lips follow the sound of his reply (Clayton, 2026-12-10, after Amp's car mode): its spectrum where the page
+  // can hear it, else the speaking rhythm below, which only opens and shuts them.
+  const mouth = followVoice(speechAnalyser, () => (call.state === 'speaking' ? level : null));
   function step(t: number) {
     frame = requestAnimationFrame(step);
     if (!figure) return;
@@ -159,7 +162,8 @@
     const heard = speaking ? (speechLevel() ?? 0.35 + 0.35 * Math.abs(Math.sin(s * 9.5) * Math.sin(s * 3.1))) : 0;
     level += (heard - level) * (heard > level ? 0.5 : 0.15);
     let y = 0, sx = 1, sy = 1, r = 0;
-    const b = 3.5 * level;
+    // With lips that move, the bob is smaller: the mouth carries the speech.
+    const b = (figure.querySelector('[data-mouth=found]') ? 1.5 : 3.5) * level;
     if (speaking) { y = -b * 0.8; sx = 1 + b * 0.025; sy = 1 - b * 0.02; r = Math.sin(s * 2.3) * 1.5; }
     else if (call.state === 'hearing') { sx = sy = 1.03; }
     else if (call.state === 'working') { r = Math.sin(s * 1.4) * 2; }
@@ -195,7 +199,7 @@
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
   </header>
 
-  <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} gaze={reduced ? undefined : gaze} /></div></div></div>
+  <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} gaze={reduced ? undefined : gaze} mouth={reduced ? undefined : mouth} /></div></div></div>
     {#if shown}<figure class="visual md" aria-label="From the report" transition:fade={{ duration: reduced ? 0 : 300 }}>{@html markdown(shown)}{#if code !== null}<button class="text-btn copy" onclick={() => copy(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
   </div>
 
