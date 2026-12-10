@@ -19,7 +19,9 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
+from pipecat.turns.user_start import MinWordsUserTurnStartStrategy, VADUserTurnStartStrategy
 from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
+from pipecat.utils.text.word_count import count_spoken_words
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
 import time
@@ -46,6 +48,8 @@ LOW_GATE = 0.4  # VAD loudness gate with headphones (Round 3: 0.6 hears him 1-3 
 # On speakers the mic stays shut this long after Puck's voice stops: its last words still play and echo then. The
 # output reports a stop 0.35 s after its last audio (Pipecat's BOT_VAD_STOP_SECS), so this adds to that.
 ECHO_TAIL_SECS = 0.4
+TALK_OVER_GAP_SECS = 2.0  # words further apart than this start a new count
+TALK_OVER_WORDS = 3  # words that stop Puck on speakers; fewer lets a stray echo or a cough cut him off
 # Silence before each of Puck's lines: the first syllables of a line were cut off on Clayton's Mac (O, 2026-12-09),
 # as the page's audio output wakes from silence.
 LEAD_IN_SECS = 0.3
@@ -58,7 +62,7 @@ class Config:
     vad_stop_secs: float = 0.2  # silence before Smart Turn judges the turn: the shortest "beat" it waits
     stt_pre_speech_secs: float = 1.0  # audio Parakeet keeps from before the VAD reports speech (Pipecat: 1.0)
     # Audio route. "headphones": no echo, so the low loudness gate (LOW_GATE) hears him at once.
-    # "speakers": gate vad_min_volume, and EchoGate shuts the mic while the bot speaks (2026-12-09).
+    # "speakers": gate vad_min_volume, and echo.py cancels the bot's echo (EchoGate shuts the mic if it cannot load).
     route: str = "speakers"
     vad_min_volume: float = 0.6  # Silero VAD loudness gate, 0-1 over -110..-10 LUFS (Pipecat: 0.6, about -50 LUFS)
     first_clause: bool = True  # Kokoro: speak a reply's first clause without waiting for the full sentence (round 5)
@@ -131,7 +135,7 @@ class EchoGate(FrameProcessor):
     """On speakers, Puck never hears himself: while his voice plays, and ECHO_TAIL_SECS after, the mic's audio is
     replaced with silence. The browser's echo cancellation missed it on Clayton's Mac Studio (external mic and
     speakers, 2026-12-09): Puck heard "One moment." and answered his own voice. Silence, not dropped frames, keeps
-    the audio's timing for the VAD and Parakeet. Until echo cancellation lands, he cannot talk over Puck on speakers."""
+    the audio's timing for the VAD and Parakeet. Now only the fallback when echo.py cannot load (echo_processors)."""
 
     def __init__(self, on_event=None, **kwargs):
         super().__init__(**kwargs)
@@ -155,6 +159,37 @@ class EchoGate(FrameProcessor):
             if held:
                 frame.audio = bytes(len(frame.audio))
         await self.push_frame(frame, direction)
+
+
+class EchoCancel(FrameProcessor):
+    """On speakers: removes Puck's echo from the mic (echo.py, WebRTC's AEC3), so he can be talked over. The same
+    processor sits after the output, where it takes Puck's audio as it is sent, and before Parakeet, where it cleans
+    the mic."""
+
+    def __init__(self, canceller, side: str, **kwargs):
+        super().__init__(**kwargs)
+        self._c, self._side = canceller, side
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if self._side == "far" and isinstance(frame, TTSAudioRawFrame):
+            self._c.far(frame.audio, frame.sample_rate)
+        elif self._side == "near" and isinstance(frame, InputAudioRawFrame):
+            frame.audio = self._c.near(frame.audio, frame.sample_rate)
+        await self.push_frame(frame, direction)
+
+
+def echo_processors(on_event=None):
+    """The canceller's two sides, or EchoGate alone when the AEC binding cannot load (the mic shuts while he talks)."""
+    try:
+        from echo import Canceller
+        c = Canceller()
+        (on_event or (lambda n, d: None))("echo", {"mode": "aec3"})
+        return EchoCancel(c, "near"), EchoCancel(c, "far")
+    except Exception as e:
+        logger.warning(f"echo cancellation unavailable, shutting the mic while Puck talks: {e}")
+        (on_event or (lambda n, d: None))("echo", {"mode": "gate", "error": str(e)})
+        return EchoGate(on_event), None
 
 
 class Recorder:
@@ -311,12 +346,67 @@ class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
         await self._maybe_report_user_turn_stopped()
 
 
-def make_turn_strategies(cfg: Config) -> UserTurnStrategies:
+class QuietVADStart(VADUserTurnStartStrategy):
+    """Speech starts his turn only while Puck is silent. While Puck talks, what is left of his echo after cancelling
+    can still sound like speech, so then words decide (MinWordsUserTurnStartStrategy)."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._bot_speaking = False
+
+    async def process_frame(self, frame):
+        if isinstance(frame, BotStartedSpeakingFrame):
+            self._bot_speaking = True
+        elif isinstance(frame, BotStoppedSpeakingFrame):
+            self._bot_speaking = False
+        elif not self._bot_speaking:
+            await super().process_frame(frame)
+
+
+class TalkOverWords(MinWordsUserTurnStartStrategy):
+    """While Puck speaks, his words count across Parakeet's segments: "No, stop." then "Wait." is three words, and
+    the words stay in the turn. If Puck finishes first, the few words heard are dropped (they may be echo)."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._words = 0
+        self._last = 0.0
+
+    async def handle_user_turn_started(self):
+        self._words = 0
+        await super().handle_user_turn_started()
+
+    async def _handle_bot_stopped_speaking(self, frame):
+        if self._words:
+            self._words = 0
+            await self.trigger_reset_aggregation()
+        await super()._handle_bot_stopped_speaking(frame)
+
+    async def _handle_transcription(self, frame):
+        if not self._bot_speaking:
+            return await super()._handle_transcription(frame)
+        # Only words close together count: stray echo words seconds apart in a long answer never add up.
+        now = time.monotonic()
+        if self._words and now - self._last > TALK_OVER_GAP_SECS:
+            self._words = 0
+            await self.trigger_reset_aggregation()
+        self._last = now
+        self._words += count_spoken_words(frame.text)
+        if self._words >= self._min_words:
+            self._words = 0
+            await self.report_user_turn_started()
+
+
+def make_turn_strategies(cfg: Config, talk_over: bool = False) -> UserTurnStrategies:
     # Smart Turn plus the short-phrase rule (round 7, "smart-short").
     stop = ShortPhraseTurnStop(
         turn_analyzer=SmartTurn(threshold=cfg.smart_threshold, params=SmartTurnParams(stop_secs=cfg.smart_stop_secs))
     )
-    return UserTurnStrategies(stop=[stop])
+    if not talk_over:
+        return UserTurnStrategies(stop=[stop])
+    # On speakers with the echo cancelled: he talks over Puck with TALK_OVER_WORDS words, never with a sound.
+    start = [QuietVADStart(), TalkOverWords(min_words=TALK_OVER_WORDS, use_interim=False)]
+    return UserTurnStrategies(start=start, stop=[stop])
 
 
 def build(transport, cfg: Config, brain, on_event=None, recorder=None):
@@ -327,20 +417,20 @@ def build(transport, cfg: Config, brain, on_event=None, recorder=None):
     tts = make_tts(cfg)
     context = LLMContext()
     gate = LOW_GATE if cfg.route == "headphones" else cfg.vad_min_volume
+    # The recording keeps the echo (mic is before the canceller), so a call's log still shows what the mic heard.
+    near, far = echo_processors(on_event) if cfg.route == "speakers" else (None, None)
     user_agg, assistant_agg = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
             vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=cfg.vad_stop_secs, min_volume=gate)),
-            user_turn_strategies=make_turn_strategies(cfg),
+            user_turn_strategies=make_turn_strategies(cfg, talk_over=far is not None),
         ),
     )
     mic = Tap(record=recorder.mic if recorder else None)
     heard = Tap(on_event, log={"transcript"})  # each Parakeet segment, before the turn logic joins them
     turn = Tap(on_event, log={"vad_started", "vad_stopped", "interruption", "bot_started", "bot_stopped"})
     out = Tap(record=recorder.bot if recorder else None)
-    # The recording keeps the echo (mic is before the gate), so a call's log still shows what the mic heard.
-    echo = [EchoGate(on_event)] if cfg.route == "speakers" else []
-    pipeline = Pipeline([
-        transport.input(), mic, *echo, stt, heard, user_agg, turn, brain, tts, LeadIn(), out, transport.output(), assistant_agg,
-    ])
+    pipeline = Pipeline([p for p in [
+        transport.input(), mic, near, stt, heard, user_agg, turn, brain, tts, LeadIn(), out, transport.output(), far, assistant_agg,
+    ] if p is not None])
     return pipeline, user_agg

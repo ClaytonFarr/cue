@@ -7,6 +7,7 @@ dependencies = [
   "pipecat-ai[silero,local-smart-turn,webrtc]==1.17.0",
   "fastapi",  # pipecat's SmallWebRTC request handler imports it
   "aiohttp",
+  "livekit==1.3.0",  # WebRTC's echo canceller (AEC3) for calls on speakers: voice/echo.py
   "parakeet-mlx==0.8.0",
   "claude-agent-sdk==0.2.189",
   "mlx-audio==0.6.8",
