@@ -15,6 +15,7 @@
   import { pretending } from '../lib/demo-states.ts';
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import Icon from './Icon.svelte';
+  import { markdown } from '../lib/markdown.ts';
   import LivePuck from './LivePuck.svelte';
 
   let { project = null }: { project?: { id: string; name: string } | null } = $props();
@@ -69,6 +70,14 @@
   // A start with setup left (macOS's mic prompt, or the first download and the models' first load after it) shows a short checklist
   // with a small Puck; when all of it is done he grows into Talk mode and only then listens (Clayton, 2026-12-09).
   const setup = $derived(live && (call.state === 'preparing' || call.state === 'connecting') && (call.firstRun || call.micPrompt !== 'none'));
+  // What words carry badly: the block of the ask's report it shows, not the card's text (Clayton, 2026-12-10). Puck
+  // then steps aside, smaller, and the block takes the stage.
+  const shown = $derived(!setup && live && focus?.show ? focus.show : '');
+  const code = $derived(/^\s*```[^\n]*\n([\s\S]*?)\n\s*```\s*$/.exec(shown)?.[1] ?? null);
+  let copied = $state(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => { void shown; copied = false; clearTimeout(copiedTimer); });
+  async function copy(t: string) { try { await navigator.clipboard.writeText(t); copied = true; clearTimeout(copiedTimer); copiedTimer = setTimeout(() => (copied = false), 1500); } catch {} }
   // Each step's own clock: the load's starts when the download ends.
   let stepSince = $state(Date.now());
   $effect(() => { void call.downloading; void call.firstRun; stepSince = Date.now(); });
@@ -174,7 +183,7 @@
   const minimize = () => { if (call.error) call.error = null; call.focus = false; };
 </script>
 
-<div class="talk-mode" transition:fade|global={{ duration: reduced ? 0 : 380 }} bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={shownProject ? cueProjectStyle(shownProject.id) : ''} class:has-project={Boolean(shownProject)} class:puck-call={target?.kind === 'puck'} class:setting-up={setup}
+<div class="talk-mode" transition:fade|global={{ duration: reduced ? 0 : 380 }} bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={shownProject ? cueProjectStyle(shownProject.id) : ''} class:has-project={Boolean(shownProject)} class:puck-call={target?.kind === 'puck'} class:setting-up={setup} class:showing={Boolean(shown)}
   onkeydown={(e) => {
     // Keys stop here: Home's Space (Talk) and Escape (close a pane) must not act behind Talk mode.
     if (e.key === 'Escape' || e.key === ' ') e.stopPropagation();
@@ -186,10 +195,9 @@
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
   </header>
 
-  <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} gaze={reduced ? undefined : gaze} /></div></div></div></div>
-
-  <!-- What words alone carry badly: the ask in focus, as Home words it, beside Puck on a wide window (Clayton, 2026-12-09). -->
-  {#if focus?.question && !setup && live}<aside class="ref" aria-label="The ask">{#if focus.project}<p class="ref-p">{focus.project.name}</p>{/if}<p class="ref-t">{focus.title}</p><p class="ref-q">{focus.question}</p></aside>{/if}
+  <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} gaze={reduced ? undefined : gaze} /></div></div></div>
+    {#if shown}<figure class="visual md" aria-label="From the report" transition:fade={{ duration: reduced ? 0 : 300 }}>{@html markdown(shown)}{#if code !== null}<button class="text-btn copy" onclick={() => copy(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
+  </div>
 
   <div class="now">
     <p class="visually-hidden" role="status" aria-live="polite">{status}</p>
@@ -317,11 +325,19 @@
   .live-state { font-size: 12px; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); line-height: 24px; }
   @keyframes ear { 50% { height: 34px; } }
   @media (prefers-reduced-motion: reduce) { .ear.hearing span { animation: none; height: 22px; } .ear.thinking span { animation: none; opacity: .6; } }
-  .ref { position: absolute; right: var(--sp-6, 32px); top: 50%; transform: translateY(-50%); width: min(320px, 22vw); max-height: 50vh; overflow: auto; padding: var(--sp-4); border-radius: var(--radius-l); background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--rule); text-align: left; }
-  .ref p { margin: 0; }
-  .ref-p { font-size: 12px; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
-  .ref-t { margin-top: var(--sp-1) !important; font-family: var(--cue-display, var(--font)); font-size: var(--text-l); font-weight: var(--weight-medium); }
-  .ref-q { margin-top: var(--sp-2) !important; color: var(--muted); text-wrap: pretty; }
-  @media (max-width: 1240px) { .ref { display: none; } }
+  /* A block from the report: Puck steps aside, smaller, and the block takes the stage beside him (stacked when narrow). */
+  .stage { gap: var(--sp-6, 32px); }
+  .figure { transition: opacity .3s, max-height .6s cubic-bezier(.2, .8, .2, 1); }
+  /* Puck and the block share the stage's middle line; his height is fixed so his eyes stay on his face. */
+  .showing .fly, .showing .grow { height: auto; }
+  .showing .figure { height: 30vh; max-height: 30vh; }
+  /* No frame of its own: a table, code or an image brings its own, and a list reads as text. */
+  .visual { position: relative; flex: 0 1 auto; width: min(680px, 56vw); max-height: 100%; overflow: auto; margin: 0; text-align: left; font-size: var(--text-m); }
+  .visual :global(img) { max-width: 100%; height: auto; display: block; }
+  .visual :global(pre) { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .visual :global(:first-child) { margin-top: 0; } .visual :global(:last-child) { margin-bottom: 0; }
+  .visual .copy { position: absolute; top: 8px; right: 10px; font-size: 12px; }
+  @media (max-width: 760px) { .showing .stage { flex-direction: column; gap: var(--sp-4); } .showing .figure { height: 18vh; max-height: 18vh; } .visual { width: 100%; max-height: none; flex: 1 1 auto; min-height: 0; overflow: auto; } .showing .stage { overflow: hidden; } }
+  @media (prefers-reduced-motion: reduce) { .figure { transition: none; } }
   .min { display: inline-flex; align-items: center; gap: var(--sp-2); }
 </style>

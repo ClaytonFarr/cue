@@ -77,7 +77,7 @@
     const deck = ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
     const opening = snapshot ? talkOpening(deck, working) : undefined;
     await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
-      asks: snapshot ? ordered.slice(0, 10).map(a => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question })) : undefined }), from);
+      asks: snapshot ? ordered.slice(0, 10).map(a => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show })) : undefined }), from);
   }
   // A minimized Puck call lives in Cue itself (Clayton, 2026-12-09): on Home under Home's Puck, where Talk was; on an
   // ask in place of the composer, with Puck. The corner bar is for other pages, and for Cue while a pane covers it.
@@ -92,7 +92,7 @@
   onDestroy(() => { dock.home = false; setFocusHost(null); });
   // One state (Clayton, 2026-12-09: the header showed a feature while he was back on Home): in Cue the call is on the
   // page he is on, Home or an ask, and the talk moves it by opening that ask, as if he clicked it.
-  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question });
+  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show });
   $effect(() => { if (active && puckCall) call.onAsk = current ? askInfo(current) : null; });
   let pendingAsk = $state<string | null>(null);
   $effect(() => { const a = snapshot && pendingAsk ? asks.find(x => x.id === pendingAsk) : undefined; if (snapshot) pendingAsk = null; if (a && active && inCall()) void choose(a); });

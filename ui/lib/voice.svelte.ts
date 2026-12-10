@@ -14,7 +14,8 @@ import { wire, type Attachment } from './files.ts';
 export type CallState = 'idle' | 'preparing' | 'connecting' | 'listening' | 'hearing' | 'speaking' | 'working' | 'error';
 export type Line = { who: 'you' | 'puck'; text: string; at: number };
 export type Mode = 'condensed' | 'verbatim';
-export type Ask = { id?: string; project: { id: string | null; name: string } | null; title: string; question?: string };
+/** `show`: the one block of the ask's report it shows (code, a list, a table or an image), as written. */
+export type Ask = { id?: string; project: { id: string | null; name: string } | null; title: string; question?: string; show?: string };
 export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: string | null; title: string; newChat?: { where: string; dir?: string; project?: string; model?: string; effort?: string; fast?: boolean };
   /** The project it belongs to, for Talk mode's colour and label, when the Work list does not name it. */
   project?: { id: string; name: string };
