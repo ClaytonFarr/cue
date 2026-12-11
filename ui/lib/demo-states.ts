@@ -6,7 +6,7 @@
  * Shown in the developer preview, and in the live Cue only with `"developer": true` in the helper's settings.json.
  * Other areas add their states to DEMO_STATES: a group, a label, and the answers they need.
  */
-import { sampleAnswer, sampleCue, sampleOn, type SampleLevel } from './sample-data.ts';
+import { sampleAnswer, sampleCue, sampleOn, type SampleFocus, type SampleLevel } from './sample-data.ts';
 import type { call } from './voice.svelte.ts';
 
 export type DemoAnswer = 'hang' | { status: number; body: unknown; delay?: number };
@@ -106,6 +106,9 @@ export const DEMO_STATES: DemoState[] = [
   { id: 'talk-failed', group: 'Talk Mode', label: 'Call Failed', call: { state: 'error', error: 'The call disconnected. Call again to reconnect.', target: { kind: 'puck', thread: null, title: 'Puck' } } },
   // Mac voice: the next dictation shows the one-time download, which never ends, without deleting the models. Stop ends it.
   { id: 'dictation-download', group: 'Dictation', label: 'First Download (Mac Voice)', answer: p => p === 'voice/warm' ? ok({ state: 'starting', downloading: true }) : undefined },
+  // A spoken priority, as Cue will record it: Home ranks the named lane's asks first (Sample Data's lanes).
+  ...([['felt', 'Felt First'], ['consult', 'Consulting First'], ['amp', 'Amp Client First']] as [SampleFocus, string][]).map(([k, label]): DemoState => (
+    { id: `priority-${k}`, group: 'Priority', label, answer: p => p === 'cue' ? ok(sampleCue('normal', k)) : data('normal')(p) })),
   { id: 'none', group: 'Amount of Data', label: 'No Asks', level: 'none', answer: data('none') },
   { id: 'few', group: 'Amount of Data', label: 'A Few Asks', level: 'few', answer: data('few') },
   { id: 'many', group: 'Amount of Data', label: 'Many Asks', level: 'many', answer: data('many') },

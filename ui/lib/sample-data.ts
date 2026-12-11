@@ -96,7 +96,6 @@ type Row = {
 };
 
 const SETTLED_REPLY = 'Settled: you replied in its work.';
-const SETTLED_ELSEWHERE = 'Settled: you answered it in Puck: "Keep the softer contrast, it reads better on the frame"';
 
 /**
  * The blocks reports show (decision 6, Cue architecture): each is written in the report as the worker wrote it, and an
@@ -107,37 +106,41 @@ const B = {
   route: '| | On the device | In the cloud |\n| --- | --- | --- |\n| Photos leave the home | No | Yes, deleted after analysis |\n| Sources | iCloud only | iCloud and Google exports |\n| Models | Weaker | Strongest |\n| Threads from 3,000 photos | Overnight | About an hour |\n| Test homes it covers | All 6 (all iCloud) | All 6 |',
   line: '![The frame on a wall: A shows the photo alone, B adds the thread\'s line]({sample}felt-thread-line.jpg)',
   hold: '| Week 1 | Hold a week | Start Tuesday |\n| --- | --- | --- |\n| Felt | 4 h | 16 h |\n| Consulting | 18 h | 18 h |\n| Amp Client | 10 h | 10 h |\n| Total | 32 h | 44 h |',
-  checklist: '- [x] Consent forms signed by all 6 homes\n- [x] 3,000 photos picked in each library\n- [x] Frames set up in 4 homes\n- [ ] Frames set up in the last 2 homes\n- [ ] Privacy filter checked on the test libraries',
-  leads: '| Lead | Fit | Start | Length | Source |\n| --- | --- | --- | --- | --- |\n| Harbor Works | Voice front end for a support team | January | 8 weeks | Referral |\n| Larkspur Studio | Hardware prototyping partner | February | 12 weeks | Intro from a past client |\n| Ostrander Labs | Workflow design for an agent team | January | 6 weeks | Inbound |\n| Fieldgate | On-site product role | Now | Ongoing | Job board |',
+  checklist: '- [x] Consent forms signed by all 6 homes\n- [x] 3,000 photos picked in each library\n- [x] Libraries connected in 4 homes\n- [ ] Libraries connected in the last 2 homes\n- [ ] Privacy filter checked on the test libraries',
+  leads: '| Lead | Fit | Start | Length | Source |\n| --- | --- | --- | --- | --- |\n| Harbor Works | Voice front end for a support team | February | 8 weeks | Referral |\n| Larkspur Studio | Hardware prototyping partner | February | 12 weeks | Intro from a past client |\n| Ostrander Labs | Workflow design for an agent team | January | 6 weeks | Inbound |\n| Fieldgate | On-site product role | Now | Ongoing | Job board |',
   scope: '| | 6-week pilot | 12-week engagement |\n| --- | --- | --- |\n| Weeks | 1 to 6 | 1 to 12 |\n| Hours a week | About 16 | About 20 |\n| Scope | Voice demo, one workflow | Demo, three workflows, handover |\n| Felt prototype, weeks 7 to 10 | Clear | Overlaps 4 weeks |\n| Amp Client demo | Week 3 | Week 3 |',
   fee: '| | Fixed fee | Day rate |\n| --- | --- | --- |\n| What Northwind asked for | Yes, a set budget | No |\n| If the scope grows | Comes out of your time | Billed as it happens |\n| Invoicing | Two invoices | Monthly, with timesheets |\n| Best for | A small, clear pilot | The longer engagement |',
   theme: '```diff\n--- a/ui/lib/cue-theme.svelte.ts\n+++ b/ui/lib/cue-theme.svelte.ts\n@@ -41,7 +41,9 @@ export function applyTheme(id: ThemeId) {\n-  document.documentElement.dataset.theme = id;\n+  const root = document.documentElement;\n+  root.dataset.theme = id;\n+  root.style.colorScheme = THEMES[id].dark ? \'dark\' : \'light\';\n   store.set(\'cue:theme\', id);\n }\n```',
   install: '```sh\npnpm test:mac-install\n```',
   notes: '- Talk mode shows a table, list, code or image beside Puck\n- Puck\'s lips follow the sound of his reply\n- You can talk over Puck while he speaks\n- An ask shows one block of its report\n- Details can expand to read a long conversation',
   layout: '| | Stacked | Side by side |\n| --- | --- | --- |\n| Phone | One column | Falls back to stacked |\n| Desktop | Evidence under the answer buttons | Evidence beside the summary |\n| Buttons in view without scrolling | Only with short evidence | Always |\n| Layouts to keep in step | One | Two |',
-  voice: '| Build | Current model | Faster model |\n| --- | --- | --- |\n| 213 | 1.21 s | 0.82 s |\n| 214 | 1.18 s | 0.79 s |\n| 215 | 1.24 s | 0.81 s |\n| 216 | 1.19 s | 0.78 s |\n| 217 | 1.22 s | 0.80 s |',
+  voice: '| Build | Current model | Faster model |\n| --- | --- | --- |\n| 212 | 1.21 s | 0.82 s |\n| 213 | 1.18 s | 0.79 s |\n| 214 | 1.24 s | 0.81 s |\n| 215 | 1.19 s | 0.78 s |\n| 216 | 1.22 s | 0.80 s |',
 };
 
 const ROWS: Row[] = [
   // Amp Client: the voice front end for Amp, built in one Space with worker threads.
-  { key: 'build', kind: 'space', title: 'Talk and Home', project: 'amp', hours: 0.8, gap: 6, pinned: true, unread: true, status: 'Tracking four Amp Client threads', readThrough: 14, turns: [
+  { key: 'build', kind: 'space', title: 'Talk and Home', project: 'amp', hours: 0.8, gap: 0.2, pinned: true, unread: true, status: 'Tracking five Amp Client threads', readThrough: 14, turns: [
     'Keep the Talk and Home work moving this week, and tell me what needs a decision.',
-    'Four threads are working:\n\n- [Ask layout for long evidence](https://ampcode.com/threads/{t:layout}) has two layouts for you, and the Home thread waits on it\n- [Dark themes miss form fields](https://ampcode.com/threads/{t:theme}) is ready to merge\n- [Measure voice reply delay](https://ampcode.com/threads/{t:latency}) is running on build 217\n- [Puck\'s mouth follows his reply](https://ampcode.com/threads/{t:mouth}) is merged\n\nI will post here when one of them changes.',
+    'Five threads are working:\n\n- [Ask layout for long evidence](https://ampcode.com/threads/{t:layout}) has two layouts for you\n- [Home with the new ask layout](https://ampcode.com/threads/{t:homelayout}) waits on the layout choice\n- [Dark themes miss form fields](https://ampcode.com/threads/{t:theme}) is ready to merge\n- [Measure voice reply delay](https://ampcode.com/threads/{t:latency}) is running on build 217\n- [Puck\'s mouth follows his reply](https://ampcode.com/threads/{t:mouth}) is merged\n\nI will post here when one of them changes.',
     'The Northwind demo is in week 3, so the layout needs to settle before then.',
     'Noted. The layout thread now says the Northwind demo depends on it, and the Home thread holds until you choose.',
   ] },
-  { key: 'layout', kind: 'chat', title: 'Ask layout for long evidence', project: 'amp', space: 'build', hours: 1.5, unread: true, tier: 2, status: 'Built two ask layouts', ask: { topic: 'Ask Layout', question: 'Ask layout: side by side or stacked?', summary: 'Work recommends: side by side. On a desktop the answer buttons stay in view, **even under a long table**.\nSide by side: buttons always in view; a second layout to keep in step\nStacked: one layout everywhere; long evidence pushes the buttons down', blocking: 'the Home layout thread', show: B.layout }, turns: [
+  { key: 'layout', kind: 'chat', title: 'Ask layout for long evidence', project: 'amp', space: 'build', hours: 1.5, unread: true, tier: 1, status: 'Built two ask layouts', ask: { topic: 'Ask Layout', question: 'Ask layout: side by side or stacked?', summary: 'Work recommends: side by side. On a desktop the answer buttons stay in view, **even under a long table**.\nSide by side: buttons always in view; a second layout to keep in step\nStacked: one layout everywhere; long evidence pushes the buttons down', blocking: 'the Home layout thread' }, turns: [
     'Long evidence pushes the answer buttons off screen. Try a layout that keeps them in view.',
     'Built two layouts on the `ask-layout` branch and tried both with a 20-row table, a diff and an image.\n\n' + B.layout + '\n\nI recommend side by side: on a desktop the buttons stay in view whatever the evidence is, and phones keep today\'s stacked layout. The Home thread waits on this, and the Northwind demo in week 3 uses it.\n\nAsk layout: side by side or stacked?',
   ] },
+  { key: 'homelayout', kind: 'chat', title: 'Home with the new ask layout', project: 'amp', space: 'build', hours: 1.4, status: 'Waiting on the ask layout choice', turns: [
+    'Move Home to the new ask layout once it is chosen.',
+    'The Home changes are ready for either layout. I am holding until the ask layout is chosen, because the two need different spacing on Home.',
+  ] },
   { key: 'theme', kind: 'chat', title: 'Dark themes miss form fields', project: 'amp', space: 'build', hours: 5, unread: true, tier: 2, commits: 1, status: 'Fixed form fields in dark themes', ask: { topic: 'Theme Fix', question: 'Theme fix: merge it or hold it?', summary: 'Work recommends: merge it. Form fields and scrollbars now follow the dark themes, and **all 214 tests pass**.\nMerge it: ships with the next build\nHold it: waits for the review this afternoon', show: B.theme }, turns: [
     'In the dark themes, text fields and scrollbars still show light. Fix it.',
-    'The page set its theme but never told the browser the color scheme, so built-in controls stayed light. The fix sets it with the theme:\n\n' + B.theme + '\n\nChecked in all six themes; all 214 tests pass. It is on the `theme-scheme` branch.\n\nTheme fix: merge it or hold it?',
+    'The page set its theme but never told the browser the color scheme, so built-in controls stayed light. The fix sets it with the theme:\n\n' + B.theme + '\n\nChecked in all six themes; all 214 tests pass. It is on the `theme-scheme` branch. The review is this afternoon, but the change is small, so I recommend merging it now.\n\nTheme fix: merge it or hold it?',
   ] },
   { key: 'latency', kind: 'chat', title: 'Measure voice reply delay', project: 'amp', space: 'build', hours: 0.1, state: 'running_tools', model: 'deep', status: 'Timing 40 calls on build 217', turns: [
     'Measure the reply delay on build 217 with both voice models, 40 calls each.',
   ] },
-  { key: 'mouth', kind: 'chat', title: 'Puck\'s mouth follows his reply', project: 'amp', space: 'build', hours: 9, commits: 3, status: 'Puck\'s lips follow the sound of his reply', ask: { topic: 'Mouth Contrast', question: 'Puck\'s lips: raise the contrast or keep it soft?', summary: 'The lips now follow the reply audio. In two themes they read faintly against the face.', turn: 1, settled: SETTLED_ELSEWHERE }, turns: [
+  { key: 'mouth', kind: 'chat', title: 'Puck\'s mouth follows his reply', project: 'amp', space: 'build', hours: 9, commits: 3, status: 'Puck\'s lips follow the sound of his reply', ask: { topic: 'Mouth Contrast', question: 'Puck\'s lips: raise the contrast or keep it soft?', summary: 'The lips now follow the reply audio. In two themes they read faintly against the face.', turn: 1, settled: SETTLED_REPLY }, turns: [
     'Make Puck\'s mouth follow the sound of his reply.',
     'The lips now open with the reply\'s loudness and shape with its pitch. In the Paper and Dusk themes they read faintly against the face.\n\nPuck\'s lips: raise the contrast or keep it soft?',
     'Keep the softer contrast. Merge it.',
@@ -145,15 +148,15 @@ const ROWS: Row[] = [
   ] },
   { key: 'voice', kind: 'chat', title: 'Faster voice model', project: 'amp', hours: 26, tier: 3, status: 'Compared two voice models over five builds', ask: { topic: 'Faster Voice Model', question: 'Voice model: ship the faster one or keep the current one?', summary: 'Work recommends: ship the faster one. Reply delay drops by **about a third** over five builds, with the same word accuracy.\nShip the faster one: about 0.4 seconds quicker each turn; a 300 MB larger download\nKeep the current one: smaller download; slower replies', show: B.voice }, turns: [
     'Compare the faster voice model with the current one over the last few builds.',
-    'Reply delay, from the end of your speech to Puck\'s first sound, median of 40 calls per build:\n\n' + B.voice + '\n\nWord accuracy is the same for both (96%). The faster model adds 300 MB to the first download.\n\nVoice model: ship the faster one or keep the current one?',
+    'Reply delay, from the end of your speech to Puck\'s first sound, median of 40 calls per build:\n\n' + B.voice + '\n\nWord accuracy is the same for both (96%). The faster model adds 300 MB to the first download. I recommend shipping the faster one: replies come about a third sooner.\n\nVoice model: ship the faster one or keep the current one?',
   ] },
   { key: 'talkfix', kind: 'chat', title: 'Calls end twice on a hang-up', project: 'amp', hours: 4, tier: 2, commits: 1, status: 'Fixed the double hang-up', ask: { topic: 'Talk Fix Timing', question: 'Talk fix: after the review or now?', summary: 'Work recommends: after the review. The fix changes how calls end, and the review is this afternoon.\nAfter the review: a second look at call endings first\nNow: the double hang-up is gone today' }, turns: [
     'Hanging up sometimes ends the call twice and shows an error. Find out why.',
-    'The page and the voice process both ended the call when you hung up, so the second end found nothing and showed an error. Now only the page ends it. The fix is one commit on `talk-hangup`.\n\nIt changes how every call ends, and the review is this afternoon. Talk fix: after the review or now?',
+    'The page and the voice process both ended the call when you hung up, so the second end found nothing and showed an error. Now only the page ends it. The fix is one commit on `talk-hangup`.\n\nIt changes how every call ends, and the review is this afternoon, so I recommend pushing it after the review.\n\nTalk fix: after the review or now?',
   ] },
   { key: 'notes', kind: 'chat', title: 'Release notes for build 217', project: 'amp', hours: 7, tier: 3, status: 'Drafted five release notes', ask: { topic: 'Release Notes', question: 'Release notes: approve all five or trim them?', summary: 'Work recommends: approve all five. Each is a change people will notice, and none names an internal tool.\nApprove all five: the notes go out with build 217\nTrim them: shorter; the Details change is the least visible', show: B.notes }, turns: [
     'Draft the release notes for build 217 from what merged this week.',
-    'Five changes merged that people will notice:\n\n' + B.notes + '\n\nRelease notes: approve all five or trim them?',
+    'Five changes merged that people will notice:\n\n' + B.notes + '\n\nNone names an internal tool. I recommend approving all five; if you want it shorter, the Details change is the least visible.\n\nRelease notes: approve all five or trim them?',
   ] },
   { key: 'install', kind: 'chat', title: 'Mac install test', project: 'amp', hours: 30, tier: 3, waiting: true, status: 'Run the Mac install test now?', ask: { topic: 'Mac Install Test', question: 'Mac install test: now or after the release?', summary: 'The install script changed. The test installs a throwaway copy and leaves the everyday app alone; it takes about 4 minutes on your Mac.\nNow: catches an install problem before the release\nAfter the release: no wait today', show: B.install }, turns: [
     'Check that the install still works after the script change.',
@@ -161,7 +164,7 @@ const ROWS: Row[] = [
   ] },
   { key: 'menubar', kind: 'chat', title: 'Mac app menu bar icon', project: 'amp', hours: 50, tier: 3, status: 'Checked how the menu bar icon is used', ask: { topic: 'Menu Bar Icon', question: 'Menu bar icon: remove it or keep it?', summary: 'Work recommends: remove it. The keyboard shortcut and the Dock do the same things, and nobody opened the icon\'s menu in two weeks of logs.\nRemove it: one less thing in the menu bar\nKeep it: a visible way back to Cue when its window is closed' }, turns: [
     'Do we still need the menu bar icon in the Mac app?',
-    'Its menu has three items: Show Cue, Talk and Quit. The shortcut and the Dock cover all three, and the local logs show the menu was not opened in two weeks.\n\nMenu bar icon: remove it or keep it?',
+    'Its menu has three items: Show Cue, Talk and Quit. The shortcut and the Dock cover all three, and the local logs show the menu was not opened in two weeks. I recommend removing it.\n\nMenu bar icon: remove it or keep it?',
   ] },
   { key: 'contrast', kind: 'chat', title: 'Secondary text contrast', project: 'amp', hours: 70, gap: 3, status: 'Raised secondary text contrast', ask: { topic: 'Secondary Text Contrast', question: 'Raise secondary text to pass AA?', summary: 'Secondary text measured 3.9:1 in the dark themes, below the 4.5:1 minimum.', turn: 1, settled: SETTLED_REPLY }, turns: [
     'Check the contrast of secondary text in the dark themes.',
@@ -171,21 +174,21 @@ const ROWS: Row[] = [
   ] },
 
   // Consulting: business development, with the Northwind proposal and a Space that scans for leads.
-  { key: 'scope', kind: 'chat', title: 'Northwind proposal', project: 'consult', hours: 0.7, unread: true, tier: 1, status: 'Drafted two Northwind scopes', ask: { topic: 'Northwind Scope', question: 'Northwind proposal: 6-week pilot or 12-week engagement?', summary: 'Work recommends: 6-week pilot. Northwind wants proof before a long commitment, and **the engagement overlaps the Felt prototype for 4 weeks**.\n6-week pilot: voice demo and one workflow; about 16 hours a week\n12-week engagement: demo, three workflows and a handover; about 20 hours a week\nNote: Northwind needs the scope by {dueDay}.', due: 2 }, turns: [
+  { key: 'scope', kind: 'chat', title: 'Northwind proposal', project: 'consult', hours: 0.7, unread: true, tier: 1, status: 'Drafted two Northwind scopes', ask: { topic: 'Northwind Scope', question: 'Northwind proposal: 6-week pilot or 12-week engagement?', summary: 'Work recommends: 6-week pilot. Northwind wants proof before a long commitment, and **the engagement overlaps the Felt prototype for 4 weeks**.\n6-week pilot: voice demo and one workflow; about 16 hours a week\n12-week engagement: demo, three workflows and a handover; about 20 hours a week', due: 2 }, turns: [
     'Draft the Northwind proposal from the discovery notes. Give me two scopes to choose from.',
     'Both scopes are drafted in `proposals/northwind.md`, built on the three concerns from the discovery call: proof before commitment, their team\'s time, and a clear handover.\n\n' + B.scope + '\n\nI recommend the pilot. Northwind asked for proof first, and it ends before the Felt prototype starts. They need the scope by {due}.\n\nNorthwind proposal: 6-week pilot or 12-week engagement?',
   ] },
-  { key: 'fee', kind: 'chat', title: 'Northwind pricing', project: 'consult', hours: 6, tier: 3, status: 'Compared two ways to price the pilot', ask: { topic: 'Northwind Pricing', question: 'Northwind pilot pricing: fixed fee or day rate?', summary: 'Work recommends: fixed fee. Northwind asked for a set budget, and the pilot is small enough to price.\nFixed fee: what they asked for; **scope growth comes out of your time**\nDay rate: safer if the scope grows; more admin on both sides', show: B.fee }, turns: [
+  { key: 'fee', kind: 'chat', title: 'Northwind pricing', project: 'consult', hours: 6, tier: 3, status: 'Compared two ways to price the pilot', ask: { topic: 'Northwind Pricing', question: 'Northwind pilot pricing: fixed fee or day rate?', summary: 'Work recommends: fixed fee. Northwind asked for a set budget, and the pilot is small enough to price.\nFixed fee: what they asked for; **scope growth comes out of your time**\nDay rate: safer if the scope grows; more admin on both sides' }, turns: [
     'How should we price the Northwind pilot?',
-    'Northwind asked for a set budget in the discovery call. The two ways compare like this:\n\n' + B.fee + '\n\nNorthwind pilot pricing: fixed fee or day rate?',
+    'Northwind asked for a set budget in the discovery call. The two ways compare like this:\n\n' + B.fee + '\n\nThe pilot is small enough to price, so I recommend a fixed fee.\n\nNorthwind pilot pricing: fixed fee or day rate?',
   ] },
-  { key: 'casestudy', kind: 'chat', title: 'Northwind proposal attachments', project: 'consult', hours: 8, tier: 2, status: 'Checked what to send with the proposal', ask: { topic: 'Proposal Attachments', question: 'Northwind proposal: send it alone or with the case study?', summary: 'Work recommends: send it alone. The case study is about a larger engagement and may pull the talk toward the 12-week scope.\nSend it alone: keeps the pilot in focus\nWith the case study: shows a past result; invites a bigger scope' }, turns: [
+  { key: 'casestudy', kind: 'chat', title: 'Northwind proposal attachments', project: 'consult', hours: 8, tier: 3, status: 'Checked what to send with the proposal', ask: { topic: 'Proposal Attachments', question: 'Northwind proposal: send it alone or with the case study?', summary: 'Work recommends: send it alone. The case study is about a larger engagement and may pull the talk toward the 12-week scope.\nSend it alone: keeps the pilot in focus\nWith the case study: shows a past result; invites a bigger scope' }, turns: [
     'Should the case study go with the Northwind proposal?',
-    'The case study describes a five-month engagement with three teams. It shows a strong result, but it sets the scale of the talk before Northwind has seen the pilot.\n\nNorthwind proposal: send it alone or with the case study?',
+    'The case study describes a five-month engagement with three teams. It shows a strong result, but it sets the scale of the talk before Northwind has seen the pilot, so I recommend sending the proposal alone.\n\nNorthwind proposal: send it alone or with the case study?',
   ] },
   { key: 'larkreply', kind: 'chat', title: 'Reply to Larkspur', project: 'consult', hours: 4.5, unread: true, tier: 2, status: 'Drafted a reply to Larkspur', ask: { topic: 'Larkspur Reply', question: 'Larkspur reply: today or after the Northwind decision?', summary: 'Work recommends: today. Larkspur asked for a time this week, and the reply only proposes a call.\nToday: keeps the lead warm; the call may land in the Northwind kickoff week\nAfter the Northwind decision: you know your weeks first; Larkspur waits two more days' }, turns: [
     'Draft a reply to Larkspur Studio. They want to talk about a prototyping partnership.',
-    'The reply is drafted: it thanks them for the intro and offers two times for a 30-minute call. Larkspur asked to talk this week, and one of the times falls in the Northwind kickoff week if you choose the pilot.\n\nLarkspur reply: today or after the Northwind decision?',
+    'The reply is drafted: it thanks them for the intro and offers two times for a 30-minute call. Larkspur asked to talk this week, and one of the times falls in the Northwind kickoff week if you choose the pilot. Larkspur builds small hardware runs, so they could also prototype the Felt frame.\n\nThe reply only proposes a call, so I recommend sending it today.\n\nLarkspur reply: today or after the Northwind decision?',
   ] },
   { key: 'discovery', kind: 'chat', title: 'Northwind discovery notes', project: 'consult', hours: 40, status: 'Summarized the Northwind discovery call', turns: [
     'Summarize the Northwind discovery call notes.',
@@ -199,11 +202,11 @@ const ROWS: Row[] = [
     'Every Monday, scan for consulting leads that fit the packages, and post what is new.',
     'This week\'s scan found four leads; [New leads this week](https://ampcode.com/threads/{t:leads}) has them in a table, and one needs your call. [Skip on-site roles](https://ampcode.com/threads/{t:onsite}) asks about the filter.',
   ] },
-  { key: 'leads', kind: 'chat', title: 'New leads this week', project: 'consult', space: 'leadsroundup', hours: 1.1, unread: true, tier: 1, status: 'Found four new leads', ask: { topic: 'New Leads', question: 'Second lead to follow up after Harbor: Larkspur or Ostrander?', summary: 'Work recommends: Larkspur. It could also prototype the Felt frame, and **Harbor is already a clear fit**.\nLarkspur: hardware studio; starts in February; could build the Felt frame\nOstrander: agent workflow design; starts in January, beside Northwind', show: B.leads }, turns: [
+  { key: 'leads', kind: 'chat', title: 'New leads this week', project: 'consult', space: 'leadsroundup', hours: 1.1, unread: true, tier: 2, status: 'Found four new leads', ask: { topic: 'New Leads', question: 'Next lead to follow up: Harbor or Ostrander?', summary: 'Work recommends: Harbor. It fits the pilot package and **starts in February, after the Northwind pilot**.\nHarbor: voice front end for a support team; 8 weeks from February\nOstrander: agent workflow design; starts in January, beside Northwind\nNote: Larkspur already has a reply drafted.', show: B.leads }, turns: [
     'Scan this week\'s leads and rank them against the packages.',
-    'Four new leads this week:\n\n' + B.leads + '\n\nHarbor Works fits the pilot package and starts after Northwind\'s pilot would end. Fieldgate is an on-site role, so I left it out. That leaves room for one more.\n\nSecond lead to follow up after Harbor: Larkspur or Ostrander?',
+    'Four new leads this week:\n\n' + B.leads + '\n\nLarkspur already has a reply drafted, so it is in hand. Fieldgate is an on-site role, so I left it out. Of the other two, Harbor Works fits the pilot package and starts in February, after the Northwind pilot would end; Ostrander starts in January, beside Northwind. I recommend Harbor.\n\nNext lead to follow up: Harbor or Ostrander?',
   ] },
-  { key: 'onsite', kind: 'chat', title: 'Skip on-site roles', project: 'consult', space: 'leadsroundup', hours: 1.2, tier: 3, waiting: true, status: 'Skip on-site roles from now on?', turns: [
+  { key: 'onsite', kind: 'chat', title: 'Skip on-site roles', project: 'consult', space: 'leadsroundup', hours: 1.2, tier: 2, waiting: true, status: 'Skip on-site roles from now on?', turns: [
     'Why does the scan keep finding full-time on-site roles?',
     'The scan matches on skills, so on-site product roles score high. Three of the last ten leads needed someone in an office, and none fit a package.\n\nSkip roles that need on-site work from now on?',
   ] },
@@ -215,11 +218,11 @@ const ROWS: Row[] = [
   ] },
   { key: 'screen', kind: 'chat', title: 'Test screen', project: 'felt', space: 'felttest', hours: 1.3, unread: true, tier: 1, status: 'Compared two screens for the test', ask: { topic: 'Test Screen', question: 'Felt test screen: tablet on a stand or E Ink?', summary: 'Work recommends: tablet on a stand. The test asks whether people step through a thread, and **E Ink takes over 2 minutes** to show one.\nTablet on a stand: a thread of 8 photos plays in 16 seconds; it glows at night\nE Ink: looks like a print; each change takes about 20 seconds', blocking: 'the Felt test setup', show: B.screen }, turns: [
     'Compare a tablet on a stand with the 31.5 inch E Ink frame for the library test. The test is about whether people step through a thread.',
-    'Played the same thread of 8 photos on both, about 2 seconds looking at each:\n\n' + B.screen + '\n\nE Ink looks far more like a framed print, but the test is about stepping through threads, and on E Ink one thread takes over 2 minutes. The frame setup waits on this.\n\nFelt test screen: tablet on a stand or E Ink?',
+    'Played the same thread of 8 photos on both, about 2 seconds looking at each:\n\n' + B.screen + '\n\nE Ink looks far more like a framed print, but the test is about stepping through threads, and on E Ink one thread takes over 2 minutes, so I recommend the tablet. The frame setup waits on this.\n\nFelt test screen: tablet on a stand or E Ink?',
   ] },
-  { key: 'route', kind: 'chat', title: 'Where Felt looks at photos', project: 'felt', space: 'felttest', hours: 5, tier: 3, status: 'Compared the device and cloud routes', ask: { topic: 'Where Felt Looks', question: 'Felt photo analysis: on the device or in the cloud?', summary: 'Work recommends: on the device. All 6 test homes use iCloud, and **photos never leave the home**.\nOn the device: runs overnight on a Mac; iCloud only; weaker models\nIn the cloud: about an hour for 3,000 photos; photos leave the home, then are deleted', show: B.route }, turns: [
+  { key: 'route', kind: 'chat', title: 'Where Felt looks at photos', project: 'felt', space: 'felttest', hours: 5, tier: 3, status: 'Compared the device and cloud routes', ask: { topic: 'Where Felt Looks', question: 'Felt photo analysis: on the device or in the cloud?', summary: 'Work recommends: on the device. All 6 test homes use iCloud, and **photos never leave the home**.\nOn the device: runs overnight on a Mac; iCloud only; weaker models\nIn the cloud: about an hour for 3,000 photos; photos leave the home, then are deleted' }, turns: [
     'For the test, should Felt look at photos on the device or in the cloud?',
-    'Ran both routes on a 3,000-photo test library:\n\n' + B.route + '\n\nThe cloud threads were a little better at grouping places; the device threads were as good at people over time, which is what the test is about.\n\nFelt photo analysis: on the device or in the cloud?',
+    'Ran both routes on a 3,000-photo test library:\n\n' + B.route + '\n\nThe cloud threads were a little better at grouping places; the device threads were as good at people over time, which is what the test is about. The device route runs overnight on a Mac. All 6 test homes use iCloud, so I recommend the device: photos never leave the home.\n\nFelt photo analysis: on the device or in the cloud?',
   ] },
   { key: 'hold', kind: 'chat', title: 'When the library test starts', project: 'felt', space: 'felttest', hours: 6, tier: 2, status: 'Checked the test start against other work', ask: { topic: 'Library Test Start', question: 'Felt library test: hold a week or start Tuesday?', summary: 'Work recommends: hold a week. Starting Tuesday books **44 hours in week 1** against 32, because the Northwind kickoff lands the same week.\nHold a week: the test starts next Monday; week 1 stays at 32 hours\nStart Tuesday: on time; Amp Client work and the Larkspur call move to week 2', show: B.hold }, turns: [
     'Can the library test start on Tuesday?',
@@ -227,19 +230,19 @@ const ROWS: Row[] = [
   ] },
   { key: 'line', kind: 'chat', title: 'Thread line on the frame', project: 'felt', hours: 20, tier: 2, status: 'Mocked the frame with and without the line', ask: { topic: 'Thread Line on the Frame', question: 'Thread line on the frame: on open or at thread start?', summary: 'Work recommends: on open. A frame in a room reads as a picture first, and the line is one tap away.\nOn open: the photo stands alone until someone asks\nAt thread start: says why it is showing; every visitor reads it', show: B.line }, turns: [
     'Should the frame show a thread\'s line when the thread starts, or only when someone opens it?',
-    'Here is the same frame both ways, with the line \"The same step, each September\":\n\n' + B.line + '\n\nWith the line, the frame explains itself, but every visitor reads it too.\n\nThread line on the frame: on open or at thread start?',
+    'Here is the same frame both ways, with the line \"The same step, each September\":\n\n' + B.line + '\n\nWith the line, the frame explains itself, but every visitor reads it too. A frame in a room reads as a picture first, and the line is one tap away, so I recommend showing it only on open.\n\nThread line on the frame: on open or at thread start?',
   ] },
-  { key: 'checklist', kind: 'chat', title: 'Library test readiness', project: 'felt', space: 'felttest', hours: 10, tier: 3, status: 'Checked what the test still needs', ask: { topic: 'Library Test Readiness', question: 'Library test: wait for both items or start now?', summary: 'Work recommends: wait for both items. The privacy filter keeps private photos off a frame in a living room, and **it is not checked yet**.\nWait for both items: all 6 homes start together, about 3 days later\nStart now: 4 homes start now, 2 join next week', show: B.checklist }, turns: [
+  { key: 'checklist', kind: 'chat', title: 'Library test readiness', project: 'felt', space: 'felttest', hours: 10, tier: 3, status: 'Checked what the test still needs', ask: { topic: 'Library Test Readiness', question: 'Library test: start all 6 together or start 4 now?', summary: 'Work recommends: start all 6 together. The privacy filter keeps private photos off a frame in a living room, and **it is not checked yet**.\nStart all 6 together: about 3 days later, with the filter checked\nStart 4 now: 2 homes join next week', show: B.checklist }, turns: [
     'What does the library test still need before it starts?',
-    'Three of five items are done:\n\n' + B.checklist + '\n\nLibrary test: wait for both items or start now?',
+    'Three of five items are done:\n\n' + B.checklist + '\n\nThe privacy filter keeps private photos off a frame in a living room, and checking it takes about 3 days. I recommend starting all 6 homes together then; otherwise 4 start now and 2 join next week.\n\nLibrary test: start all 6 together or start 4 now?',
   ] },
   { key: 'unnamed', kind: 'chat', title: 'Product name in the test', project: 'felt', space: 'felttest', hours: 28, tier: 2, status: 'Checked how the name appears in the test', ask: { topic: 'Name in the Test', question: 'Felt library test: test it unnamed or keep the name?', summary: 'Work recommends: test it unnamed. A name shapes what people expect, and the test asks how the frame feels on its own.\nTest it unnamed: cleaner reactions; the setup notes need rewording\nKeep the name: easier to explain; reactions may follow the name' }, turns: [
     'Does the name show anywhere in the test?',
-    'The name shows on the setup notes and on the phone app\'s first screen. Both can say \"the frame\" instead.\n\nFelt library test: test it unnamed or keep the name?',
+    'The name shows on the setup notes and on the phone app\'s first screen. Both can say \"the frame\" instead. A name shapes what people expect, so I recommend testing it unnamed.\n\nFelt library test: test it unnamed or keep the name?',
   ] },
   { key: 'google', kind: 'chat', title: 'Google Photos import', project: 'felt', hours: 46, tier: 3, status: 'Paused at the export step', ask: { topic: 'Google Import Work', question: 'Google import: pause it or keep going?', summary: 'Work recommends: pause it. All 6 test homes use iCloud, so the import is not needed yet.\nPause it: frees about 6 hours this week\nKeep going: ready sooner for homes on Google' }, turns: [
     'Keep building the Google Photos import from an export.',
-    'The import reads an export the person starts; the next step is matching people across the export\'s folders, about 6 more hours. None of the test homes use Google.\n\nGoogle import: pause it or keep going?',
+    'The import reads an export the person starts; the next step is matching people across the export\'s folders, about 6 more hours. None of the test homes use Google, so I recommend pausing it until after the test; that frees about 6 hours this week.\n\nGoogle import: pause it or keep going?',
   ] },
   { key: 'plan', kind: 'chat', title: 'Six-home test plan', project: 'felt', space: 'felttest', hours: 0.05, state: 'streaming', status: 'Writing the six-home test plan', turns: [
     'Write the test plan: what each home gets, what we ask, and what counts as people stopping for threads.',
@@ -260,16 +263,16 @@ const ROWS: Row[] = [
   ] },
   { key: 'weeklynotes', kind: 'chat', title: 'Weekly review notes', project: null, space: 'weekly', hours: 98, status: 'Wrote this week\'s review', turns: [
     'Write this week\'s review from the threads that changed.',
-    '**Amp Client:** Puck\'s mouth merged; the ask layout is next.\n\n**Consulting:** the Northwind discovery call went well; the proposal is due next week.\n\n**Felt:** the test plan is started; the screen and route are open.',
+    '**Amp Client:** Puck\'s mouth is in progress; the ask layout is next.\n\n**Consulting:** the Northwind discovery call went well; the proposal is due next week.\n\n**Felt:** the test plan is started; the screen and route are open.',
   ] },
 ];
 
 const PUCK = [
-  { key: 'p-week', title: 'What matters this week', hours: 20, pinned: true, turns: [
+  { key: 'p-week', title: 'What matters this week', hours: 0.5, pinned: true, turns: [
     'What should I focus on this week?',
-    'Northwind first: the scope is due in two days, and choosing the pilot also settles when the Felt test can start. Then the test screen, which the Felt setup waits on, and the ask layout, which the Northwind demo needs by week 3.',
+    'Consulting first: the Northwind scope is due in two days, and choosing the pilot also settles when the Felt test can start. Then the test screen, which the Felt setup waits on, and the ask layout, which the Northwind demo needs by week 3.',
   ] },
-  { key: 'p-morning', title: 'Morning check-in', hours: 3, turns: [
+  { key: 'p-morning', title: 'Morning check-in', hours: 0.9, turns: [
     'Anything new overnight?',
     'Leads Roundup posted four leads, and the theme fix is ready to merge. The latency run on build 217 is still going.',
   ] },
@@ -344,8 +347,10 @@ function spaceThreads(space: string, level: SampleLevel) {
   return out;
 }
 
-/** Cue's record for this level: every ask from the rows here, oldest first, as catch-up writes them. */
-export function sampleCue(level: SampleLevel) {
+/** A lane the person named as this week's priority, as a Priority demo state sets it (Home ranks its asks first). */
+export type SampleFocus = keyof typeof PROJECTS;
+/** Cue's record for this level: every ask from the rows here, oldest first, as catch-up writes them, with the priority if one is named. */
+export function sampleCue(level: SampleLevel, focus?: SampleFocus) {
   const subjects: any[] = [], asks: any[] = [];
   const mine = rows(level).filter(r => r.waiting || r.ask)
     .map(r => ({ r, turn: r.ask?.turn ?? lastIndex(r, 'assistant') }))
@@ -371,7 +376,7 @@ export function sampleCue(level: SampleLevel) {
       ...(a.show ? { show: fill(a.show) } : {}),
     });
   }
-  return { generation: 'sample', record: { revision: subjects.length + asks.length, subjects, asks, priorities: [], visits: [], directions: [] }, staleSources: [], unavailable: { asks: [], visits: [], subjects: [] } };
+  return { generation: 'sample', record: { revision: subjects.length + asks.length + (focus ? 1 : 0), subjects, asks, priorities: focus ? [{ id: `p-${focus}`, text: `${PROJECTS[focus].name} first this week`, origin: 'user', projects: [projectId(focus)], expiresAt: null, retiredAt: null }] : [], visits: [], directions: [] }, staleSources: [], unavailable: { asks: [], visits: [], subjects: [] } };
 }
 
 /** Puck conversations as Amp's Puck list gives them: pinned first, then newest. */
