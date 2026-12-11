@@ -5,6 +5,7 @@ Status 2026-12-08. How dictation, calls and Read Aloud work in Cue, what is deci
 ## Where voice runs
 
 - **Mac app:** a local voice process (`voice/`, Python with MLX) runs Parakeet for words, Silero and Smart Turn for turn-taking, and Kokoro for speech. It needs an Apple Silicon Mac and `uv`, and starts on demand. This is the intended everyday path.
+- **Voice models install with Cue (decided by Clayton 2026-12-10, not built).** Voice is core, so the Mac install should get `uv`, the voice packages and the speech models (about 2.8 GB) instead of leaving them to the first call or dictation. Today `scripts/install.sh` asks before it installs `uv`, and `server/voice.ts` installs the packages and downloads the models on the first call or dictation. The README's Install the Mac App section says both.
 - **Browser (2026-12-09):** `pnpm dev` on a computer that is not a Mac, and Cue in an orb with an account, use Chrome's on-device speech, with opt-in local models (below). Nothing runs on the server: the models download from Hugging Face into the page. On a Mac, both the Mac app and `pnpm dev` use Mac voice (decided 2026-12-09 by the owner: a Mac gets Mac voice; the Mac app's WebKit view also has no on-device recognizer, I). The server picks by `process.platform`; one Mac page does not offer both. The `pnpm dev` checks of Chrome voice ran in the orb's Chromium, not on a real computer.
 - **Developer preview:** no voice. Settings › Voice says so.
 

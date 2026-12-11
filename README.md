@@ -1,8 +1,22 @@
 # Cue - a personal coordinator for AI work
 
-> **A work in progress.** Cue is how I'm currently using Amp - to explore and dogfood the right UX shape for an AI tool that works first as a personal coordinator and second as a work browser. It brings in Amp's features, but it isn't currently a one-to-one copy of Amp's client app. Expect rough edges as the experience and ideas take shape.
+> **A work in progress.** Cue is how I'm currently using Amp to dogfood the right UX shape for an AI tool that works **first** as a personal coordinator and *second* as a work browser. It uses Amp's features, but it isn't currently a one-to-one copy of Amp's client app. Expect rough edges as the experience and ideas take shape.
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/622c7412-23d3-4704-8fe2-d8a9effcc817" />
+
+## Get Started
+
+Cue currently runs on [Amp](https://ampcode.com/), so you need an Amp account (a free account should work). You can use Cue as a Mac app (preferred) or in a browser. The Mac app needs macOS 26.2 or later.
+
+**To install Cue as a Mac app,** paste this line in Terminal. It downloads what Cue needs, builds the app and opens it. Cue keeps its own copy of the code, so you don't clone the repo. See [what it installs](#install-the-mac-app).
+
+```sh copy Copy Install Command
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ClaytonFarr/cue/main/scripts/install.sh)"
+```
+
+**To develop Cue or run it in a browser,** clone this repo and build from there. See [Develop](#develop).
+
+## Why
 
 The limit on scaling good AI work isn't the agents. It's us, trying to keep up with them.
 
@@ -112,26 +126,20 @@ What Cue adds on top.
 
 - **Malleable software** - Cue edits itself. You ask inside the app and an agent makes the change: a new theme, a new feature, or anything else. An early version is set aside in `shaper/` and is not part of the app.
 
-## Getting Started
-
-Cue is a Mac app. You will need an [Amp](https://ampcode.com/) account (a free account should work too) and macOS 26.2 or later.
+## Install and Develop
 
 ### Install the Mac App
 
-Paste this line in Terminal:
-
-```sh copy Copy Install Command
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ClaytonFarr/cue/main/scripts/install.sh)"
-```
-
-It checks what Cue needs and gets what is missing:
+The install line in [Get Started](#get-started) checks what Cue needs and gets what is missing:
 
 - Apple's Command Line Tools: it opens Apple's installer, and you run the line again when that finishes.
 - Node and pnpm: it uses a Node on your Mac when one is 24, 25, 26 or 22.14 or later in 22.x, including Homebrew's. Otherwise it puts a private Node 24 in `~/.cue/node` that only Cue uses. Your Mac's own Node, PATH and shell setup don't change.
 - The Amp CLI and its sign-in: it asks before it runs [Amp's installer](https://ampcode.com/install), then runs `amp login`. Amp's installer may add `~/.local/bin` to your shell profile.
-- `uv`, for voice: it asks before it runs [uv's installer](https://docs.astral.sh/uv/), which may also add `~/.local/bin` to your shell profile. Cue works without it. Voice needs an Apple Silicon Mac, and the first call downloads about 2.8 GB of speech models.
+- `uv`, for voice: it asks before it runs [uv's installer](https://docs.astral.sh/uv/), which may also add `~/.local/bin` to your shell profile. Cue runs without it, but with no voice (see Voice below).
 
-Then it downloads Cue into `~/.cue/live`, builds the app, opens it, and ends with a summary. Cue is `Cue.app` in the Applications folder in your home folder (`~/Applications`, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal. You don't manage a copy of the repo; Cue keeps its own.
+Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with a summary. Cue is `Cue.app` in `~/Applications` (in your home folder, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal.
+
+**Voice.** Voice is core to Cue. Calls and dictation run on speech models on your Mac, so voice costs nothing per minute, unlike a hosted real-time model such as GPT-Live. The models take about 2.8 GB and need an Apple Silicon Mac and `uv`. Today the install only offers `uv`: the voice packages and models download on your first call or dictation, and Cue shows the progress. Installing them with Cue is decided but not built yet.
 
 **Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
@@ -145,7 +153,9 @@ Cue shows your own Amp account. It shows sample data only when you turn on a dev
 
 ### Develop
 
-You need Node 24 (or 22.14 or later in 22.x, 25 or 26; not 20 or 23, because better-sqlite3 ships ready-built only for 22, 24, 25 and 26), pnpm 9.15.9 (`corepack enable pnpm`, or `npm install -g pnpm@9.15.9` on Node 25 and later), the Xcode Command Line Tools and the signed-in Amp CLI. To install the Mac app from a clone instead of the line above:
+Before you change code, read [AGENTS.md](AGENTS.md) and the [docs](docs/README.md).
+
+You need Node 24 (or 22.14 or later in 22.x, 25 or 26; not 20 or 23, because better-sqlite3 ships ready-built only for 22, 24, 25 and 26), pnpm 9.15.9 (`corepack enable pnpm`, or `npm install -g pnpm@9.15.9` on Node 25 and later), the Xcode Command Line Tools, the signed-in Amp CLI and, for voice, `uv`. To build and install the Mac app from a clone:
 
 ```sh copy Copy Commands
 git clone https://github.com/ClaytonFarr/cue cue
@@ -204,8 +214,6 @@ Where `settings.json` is:
 - Mac app: `~/.cue/state/settings.json`
 - `pnpm dev`: `~/.cue-dev/state/settings.json`
 - Cue in an orb, run by `scripts/account-helper.mjs`: `~/.local/state/cue/app/state/settings.json`
-
-Before you change code, read [AGENTS.md](AGENTS.md) and the [docs](docs/README.md).
 
 ## License
 
