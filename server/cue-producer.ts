@@ -116,7 +116,11 @@ export function cueClosingQuestion(text: string): string | null {
   const line = lines.slice(start).join(' ').replace(item, '');
   if (!/\?[\s*_`"”')\]]*$/.test(line)) return null;
   const q = plain(line).replace(/[*_"”')\]\s]+$/, '');
-  return q.split(/(?<=[.!?:])\s+(?=[A-Z])/).at(-1)!.trim();
+  const last = q.split(/(?<=[.!?])\s+(?=[A-Z])/).at(-1)!.trim();
+  // "One question: Should I merge?" keeps the question; "Next lead: Harbor or Ostrander?" keeps its lead-in, whose
+  // choices would otherwise lose what they choose between (2026-12-11).
+  const m = /^.*:\s+((?:should|shall|do|does|did|can|could|would|will|is|are|was|were|want|may|who|what|which|where|when|why|how)\b.*)$/i.exec(last);
+  return m && /^[A-Z]/.test(m[1]) ? m[1] : last;
 }
 const clip = (t: string, max: number) => t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 

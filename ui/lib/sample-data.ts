@@ -80,7 +80,7 @@ type Row = {
   /** Hours since its last turn. Turns before it sit `gap` hours apart. */
   hours: number; gap?: number;
   /** Amp's agent state while it works (seen: streaming, running_tools, compacting); idle otherwise. */
-  state?: 'streaming' | 'running_tools' | 'compacting';
+  state?: 'streaming' | 'running_tools' | 'compacting' | 'error';
   unread?: boolean; pinned?: boolean; archived?: boolean; model?: string;
   /** Commits Amp links to the work. */
   commits?: number;
@@ -109,11 +109,12 @@ const B = {
   checklist: '- [x] Consent forms signed by all 6 homes\n- [x] 3,000 photos picked in each library\n- [x] Libraries connected in 4 homes\n- [ ] Libraries connected in the last 2 homes\n- [ ] Privacy filter checked on the test libraries',
   leads: '| Lead | Fit | Start | Length | Source |\n| --- | --- | --- | --- | --- |\n| Harbor Works | Voice front end for a support team | February | 8 weeks | Referral |\n| Larkspur Studio | Hardware prototyping partner | February | 12 weeks | Intro from a past client |\n| Ostrander Labs | Workflow design for an agent team | January | 6 weeks | Inbound |\n| Fieldgate | On-site product role | Now | Ongoing | Job board |',
   scope: '| | 6-week pilot | 12-week engagement |\n| --- | --- | --- |\n| Weeks | 1 to 6 | 1 to 12 |\n| Hours a week | About 16 | About 20 |\n| Scope | Voice demo, one workflow | Demo, three workflows, handover |\n| Felt prototype, weeks 7 to 10 | Clear | Overlaps 4 weeks |\n| Amp Client demo | Week 3 | Week 3 |',
-  fee: '| | Fixed fee | Day rate |\n| --- | --- | --- |\n| What Northwind asked for | Yes, a set budget | No |\n| If the scope grows | Comes out of your time | Billed as it happens |\n| Invoicing | Two invoices | Monthly, with timesheets |\n| Best for | A small, clear pilot | The longer engagement |',
+  fee: '| | Fixed fee | Capped day rate | Day rate |\n| --- | --- | --- | --- |\n| What Northwind asked for | Yes, a set budget | Close: a budget with a ceiling | No |\n| If the scope grows | Comes out of your time | Billed up to the cap | Billed as it happens |\n| Invoicing | Two invoices | Monthly, with timesheets | Monthly, with timesheets |\n| Best for | A small, clear pilot | A pilot that may grow | The longer engagement |',
   theme: '```diff\n--- a/ui/lib/cue-theme.svelte.ts\n+++ b/ui/lib/cue-theme.svelte.ts\n@@ -41,7 +41,9 @@ export function applyTheme(id: ThemeId) {\n-  document.documentElement.dataset.theme = id;\n+  const root = document.documentElement;\n+  root.dataset.theme = id;\n+  root.style.colorScheme = THEMES[id].dark ? \'dark\' : \'light\';\n   store.set(\'cue:theme\', id);\n }\n```',
   install: '```sh\npnpm test:mac-install\n```',
   notes: '- Talk mode shows a table, list, code or image beside Puck\n- Puck\'s lips follow the sound of his reply\n- You can talk over Puck while he speaks\n- An ask shows one block of its report\n- Details can expand to read a long conversation',
   layout: '| | Stacked | Side by side |\n| --- | --- | --- |\n| Phone | One column | Falls back to stacked |\n| Desktop | Evidence under the answer buttons | Evidence beside the summary |\n| Buttons in view without scrolling | Only with short evidence | Always |\n| Layouts to keep in step | One | Two |',
+  chart: '![Reply delay by build: the faster model stays near 0.8 seconds, the current one near 1.2]({sample}voice-delay.png)',
   voice: '| Build | Current model | Faster model |\n| --- | --- | --- |\n| 212 | 1.21 s | 0.82 s |\n| 213 | 1.18 s | 0.79 s |\n| 214 | 1.24 s | 0.81 s |\n| 215 | 1.19 s | 0.78 s |\n| 216 | 1.22 s | 0.80 s |',
 };
 
@@ -146,11 +147,11 @@ const ROWS: Row[] = [
     'Keep the softer contrast. Merge it.',
     'Merged. 3 commits on main.',
   ] },
-  { key: 'voice', kind: 'chat', title: 'Faster voice model', project: 'amp', hours: 26, tier: 3, status: 'Compared two voice models over five builds', ask: { topic: 'Faster Voice Model', question: 'Voice model: ship the faster one or keep the current one?', summary: 'Work recommends: ship the faster one. Reply delay drops by **about a third** over five builds, with the same word accuracy.\nShip the faster one: about 0.4 seconds quicker each turn; a 300 MB larger download\nKeep the current one: smaller download; slower replies', show: B.voice }, turns: [
+  { key: 'voice', kind: 'chat', title: 'Faster voice model', project: 'amp', hours: 26, tier: 2, status: 'Compared two voice models over five builds', ask: { topic: 'Faster Voice Model', question: 'Voice model: ship the faster one or keep the current one?', summary: 'Work recommends: ship the faster one. Reply delay drops by **about a third** over five builds, with the same word accuracy.\nShip the faster one: about 0.4 seconds quicker each turn; a 300 MB larger download\nKeep the current one: smaller download; slower replies', show: B.chart }, turns: [
     'Compare the faster voice model with the current one over the last few builds.',
-    'Reply delay, from the end of your speech to Puck\'s first sound, median of 40 calls per build:\n\n' + B.voice + '\n\nWord accuracy is the same for both (96%). The faster model adds 300 MB to the first download. I recommend shipping the faster one: replies come about a third sooner.\n\nVoice model: ship the faster one or keep the current one?',
+    'Reply delay, from the end of your speech to Puck\'s first sound, median of 40 calls per build:\n\n' + B.chart + '\n\n' + B.voice + '\n\nWord accuracy is the same for both (96%). The faster model adds 300 MB to the first download. I recommend shipping the faster one: replies come about a third sooner.\n\nVoice model: ship the faster one or keep the current one?',
   ] },
-  { key: 'talkfix', kind: 'chat', title: 'Calls end twice on a hang-up', project: 'amp', hours: 4, tier: 2, commits: 1, status: 'Fixed the double hang-up', ask: { topic: 'Talk Fix Timing', question: 'Talk fix: after the review or now?', summary: 'Work recommends: after the review. The fix changes how calls end, and the review is this afternoon.\nAfter the review: a second look at call endings first\nNow: the double hang-up is gone today' }, turns: [
+  { key: 'talkfix', kind: 'chat', title: 'Calls end twice on a hang-up', project: 'amp', hours: 4, tier: 3, commits: 1, status: 'Fixed the double hang-up', ask: { topic: 'Talk Fix Timing', question: 'Talk fix: after the review or now?', summary: 'Work recommends: after the review. The fix changes how calls end, and the review is this afternoon.\nAfter the review: a second look at call endings first\nNow: the double hang-up is gone today' }, turns: [
     'Hanging up sometimes ends the call twice and shows an error. Find out why.',
     'The page and the voice process both ended the call when you hung up, so the second end found nothing and showed an error. Now only the page ends it. The fix is one commit on `talk-hangup`.\n\nIt changes how every call ends, and the review is this afternoon, so I recommend pushing it after the review.\n\nTalk fix: after the review or now?',
   ] },
@@ -162,7 +163,7 @@ const ROWS: Row[] = [
     'Check that the install still works after the script change.',
     'The install script changed for the new bundle ID. The test needs your Mac; it installs a throwaway copy, leaves the app you use alone, and takes about 4 minutes:\n\n' + B.install + '\n\nMac install test: now or after the release?',
   ] },
-  { key: 'menubar', kind: 'chat', title: 'Mac app menu bar icon', project: 'amp', hours: 50, tier: 3, status: 'Checked how the menu bar icon is used', ask: { topic: 'Menu Bar Icon', question: 'Menu bar icon: remove it or keep it?', summary: 'Work recommends: remove it. The keyboard shortcut and the Dock do the same things, and nobody opened the icon\'s menu in two weeks of logs.\nRemove it: one less thing in the menu bar\nKeep it: a visible way back to Cue when its window is closed' }, turns: [
+  { key: 'menubar', kind: 'chat', title: 'Mac app menu bar icon', project: 'amp', hours: 50, tier: 2, status: 'Checked how the menu bar icon is used', ask: { topic: 'Menu Bar Icon', question: 'Menu bar icon: remove it or keep it?', summary: 'Work recommends: remove it. The keyboard shortcut and the Dock do the same things, and nobody opened the icon\'s menu in two weeks of logs.\nRemove it: one less thing in the menu bar\nKeep it: a visible way back to Cue when its window is closed', parked: 1 }, turns: [
     'Do we still need the menu bar icon in the Mac app?',
     'Its menu has three items: Show Cue, Talk and Quit. The shortcut and the Dock cover all three, and the local logs show the menu was not opened in two weeks. I recommend removing it.\n\nMenu bar icon: remove it or keep it?',
   ] },
@@ -178,9 +179,9 @@ const ROWS: Row[] = [
     'Draft the Northwind proposal from the discovery notes. Give me two scopes to choose from.',
     'Both scopes are drafted in `proposals/northwind.md`, built on the three concerns from the discovery call: proof before commitment, their team\'s time, and a clear handover.\n\n' + B.scope + '\n\nI recommend the pilot. Northwind asked for proof first, and it ends before the Felt prototype starts. They need the scope by {due}.\n\nNorthwind proposal: 6-week pilot or 12-week engagement?',
   ] },
-  { key: 'fee', kind: 'chat', title: 'Northwind pricing', project: 'consult', hours: 6, tier: 3, status: 'Compared two ways to price the pilot', ask: { topic: 'Northwind Pricing', question: 'Northwind pilot pricing: fixed fee or day rate?', summary: 'Work recommends: fixed fee. Northwind asked for a set budget, and the pilot is small enough to price.\nFixed fee: what they asked for; **scope growth comes out of your time**\nDay rate: safer if the scope grows; more admin on both sides' }, turns: [
+  { key: 'fee', kind: 'chat', title: 'Northwind pricing', project: 'consult', hours: 6, tier: 2, status: 'Compared three ways to price the pilot', ask: { topic: 'Northwind Pricing', question: 'Northwind pilot pricing: fixed fee, capped day rate or day rate?', summary: 'Work recommends: fixed fee. Northwind asked for a set budget, and the pilot is small enough to price.\nFixed fee: what they asked for; **scope growth comes out of your time**\nCapped day rate: a budget with a ceiling; timesheets every month\nDay rate: safest if the scope grows; the least like what they asked for', show: B.fee }, turns: [
     'How should we price the Northwind pilot?',
-    'Northwind asked for a set budget in the discovery call. The two ways compare like this:\n\n' + B.fee + '\n\nThe pilot is small enough to price, so I recommend a fixed fee.\n\nNorthwind pilot pricing: fixed fee or day rate?',
+    'Northwind asked for a set budget in the discovery call. Three ways compare like this:\n\n' + B.fee + '\n\nThe pilot is small enough to price, so I recommend a fixed fee. A capped day rate is the fallback if they want room to grow.\n\nNorthwind pilot pricing: fixed fee, capped day rate or day rate?',
   ] },
   { key: 'casestudy', kind: 'chat', title: 'Northwind proposal attachments', project: 'consult', hours: 8, tier: 3, status: 'Checked what to send with the proposal', ask: { topic: 'Proposal Attachments', question: 'Northwind proposal: send it alone or with the case study?', summary: 'Work recommends: send it alone. The case study is about a larger engagement and may pull the talk toward the 12-week scope.\nSend it alone: keeps the pilot in focus\nWith the case study: shows a past result; invites a bigger scope' }, turns: [
     'Should the case study go with the Northwind proposal?',
@@ -190,11 +191,11 @@ const ROWS: Row[] = [
     'Draft a reply to Larkspur Studio. They want to talk about a prototyping partnership.',
     'The reply is drafted: it thanks them for the intro and offers two times for a 30-minute call. Larkspur asked to talk this week, and one of the times falls in the Northwind kickoff week if you choose the pilot. Larkspur builds small hardware runs, so they could also prototype the Felt frame.\n\nThe reply only proposes a call, so I recommend sending it today.\n\nLarkspur reply: today or after the Northwind decision?',
   ] },
-  { key: 'discovery', kind: 'chat', title: 'Northwind discovery notes', project: 'consult', hours: 40, status: 'Summarized the Northwind discovery call', turns: [
+  { key: 'discovery', kind: 'chat', title: 'Northwind discovery notes', project: 'consult', hours: 20, unread: true, status: 'Summarized the Northwind discovery call', turns: [
     'Summarize the Northwind discovery call notes.',
     'Northwind runs a 12-person support team that handles customer escalations by hand. Their three concerns:\n\n- **Proof first.** They were burned by a long engagement that never shipped.\n- **Their team\'s time.** At most two hours a week from their leads.\n- **A clear handover.** Their own team must run it after.\n\nThey liked the idea of a voice front end for their agents, and asked for a demo of the Amp client.',
   ] },
-  { key: 'packages', kind: 'chat', title: 'Consulting packages', project: 'consult', hours: 60, commits: 1, status: 'Drafted three consulting packages', turns: [
+  { key: 'packages', kind: 'chat', title: 'Consulting packages', project: 'consult', hours: 14, unread: true, commits: 1, status: 'Drafted three consulting packages', turns: [
     'Draft three consulting packages: small, medium and large.',
     'The three packages are in `packages.md`:\n\n- **Audit:** two weeks, a written map of where agents would help\n- **Pilot:** six weeks, one working workflow and a demo\n- **Engagement:** twelve weeks, three workflows and a handover\n\nEach names what the client provides and what they own at the end.',
   ] },
@@ -244,10 +245,14 @@ const ROWS: Row[] = [
     'Keep building the Google Photos import from an export.',
     'The import reads an export the person starts; the next step is matching people across the export\'s folders, about 6 more hours. None of the test homes use Google, so I recommend pausing it until after the test; that frees about 6 hours this week.\n\nGoogle import: pause it or keep going?',
   ] },
+  { key: 'threadbuild', kind: 'chat', title: 'Build threads from the test library', project: 'felt', space: 'felttest', hours: 2.2, tier: 2, state: 'error', status: 'Stopped: the iCloud export timed out after 1,840 of 3,000 photos', ask: { question: 'It stopped with an error. Retry it, or give it new direction?', summary: 'Stopped: the iCloud export timed out after 1,840 of 3,000 photos' }, turns: [
+    'Build threads from the first test library, on the device route, and post the ten strongest.',
+    'Exporting the test library from iCloud: 1,840 of 3,000 photos so far.',
+  ] },
   { key: 'plan', kind: 'chat', title: 'Six-home test plan', project: 'felt', space: 'felttest', hours: 0.05, state: 'streaming', status: 'Writing the six-home test plan', turns: [
     'Write the test plan: what each home gets, what we ask, and what counts as people stopping for threads.',
   ] },
-  { key: 'privacy', kind: 'chat', title: 'Privacy rules for a frame in a room', project: 'felt', hours: 90, status: 'Wrote what a frame never shows', turns: [
+  { key: 'privacy', kind: 'chat', title: 'Privacy rules for a frame in a room', project: 'felt', hours: 9, unread: true, status: 'Wrote what a frame never shows', turns: [
     'A frame sits in a living room. Write down what it must never show.',
     'The rules are in `docs/privacy.md`. A frame never shows photos that are private by what they show, such as documents, screenshots or swimwear, and when unsure it leaves the photo off. Setup asks one question: show people on the frame straight away, or check faces first.',
   ] },
@@ -276,7 +281,7 @@ const PUCK = [
     'Anything new overnight?',
     'Leads Roundup posted four leads, and the theme fix is ready to merge. The latency run on build 217 is still going.',
   ] },
-  { key: 'p-northwind', title: 'Is the Northwind pilot worth it?', hours: 30, turns: [
+  { key: 'p-northwind', title: 'Is the Northwind pilot worth it?', hours: 0.6, turns: [
     'Is the Northwind pilot worth the time with Felt going on?',
     'Yes, if it stays a pilot. It is six weeks at about 16 hours, it proves the Amp client to a paying team, and it ends before the Felt prototype starts.',
   ] },
@@ -302,14 +307,15 @@ const lastIndex = (r: Row, role: 'user' | 'assistant') => { for (let i = r.turns
 function item(r: Row, spaceName?: string) {
   const user = lastIndex(r, 'user'), reply = lastIndex(r, 'assistant');
   const idle = !r.state;
-  const finishedAt = idle && reply >= 0 ? iso(turnAt(r, reply)) : null;
+  // As Amp's list gives it (server/sidebar.ts): work that stopped with an error has finished too, with no finished reply.
+  const finishedAt = (idle || r.state === 'error') && reply >= 0 ? iso(turnAt(r, reply)) : null;
   return {
     id: tid(r.key), kind: r.kind, title: fill(r.title), updatedAt: iso(turnAt(r, r.turns.length - 1)),
     unread: Boolean(r.unread), state: r.state ?? 'idle', pinned: Boolean(r.pinned),
     projectId: r.project && projectId(r.project), projectName: r.project && PROJECTS[r.project].name,
     repo: r.project && r.kind === 'chat' ? PROJECTS[r.project].repo : null, model: r.kind === 'space' ? null : r.model ?? 'smart',
     status: r.status && fill(r.status), waitingOnInput: r.status ? Boolean(r.waiting) : null, asking: r.waiting && r.status ? fill(r.status) : null,
-    answeredAt: user >= 0 ? iso(turnAt(r, user)) : null, finishedAt, finished: finishedAt && turnId(r.key, reply), archived: Boolean(r.archived),
+    answeredAt: user >= 0 ? iso(turnAt(r, user)) : null, finishedAt, finished: idle && finishedAt ? turnId(r.key, reply) : null, archived: Boolean(r.archived),
     commits: r.commits ?? 0, startedBy: r.under ? tid(r.under) : r.space ? tid(r.space) : null,
     ...(spaceName ? { spaceName } : {}),
   };

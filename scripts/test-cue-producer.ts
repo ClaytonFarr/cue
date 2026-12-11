@@ -337,6 +337,9 @@ test('the closing question is the last sentence of the reply, without list or qu
   assert.equal(cueClosingQuestion('- Should I ship?'), 'Should I ship?');
   assert.equal(cueClosingQuestion('> Proceed with the merge?'), 'Proceed with the merge?');
   assert.equal(cueClosingQuestion('Ready? Want me to merge?'), 'Want me to merge?');
+  assert.equal(cueClosingQuestion('Done.\n\nOne question: Should I merge?'), 'Should I merge?');
+  assert.equal(cueClosingQuestion('I recommend Harbor.\n\nNext lead to follow up: Harbor or Ostrander?'), 'Next lead to follow up: Harbor or Ostrander?', 'a choice keeps its lead-in');
+  assert.equal(cueClosingQuestion('Question for you: is it OK to merge?'), 'Question for you: is it OK to merge?');
   assert.equal(cueClosingQuestion('Run `pnpm test`?'), 'Run pnpm test?');
   assert.equal(cueClosingQuestion('Done.\n\nShall I open the [Preview](https://x.dev "amp-portal") for `main`?'), 'Shall I open the Preview for main?');
 });
