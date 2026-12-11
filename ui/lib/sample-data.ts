@@ -3,12 +3,16 @@
  * tab until switched back to Live Data. The page answers the reads that carry the person's work (Work, Home's asks,
  * chats, Spaces, Puck conversations, schedules, boxes, archived chats); settings and the account stay real. Like a demo
  * state it sends nothing and keeps no drafts (ui/lib/demo-states.ts, ui/lib/api.ts), and a demo state applies on top of it.
+ * A call refuses to start too: its first step asks the voice process to start, which is a write.
  *
- * The world is one fictional person's week: a small studio that makes Ledger, an invoicing app, plus its iOS app,
- * website, design system, one client and some notes. Every value has the shape Cue reads from Amp (server/sidebar.ts,
- * server/api.ts) and Cue's own record (server/cue-store.ts), and asks follow the producer's rules (server/cue-producer.ts):
- * a flagged reply's ask is its closing question with the reply's first paragraph and never blocks; only a Puck reading
- * gives a short topic, blocking work, or a due date, and a due date only when the reply states it.
+ * The world is one fictional person's week across three connected lanes: Amp Client (a voice front end for Amp, built
+ * in one Space), Consulting (a Northwind proposal and a Space that scans for leads) and Felt (a photo frame and phone
+ * app, before a six-home library test). Most asks are plain; some show one block of their report (a table, list,
+ * checklist, code or diff) and one shows an image (decision 6, Cue architecture). Every value has the shape Cue reads
+ * from Amp (server/sidebar.ts, server/api.ts) and Cue's own record (server/cue-store.ts), and asks follow the producer's
+ * rules (server/cue-producer.ts): a flagged reply's ask is its closing question with the reply's first paragraph; only
+ * a Puck reading gives a short topic, blocking work, a shown block or a due date, and a due date only when the reply
+ * states it. All names and numbers are made up.
  */
 import { BASE } from './api.ts';
 
@@ -45,14 +49,11 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const dayFrom = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return d; };
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-const NS = 'brightfield';
+const NS = 'northlight';
 const PROJECTS = {
-  ledger: { name: 'Ledger', repo: 'brightfield/ledger' },
-  ios: { name: 'Ledger iOS', repo: 'brightfield/ledger-ios' },
-  site: { name: 'Website', repo: 'brightfield/website' },
-  tokens: { name: 'Design System', repo: 'brightfield/design-tokens' },
-  bakery: { name: 'Meadow Bakery', repo: 'brightfield/meadow-bakery' },
-  notes: { name: 'Notes', repo: 'brightfield/notes' },
+  amp: { name: 'Amp Client', repo: 'northlight/amp-client' },
+  consult: { name: 'Consulting', repo: 'northlight/consulting' },
+  felt: { name: 'Felt', repo: 'northlight/felt' },
 } as const;
 type ProjectKey = keyof typeof PROJECTS;
 const projectId = (k: ProjectKey) => uuid(`project:${k}`);
@@ -95,189 +96,197 @@ type Row = {
 };
 
 const SETTLED_REPLY = 'Settled: you replied in its work.';
-const SETTLED_GONE = 'Settled: its work was archived or is no longer available.';
-const SETTLED_ELSEWHERE = 'Settled: you answered it in Puck: "Bill the menu work at the hourly rate, they asked for it"';
+const SETTLED_ELSEWHERE = 'Settled: you answered it in Puck: "Keep the softer contrast, it reads better on the frame"';
+
+/**
+ * The blocks reports show (decision 6, Cue architecture): each is written in the report as the worker wrote it, and an
+ * ask that shows one copies it exactly. Until Cue draws its own kinds, a timeline or a chart is written as a table.
+ */
+const B = {
+  screen: '| | Tablet on a stand | E Ink frame |\n| --- | --- | --- |\n| One thread of 8 photos | 16 s | 2 min 36 s |\n| Change between photos | Under 1 s | About 20 s |\n| Looks like | A screen | A print |\n| At night | Dims, still glows | No glow |\n| Voice | Built in | Needs a separate speaker |',
+  route: '| | On the device | In the cloud |\n| --- | --- | --- |\n| Photos leave the home | No | Yes, deleted after analysis |\n| Sources | iCloud only | iCloud and Google exports |\n| Models | Weaker | Strongest |\n| Threads from 3,000 photos | Overnight | About an hour |\n| Test homes it covers | All 6 (all iCloud) | All 6 |',
+  line: '![The frame on a wall: A shows the photo alone, B adds the thread\'s line]({sample}felt-thread-line.jpg)',
+  hold: '| Week 1 | Hold a week | Start Tuesday |\n| --- | --- | --- |\n| Felt | 4 h | 16 h |\n| Consulting | 18 h | 18 h |\n| Amp Client | 10 h | 10 h |\n| Total | 32 h | 44 h |',
+  checklist: '- [x] Consent forms signed by all 6 homes\n- [x] 3,000 photos picked in each library\n- [x] Frames set up in 4 homes\n- [ ] Frames set up in the last 2 homes\n- [ ] Privacy filter checked on the test libraries',
+  leads: '| Lead | Fit | Start | Length | Source |\n| --- | --- | --- | --- | --- |\n| Harbor Works | Voice front end for a support team | January | 8 weeks | Referral |\n| Larkspur Studio | Hardware prototyping partner | February | 12 weeks | Intro from a past client |\n| Ostrander Labs | Workflow design for an agent team | January | 6 weeks | Inbound |\n| Fieldgate | On-site product role | Now | Ongoing | Job board |',
+  scope: '| | 6-week pilot | 12-week engagement |\n| --- | --- | --- |\n| Weeks | 1 to 6 | 1 to 12 |\n| Hours a week | About 16 | About 20 |\n| Scope | Voice demo, one workflow | Demo, three workflows, handover |\n| Felt prototype, weeks 7 to 10 | Clear | Overlaps 4 weeks |\n| Amp Client demo | Week 3 | Week 3 |',
+  fee: '| | Fixed fee | Day rate |\n| --- | --- | --- |\n| What Northwind asked for | Yes, a set budget | No |\n| If the scope grows | Comes out of your time | Billed as it happens |\n| Invoicing | Two invoices | Monthly, with timesheets |\n| Best for | A small, clear pilot | The longer engagement |',
+  theme: '```diff\n--- a/ui/lib/cue-theme.svelte.ts\n+++ b/ui/lib/cue-theme.svelte.ts\n@@ -41,7 +41,9 @@ export function applyTheme(id: ThemeId) {\n-  document.documentElement.dataset.theme = id;\n+  const root = document.documentElement;\n+  root.dataset.theme = id;\n+  root.style.colorScheme = THEMES[id].dark ? \'dark\' : \'light\';\n   store.set(\'cue:theme\', id);\n }\n```',
+  install: '```sh\npnpm test:mac-install\n```',
+  notes: '- Talk mode shows a table, list, code or image beside Puck\n- Puck\'s lips follow the sound of his reply\n- You can talk over Puck while he speaks\n- An ask shows one block of its report\n- Details can expand to read a long conversation',
+  layout: '| | Stacked | Side by side |\n| --- | --- | --- |\n| Phone | One column | Falls back to stacked |\n| Desktop | Evidence under the answer buttons | Evidence beside the summary |\n| Buttons in view without scrolling | Only with short evidence | Always |\n| Layouts to keep in step | One | Two |',
+  voice: '| Build | Current model | Faster model |\n| --- | --- | --- |\n| 213 | 1.21 s | 0.82 s |\n| 214 | 1.18 s | 0.79 s |\n| 215 | 1.24 s | 0.81 s |\n| 216 | 1.19 s | 0.78 s |\n| 217 | 1.22 s | 0.80 s |',
+};
 
 const ROWS: Row[] = [
-  // Ledger: the launch Space and its threads.
-  { key: 'launch', kind: 'space', title: 'Ledger 2.0 launch', project: 'ledger', hours: 0.6, gap: 10, pinned: true, unread: true, status: 'Tracking five launch threads', readThrough: 15, turns: [
-    'The 2.0 launch goes out next week. Keep the launch threads moving and tell me what needs a decision.',
-    'Four threads are working on the launch:\n\n- [Stripe tax for EU invoices](https://ampcode.com/threads/{t:vat}) is ready to turn on and needs your call\n- [Migrate invoices table to new schema](https://ampcode.com/threads/{t:migrate}) is in its dry run\n- [Launch announcement email](https://ampcode.com/threads/{t:email}) has two subject lines for you\n- [Recurring invoices skip weekends](https://ampcode.com/threads/{t:recurring}) is in progress\n\nI will post here when one of them changes.',
-    'Send the email after the release notes are up, not before.',
-    'Done. The email thread now sends on the release day, an hour after the release notes. The backfill on staging finished overnight with three one-cent differences, all from the old rounding rule.',
+  // Amp Client: the voice front end for Amp, built in one Space with worker threads.
+  { key: 'build', kind: 'space', title: 'Talk and Home', project: 'amp', hours: 0.8, gap: 6, pinned: true, unread: true, status: 'Tracking four Amp Client threads', readThrough: 14, turns: [
+    'Keep the Talk and Home work moving this week, and tell me what needs a decision.',
+    'Four threads are working:\n\n- [Ask layout for long evidence](https://ampcode.com/threads/{t:layout}) has two layouts for you, and the Home thread waits on it\n- [Dark themes miss form fields](https://ampcode.com/threads/{t:theme}) is ready to merge\n- [Measure voice reply delay](https://ampcode.com/threads/{t:latency}) is running on build 217\n- [Puck\'s mouth follows his reply](https://ampcode.com/threads/{t:mouth}) is merged\n\nI will post here when one of them changes.',
+    'The Northwind demo is in week 3, so the layout needs to settle before then.',
+    'Noted. The layout thread now says the Northwind demo depends on it, and the Home thread holds until you choose.',
   ] },
-  { key: 'vat', kind: 'chat', title: 'Stripe tax for EU invoices', project: 'ledger', space: 'launch', hours: 1.5, unread: true, tier: 2, waiting: true, status: 'Charge VAT on EU invoices?', turns: [
-    'Set up Stripe Tax for EU customers before the launch. Use the address fields we already collect.',
-    'Stripe Tax is set up in test mode, and checkout now asks for a country and an optional VAT ID. 38 of the 412 active EU customers have no VAT ID on file, so they would pay VAT from their next invoice.\n\nThe invoice suite passes (126 tests), and the PDF shows the tax line and the reverse-charge note where it applies.\n\nTurning it on in live mode changes what those 38 customers pay. Charge VAT on EU invoices from the next billing cycle?',
+  { key: 'layout', kind: 'chat', title: 'Ask layout for long evidence', project: 'amp', space: 'build', hours: 1.5, unread: true, tier: 2, status: 'Built two ask layouts', ask: { topic: 'Ask Layout', question: 'Ask layout: side by side or stacked?', summary: 'Work recommends: side by side. On a desktop the answer buttons stay in view, **even under a long table**.\nSide by side: buttons always in view; a second layout to keep in step\nStacked: one layout everywhere; long evidence pushes the buttons down', blocking: 'the Home layout thread', show: B.layout }, turns: [
+    'Long evidence pushes the answer buttons off screen. Try a layout that keeps them in view.',
+    'Built two layouts on the `ask-layout` branch and tried both with a 20-row table, a diff and an image.\n\n' + B.layout + '\n\nI recommend side by side: on a desktop the buttons stay in view whatever the evidence is, and phones keep today\'s stacked layout. The Home thread waits on this, and the Northwind demo in week 3 uses it.\n\nAsk layout: side by side or stacked?',
   ] },
-  { key: 'migrate', kind: 'chat', title: 'Migrate invoices table to new schema', project: 'ledger', space: 'launch', hours: 0.1, state: 'running_tools', model: 'deep', status: 'Running the migration dry run on staging', turns: [
-    'Write the migration for the new invoices schema and dry-run it against the staging copy.',
-    'The migration is written. It adds a `line_items` table, moves the totals out of JSON into columns, and keeps the old column until the backfill is checked.',
-    'Looks right. Go ahead with the dry run.',
+  { key: 'theme', kind: 'chat', title: 'Dark themes miss form fields', project: 'amp', space: 'build', hours: 5, unread: true, tier: 2, commits: 1, status: 'Fixed form fields in dark themes', ask: { topic: 'Theme Fix', question: 'Theme fix: merge it or hold it?', summary: 'Work recommends: merge it. Form fields and scrollbars now follow the dark themes, and **all 214 tests pass**.\nMerge it: ships with the next build\nHold it: waits for the review this afternoon', show: B.theme }, turns: [
+    'In the dark themes, text fields and scrollbars still show light. Fix it.',
+    'The page set its theme but never told the browser the color scheme, so built-in controls stayed light. The fix sets it with the theme:\n\n' + B.theme + '\n\nChecked in all six themes; all 214 tests pass. It is on the `theme-scheme` branch.\n\nTheme fix: merge it or hold it?',
   ] },
-  { key: 'backfill', kind: 'chat', title: 'Backfill invoice totals on staging', project: 'ledger', space: 'launch', under: 'migrate', hours: 9, status: 'Backfilled 12,408 invoices on staging', turns: [
-    'Backfill the new total columns on staging from the line items, and list any invoice whose totals disagree.',
-    'Backfilled 12,408 invoices on staging in 4 minutes. Three invoices disagree by one cent, and all three come from the old rounding rule; the new totals are correct.\n\nThe list is in `scripts/backfill-report.csv`.',
+  { key: 'latency', kind: 'chat', title: 'Measure voice reply delay', project: 'amp', space: 'build', hours: 0.1, state: 'running_tools', model: 'deep', status: 'Timing 40 calls on build 217', turns: [
+    'Measure the reply delay on build 217 with both voice models, 40 calls each.',
   ] },
-  { key: 'email', kind: 'chat', title: 'Launch announcement email', project: 'ledger', space: 'launch', hours: 6, unread: true, tier: 2, model: 'rush', status: 'Drafted the launch email', ask: { topic: 'Launch Email Subject', question: 'Which subject line goes to the full list?', summary: 'The launch email is drafted for the release-day send. One subject line names the new invoice features; the other leads with EU tax support, which only holds if VAT goes live.', blocking: 'the launch email send', due: 2 }, turns: [
-    'Draft the launch announcement for the full list. Keep it under 200 words.',
-    'The email is drafted at 184 words and links to the release notes. It is set to go out on {due}, an hour after the release notes.\n\nTwo subject lines:\n\n- A: "Ledger 2.0: recurring invoices and a faster import"\n- B: "Ledger now handles EU VAT for you"\n\nB matches what customers asked for most in support, but it promises tax handling that ships only if VAT goes live. Which subject line should go to the full list?',
+  { key: 'mouth', kind: 'chat', title: 'Puck\'s mouth follows his reply', project: 'amp', space: 'build', hours: 9, commits: 3, status: 'Puck\'s lips follow the sound of his reply', ask: { topic: 'Mouth Contrast', question: 'Puck\'s lips: raise the contrast or keep it soft?', summary: 'The lips now follow the reply audio. In two themes they read faintly against the face.', turn: 1, settled: SETTLED_ELSEWHERE }, turns: [
+    'Make Puck\'s mouth follow the sound of his reply.',
+    'The lips now open with the reply\'s loudness and shape with its pitch. In the Paper and Dusk themes they read faintly against the face.\n\nPuck\'s lips: raise the contrast or keep it soft?',
+    'Keep the softer contrast. Merge it.',
+    'Merged. 3 commits on main.',
   ] },
-  { key: 'typst', kind: 'chat', title: 'Spike: PDF invoices with Typst', project: 'ledger', space: 'launch', hours: 96, gap: 20, archived: true, status: 'Compared Typst with the current PDF renderer', ask: { topic: 'Typst PDF Spike', question: 'Replace the PDF renderer with Typst after the launch?', summary: 'Typst renders an invoice in 40 ms against 900 ms today and fixes the page-break bug, but it needs its own build step.', turn: 1, settled: SETTLED_GONE }, turns: [
-    'Try Typst for invoice PDFs and compare it with what we use now.',
-    'Typst renders a typical invoice in 40 ms, against 900 ms with the current renderer, and long invoices no longer split a line item across pages. It needs its own build step in the deploy.\n\nReplace the PDF renderer with Typst after the launch?',
-    'Not now. Archive this and we can come back to it.',
-    'Archived the branch notes in `docs/spikes/typst.md`.',
+  { key: 'voice', kind: 'chat', title: 'Faster voice model', project: 'amp', hours: 26, tier: 3, status: 'Compared two voice models over five builds', ask: { topic: 'Faster Voice Model', question: 'Voice model: ship the faster one or keep the current one?', summary: 'Work recommends: ship the faster one. Reply delay drops by **about a third** over five builds, with the same word accuracy.\nShip the faster one: about 0.4 seconds quicker each turn; a 300 MB larger download\nKeep the current one: smaller download; slower replies', show: B.voice }, turns: [
+    'Compare the faster voice model with the current one over the last few builds.',
+    'Reply delay, from the end of your speech to Puck\'s first sound, median of 40 calls per build:\n\n' + B.voice + '\n\nWord accuracy is the same for both (96%). The faster model adds 300 MB to the first download.\n\nVoice model: ship the faster one or keep the current one?',
   ] },
-  // Ledger: chats outside the Space.
-  { key: 'recurring', kind: 'chat', title: 'Recurring invoices skip weekends', project: 'ledger', hours: 0.05, state: 'streaming', status: 'Adding the weekend rule to the scheduler', turns: [
-    'Recurring invoices that fall on a weekend should go out the Friday before. Make it an option on each schedule, on by default for new ones.',
+  { key: 'talkfix', kind: 'chat', title: 'Calls end twice on a hang-up', project: 'amp', hours: 4, tier: 2, commits: 1, status: 'Fixed the double hang-up', ask: { topic: 'Talk Fix Timing', question: 'Talk fix: after the review or now?', summary: 'Work recommends: after the review. The fix changes how calls end, and the review is this afternoon.\nAfter the review: a second look at call endings first\nNow: the double hang-up is gone today' }, turns: [
+    'Hanging up sometimes ends the call twice and shows an error. Find out why.',
+    'The page and the voice process both ended the call when you hung up, so the second end found nothing and showed an error. Now only the page ends it. The fix is one commit on `talk-hangup`.\n\nIt changes how every call ends, and the review is this afternoon. Talk fix: after the review or now?',
   ] },
-  { key: 'csv', kind: 'chat', title: 'Fix CSV import date parsing', project: 'ledger', hours: 3, gap: 7, unread: true, commits: 2, status: 'Fixed day-first dates in the CSV import', ask: { topic: 'CSV Date Format', question: 'Treat ambiguous dates as day-first for EU accounts?', summary: 'Xero exports from EU accounts write the day first, so 1,102 imported rows landed in the wrong month.', turn: 1, settled: SETTLED_REPLY }, turns: [
-    'Imports from Xero put some dates in the wrong month. Find out why.',
-    'The importer reads 03/04 as March 4. Xero exports from EU accounts write the day first, so every date with a day under 13 lands in the wrong month. 1,102 imported rows are affected.\n\nI can use the account\'s region to read ambiguous dates as day-first. Treat ambiguous dates as day-first for EU accounts?',
-    'Yes, day-first for EU accounts. Fix the rows already imported too.',
-    'Fixed. EU accounts now read ambiguous dates day-first, and a one-time script moved the 1,102 rows to the right month. A test covers both formats.\n\nThe fix is on the `fix-csv-dates` branch, ready to merge.',
+  { key: 'notes', kind: 'chat', title: 'Release notes for build 217', project: 'amp', hours: 7, tier: 3, status: 'Drafted five release notes', ask: { topic: 'Release Notes', question: 'Release notes: approve all five or trim them?', summary: 'Work recommends: approve all five. Each is a change people will notice, and none names an internal tool.\nApprove all five: the notes go out with build 217\nTrim them: shorter; the Details change is the least visible', show: B.notes }, turns: [
+    'Draft the release notes for build 217 from what merged this week.',
+    'Five changes merged that people will notice:\n\n' + B.notes + '\n\nRelease notes: approve all five or trim them?',
   ] },
-  { key: 'deps', kind: 'chat', title: 'Dependency upgrades', project: 'ledger', hours: 76, tier: 2, waiting: true, status: 'Upgrade to Postgres 17 before launch?', turns: [
-    'Check which dependencies need upgrades this month.',
-    'Upgraded 23 packages with patch and minor releases, and all tests pass. Two upgrades are held for you: Postgres 15 to 17, which needs a 10-minute maintenance window, and Svelte 5.40, which changes how two forms validate.\n\nThe Svelte change can wait. The Postgres upgrade is safer before the launch traffic than after it. Upgrade to Postgres 17 before the launch?',
+  { key: 'install', kind: 'chat', title: 'Mac install test', project: 'amp', hours: 30, tier: 3, waiting: true, status: 'Run the Mac install test now?', ask: { topic: 'Mac Install Test', question: 'Mac install test: now or after the release?', summary: 'The install script changed. The test installs a throwaway copy and leaves the everyday app alone; it takes about 4 minutes on your Mac.\nNow: catches an install problem before the release\nAfter the release: no wait today', show: B.install }, turns: [
+    'Check that the install still works after the script change.',
+    'The install script changed for the new bundle ID. The test needs your Mac; it installs a throwaway copy, leaves the app you use alone, and takes about 4 minutes:\n\n' + B.install + '\n\nMac install test: now or after the release?',
   ] },
-  { key: 'errors', kind: 'chat', title: 'Error tracking costs', project: 'ledger', hours: 100, status: 'Compared three error tracking options', ask: { topic: 'Error Tracking Service', question: 'Move error tracking to a self-hosted service?', show: '| Option | Monthly cost | Upkeep |\n| --- | --- | --- |\n| Current plan | $89, then $179 | None |\n| Smaller hosted plan | $49 | None, but 30-day history |\n| Self-hosted | About $12 | About an hour a month |', summary: 'The current plan costs $89 a month and will about double with launch traffic. A self-hosted option costs about $12 a month plus an hour of upkeep each month.', parked: null }, turns: [
-    'Our error tracking bill keeps growing. Compare the options.',
-    'The current plan costs $89 a month, and at the launch traffic estimate it moves to the $179 tier. I compared it with a cheaper hosted plan and a self-hosted install:\n\n| Option | Monthly cost | Upkeep |\n| --- | --- | --- |\n| Current plan | $89, then $179 | None |\n| Smaller hosted plan | $49 | None, but 30-day history |\n| Self-hosted | About $12 | About an hour a month |\n\nMove error tracking to a self-hosted service, or stay on the hosted plan?',
+  { key: 'menubar', kind: 'chat', title: 'Mac app menu bar icon', project: 'amp', hours: 50, tier: 3, status: 'Checked how the menu bar icon is used', ask: { topic: 'Menu Bar Icon', question: 'Menu bar icon: remove it or keep it?', summary: 'Work recommends: remove it. The keyboard shortcut and the Dock do the same things, and nobody opened the icon\'s menu in two weeks of logs.\nRemove it: one less thing in the menu bar\nKeep it: a visible way back to Cue when its window is closed' }, turns: [
+    'Do we still need the menu bar icon in the Mac app?',
+    'Its menu has three items: Show Cue, Talk and Quit. The shortcut and the Dock cover all three, and the local logs show the menu was not opened in two weeks.\n\nMenu bar icon: remove it or keep it?',
   ] },
-  { key: 'refunds', kind: 'chat', title: 'Partial refunds', project: 'ledger', hours: 31, tier: 3, status: 'Mapped three partial refund cases', ask: { topic: 'Partial Refund Handling', question: 'Issue a credit note or a negative invoice for partial refunds?', summary: 'Ledger handles full refunds only. Accountants in the interviews expected credit notes; a negative invoice is simpler to build but some countries do not accept it.' }, turns: [
-    'Customers keep asking for partial refunds. Work out how Ledger should handle them.',
-    'Ledger refunds whole invoices only. I mapped three partial cases: one line refunded, a discount after the fact, and a refund split across two payments.\n\nThere are two ways to record them. A credit note is what accountants expect, and it is required in some EU countries. A negative invoice is simpler to build but is not accepted everywhere. Should partial refunds issue a credit note or a negative invoice?',
+  { key: 'contrast', kind: 'chat', title: 'Secondary text contrast', project: 'amp', hours: 70, gap: 3, status: 'Raised secondary text contrast', ask: { topic: 'Secondary Text Contrast', question: 'Raise secondary text to pass AA?', summary: 'Secondary text measured 3.9:1 in the dark themes, below the 4.5:1 minimum.', turn: 1, settled: SETTLED_REPLY }, turns: [
+    'Check the contrast of secondary text in the dark themes.',
+    'Secondary text measures 3.9:1 in the dark themes, below the 4.5:1 AA minimum. Raising it to 4.6:1 passes.\n\nRaise secondary text to pass AA?',
+    'Yes, raise it.',
+    'Raised in all three dark themes; every pair now passes AA.',
   ] },
-  // Ledger iOS.
-  { key: 'testflight', kind: 'chat', title: 'TestFlight build 1.4 (212)', project: 'ios', hours: 5, unread: true, tier: 1, waiting: true, status: 'Send build 212 to external testers?', turns: [
-    'Archive and upload 1.4 to TestFlight.',
-    'Build 1.4 (212) is processed and installed for the internal group. The receipt scanner and the iPad split view fix both work on the three test devices, and no crashes came in over the last 4 hours.\n\nExternal testers need Beta App Review, which usually takes about a day. Send build 212 to the external testers now?',
+
+  // Consulting: business development, with the Northwind proposal and a Space that scans for leads.
+  { key: 'scope', kind: 'chat', title: 'Northwind proposal', project: 'consult', hours: 0.7, unread: true, tier: 1, status: 'Drafted two Northwind scopes', ask: { topic: 'Northwind Scope', question: 'Northwind proposal: 6-week pilot or 12-week engagement?', summary: 'Work recommends: 6-week pilot. Northwind wants proof before a long commitment, and **the engagement overlaps the Felt prototype for 4 weeks**.\n6-week pilot: voice demo and one workflow; about 16 hours a week\n12-week engagement: demo, three workflows and a handover; about 20 hours a week\nNote: Northwind needs the scope by {dueDay}.', due: 2 }, turns: [
+    'Draft the Northwind proposal from the discovery notes. Give me two scopes to choose from.',
+    'Both scopes are drafted in `proposals/northwind.md`, built on the three concerns from the discovery call: proof before commitment, their team\'s time, and a clear handover.\n\n' + B.scope + '\n\nI recommend the pilot. Northwind asked for proof first, and it ends before the Felt prototype starts. They need the scope by {due}.\n\nNorthwind proposal: 6-week pilot or 12-week engagement?',
   ] },
-  { key: 'ipad', kind: 'chat', title: 'Crash on iPad split view', project: 'ios', hours: 20, gap: 5, status: 'Fixed the crash on iPad split view', ask: { topic: 'iPad Split View Fix', question: 'Ship the split view fix in 1.4 instead of 1.5?', summary: 'The receipts list crashed when the app was resized in split view. The fix is small and tested on three iPads.', turn: 1, settled: SETTLED_REPLY }, turns: [
-    'The app crashes when I open it next to Safari on the iPad. Find out why.',
-    'The receipts list kept a layout from the full-width size, and resizing into split view read past the end of the list. The fix recomputes the layout on resize; it is tested on three iPads in every split size.\n\nShip the split view fix in 1.4 instead of 1.5?',
-    'Yes, put it in 1.4.',
-    'Merged into the 1.4 branch. It is in build 212.',
+  { key: 'fee', kind: 'chat', title: 'Northwind pricing', project: 'consult', hours: 6, tier: 3, status: 'Compared two ways to price the pilot', ask: { topic: 'Northwind Pricing', question: 'Northwind pilot pricing: fixed fee or day rate?', summary: 'Work recommends: fixed fee. Northwind asked for a set budget, and the pilot is small enough to price.\nFixed fee: what they asked for; **scope growth comes out of your time**\nDay rate: safer if the scope grows; more admin on both sides', show: B.fee }, turns: [
+    'How should we price the Northwind pilot?',
+    'Northwind asked for a set budget in the discovery call. The two ways compare like this:\n\n' + B.fee + '\n\nNorthwind pilot pricing: fixed fee or day rate?',
   ] },
-  { key: 'offline', kind: 'chat', title: 'Offline mode for receipts', project: 'ios', hours: 50, tier: 3, status: 'Wrote the offline sync plan', ask: { topic: 'Offline Receipt Photos', question: 'Keep receipt photos on the device only, or sync them too?', summary: 'Receipts can now be captured offline and sync when the phone reconnects. Syncing photos too costs about 2 MB per receipt in storage.' }, turns: [
-    'Plan offline mode for receipts. People scan them in places with no signal.',
-    'The plan is in `docs/offline-receipts.md`. Receipts are saved on the device first and sync when the phone reconnects; conflicts keep both copies and ask.\n\nPhotos are the open question. Syncing them lets people see receipts on the web, but it costs about 2 MB a receipt in storage. Keep receipt photos on the device only, or sync them too?',
+  { key: 'casestudy', kind: 'chat', title: 'Northwind proposal attachments', project: 'consult', hours: 8, tier: 2, status: 'Checked what to send with the proposal', ask: { topic: 'Proposal Attachments', question: 'Northwind proposal: send it alone or with the case study?', summary: 'Work recommends: send it alone. The case study is about a larger engagement and may pull the talk toward the 12-week scope.\nSend it alone: keeps the pilot in focus\nWith the case study: shows a past result; invites a bigger scope' }, turns: [
+    'Should the case study go with the Northwind proposal?',
+    'The case study describes a five-month engagement with three teams. It shows a strong result, but it sets the scale of the talk before Northwind has seen the pilot.\n\nNorthwind proposal: send it alone or with the case study?',
   ] },
-  { key: 'screens', kind: 'chat', title: 'App Store screenshots', project: 'ios', hours: 9, tier: 3, waiting: true, status: 'Light or dark App Store screenshots?', turns: [
-    'Make new App Store screenshots for 1.4.',
-    'Made two sets of six screenshots for the 6.9-inch and 13-inch sizes, one in the light theme and one in the dark theme. Both are in `fastlane/screenshots`.\n\nUse the light or the dark set for the App Store listing?',
+  { key: 'larkreply', kind: 'chat', title: 'Reply to Larkspur', project: 'consult', hours: 4.5, unread: true, tier: 2, status: 'Drafted a reply to Larkspur', ask: { topic: 'Larkspur Reply', question: 'Larkspur reply: today or after the Northwind decision?', summary: 'Work recommends: today. Larkspur asked for a time this week, and the reply only proposes a call.\nToday: keeps the lead warm; the call may land in the Northwind kickoff week\nAfter the Northwind decision: you know your weeks first; Larkspur waits two more days' }, turns: [
+    'Draft a reply to Larkspur Studio. They want to talk about a prototyping partnership.',
+    'The reply is drafted: it thanks them for the intro and offers two times for a 30-minute call. Larkspur asked to talk this week, and one of the times falls in the Northwind kickoff week if you choose the pilot.\n\nLarkspur reply: today or after the Northwind decision?',
   ] },
-  // Website: a Space for the refresh.
-  { key: 'refresh', kind: 'space', title: 'Website refresh', project: 'site', hours: 4, gap: 24, status: null, readThrough: 30, turns: [
-    'Refresh the website for the 2.0 launch: new pricing page and screenshots, same structure.',
-    'Started [Pricing page copy](https://ampcode.com/threads/{t:pricing}) and [Deploy the preview to the website box](https://ampcode.com/threads/{t:preview}). The preview is up on the website box.',
-    'The pricing copy reads well. Keep the plan names as they are.',
-    'Kept them. The pricing thread has one question left for you about the order of prices.',
+  { key: 'discovery', kind: 'chat', title: 'Northwind discovery notes', project: 'consult', hours: 40, status: 'Summarized the Northwind discovery call', turns: [
+    'Summarize the Northwind discovery call notes.',
+    'Northwind runs a 12-person support team that handles customer escalations by hand. Their three concerns:\n\n- **Proof first.** They were burned by a long engagement that never shipped.\n- **Their team\'s time.** At most two hours a week from their leads.\n- **A clear handover.** Their own team must run it after.\n\nThey liked the idea of a voice front end for their agents, and asked for a demo of the Amp client.',
   ] },
-  { key: 'pricing', kind: 'chat', title: 'Pricing page copy', project: 'site', space: 'refresh', hours: 4, unread: true, tier: 2, waiting: true, status: 'Show annual prices first?', turns: [
-    'Rewrite the pricing page copy for the three plans. Keep the plan names.',
-    'The pricing copy is done for all three plans, and the comparison table now lists recurring invoices and EU tax.\n\nThe page shows monthly prices first today. Showing annual prices first, with the saving marked, tends to lift annual sign-ups, but it makes the entry price look higher. Show annual prices first on the pricing page?',
+  { key: 'packages', kind: 'chat', title: 'Consulting packages', project: 'consult', hours: 60, commits: 1, status: 'Drafted three consulting packages', turns: [
+    'Draft three consulting packages: small, medium and large.',
+    'The three packages are in `packages.md`:\n\n- **Audit:** two weeks, a written map of where agents would help\n- **Pilot:** six weeks, one working workflow and a demo\n- **Engagement:** twelve weeks, three workflows and a handover\n\nEach names what the client provides and what they own at the end.',
   ] },
-  { key: 'preview', kind: 'chat', title: 'Deploy the preview to the website box', project: 'site', space: 'refresh', hours: 9, model: 'rush', status: 'Deployed the preview to the website box', turns: [
-    'Deploy the refresh branch to the website box as a preview.',
-    'Deployed the `refresh` branch to the website box. All 14 pages load, and the Lighthouse scores match the live site except the pricing page, which is 4 points lower because of the new comparison table images.',
+  { key: 'leadsroundup', kind: 'space', title: 'Leads Roundup', project: 'consult', hours: 1, gap: 30, unread: true, status: 'Posted four new leads', readThrough: 26, turns: [
+    'Every Monday, scan for consulting leads that fit the packages, and post what is new.',
+    'This week\'s scan found four leads; [New leads this week](https://ampcode.com/threads/{t:leads}) has them in a table, and one needs your call. [Skip on-site roles](https://ampcode.com/threads/{t:onsite}) asks about the filter.',
   ] },
-  { key: 'blog', kind: 'chat', title: 'Ledger turns two post', project: 'site', hours: 30, tier: 3, status: 'Drafted the Ledger turns two post', ask: { topic: 'Revenue in Anniversary Post', question: 'Publish the revenue numbers in the Ledger turns two post?', summary: 'The draft covers two years of releases and customer growth. Two paragraphs give monthly revenue, which no earlier post has shared.' }, turns: [
-    'Draft a post for Ledger\'s second birthday from the changelog and the monthly notes.',
-    'The draft is in `content/blog/ledger-turns-two.md`, about 900 words. It covers the four big releases, the import rewrite and the growth in customers.\n\nTwo paragraphs give monthly revenue, which no earlier post has shared. Publish the revenue numbers, or keep them out?',
+  { key: 'leads', kind: 'chat', title: 'New leads this week', project: 'consult', space: 'leadsroundup', hours: 1.1, unread: true, tier: 1, status: 'Found four new leads', ask: { topic: 'New Leads', question: 'Second lead to follow up after Harbor: Larkspur or Ostrander?', summary: 'Work recommends: Larkspur. It could also prototype the Felt frame, and **Harbor is already a clear fit**.\nLarkspur: hardware studio; starts in February; could build the Felt frame\nOstrander: agent workflow design; starts in January, beside Northwind', show: B.leads }, turns: [
+    'Scan this week\'s leads and rank them against the packages.',
+    'Four new leads this week:\n\n' + B.leads + '\n\nHarbor Works fits the pilot package and starts after Northwind\'s pilot would end. Fieldgate is an on-site role, so I left it out. That leaves room for one more.\n\nSecond lead to follow up after Harbor: Larkspur or Ostrander?',
   ] },
-  { key: 'cookies', kind: 'chat', title: 'Cookie banner', project: 'site', hours: 52, tier: 3, status: 'Checked which cookies the site sets', ask: { topic: 'Cookie Banner', question: 'Remove the cookie banner now that analytics sets no cookies?', summary: 'Since the analytics change, the site sets only one cookie, for the session, which needs no consent banner.' }, turns: [
-    'Check whether we still need the cookie banner.',
-    'Since the analytics change three months ago, the site sets one cookie: the session cookie for signed-in pages. Strictly necessary cookies need no consent, so the banner no longer has anything to ask about.\n\nRemove the cookie banner from the website?',
+  { key: 'onsite', kind: 'chat', title: 'Skip on-site roles', project: 'consult', space: 'leadsroundup', hours: 1.2, tier: 3, waiting: true, status: 'Skip on-site roles from now on?', turns: [
+    'Why does the scan keep finding full-time on-site roles?',
+    'The scan matches on skills, so on-site product roles score high. Three of the last ten leads needed someone in an office, and none fit a package.\n\nSkip roles that need on-site work from now on?',
   ] },
-  // Design System.
-  { key: 'tokens', kind: 'chat', title: 'Dark mode color tokens', project: 'tokens', hours: 7, pinned: true, unread: true, tier: 1, status: 'Proposed 14 dark mode tokens', ask: { topic: 'Secondary Text Contrast', question: 'Raise contrast on secondary text to pass AA?', summary: 'Secondary text in dark mode measures 3.9:1, below the 4.5:1 AA minimum. Raising it to 4.6:1 passes, but secondary text then looks closer to body text.', blocking: 'dark mode in Ledger' }, turns: [
-    'Propose dark mode tokens for the design system, mapped from the light ones.',
-    'Proposed 14 dark mode tokens in `tokens/dark.json`, each mapped from its light token. Ledger\'s dark mode branch is waiting on them.\n\nOne needs your call. Secondary text measures 3.9:1 against the dark background, below the 4.5:1 AA minimum. Raising it to 4.6:1 passes, but secondary text then looks closer to body text. Raise it to pass AA, or keep the softer look?',
+
+  // Felt: a frame and a phone app that play short threads of photos from a library.
+  { key: 'felttest', kind: 'space', title: 'Felt library test', project: 'felt', hours: 2, gap: 20, status: 'Preparing the six-home test', readThrough: 22, turns: [
+    'Run a library test in six homes: do people stop for threads? Keep the test moving and tell me what needs a decision.',
+    'The test needs three decisions before it starts:\n\n- [Test screen](https://ampcode.com/threads/{t:screen}): tablet or E Ink\n- [Where Felt looks](https://ampcode.com/threads/{t:route}): on the device or in the cloud\n- [When the test starts](https://ampcode.com/threads/{t:hold}): it lands in the Northwind kickoff week\n\n[The test plan](https://ampcode.com/threads/{t:plan}) is being written.',
   ] },
-  { key: 'buttons', kind: 'chat', title: 'Button component audit', project: 'tokens', hours: 75, tier: 3, status: 'Listed 9 button variants to merge', ask: { topic: 'Ghost and Link Buttons', question: 'Merge the ghost and link buttons into one?', summary: 'The audit found 9 button variants across Ledger and the website. Ghost and link buttons differ only in padding.' }, turns: [
-    'Audit our button components across Ledger and the website.',
-    'Found 9 button variants. Five are used once and can map to the main three. Ghost and link buttons differ only in padding, and 31 places use one where the other would do.\n\nMerge the ghost and link buttons into one?',
+  { key: 'screen', kind: 'chat', title: 'Test screen', project: 'felt', space: 'felttest', hours: 1.3, unread: true, tier: 1, status: 'Compared two screens for the test', ask: { topic: 'Test Screen', question: 'Felt test screen: tablet on a stand or E Ink?', summary: 'Work recommends: tablet on a stand. The test asks whether people step through a thread, and **E Ink takes over 2 minutes** to show one.\nTablet on a stand: a thread of 8 photos plays in 16 seconds; it glows at night\nE Ink: looks like a print; each change takes about 20 seconds', blocking: 'the Felt test setup', show: B.screen }, turns: [
+    'Compare a tablet on a stand with the 31.5 inch E Ink frame for the library test. The test is about whether people step through a thread.',
+    'Played the same thread of 8 photos on both, about 2 seconds looking at each:\n\n' + B.screen + '\n\nE Ink looks far more like a framed print, but the test is about stepping through threads, and on E Ink one thread takes over 2 minutes. The frame setup waits on this.\n\nFelt test screen: tablet on a stand or E Ink?',
   ] },
-  // A client.
-  { key: 'preorder', kind: 'chat', title: 'Custom cake preorder form', project: 'bakery', hours: 2, unread: true, tier: 1, status: 'Built the cake preorder form', ask: { topic: 'Preorder Cutoff', question: 'Close cake preorders two days or three days before pickup?', summary: 'The preorder form is built and tested. The bakery needs the cutoff by {dueDay} to print the new menu cards; two days takes more orders but leaves one day to bake.', due: 2 }, turns: [
-    'Build a custom cake preorder form for the bakery site. Pickup slots, a deposit, and a cutoff before pickup.',
-    'The preorder form is built and tested: 30-minute pickup slots, a 25% deposit through their Stripe account, and an email receipt. It is on the staging site.\n\nThe bakery needs the cutoff by {due} to print the new menu cards. Two days before pickup takes more orders but leaves one day to bake. Close cake preorders two days or three days before pickup?',
+  { key: 'route', kind: 'chat', title: 'Where Felt looks at photos', project: 'felt', space: 'felttest', hours: 5, tier: 3, status: 'Compared the device and cloud routes', ask: { topic: 'Where Felt Looks', question: 'Felt photo analysis: on the device or in the cloud?', summary: 'Work recommends: on the device. All 6 test homes use iCloud, and **photos never leave the home**.\nOn the device: runs overnight on a Mac; iCloud only; weaker models\nIn the cloud: about an hour for 3,000 photos; photos leave the home, then are deleted', show: B.route }, turns: [
+    'For the test, should Felt look at photos on the device or in the cloud?',
+    'Ran both routes on a 3,000-photo test library:\n\n' + B.route + '\n\nThe cloud threads were a little better at grouping places; the device threads were as good at people over time, which is what the test is about.\n\nFelt photo analysis: on the device or in the cloud?',
   ] },
-  { key: 'invoice', kind: 'chat', title: '{lastMonth} invoice for Meadow Bakery', project: 'bakery', hours: 26, gap: 4, status: 'Sent the {lastMonth} invoice', ask: { topic: 'Bakery Invoice', question: 'Bill the extra menu work at the agreed hourly rate?', summary: 'The {lastMonth} invoice covers the retainer plus 6 hours of menu changes they asked for outside it.', turn: 1, settled: SETTLED_ELSEWHERE }, turns: [
-    'Draft the {lastMonth} invoice for Meadow Bakery.',
-    'The invoice covers the monthly retainer plus 6 hours of menu changes they asked for outside it.\n\nBill the extra menu work at the agreed hourly rate?',
-    'Yes, at the agreed rate. Send it.',
-    'Sent from Ledger, due in 14 days.',
+  { key: 'hold', kind: 'chat', title: 'When the library test starts', project: 'felt', space: 'felttest', hours: 6, tier: 2, status: 'Checked the test start against other work', ask: { topic: 'Library Test Start', question: 'Felt library test: hold a week or start Tuesday?', summary: 'Work recommends: hold a week. Starting Tuesday books **44 hours in week 1** against 32, because the Northwind kickoff lands the same week.\nHold a week: the test starts next Monday; week 1 stays at 32 hours\nStart Tuesday: on time; Amp Client work and the Larkspur call move to week 2', show: B.hold }, turns: [
+    'Can the library test start on Tuesday?',
+    'Tuesday lands in the Northwind kickoff week. Planned hours for that week:\n\n' + B.hold + '\n\nHolding a week keeps both on track. If Felt matters most this week, starting Tuesday works once Amp Client work and the Larkspur call move to week 2.\n\nFelt library test: hold a week or start Tuesday?',
   ] },
-  // Notes.
-  { key: 'interviews', kind: 'chat', title: 'Interview synthesis: freelancers', project: 'notes', hours: 22, tier: 3, status: 'Summarized six freelancer interviews', ask: { topic: 'Next Interview Group', question: 'Next round: small agencies or solo freelancers?', summary: 'Six interviews are summarized. Solo freelancers want faster invoicing; the two who run small agencies asked for team seats, which Ledger lacks.' }, turns: [
-    'Summarize the six freelancer interviews in `interviews/`.',
-    'The summary is in `interviews/summary.md`. Solo freelancers care most about how fast they can send an invoice. The two who run small agencies asked for team seats and approvals, which Ledger lacks.\n\nThe next round has room for five interviews. Next round: small agencies or solo freelancers?',
+  { key: 'line', kind: 'chat', title: 'Thread line on the frame', project: 'felt', hours: 20, tier: 2, status: 'Mocked the frame with and without the line', ask: { topic: 'Thread Line on the Frame', question: 'Thread line on the frame: on open or at thread start?', summary: 'Work recommends: on open. A frame in a room reads as a picture first, and the line is one tap away.\nOn open: the photo stands alone until someone asks\nAt thread start: says why it is showing; every visitor reads it', show: B.line }, turns: [
+    'Should the frame show a thread\'s line when the thread starts, or only when someone opens it?',
+    'Here is the same frame both ways, with the line \"The same step, each September\":\n\n' + B.line + '\n\nWith the line, the frame explains itself, but every visitor reads it too.\n\nThread line on the frame: on open or at thread start?',
   ] },
-  { key: 'reading', kind: 'chat', title: 'Reading notes: pricing small tools', project: 'notes', hours: 45, status: 'Summarized seven articles on pricing', turns: [
-    'Summarize the pricing articles I saved this month.',
-    'Summarized seven articles in `reading/pricing.md`. The common advice: price on the outcome, keep three plans, and raise prices for new customers first.',
+  { key: 'checklist', kind: 'chat', title: 'Library test readiness', project: 'felt', space: 'felttest', hours: 10, tier: 3, status: 'Checked what the test still needs', ask: { topic: 'Library Test Readiness', question: 'Library test: wait for both items or start now?', summary: 'Work recommends: wait for both items. The privacy filter keeps private photos off a frame in a living room, and **it is not checked yet**.\nWait for both items: all 6 homes start together, about 3 days later\nStart now: 4 homes start now, 2 join next week', show: B.checklist }, turns: [
+    'What does the library test still need before it starts?',
+    'Three of five items are done:\n\n' + B.checklist + '\n\nLibrary test: wait for both items or start now?',
   ] },
+  { key: 'unnamed', kind: 'chat', title: 'Product name in the test', project: 'felt', space: 'felttest', hours: 28, tier: 2, status: 'Checked how the name appears in the test', ask: { topic: 'Name in the Test', question: 'Felt library test: test it unnamed or keep the name?', summary: 'Work recommends: test it unnamed. A name shapes what people expect, and the test asks how the frame feels on its own.\nTest it unnamed: cleaner reactions; the setup notes need rewording\nKeep the name: easier to explain; reactions may follow the name' }, turns: [
+    'Does the name show anywhere in the test?',
+    'The name shows on the setup notes and on the phone app\'s first screen. Both can say \"the frame\" instead.\n\nFelt library test: test it unnamed or keep the name?',
+  ] },
+  { key: 'google', kind: 'chat', title: 'Google Photos import', project: 'felt', hours: 46, tier: 3, status: 'Paused at the export step', ask: { topic: 'Google Import Work', question: 'Google import: pause it or keep going?', summary: 'Work recommends: pause it. All 6 test homes use iCloud, so the import is not needed yet.\nPause it: frees about 6 hours this week\nKeep going: ready sooner for homes on Google' }, turns: [
+    'Keep building the Google Photos import from an export.',
+    'The import reads an export the person starts; the next step is matching people across the export\'s folders, about 6 more hours. None of the test homes use Google.\n\nGoogle import: pause it or keep going?',
+  ] },
+  { key: 'plan', kind: 'chat', title: 'Six-home test plan', project: 'felt', space: 'felttest', hours: 0.05, state: 'streaming', status: 'Writing the six-home test plan', turns: [
+    'Write the test plan: what each home gets, what we ask, and what counts as people stopping for threads.',
+  ] },
+  { key: 'privacy', kind: 'chat', title: 'Privacy rules for a frame in a room', project: 'felt', hours: 90, status: 'Wrote what a frame never shows', turns: [
+    'A frame sits in a living room. Write down what it must never show.',
+    'The rules are in `docs/privacy.md`. A frame never shows photos that are private by what they show, such as documents, screenshots or swimwear, and when unsure it leaves the photo off. Setup asks one question: show people on the frame straight away, or check faces first.',
+  ] },
+  { key: 'mounts', kind: 'chat', title: 'Frame mount options', project: 'felt', hours: 300, archived: true, status: 'Compared three wall mounts', turns: [
+    'Compare wall mounts for a 31.5 inch frame.',
+    'A French cleat holds best and hides the cable channel. Parked until the screen is chosen.',
+  ] },
+
   // No project.
-  { key: 'accountant', kind: 'chat', title: 'Reply to the accountant', project: null, hours: 52, tier: 3, waiting: true, status: 'Send the {quarter} estimate as it is?', turns: [
-    'Draft a reply to the accountant with the {quarter} estimate from Ledger.',
-    'The reply is drafted with the {quarter} estimate from Ledger\'s reports: revenue, expenses by category, and the estimated tax payment. Two invoices from this month are still unpaid, so the estimate may move.\n\nSend the {quarter} estimate as it is?',
-  ] },
-  { key: 'photos', kind: 'chat', title: 'Rename trip photos by date', project: null, hours: 80, model: 'rush', status: 'Renamed 214 photos by date', turns: [
-    'Rename the photos in ~/Pictures/Trip by the date they were taken.',
-    'Renamed 214 photos to `YYYY-MM-DD HH.MM.SS` from their camera dates. Six had no date, so they keep their names in a `no-date` folder.',
-  ] },
-  { key: 'desk', kind: 'chat', title: 'Compare standing desks', project: null, hours: 120, status: 'Compared four standing desks under $700', turns: [
-    'Compare standing desks under $700 that fit a 140 cm wall.',
-    'Four desks fit. The two with dual motors are steadier at full height; the table compares width, range, noise and warranty.',
-  ] },
   { key: 'weekly', kind: 'space', title: 'Weekly review', project: null, hours: 98, status: null, readThrough: 98, turns: [
-    'Every Friday, write up what shipped, what slipped and what is next.',
-    'Posted the review in [Weekly review notes](https://ampcode.com/threads/{t:weeklynotes}): three things shipped, one slipped to next week.',
+    'Every Friday, write up what moved in each lane and what is next.',
+    'Posted the review in [Weekly review notes](https://ampcode.com/threads/{t:weeklynotes}).',
   ] },
   { key: 'weeklynotes', kind: 'chat', title: 'Weekly review notes', project: null, space: 'weekly', hours: 98, status: 'Wrote this week\'s review', turns: [
     'Write this week\'s review from the threads that changed.',
-    '**Shipped:** the CSV import fix, the iPad split view fix, and the website preview.\n\n**Slipped:** the invoices migration moves to next week; the dry run found the old rounding rule.\n\n**Next:** EU tax, the launch email, and dark mode tokens.',
-  ] },
-  // Archived (Settings, Archived Chats).
-  { key: 'landing', kind: 'chat', title: 'Landing page experiments', project: 'site', hours: 400, archived: true, status: 'Ran two hero layouts for two weeks', turns: [
-    'Set up an A/B test for two hero layouts.',
-    'The shorter hero won by 0.4 points of sign-ups, inside the noise for this traffic. Archiving the test.',
-  ] },
-  { key: 'bun', kind: 'chat', title: 'Try Bun for the API server', project: 'ledger', hours: 300, archived: true, status: 'Benchmarked Bun against Node', turns: [
-    'Try running the API server on Bun and compare.',
-    'Bun starts 3 times faster, but two native modules fail to load. Staying on Node for now.',
+    '**Amp Client:** Puck\'s mouth merged; the ask layout is next.\n\n**Consulting:** the Northwind discovery call went well; the proposal is due next week.\n\n**Felt:** the test plan is started; the screen and route are open.',
   ] },
 ];
 
 const PUCK = [
-  { key: 'p-week', title: 'Plan for this week', hours: 30, pinned: true, turns: [
+  { key: 'p-week', title: 'What matters this week', hours: 20, pinned: true, turns: [
     'What should I focus on this week?',
-    'The launch is the week\'s center. Three things move it most: the EU tax decision, the launch email subject, and dark mode tokens, which Ledger\'s dark mode waits on.\n\nThe bakery needs its preorder cutoff by a set day, so answer that early in the week. Everything else can wait for the weekly review.',
+    'Northwind first: the scope is due in two days, and choosing the pilot also settles when the Felt test can start. Then the test screen, which the Felt setup waits on, and the ask layout, which the Northwind demo needs by week 3.',
   ] },
-  { key: 'p-morning', title: 'Morning check-in', hours: 4, turns: [
+  { key: 'p-morning', title: 'Morning check-in', hours: 3, turns: [
     'Anything new overnight?',
-    'The staging backfill finished with three one-cent differences, all expected. TestFlight build 212 is ready for external testers when you are.',
+    'Leads Roundup posted four leads, and the theme fix is ready to merge. The latency run on build 217 is still going.',
   ] },
-  { key: 'p-prices', title: 'Should Ledger raise prices with 2.0?', hours: 50, turns: [
-    'Should Ledger raise prices with 2.0?',
-    'Probably for new customers only. 2.0 adds recurring invoices and EU tax, which the reading notes say justify a price change, and keeping current customers on their price avoids most of the churn risk.',
+  { key: 'p-northwind', title: 'Is the Northwind pilot worth it?', hours: 30, turns: [
+    'Is the Northwind pilot worth the time with Felt going on?',
+    'Yes, if it stays a pilot. It is six weeks at about 16 hours, it proves the Amp client to a paying team, and it ends before the Felt prototype starts.',
   ] },
-  { key: 'p-client', title: 'Taking on another client next quarter', hours: 140, turns: [
-    'I have an offer for a second client project next quarter. Can I fit it in?',
-    'Only if the Ledger work after the launch stays small. The bakery takes about a day a week; a second client of that size would leave about three days for Ledger.',
+  { key: 'p-felt', title: 'Should Felt wait until January?', hours: 120, turns: [
+    'Should I park Felt until January?',
+    'Not entirely. The library test answers the one question that matters, whether people stop for threads, and it needs only a few hours a week once it starts.',
   ] },
 ];
 
 const fill = (s: string) => s
   .replace(/\{t:([\w-]+)\}/g, (_, k) => tid(k))
-  .replace(/\{dueDay\}/g, () => dayFrom(ROWS.find(r => r.key === 'preorder')!.ask!.due!).toLocaleDateString(undefined, { weekday: 'long' }))
-  .replace(/\{quarter\}/g, () => `Q${Math.floor(new Date().getMonth() / 3) + 1}`)
-  .replace(/\{lastMonth\}/g, () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.toLocaleDateString(undefined, { month: 'long' }); });
+  .replace(/\{sample\}/g, () => `${location.origin}${BASE}sample/`)
+  .replace(/\{dueDay\}/g, () => dayFrom(ROWS.find(r => r.key === 'scope')!.ask!.due!).toLocaleDateString(undefined, { weekday: 'long' }));
 /** A row's text, with its due date written as the reply states it (YYYY-MM-DD). */
 const text = (r: Row, s: string) => fill(s).replace(/\{due\}/g, () => ymd(dayFrom(r.ask?.due ?? 0)));
 const rows = (level: SampleLevel) => ROWS.filter(r => (r.tier ?? 0) <= LEVEL[level]);
@@ -383,21 +392,21 @@ function schedules(level: SampleLevel) {
     for (let d = 0; d >= -14; d--) if (days.includes(dayFrom(d).getDay()) && at(d, hour) <= before) return iso(at(d, hour));
     return null;
   };
-  // The reminder ran just before the person asked for the invoice in its thread.
-  const once = Math.floor(turnAt(ROWS.find(r => r.key === 'invoice')!, 0) / HOUR) * HOUR - HOUR;
+  // The reminder ran just before the person asked for the proposal in its thread.
+  const once = Math.floor(turnAt(ROWS.find(r => r.key === 'scope')!, 0) / HOUR) * HOUR - HOUR;
   const list = [
-    { key: 'launch-check', title: 'Launch thread check-in', schedule: 'Weekdays, 8:00 AM', target: 'launch', ...runs([1, 2, 3, 4, 5], 8),
+    { key: 'build-check', title: 'Amp Client check-in', schedule: 'Weekdays, 8:00 AM', target: 'build', ...runs([1, 2, 3, 4, 5], 8),
       prompt: 'Check each thread in this Space. Post one line for each thread that changed since yesterday, and say which ones need a decision from me.' },
-    { key: 'crash-check', title: 'TestFlight crash check', schedule: 'Every day, 9:00 AM', target: 'testflight', ...runs([0, 1, 2, 3, 4, 5, 6], 9),
-      prompt: 'Read the TestFlight crash reports for the newest build. If there are new crashes, group them by cause and say which build they started in.' },
-    { key: 'uptime', title: 'Website preview check', schedule: 'Every day, 7:00 AM', target: 'preview', ...runs([0, 1, 2, 3, 4, 5, 6], 7), lastRunError: 'The run stopped before it finished.',
-      prompt: 'Load every page of the preview on the website box and report any page that fails or loads slower than yesterday.' },
+    { key: 'leads-scan', title: 'Weekly leads scan', schedule: 'Mondays, 8:00 AM', target: 'leadsroundup', ...runs([1], 8),
+      prompt: 'Scan for consulting leads that fit the three packages. Post what is new in a table, ranked by fit.' },
+    { key: 'test-check', title: 'Felt test check', schedule: 'Every day, 7:00 AM', target: 'felttest', ...runs([0, 1, 2, 3, 4, 5, 6], 7), lastRunError: 'The run stopped before it finished.',
+      prompt: 'Check the library test threads and post what is still open before the test starts.' },
     { key: 'weekly', title: 'Weekly review', schedule: 'Fridays, 4:00 PM', target: 'weeklynotes', ...runs([5], 16),
-      prompt: 'Write this week\'s review from the threads that changed: what shipped, what slipped, and what is next.' },
-    { key: 'deps', title: 'Weekly dependency check', schedule: 'Mondays, 9:00 AM', target: 'deps', ...runs([1], 9), enabled: false, disabledReason: 'user-paused', nextRunAt: null,
-      prompt: 'Check which dependencies have new releases. Upgrade patch and minor releases if the tests pass, and hold major ones for me.' },
-    { key: 'invoice-reminder', title: 'Send the bakery invoice', schedule: `Once, ${new Date(once).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`, target: 'invoice', days: [], hour: 9, nextRunAt: null, lastRunAt: iso(once), enabled: false, disabledReason: 'schedule-exhausted',
-      prompt: fill('Remind me to send the {lastMonth} invoice to Meadow Bakery.') },
+      prompt: 'Write this week\'s review from the threads that changed: what moved in each lane, and what is next.' },
+    { key: 'latency', title: 'Nightly latency run', schedule: 'Every day, 2:00 AM', target: 'latency', ...runs([0, 1, 2, 3, 4, 5, 6], 2), enabled: false, disabledReason: 'user-paused', nextRunAt: null,
+      prompt: 'Time 40 calls on the newest build with each voice model and post the median reply delay.' },
+    { key: 'proposal-reminder', title: 'Start the Northwind proposal', schedule: `Once, ${new Date(once).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`, target: 'scope', days: [], hour: 9, nextRunAt: null, lastRunAt: iso(once), enabled: false, disabledReason: 'schedule-exhausted',
+      prompt: 'Remind me to draft the Northwind proposal from the discovery notes.' },
   ];
   const here = rows(level);
   return list.flatMap(({ key, target, days, hour, ...s }) => {
@@ -421,12 +430,12 @@ export function sampleAnswer(path: string, level: SampleLevel = 'normal'): { sta
   if (path === 'cue/directions') return ok({ enabled: false, directions: [] });
   if (path === 'puck') return ok(puck());
   if (path === 'projects') return ok((Object.keys(PROJECTS) as ProjectKey[]).map(k => ({ id: projectId(k), name: PROJECTS[k].name, namespace: NS })));
-  if (path === 'projects/archived') return ok([{ id: uuid('project:v1'), name: 'Ledger v1', namespace: NS, archived: true }]);
+  if (path === 'projects/archived') return ok([{ id: uuid('project:frame-v0'), name: 'Frame Prototype v0', namespace: NS, archived: true }]);
   if (path === 'archived') return ok(ROWS.filter(r => r.archived).map(r => item(r)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
   if (path === 'automations') return ok(schedules(level));
   if (path.startsWith('automations/')) { const s = schedules(level).find(a => path === `automations/${a.id}`); return s ? ok(s) : missing('Schedule not found'); }
-  if (path === 'boxes') return ok([{ id: uuid('box:website'), name: 'website', namespace: NS }, { id: uuid('box:staging'), name: 'ledger-staging', namespace: NS }]);
-  if (path === 'runner/dirs') return ok(['/Users/studio/Code/ledger', '/Users/studio/Code/ledger-ios', '/Users/studio/Code/website']);
+  if (path === 'boxes') return ok([{ id: uuid('box:felt-test'), name: 'felt-test', namespace: NS }, { id: uuid('box:proposals'), name: 'proposals', namespace: NS }]);
+  if (path === 'runner/dirs') return ok(['/Users/sample/Code/amp-client', '/Users/sample/Code/consulting', '/Users/sample/Code/felt']);
   if (path === 'titles') return ok(Object.fromEntries([
     ...ROWS.map(r => { const i = item(r); return [i.id, { title: i.title, space: r.kind === 'space', archived: i.archived, state: i.state, status: i.status, commits: null, updatedAt: i.updatedAt }]; }),
     ...puck().map(p => [p.id, { title: p.title, space: false, archived: false, state: 'idle', status: null, commits: null, updatedAt: p.updatedAt }]),
