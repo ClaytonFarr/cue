@@ -4,54 +4,42 @@ What you can now do in Cue, and what works better, one entry per day, newest fir
 
 ## Wednesday, December 9, 2026
 
-### Added
+### Before you update
 
-- Already Handled clears work from **Needs You** without telling it.
-- **Talk** from **Home** opens with what needs you.
-- **Talk** opens the work you discuss as you talk about it.
+- The Mac app needs the new install line, then asks for the mic.
+- Cue may stop checking for updates: see Check Every in **Settings**.
 
 ### Better
 
 - Install on a Mac is one Terminal line that gets what Cue needs.
-- New chats on a Mac run in Cue, instead of asking you first.
-- **Needs You** and **Talk** show a report's table, code or image.
-- Work under **Needs You** leads with a recommendation and each option.
-- Work under **Needs You** takes a one-click answer, instead of typing.
-- **Talk** shows a setup checklist the first time you use it.
-- A minimized **Talk** sits with **Puck** on **Home**, instead of a bar.
-- **Settings** opens with ⌘, from anywhere in Cue.
+- **Needs You** work shows a recommendation, answers and report tables.
+- **Talk** from **Home** opens with what needs you and shows that work.
 
 ### Fixed
 
-- Work you answered in another chat leaves **Needs You**.
-- **Needs You** leaves out agents' replies to other agents.
-- New work under **Needs You** gets its own title.
+- **Needs You** shows only real decisions and drops answered ones.
+- **Talk** on speakers ignores **Puck**'s own voice.
 
-## Tuesday, December 8, 2026
+## Tuesday, December 8, 2026: First release
 
-### Added
+### What you need
 
-- Cue is open source under the MIT license.
-- **Finished Since You Looked** shows results you haven't opened.
-- Agents that stop with an error show under **Needs You**.
-- A chat or Space lets you pause, resume or delete its schedules.
+- A Mac with macOS 26.2 or later, and the Amp CLI signed in.
+- The Xcode Command Line Tools and pnpm 9.15.9.
+- Node 22.14 or a later Node 22, or Node 24 or later.
+- In the Mac app, **Talk** and dictation need Apple Silicon and uv.
 
-### Better
+### What Cue does
 
-- **Needs You** loads faster after a reload or restart.
-- **Work** opens from **Home** and from any chat or Space.
-- A chat or Space shows its schedules, instead of a separate page.
-- Replies reach your work in your words, instead of **Puck**'s.
-- **Talk** fills the window, with **Puck** and what he says.
-- **Talk** works in Chrome as well as in the Mac app.
-- **Talk** on a Mac answers sooner.
-- Dictation in Chrome offers an opt-in More Accurate mode.
-
-### Fixed
-
-- Install names the Node you need, instead of failing partway.
-- Sign-in shows when you're signed out, instead of an error.
-- Work you archived or answered in Amp leaves **Needs You**.
-- **Home** says when a check failed and offers Try Now.
-- **Home** still loads your work when Amp refuses a request.
-- **Talk** in a Space on a Mac speaks the agent's posts.
+- **Home** is the main screen: ask **Puck** by typing, dictation or **Talk**.
+- **Needs You**, a section on **Home**, lists work waiting on you.
+- **Needs You** work opens with the decision and its evidence.
+- **Finished Since You Looked**, on **Home**, lists unopened results.
+- **Done**, a section on **Home**, lists work that no longer needs you.
+- **What's in Play**, a panel over **Home**, shows priorities and projects.
+- **Work**, a panel at the left, lists projects, chats and Spaces.
+- Schedules show and pause on the chat or Space they run.
+- Your reply to **Needs You** work reaches it in your words.
+- **Talk** fills the window for real-time voice with **Puck** or a chat.
+- **Talk** speech runs on local models in the Mac app, or in Chrome.
+- **Boxes** and **Settings** are screens in the bar at the left.
