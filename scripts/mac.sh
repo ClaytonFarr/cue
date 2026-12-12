@@ -10,7 +10,18 @@ set -eu
 for V in $(env | sed -n 's/^AMC_\([A-Z0-9_]*\)=.*/\1/p'); do eval "if [ -z \"\${CUE_$V+x}\" ]; then export CUE_$V=\"\$AMC_$V\"; fi"; done
 cd "$(dirname "$0")/.."
 CMD="${1:-}"
-case "$CMD" in install | update) ;; *) echo "usage: sh scripts/mac.sh install|update" >&2; exit 64 ;; esac
+case "$CMD" in
+  install | update) ;;
+  speech)
+    # Optional, independent of the app installation. Use the same cache and
+    # pins as Settings; Ctrl-C reaches the installer and cleans up staging.
+    shift
+    PYTHON=python3
+    if [ -x voice/.venv/bin/python ]; then PYTHON=voice/.venv/bin/python; fi
+    exec "$PYTHON" -I -B scripts/speech-models.py "$@"
+    ;;
+  *) echo "usage: sh scripts/mac.sh install|update|speech {install|update|verify|repair}" >&2; exit 64 ;;
+esac
 die() { echo "mac:$CMD: $*" >&2; exit 1; }
 
 # A test copy (CUE_INSTANCE) must not share the usual copy's port or runner ID (docs/build-plan.md, Test copies).
@@ -138,6 +149,12 @@ fi
 mkdir -p "$CUE_DIR/state"; STARTED="$CUE_DIR/state/update-started"; touch "$STARTED"
 step "Setting up Cue's background service…" env CUE_REPO_URL="$ORIGIN" pnpm install-app
 step "Building the Mac app…" sh shell/mac/build.sh
+# Only an interactive install can authorize the download. Use the checkout
+# the helper will actually run, which may differ from the invoking clone.
+if [ -t 0 ] && [ -t 1 ] && [ "$(uname -m)" = arm64 ] && command -v uv >/dev/null 2>&1; then
+  (cd "$CUE_DIR/live" && sh scripts/setup-speech.sh) ||
+    echo "Voice setup did not finish. Cue can still open. Retry in Settings › Voice › Speech Models." >&2
+fi
 echo "Opening Cue…"
 open -n -g "$APP"
 QUIT=""
@@ -179,6 +196,7 @@ Cue is installed and open.
   Uninstall:  quit Cue, then: rm -rf "$APP" "$CUE_DIR"
 DONE
     fi
+    echo "  Voice:      Settings › Voice › Speech Models checks, installs and repairs the optional models."
     exit 0
   fi
   sleep 1

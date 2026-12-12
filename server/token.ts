@@ -82,6 +82,14 @@ function load(): { token: string; source: TokenSource; saved?: boolean } {
 /** Whether `amp login` (or the Keychain item, or AMP_API_KEY) now gives a key, without selecting it. */
 export function cliSignedIn() { return Boolean(keychainToken() || process.env.AMP_API_KEY || cliToken()); }
 
+/** Read-only worker preflight. Never migrate Keychain entries or enable CLI renewal (which searches other work). */
+export async function verifySavedLogin() {
+  if (!LOCAL_AUTH || ACCOUNT_AUTH || PORTAL_CHECK) throw new Error('Expected local sign-in');
+  const saved = savedLogin();
+  if (!saved) throw new Error('No saved sign-in');
+  await initializeAccountAuth(saved);
+}
+
 let cached: { token: string; source: TokenSource; saved?: boolean } | undefined;
 /** Opt-in local helper: select once, verify that exact credential, then require restart for replacement. */
 export async function initializeLocalAuth() {

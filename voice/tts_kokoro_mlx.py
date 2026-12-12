@@ -18,7 +18,8 @@ from pipecat.transcriptions.language import Language
 from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
 from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
 
-MODEL = "mlx-community/Kokoro-82M-bf16"
+from speech_models import DEFAULT_VOICE, KOKORO as MODEL, playback_voice, verified_source
+
 SAMPLE_RATE = 24000
 
 
@@ -67,22 +68,26 @@ _MODEL = None
 def shared():
     global _MODEL
     if _MODEL is None:
-        _MODEL = _EXECUTOR.submit(load_model, MODEL).result()
-        _EXECUTOR.submit(lambda: list(_MODEL.generate("Ready.", voice="af_heart", speed=1.0, lang_code="a"))).result()  # loads the phonemizer
+        def load():
+            model = load_model(verified_source(MODEL))
+            list(model.generate("Ready.", voice=playback_voice(DEFAULT_VOICE), speed=1.0, lang_code="a"))
+            return model
+
+        _MODEL = _EXECUTOR.submit(load).result()
     return _EXECUTOR, _MODEL
 
 
 class KokoroMLXTTSService(TTSService):
-    def __init__(self, voice: str = "af_heart", first_clause: bool = True, **kwargs):
+    def __init__(self, cfg, **kwargs):
         super().__init__(
             push_start_frame=True,
             push_stop_frames=True,
             sample_rate=SAMPLE_RATE,
-            settings=TTSSettings(model=MODEL, voice=voice, language=Language.EN),
+            settings=TTSSettings(model=MODEL, voice=cfg.voice, language=Language.EN),
             **kwargs,
         )
-        self._voice = voice
-        if first_clause:
+        self._call_config = cfg
+        if cfg.first_clause:
             self._text_aggregator = FirstClauseAggregator(language=self._text_aggregator.language)
         self._executor, self._model = shared()
 
@@ -90,7 +95,9 @@ class KokoroMLXTTSService(TTSService):
         return True
 
     def _synth(self, text: str) -> list[np.ndarray]:
-        chunks = [np.array(r.audio) for r in self._model.generate(text, voice=self._voice, speed=1.0, lang_code="a")]
+        # mlx-audio resets its voice cache on each generation.
+        voice = playback_voice(self._call_config.voice)
+        chunks = [np.array(r.audio) for r in self._model.generate(text, voice=voice, speed=1.0, lang_code="a")]
         # Kokoro starts each utterance with about 0.25 s of silence; keep 30 ms of it.
         if chunks:
             loud = np.nonzero(np.abs(chunks[0]) > 0.01)[0]

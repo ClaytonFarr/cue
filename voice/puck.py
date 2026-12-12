@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import re
+from pathlib import Path
 
 import aiohttp
 
@@ -39,10 +40,23 @@ def spoken_text(text: str, mode: str = "verbatim") -> str:
 _PIECE_END = re.compile(r"[,;:.!?](?=\s)")
 
 
+def shortening_enabled():
+    # The helper supplies CUE_HOME. Neither an offer nor a saved UI preference grants access.
+    home = os.environ.get("CUE_HOME")
+    if not home:
+        return False
+    try:
+        flag = Path(home) / "claude-speech"
+        return flag.is_file() and flag.read_bytes() in (b"1", b"1\n")
+    except OSError:
+        return False
+
+
 class PuckBackend:
-    def __init__(self, url, mode="condensed", thread=None, on_thread=None,
+    def __init__(self, url, mode="verbatim", thread=None, on_thread=None,
                  kind="puck", title="", new_chat=None, on_event=None, opening=None, deck=None):
-        self.url, self.mode, self.thread = url, mode, thread
+        self.url, self.thread = url, thread
+        self.mode = "condensed" if mode == "condensed" and shortening_enabled() else "verbatim"
         self.opening = opening[:600] if isinstance(opening, str) else None  # the bridge's limit
         self.deck = deck[:4000] if isinstance(deck, str) and self.opening else None
         self.kind, self.title, self.new_chat = kind, title, new_chat
@@ -145,6 +159,8 @@ class PuckBackend:
             return
 
         async def connect():
+            if not shortening_enabled():
+                raise RuntimeError("Speech shortening disabled")
             from brain import ClaudeBackend
             backend = ClaudeBackend(os.environ.get("VOICE_CONDENSE_MODEL", "haiku"), CONDENSE_PROMPT)
             try:
@@ -179,6 +195,11 @@ class PuckBackend:
             deadline = asyncio.get_running_loop().time() + 60
             async with asyncio.timeout_at(deadline):
                 backend = await self._renderer()
+            # The local opt-in can be removed while a renderer is warming.
+            if self.mode != "condensed" or not shortening_enabled():
+                await self.set_mode("verbatim")
+                yield prose
+                return
             chunks = backend.reply(prose).__aiter__()
             while True:
                 async with asyncio.timeout_at(deadline):
@@ -243,8 +264,8 @@ class PuckBackend:
 
     async def set_mode(self, mode):
         if mode in ("condensed", "verbatim"):
-            self.mode = mode
-            if mode == "condensed":
+            self.mode = "condensed" if mode == "condensed" and shortening_enabled() else "verbatim"
+            if self.mode == "condensed":
                 self._start_spare()
             else:
                 await self._drop_spare()  # Full Reply never renders: no idle Claude process for the rest of the call

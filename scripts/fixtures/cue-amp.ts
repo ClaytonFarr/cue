@@ -1,0 +1,153 @@
+/** Loaded only in the disposable helper. No pass-through to Amp, ws clients, or the installed CLI. */
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { register } from 'node:module';
+
+const home = process.env.HOME!;
+assert.equal(process.env.AMP_API_KEY, 'fake-cue-only');
+assert.equal(process.env.PATH, home);
+const log = path.join(home, 'worker.jsonl');
+const owner = 'user_fixture', work = 'T-comments';
+const fail = (what: string): never => {
+  console.error(`Unexpected external call: ${what}`);
+  process.exit(2); // A caught error in a background task must still fail the test.
+};
+net.Socket.prototype.connect = () => fail('outbound socket');
+
+const submitted = fs.existsSync(log);
+const at = Number(process.env.FIXTURE_START);
+const iso = (time: number) => new Date(time).toISOString();
+const question = 'Which comments should I export?';
+const summary = '38 public comments and 12 private comments.';
+const next = 'Should I send the file?';
+const result = 'Exported 38 public comments.';
+const message = (role: string, protocolMessageID: string, text: string, sentAt: number) => ({
+  role, protocolMessageID, createdAt: iso(sentAt), state: { type: 'complete' }, content: [{ type: 'text', text }],
+  meta: { sentAt, ...(role === 'user' && { fromUserID: owner }) },
+});
+const messages = [message('user', 'M-start', 'Prepare an export.', at - 120000),
+  message('assistant', 'M-counts', `${summary}\n\n${question}`, at - 90000)];
+const trigger = path.join(home, 'trigger.json');
+if (fs.existsSync(trigger)) Object.assign(messages[0].meta, JSON.parse(fs.readFileSync(trigger, 'utf8')));
+if (submitted) {
+  const { messageId, content, sentAt } = JSON.parse(fs.readFileSync(log, 'utf8'));
+  messages.push(message('user', messageId, content[0].text, sentAt),
+    message('assistant', 'M-file', `${result} ${next}`, sentAt + 1));
+}
+const histories = new Map([[work, messages]]);
+let readings = 0;
+
+globalThis.fetch = async (url, init) => {
+  if (/^https:\/\/ampcode\.com\/puck\/avatars\/[\w-]+\/image$/.test(String(url)) && !init?.body) return new Response(null, { status: 404 });
+  if (new Headers(init?.headers).get('authorization') !== 'Bearer fake-cue-only' || init?.redirect !== 'error') fail('unverified request');
+  const body = JSON.parse(String(init?.body));
+  if (url === 'https://ampcode.com/api/thread-actors') {
+    if (body.executorType === 'virtual' && body.agentMode === 'puck') {
+      if (fs.existsSync(path.join(home, 'no-model'))) {
+        fs.appendFileSync(path.join(home, 'refused.log'), 'refused\n');
+        return Response.json({}, { status: 503 });
+      }
+      const threadId = `T-reading-${process.pid}-${++readings}`;
+      histories.set(threadId, []);
+      return Response.json({ threadId });
+    }
+    if (!histories.has(body.threadId)) fail('unknown actor');
+    return Response.json({ wsToken: 'fake-actor' });
+  }
+  const { method, params } = body;
+  if (url !== `https://ampcode.com/api/internal?${method}`) fail('unknown endpoint');
+  const ok = (result: unknown) => Response.json({ ok: true, result });
+  const updatedAt = iso(messages.at(-1)!.meta.sentAt);
+  const thread = { id: work, title: 'Comments export', creatorUserID: owner, agentMode: 'smart', archived: false,
+    visibility: 'private', multiplayerExpiresAt: null,
+    created: at - 120000, updatedAt, v: messages.length, messageCount: messages.length };
+  switch (method) {
+    case 'getUserInfo': return ok({ id: owner });
+    case 'getAgentSettings': return ok({ settings: [] });
+    case 'listAutomations': return ok({ automations: [] });
+    case 'listThreads': return ok({ threads: (params.threadIDs ?? [work]).map((id: string) => {
+      if (!histories.has(id)) fail('unknown thread');
+      return id === work ? thread : { id, creatorUserID: owner, agentMode: 'puck', archived: false, v: 0 };
+    }) });
+    case 'listSidebarRecentThreads': return ok({ recentThreads: [{ ...thread,
+      ...(fs.existsSync(path.join(home, 'linked')) && { origin: { sourceThreadID: 'T-outside-list' } }),
+      statusMessage: { waitingOnInput: true, updatedAt, text: submitted ? next : question },
+      meta: { lastUserMessageAt: iso(messages.at(-2)!.meta.sentAt), lastUserMessageBy: owner,
+        lastKnownAgentState: { state: 'idle', messageID: messages.at(-1)!.protocolMessageID, updatedAt } },
+    }], recentThreadsHasMore: false });
+    case 'getThreadMessagesPage': {
+      const history = histories.get(params.thread) ?? fail('unknown history');
+      const end = params.fromIndex + params.limit;
+      const page = history.slice(params.fromIndex, end);
+      if (params.thread === work && !submitted && history[2] && page.includes(history[2])) {
+        fs.writeFileSync(path.join(home, 'receipt.json'), JSON.stringify(history[2]));
+      }
+      return ok({ messages: page, nextMessageIndex: end < history.length ? end : null });
+    }
+    case 'updateThread':
+      if (!params.thread.startsWith('T-reading-') || params.title !== 'Cue (background)') fail('unexpected rename');
+      return ok({});
+    default: return fail(method);
+  }
+};
+
+// Keep the real ThreadSocket and server-side WebSocketServer. Replace only the outgoing actor client.
+register('data:text/javascript,' + encodeURIComponent(`
+  export function resolve(specifier, context, nextResolve) {
+    if (specifier === 'ws' && context.parentURL?.endsWith('/amp/threadSocket.ts'))
+      return { url: ${JSON.stringify(import.meta.url)}, shortCircuit: true };
+    return nextResolve(specifier, context);
+  }
+`));
+
+export default class Actor extends EventEmitter {
+  static OPEN = 1;
+  readyState = 1;
+  thread: string;
+  constructor(url: string) {
+    super();
+    this.thread = new URL(url).searchParams.get('rvt-key')!;
+    if (!histories.has(this.thread)) fail('unknown actor');
+    queueMicrotask(() => this.emit('open'));
+  }
+  send(raw: string) {
+    const { id, method, params } = JSON.parse(raw);
+    if (method === 'client_append_user_msg') {
+      const history = histories.get(this.thread)!;
+      const sentAt = Date.now();
+      const text = params.content[0].text;
+      history.push(message('user', params.messageId, text, sentAt));
+      if (this.thread === work) {
+        fs.appendFileSync(log, JSON.stringify({ thread: this.thread, ...params, sentAt }) + '\n');
+      } else if (params.agentMode === 'puck' && text.startsWith('Cue discussion. Answer just the question in text.')) {
+        const prompt = JSON.parse(text.slice(text.indexOf('\n') + 1));
+        if (prompt.question !== 'Why exclude private comments?' || prompt.context !== `Selected text: 12 private comments\n${question}\n${summary}` || prompt.history?.length !== 0)
+          fail('unexpected discussion context');
+        fs.appendFileSync(path.join(home, 'puck.log'), 'discussion\n');
+        history.push(message('assistant', 'M-discussion', 'The 12 private comments are not for public distribution.', sentAt));
+      } else {
+        if (params.agentMode !== 'puck' || !text.includes(submitted ? next : question)) fail('unexpected reading');
+        fs.appendFileSync(path.join(home, 'puck.log'), 'reading\n');
+        // A reading that misses the question cannot manufacture a passing flag test.
+        history.push(message('assistant', 'M-reading', '{"asks":[]}', sentAt));
+      }
+    } else if (method !== 'client_resume') fail(method);
+    else if (this.thread !== work && fs.existsSync(path.join(home, 'edit-on-resume'))) {
+      messages[1].content[0].text = 'Corrected: no public comments.';
+      fs.renameSync(path.join(home, 'edit-on-resume'), path.join(home, 'edited'));
+    }
+    queueMicrotask(() => {
+      this.emit('message', JSON.stringify({ jsonrpc: '2.0', id, result: {} }));
+      if (method === 'client_resume') {
+        this.emit('message', JSON.stringify({ method: 'agent_state', params: { state: 'idle', agentMode: this.thread === work ? 'smart' : 'puck' } }));
+        this.emit('message', JSON.stringify({ method: 'queued_messages', params: { messages: [] } }));
+        this.emit('message', JSON.stringify({ method: 'plugin_message', params: { message: { event: 'plugin.ui.snapshot', data: { requests: [] } } } }));
+      }
+    });
+  }
+  close() { this.terminate(); }
+  terminate() { this.readyState = 3; this.emit('close', 1000); }
+}

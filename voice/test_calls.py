@@ -11,6 +11,8 @@ import types
 import unittest
 from unittest.mock import patch
 
+from speech_models import call_voice
+
 aiohttp = types.ModuleType("aiohttp")
 aiohttp.WSMsgType = types.SimpleNamespace(TEXT=1)
 
@@ -61,6 +63,80 @@ class FakeSocket:
         pass
 
 
+class CoordinatorCalls(unittest.IsolatedAsyncioTestCase):
+    async def test_expired_playback_window_rejects_then_accepts_same_words(self):
+        events = []
+        call = isolated_module('coordinator_call').CoordinatorCall(events.append)
+        call.PAUSE = 0.01
+        call.ready()
+        await asyncio.sleep(0.03)
+        request = {'revision': 0, 'epoch': call.epoch, 'text': 'Do not publish.'}
+        call.event('vad_started', {})
+        self.assertIsNone(call.take(request))
+        self.assertEqual(events[-1], {'type': 'cue-playback', 'epoch': request['epoch'], 'revision': 0, 'accepted': False})
+        call.event('vad_stopped', {})
+        await asyncio.sleep(0.03)
+        request['epoch'] = call.epoch
+        self.assertEqual(call.take(request), request['text'])
+        self.assertEqual(events[-2], {'type': 'cue-playback', 'epoch': request['epoch'], 'revision': 0, 'accepted': True})
+        call.close()
+
+    async def test_focus_during_recognition_invalidates_draft_and_playback(self):
+        events = []
+        call = isolated_module("coordinator_call").CoordinatorCall(events.append)
+        call.PAUSE = 0.01
+        call.ready()
+        call.event("vad_started", {})
+        call.event("vad_stopped", {})
+        call.revision = 1
+        call.event("user_turn_started", {})
+        call.event("user_turn_stopped", {"text": "late"})
+        self.assertFalse(any(e["type"] == "cue-transcript" for e in events))
+        call.event("user_turn_started", {})
+        call.event("user_turn_stopped", {"text": "fresh"})
+        self.assertIn({"type": "cue-transcript", "turn": 2, "revision": 1, "text": "fresh"}, events)
+        await asyncio.sleep(0.03)
+        self.assertIsNone(call.take({"revision": 0, "epoch": call.epoch, "text": "stale"}))
+        self.assertEqual(call.take({"revision": 1, "epoch": call.epoch, "text": "ok"}), "ok")
+        call.close()
+
+    async def test_only_a_complete_quiet_turn_permits_one_playback(self):
+        events = []
+        call = isolated_module("coordinator_call").CoordinatorCall(events.append)
+        call.PAUSE = 0.01
+        call.ready()
+        call.event("vad_started", {})
+        call.event("user_turn_started", {})
+        call.event("vad_stopped", {})
+        await asyncio.sleep(0.03)
+        self.assertNotIn("cue-quiet", [e["type"] for e in events])
+        call.event("user_turn_stopped", {"text": "Draft only"})
+        self.assertIn({"type": "cue-start", "turn": 1, "revision": 0}, events)
+        self.assertIn({"type": "cue-transcript", "turn": 1, "revision": 0, "text": "Draft only"}, events)
+        request = {"epoch": call.epoch, "revision": 0, "text": "Urgent question"}
+        self.assertIsNone(call.take(request))
+        await asyncio.sleep(0.03)
+        self.assertEqual(events[-1], {"type": "cue-quiet", "revision": 0, "epoch": request["epoch"]})
+        self.assertEqual(call.take(request), "Urgent question")
+        self.assertIsNone(call.take(request))
+        call.event("bot_started", {})
+        await asyncio.sleep(0.03)
+        self.assertEqual(events[-1]["state"], "speaking")
+        call.event("bot_stopped", {})
+        await asyncio.sleep(0.03)
+        self.assertEqual(events[-1]["type"], "cue-quiet")
+        stale = {**request, "epoch": call.epoch}
+        call.event("vad_started", {})
+        self.assertIsNone(call.take(stale))
+        call.event("vad_stopped", {})
+        call.close()
+        count = len(events)
+        await asyncio.sleep(0.03)
+        call.event("user_turn_started", {})
+        self.assertEqual(len(events), count)
+        self.assertIsNone(call.take({**request, "epoch": call.epoch}))
+
+
 class Calls(unittest.IsolatedAsyncioTestCase):
     async def test_call_typed_handler_preserves_ack_and_error(self):
         tree = ast.parse(Path(__file__).with_name("server.py").read_text())
@@ -70,8 +146,8 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         async def submit(request_id, text, attachments):
             self.assertEqual((request_id, text, attachments), ("r", "Typed", []))
             return {"type": "typed-result", "requestId": request_id, "thread": "T-created"}
-        call = types.SimpleNamespace(backend=types.SimpleNamespace(submit_typed=submit), send=sent.append, thread=None)
-        namespace = {"self": call}
+        call = types.SimpleNamespace(coordinator=None, backend=types.SimpleNamespace(submit_typed=submit), send=sent.append, thread=None)
+        namespace = {"self": call, "call_voice": call_voice, "TTSSpeakFrame": lambda text, **kw: text}
         exec(compile(ast.Module(body=[handler], type_ignores=[]), "Call._message", "exec"), namespace)
         message = types.SimpleNamespace(type="typed-message", data={"requestId": "r", "text": "Typed", "attachments": []})
         await namespace["_message"](None, message)
@@ -80,6 +156,24 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         call.backend.submit_typed = failed
         await namespace["_message"](None, message)
         self.assertEqual(sent[-1], {"type": "voice-typed-result", "requestId": "r", "thread": None, "error": "Attachments rejected"})
+        call.coordinator = isolated_module("coordinator_call").CoordinatorCall(sent.append)
+        call.backend = None
+        sent.clear()
+        await namespace["_message"](None, message)
+        self.assertEqual(sent, [])
+        await namespace["_message"](None, types.SimpleNamespace(type="cue-focus", data={"revision": 2}))
+        call.coordinator.event("user_turn_started", {})
+        self.assertEqual(sent, [{"type": "cue-start", "turn": 1, "revision": 2}])
+        playback = []
+        async def queue(lines): playback.append((lines, call.cfg.voice))
+        call.cfg = types.SimpleNamespace(voice='af_heart')
+        call.worker = types.SimpleNamespace(queue_frames=queue)
+        call.coordinator.state = 'listening'
+        frame = dict(text='Hello', revision=2, epoch=call.coordinator.epoch, voice='am_michael')
+        await namespace['_message'](None, types.SimpleNamespace(type='cue-speak', data=frame))
+        await namespace['_message'](None, types.SimpleNamespace(type='cue-speak', data={**frame, 'voice': 'af_heart'}))
+        self.assertEqual(playback, [(['Hello'], 'am_michael')])
+        self.assertEqual(call.cfg.voice, 'am_michael')
 
     async def test_typed_ack_notifies_thread_first_without_speech_reader(self):
         order = []
@@ -98,7 +192,28 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(backend._events.empty())  # neither ack nor typed input becomes speech
         await backend.close()
 
-    async def test_condense_sees_full_filtered_reply_and_falls_back_without_truncation(self):
+    async def test_shortening_needs_local_opt_in_for_offer_and_mode_change(self):
+        made = []
+        with patch.dict(sys.modules, {"brain": types.SimpleNamespace(ClaudeBackend=lambda *args: made.append(args))}), \
+             patch.dict(puck.os.environ, {"CUE_HOME": "/fixture"}), \
+             patch.object(Path, "is_file", return_value=True), patch.object(Path, "read_bytes") as read:
+            for value in (b"", b"0", b"true", b"1\nextra"):
+                read.return_value = value
+                backend = puck.PuckBackend("fake", mode="condensed")
+                self.assertEqual(backend.mode, "verbatim")
+                await backend.set_mode("condensed")
+                self.assertEqual(backend.mode, "verbatim")
+                self.assertIsNone(backend._spare)
+                self.assertEqual(await render(backend, "Full reply."), "Full reply.")
+                await backend.close()
+            read.side_effect = FileNotFoundError
+            self.assertEqual(puck.PuckBackend("fake", mode="condensed").mode, "verbatim")
+            self.assertEqual(made, [])
+
+    @patch.dict(puck.os.environ, {"CUE_HOME": "/fixture"})
+    @patch.object(Path, "is_file", return_value=True)
+    @patch.object(Path, "read_bytes", return_value=b"1\n")
+    async def test_condense_sees_full_filtered_reply_and_falls_back_without_truncation(self, read, _is_file):
         inputs = []
         made = []
         class Renderer:
@@ -118,7 +233,7 @@ class Calls(unittest.IsolatedAsyncioTestCase):
                 yield "partial" if Renderer.how == "fail" else "Choose option B; approval is required."
                 if Renderer.how == "fail": raise RuntimeError("renderer failed")
         written = "First detail. Second detail. Third detail. Fourth detail.\n```python\nSECRET\n```\nDecision: choose option B. Approval is required."
-        backend = puck.PuckBackend("fake")
+        backend = puck.PuckBackend("fake", mode="condensed")
         with patch.dict(sys.modules, {"brain": types.SimpleNamespace(ClaudeBackend=Renderer)}):
             self.assertEqual(await render(backend, written), "Choose option B; approval is required.")
             self.assertIn("Approval is required.", inputs[0])
@@ -136,11 +251,18 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(backend._spare)  # Full Reply keeps no idle renderer
             self.assertEqual(await render(backend, written), puck.spoken_text(written))
             self.assertEqual(len(inputs), 3)  # Verbatim does not call a model
+            await backend.set_mode("condensed")
+            await backend._spare
+            read.return_value = b"0"
+            self.assertEqual(await render(backend, written), puck.spoken_text(written))
+            self.assertEqual(len(inputs), 3)  # Removing the opt-in blocks even a warm renderer.
+            self.assertIsNone(backend._spare)
             await backend.close()
 
     async def test_condense_speaks_each_answer_before_the_agent_goes_idle(self):
         # A spoken turn while the agent works steers it, so the run (and "done") can outlast several answers.
-        backend = puck.PuckBackend("fake")
+        with patch.object(puck, "shortening_enabled", return_value=True):
+            backend = puck.PuckBackend("fake", mode="condensed")
         ws = FakeSocket()
         await ws.incoming.get()
         backend._ws = ws
@@ -317,8 +439,8 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         exec(compile(ast.Module(body=[event_method], type_ignores=[]), "Call.event", "exec"), namespace)
         for error in ("The chat was archived", "The voice process speaks bridge version 1, this server 2"):
             sent = []
-            call = types.SimpleNamespace(_log=io.StringIO(), state="listening", send=sent.append)
-            backend = puck.PuckBackend("fake")
+            call = types.SimpleNamespace(coordinator=None, _log=io.StringIO(), state="listening", send=sent.append)
+            backend = puck.PuckBackend("fake", mode="verbatim")  # An error test must not warm a real renderer.
             ws = FakeSocket()
             await ws.incoming.get()  # no hello: this case is a connected call's error
             ws.incoming.put_nowait({"type": "error", "error": error})
@@ -392,7 +514,7 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             backend = puck.PuckBackend("fake", kind="new", title="New", new_chat={"where": "orb"}, on_thread=seen.append)
             await backend.warm()
             self.assertEqual(ws.sent, [{"type": "hello", "protocol": 2, "kind": "new", "thread": None,
-                                       "title": "New", "newChat": {"where": "orb"}, "mode": "condensed"}])
+                                       "title": "New", "newChat": {"where": "orb"}, "mode": "verbatim"}])
             await backend.submit("hello")
             await backend.submit("thanks")
             self.assertEqual([m["text"] for m in ws.sent[1:]], ["hello", "thanks"])

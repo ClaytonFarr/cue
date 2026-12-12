@@ -48,7 +48,11 @@ export const amp = {
   setAutomationEnabled: (automationID: string, enabled: boolean) => internal('updateAutomation', { automationID, enabled }),
   deleteAutomation: (automationID: string) => internal('deleteAutomation', { automationID }),
   startedThreads: (thread: string) =>
-    internal<{ startedThreads?: { threadID: string; title: string }[] }>('getThreadMetadata', { thread, includeStartedThreads: true }).then((m) => m.startedThreads ?? []),
+    internal<{ startedThreads?: { threadID: string; title: string }[] }>('getThreadMetadata', { thread, includeStartedThreads: true }).then(m => {
+      if (!Array.isArray(m.startedThreads) || m.startedThreads.some(t => typeof t?.threadID !== 'string' || !/^T-\S+$/.test(t.threadID)))
+        throw new Error('Incomplete Space membership');
+      return m.startedThreads;
+    }),
 };
 
 /** A new Puck conversation (docs/capability-map.md, Puck). Returns its thread ID. It gets no automatic title. */

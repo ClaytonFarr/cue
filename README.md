@@ -139,7 +139,7 @@ The install line in [Get Started](#get-started) checks what Cue needs and gets w
 
 Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with a summary. Cue is `Cue.app` in `~/Applications` (in your home folder, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal.
 
-**Voice.** Voice is core to Cue. Calls and dictation run on speech models on your Mac, so voice costs nothing per minute, unlike a hosted real-time model such as GPT-Live. The models take about 2.8 GB and need an Apple Silicon Mac and `uv`. Today the install only offers `uv`: the voice packages and models download on your first call or dictation, and Cue shows the progress. Installing them with Cue is decided but not built yet.
+**Voice.** On an Apple Silicon Mac with `uv`, the interactive installer offers to install the voice packages and check or download about 2.8 GB of speech models. You can skip this and use Cue with text. To set up voice later, install `uv` if needed, then open Settings › Voice › Speech Models. Calls and dictation use local speech models. They do not download missing models automatically.
 
 **Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
@@ -149,7 +149,7 @@ Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with
 
 **If something fails.** The installer says what failed and which log to read, usually `~/.cue/logs/install.log`, whose end it shows. Fix what it names and run the line again; it is safe to run at any time. Once Cue is running, its log is `~/.cue/logs/server.log`.
 
-**Uninstall.** Quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. Voice models are in `~/.cache/huggingface/hub`. Cue may keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it. The Amp CLI and `uv` stay; remove them as their sites describe.
+**Uninstall.** Quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. Cue copies share models in `~/.cache/cue/speech`. Earlier versions used `~/.cache/huggingface/hub`, which other apps can share. Cue may keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it. The Amp CLI and `uv` stay; remove them as their sites describe.
 
 Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)).
 
@@ -187,17 +187,17 @@ This starts the developer preview and prints its URL. Only the orb's owner can o
 
 ### Test the First Run Again
 
-To see Talk's first call again (macOS's mic prompt, the voice download and setup), quit Cue and paste this in Terminal. It resets Cue's microphone permission, its browser storage and preferences in the app (theme, voice settings, drafts), the voice packages and the speech models. Your Amp sign-in, your records in `~/.cue` and Cue itself stay.
+To see Talk's first call again, quit Cue and paste this in Terminal. This resets Cue's microphone permission, browser storage and preferences (theme, voice settings, drafts) and voice packages. It leaves shared models in place. Your Amp sign-in, your records in `~/.cue` and Cue itself stay.
 
 ```sh copy Copy Reset Commands
 osascript -e 'quit app "Cue"'; sleep 2
 tccutil reset Microphone com.cue.app
 defaults delete com.cue.app 2>/dev/null
 rm -rf ~/Library/WebKit/com.cue.app ~/Library/Caches/com.cue.app ~/Library/HTTPStorages/com.cue.app
-rm -rf ~/.cue/live/voice/.venv ~/.cache/huggingface/hub/models--mlx-community--parakeet-tdt-0.6b-v3 ~/.cache/huggingface/hub/models--mlx-community--Kokoro-82M-bf16 ~/.cache/huggingface/xet
+rm -rf ~/.cue/live/voice/.venv
 ```
 
-Then open Cue and press Talk. The `tccutil` line works only while Cue is installed. The models are about 2.8 GB to download again. `~/.cache/huggingface/xet` is a download cache that other Hugging Face tools on the Mac share; they download again too.
+Then open Cue. If needed, install the models in Settings › Voice › Speech Models before pressing Talk. The `tccutil` line works only while Cue is installed.
 
 ### Sample Data and Demo States
 

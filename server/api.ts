@@ -16,7 +16,12 @@ import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, upd
 import { authFetch, tokenSource } from './token.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
-import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueFirstLook } from './coordinator-service.ts';
+import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueFirstLook, cueClock, cueEvents, cueInterval, cueDeck, cueUrgency } from './coordinator-service.ts';
+import { agentSettings, cueDiscussion, excludedDiscussion } from './cue-discussion-service.ts';
+import { speechInstall, launchInstaller, speechCache } from './speech-install.ts';
+import { jobPath } from './supervisor.ts';
+import { PORT, PORTAL_CHECK } from './config.ts';
+import { ACCOUNT_AUTH } from './account-auth.ts';
 
 export type Route = (req: http.IncomingMessage, res: http.ServerResponse, m: RegExpExecArray) => Promise<unknown> | unknown;
 const routes: { method: string; re: RegExp; fn: Route }[] = [];
@@ -121,11 +126,22 @@ route('GET', '/events', (req, res) => {
   let pending: NodeJS.Timeout | undefined;
   const onChange = () => (pending ??= setTimeout(() => ((pending = undefined), send('update', {})), 200));
   const onDeploy = (x: unknown) => send('deploy', x);
+  const query = new URL(req.url!, 'http://x').searchParams;
+  const visible = VERIFIED_AUTH && query.get('visible') === '1';
+  const release = visible ? cueClock().visible() : undefined;
+  const notices = query.get('notices');
+  const disconnect = VERIFIED_AUTH && (notices === 'mac' || notices === 'web')
+    ? cueUrgency.connect({ visible, mac: notices === 'mac', send }) : undefined;
+  const changed = () => send('cue', {});
+  if (visible) cueEvents.on('change', changed);
   events.on('change', onChange);
   events.on('deploy', onDeploy);
   const keep = setInterval(() => res.write(':\n\n'), 25_000);
   const unwatch = VERIFIED_AUTH ? onAccountAuthStop(() => { send('access-refused', {}); res.end(); }) : () => {};
   req.on('close', () => {
+    release?.();
+    disconnect?.();
+    cueEvents.off('change', changed);
     unwatch();
     clearInterval(keep);
     clearTimeout(pending);
@@ -165,8 +181,45 @@ function blocks(text: string, files: Attachment[]) {
 }
 
 route('GET', '/sidebar', () => sidebar());
-route('GET', '/cue', () => cueKnowledge().read());
-route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131072)));
+if (process.platform === 'darwin' && MODE !== 'preview' && !PORTAL_CHECK && !ACCOUNT_AUTH) {
+  const setup = speechInstall(PORT, () => { if (VERIFIED_AUTH) accountToken(); },
+    action => launchInstaller(MODE === 'live' ? PATHS.live : APP_ROOT, speechCache, jobPath(), action));
+  route('GET', '/voice/models', setup.handle);
+  route('POST', '/voice/models', setup.handle);
+  onAccountAuthStop(setup.cancel);
+  process.once('exit', setup.cancel);
+}
+route('GET', '/cue', cueDeck);
+route('GET', '/cue/preferences', () => agentSettings());
+route('POST', '/cue/preferences', async req => agentSettings(await readJSON(req, 32768)));
+route('POST', '/cue/gap', async req => {
+  const body = await readJSON(req, 1024);
+  if (VERIFIED_AUTH && typeof body?.token === 'string') {
+    accountToken();
+    cueUrgency.gap(body.token, body.sequence, body.ready === true, body.focused === true,
+      typeof body.displayed === 'boolean' ? body.displayed : undefined);
+  }
+});
+route('POST', '/cue/interval', async req => {
+  const body = await readJSON(req, 1024);
+  return cueInterval(body?.interval, body?.migrate === true);
+});
+route('GET', '/cue/discussion', req => cueDiscussion(cueKnowledge()).read(new URL(req.url!, 'http://x').searchParams.get('ask')));
+route('POST', '/cue/discussion/end-call', async req => {
+  const { call } = await readJSON(req, 256);
+  cueDiscussion(cueKnowledge()).endCall(call);
+  return { ok: true };
+});
+route('POST', '/cue/discussion', async (req, res) => {
+  const stop = new AbortController();
+  res.once('close', () => stop.abort());
+  return cueDiscussion(cueKnowledge()).submit(await readJSON(req, 32768), stop.signal);
+});
+route('POST', '/cue', async req => {
+  const result = await cueKnowledge().update(await readJSON(req, 131072));
+  cueEvents.emit('change');
+  return result;
+});
 // Cheap check first; Puck (the person's Amp usage) runs only for newly finished work, at most once per gap.
 route('POST', '/cue/catch-up', async req => cueCatchUpNow((await readJSON(req, 1024))?.now === true));
 // Whether the next catch-up is the first look, so Home can say so while it runs.
@@ -175,21 +228,21 @@ route('GET', '/cue/catch-up', () => ({ first: cueFirstLook() }));
 route('GET', '/cue/directions', () => cueDirections().view());
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));
-route('POST', '/cue/direction/legs/([\\w-]{16,100})/(check|cancel|abandon)', (_q, _r, m) => cueDirections().leg(m[1], m[2] as 'check' | 'cancel' | 'abandon'));
+route('POST', '/cue/direction/legs/([\\w-]{16,100})/(cancel|dismiss)', (_q, _r, m) => cueDirections().leg(m[1], m[2] as 'cancel' | 'dismiss'));
 /** Incremental coordinator read slice. No new dispatch route is enabled here. */
 route('GET', '/coordinator', async () => {
   if (!VERIFIED_AUTH) throw httpError(503, 'Coordinator scope is not verified on this helper');
   const ownerId = accountUserId();
   const [work, conversations] = await Promise.all([sidebar(), puckConversations()]);
   if (accountUserId() !== ownerId) throw httpError(403, 'Coordinator scope changed');
-  return { scope: { kind: 'personal', ownerId }, helperId: coordinatorIdentity(PATHS.state), work: work.work, coverage: work.coverage, conversations, observedAt: new Date().toISOString() };
+  return { scope: { kind: 'personal', ownerId }, helperId: coordinatorIdentity(PATHS.state), work: work.work, coverage: work.coverage, conversations: conversations.filter(c => !excludedDiscussion(c.id)), observedAt: new Date().toISOString() };
 });
 route('GET', '/coordinator/topics/(T-[\\w-]+)', async (_q, _r, m) => {
   if (!VERIFIED_AUTH) throw httpError(503, 'Coordinator scope is not verified on this helper');
   const ownerId = accountUserId();
   const topic = await puckConversation(m[1], ownerId);
   if (accountUserId() !== ownerId) throw httpError(403, 'Coordinator scope changed');
-  if (!topic) throw httpError(404, 'Requested personal Puck topic is unavailable');
+  if (!topic || excludedDiscussion(topic.id)) throw httpError(404, 'Requested personal Puck topic is unavailable');
   return topic;
 });
 // Server-verified scope only. There is deliberately no coordinator dispatch/retry HTTP route.
@@ -412,7 +465,7 @@ route('POST', '/chats/(T-[\\w-]+)/unread', (_q, _r, m) => amp.markUnread(m[1]));
 route('POST', '/chats/(T-[\\w-]+)/unarchive', (_q, _r, m) => threads.unarchive(m[1]));
 route('POST', '/chats/(T-[\\w-]+)/delete', (_q, _r, m) => threads.remove(m[1]));
 
-route('GET', '/puck', () => puckConversations());
+route('GET', '/puck', async () => (await puckConversations()).filter(c => !VERIFIED_AUTH || !excludedDiscussion(c.id)));
 /**
  * Puck's look and model from Amp's settings (docs/capability-map.md, Puck): the avatar picked in Amp, and the model
  * and speed every Puck conversation runs on. Amp lets only its settings page change the model, so the URL comes along.

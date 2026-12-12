@@ -5,19 +5,25 @@ import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from '.
 import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CUE_BACKGROUND, puckConversation, sidebar } from './sidebar.ts';
-import { allMessages, findHistoryMessage, lastReply, ownWords } from './amp/history.ts';
-import { amp as cli, threadCommands as threads } from './amp/cli.ts';
+import { CUE_BACKGROUND, cueDialogReports, cueDialogs, cueDialogSource, privateWorker, puckConversation, sidebar } from './sidebar.ts';
+import { allMessages, cueReply, findHistoryMessage, puckReply, ownerDialog, ownerPrompted, ownWords } from './amp/history.ts';
+import { amp as cli } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
 import { cueCatchUp, CUE_FIRST_DAYS, type CueCaughtUp, type CueSaid } from './cue-producer.ts';
 import { startPuck } from './amp/internal.ts';
-import { threadSocket } from './amp/threadSocket.ts';
+import { existingThreadSocket, threadSocket } from './amp/threadSocket.ts';
 import Database from 'better-sqlite3';
 import { CueStore, cueSourceHash } from './cue-store.ts';
-import { CueService } from './cue-service.ts';
+import { CueService, discussionReads } from './cue-service.ts';
 import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
+import { CueLoop, CueUrgency, ranked } from './cue-loop.ts';
+import { cueTransport, history } from './cue-transport.ts';
+import { agentSettings, startReading, discussionStatus, endDiscussion, excludedDiscussion, finishReading } from './cue-discussion-service.ts';
+import { followups } from './cue-followups.ts';
+import { modelJobs } from './model-jobs.ts';
+import { EventEmitter } from 'node:events';
 
 let root: CoordinatorOperations | undefined;
 let knowledge: CueService | undefined;
@@ -33,18 +39,19 @@ const sourceCache = new Map<string, { hash: string; at: number }>();
  */
 const reads = new Map<string, { at: number; messages: Promise<any[]> }>();
 const RECHECK_MS = 15_000;
+function cacheHistory(thread: string, messages: Promise<any[]>) {
+  const mine = { at: Date.now(), messages };
+  reads.set(thread, mine);
+  // Kept only for its 15 seconds: a whole history is large.
+  const drop = () => { if (reads.get(thread) === mine) reads.delete(thread); };
+  mine.messages.then(() => setTimeout(drop, RECHECK_MS).unref?.(), drop);
+  return mine;
+}
 async function sourceMessage(thread: string, message: string) {
-  const read = () => {
-    const mine = { at: Date.now(), messages: allMessages(thread) };
-    reads.set(thread, mine);
-    // Kept only for its 15 seconds: a whole history is large.
-    const drop = () => { if (reads.get(thread) === mine) reads.delete(thread); };
-    mine.messages.then(() => setTimeout(drop, RECHECK_MS).unref?.(), drop);
-    return mine;
-  };
+  const read = () => cacheHistory(thread, allMessages(thread));
   const find = (ms: any[]) => ms.find(m => (m.role === 'user' || m.role === 'assistant') && (m.protocolMessageID ?? m.messageId) === message);
   const hit = reads.get(thread);
-  if (!hit || Date.now() - hit.at >= RECHECK_MS) return find(await read().messages);
+  if (discussionReads.getStore()?.delete(thread) || !hit || Date.now() - hit.at >= RECHECK_MS) return find(await read().messages);
   // A read started before this message finished may lack it, or hold it unfinished: read the thread once more.
   const found = find(await hit.messages);
   return found && (found.role !== 'assistant' || found.state?.type === 'complete') ? found : find(await read().messages);
@@ -101,6 +108,7 @@ export function cueKnowledge() {
   knowledge = new CueService(new CueStore(PATHS.state, { ownerId, kind: 'personal', helperId: coordinatorIdentity(PATHS.state), base: BASE }), {
     check: () => { accountToken(); if (accountUserId() !== ownerId) throw Object.assign(new Error('Cue scope changed'), { status: 403 }); },
     source: async (source, fresh) => {
+      if (source.dialog && !source.message) return cueDialogSource(existingThreadSocket(source.thread), source, fresh);
       // Every Cue read checks every saved source: a source never checked waits for Amp; a checked one (in this run or,
       // through the saved checks, an earlier one) answers from its last good check, re-checked behind the read once it is a minute old. A failed re-check (Amp
       // sometimes rejects bursts of page reads) keeps the last good one, so one bad call cannot fail the whole page
@@ -132,7 +140,8 @@ export function cueKnowledge() {
       }
       return check();
     },
-    visit: async thread => Boolean(await puckConversation(thread, ownerId)),
+    visit: async thread => !excludedDiscussion(thread) && Boolean(await puckConversation(thread, ownerId)),
+    resolved: endDiscussion,
   });
   onAccountAuthStop(() => knowledge?.close());
   process.once('exit', () => knowledge?.close());
@@ -147,9 +156,16 @@ export function cueKnowledge() {
  */
 let directions: CueDirections | undefined;
 let sending: CoordinatorOperations | null | undefined;
+let transport: ReturnType<typeof cueTransport> | undefined;
+const delivery = () => transport ??= cueTransport(accountUserId());
 export function cueDirections() {
   return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
-    open: async (id, fresh) => (await workThread(id, accountUserId(), fresh))?.archived === false });
+    ready: delivery().ready,
+    open: async (id, fresh) => {
+      const owner = accountUserId();
+      if (fresh) return Boolean(await privateWorker(id, owner));
+      return (await workThread(id, owner))?.archived === false;
+    } });
 }
 /**
  * A work conversation the account owns, archived or not; never Puck or a Space. Like source checks, one lookup serves
@@ -161,9 +177,9 @@ type Work = { agentMode: string; archived: boolean };
 const works = new Map<string, { at: number; found: Promise<Work | null> }>();
 /** The last lookup that found the work, kept past 15 s: sending takes the agent mode from it instead of a new call. */
 const knownWork = new Map<string, Work>();
-function workThread(id: string, ownerId: string, fresh = false) {
+function workThread(id: string, ownerId: string) {
   const key = `${ownerId}/${id}`, hit = works.get(key);
-  if (!fresh && hit && Date.now() - hit.at < RECHECK_MS) return hit.found;
+  if (hit && Date.now() - hit.at < RECHECK_MS) return hit.found;
   const found = amp.threads({ limit: 1, threadIDs: [id], includeArchived: true }).then(({ threads }) => {
     const t = threads.find(t => t.id === id);
     const work = t && t.creatorUserID === ownerId && t.agentMode && !['puck', 'project-puck'].includes(t.agentMode) ? { agentMode: t.agentMode as string, archived: Boolean(t.archived) } : null;
@@ -195,28 +211,14 @@ function cueSending() {
     send: async (id, messageId, text) => {
       const t = knownWork.get(`${ownerId}/${id}`);
       if (!t) throw Object.assign(new Error('This work is unavailable'), { status: 404 });
-      await threadSocket(id).call(s => s.sendBlocks([{ type: 'text', text }], threadSocket(id).mode() ?? t.agentMode, { messageId }));
-    },
-    // Amp may not list a message the moment it is accepted (O 2026-12-08: both legs of the first live send read as
-    // missing right after sending, then present). Two looks, not more: each is a full read of the work, which Amp limits.
-    receipt: async (id, messageId) => {
-      for (const wait of [5000, 15000]) {
-        await new Promise(res => setTimeout(res, wait));
-        try { if ((await findHistoryMessage(id, messageId))?.role === 'user') return true; } catch {}
-      }
-      return false;
-    },
-    // Not sent only on proof: the queue on a resumed socket (its snapshot may follow the resume reply by a moment; no
-    // snapshot refuses), then every history page; any failed read throws. Any match in the history counts as present.
-    absence: async (id, messageId) => {
-      const queue = await threadSocket(id).call(async s => {
-        for (let i = 0; i < 10 && s.queueState(messageId) === null; i++) await new Promise(r => setTimeout(r, 300));
-        return s.queueState(messageId);
+      await threadSocket(id).call(s => {
+        check();
+        delivery().checkAppend(s, messageId);
+        return s.sendBlocks([{ type: 'text', text }], s.mode() ?? t.agentMode, { messageId });
       });
-      if (queue === null) throw Object.assign(new Error('Cue could not read that work’s queue; nothing was changed'), { status: 503 });
-      if (queue !== 'none') return 'queued';
-      return (await findHistoryMessage(id, messageId)) ? 'present' : 'absent';
     },
+    receipt: delivery().receipt,
+    absence: delivery().absence,
   }, { profile: 'cue-direction' });
   onAccountAuthStop(() => sending?.close());
   process.once('exit', () => sending?.close());
@@ -225,44 +227,78 @@ function cueSending() {
 
 /** One-shot Puck readings of finished work without Amp's waiting flag, each archived once it answers (server/puck-ask.ts). */
 const askPuck = puckAsker({
-  start: async title => { const thread = await startPuck(); await amp.update(thread, { title }).catch(() => {}); return thread; },
-  last: lastReply,
-  send: (thread, prompt) => threadSocket(thread).call(s => s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() })).then(() => {}),
-  archive: thread => threads.archive(thread),
-  unarchived: { read: () => { try { const v = JSON.parse(fs.readFileSync(readingsFile(), 'utf8')); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } },
-    write: ids => { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(readingsFile(), JSON.stringify(ids), { mode: 0o600 }); } },
+  start: async title => {
+    const thread = await startReading();
+    await amp.update(thread, { title }).catch(() => {});
+    return thread;
+  },
+  last: async (thread, submitted) => puckReply([...(await history(thread)).values()], submitted, accountUserId()),
+  send: async (thread, prompt) => {
+    const submitted = messageId();
+    await threadSocket(thread).call(s => s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: submitted }));
+    return submitted;
+  },
+  archive: finishReading,
 });
-/** Background readings not yet archived (server/puck-ask.ts), per owner. */
-const readingsFile = () => path.join(PATHS.state, `cue-producer-${accountUserId()}-readings.json`);
 const stateFile = (ownerId: string, name: string) => path.join(PATHS.state, `cue-producer-${ownerId}-${name}.json`);
 function loadState(ownerId: string, name: string) { try { return JSON.parse(fs.readFileSync(stateFile(ownerId, name), 'utf8')); } catch { return null; } }
-function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(stateFile(ownerId, name), JSON.stringify(v), { mode: 0o600 }); }
+function saveState(ownerId: string, name: string, v: unknown) {
+  fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 });
+  const file = stateFile(ownerId, name);
+  fs.writeFileSync(file + '.tmp', JSON.stringify(v), { mode: 0o600 });
+  fs.renameSync(file + '.tmp', file);
+}
 
-/**
- * Newly finished work becomes Cue asks, automatically (decided 2026-12-07; flag first since 2026-12-08). The page asks
- * for a catch-up when it opens, when it becomes visible again and every minute while open. The check is Amp's
- * thread list with its waiting flag (no model call); flagged work becomes an ask with no model, and a one-shot Puck
- * reading runs only for finished work without the flag. It never sends to the work threads it reads.
- */
-let catching: Promise<CueCaughtUp> | null = null;
-/** A failure saved by an earlier run says nothing about this one: the first check after a start reads again at once. */
-let retestedSaved = false;
-/** Cue has never checked this account's work: the next catch-up is the first look (the last week), which takes longer. */
+const jobs = modelJobs({
+  selected: job => agentSettings().models.find(m => m.role === job)?.selected ?? null,
+  reading: (_, prompt) => askPuck(CUE_BACKGROUND, prompt),
+});
+const pins = new Set<string>();
+export const cueEvents = new EventEmitter();
+export const cueUrgency = new CueUrgency(() => observeUrgency(false));
+const inactive = async () => new Set((await cueSending()?.discover())?.operations.filter(o => o.state === 'cancelled' || o.notSent).map(o => o.id));
+const historyGaps = new Set<string>();
+let statusOK: boolean | undefined, writerOK = true, checkedAt = 0;
+export async function cueDeck() {
+  const read = await cueKnowledge().read();
+  const cancelled = read.record.directions.length ? await inactive() : undefined;
+  const watch = loadState(accountUserId(), 'watch');
+  const check = statusOK === undefined ? undefined : { at: checkedAt, ok: statusOK && writerOK && !watch?.failures, waiting: !!watch?.pending?.length };
+  const cleanup = discussionStatus();
+  const modelNotice = jobs.notice() ?? (watch?.failures || watch?.heard?.failed
+    ? 'Some readings are unavailable. Cue will check again.' : null);
+  return { ...ranked(read, pins, Date.now(), cancelled), historyGaps: historyGaps.size, check, cleanup, modelNotice };
+}
 export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }
-/** now: the person pressed Try Now, so a reading is due even inside the longer gap that follows a failed one. */
-export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
+async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
   const service = cueKnowledge();
   const ownerId = accountUserId();
-  // One sidebar read serves both the settle check and the work list.
-  // Try Now while another catch-up runs: that one may wait out the gap, so read again once it ends.
-  if (now && catching) return catching.catch(() => {}).then(() => cueCatchUpNow(true));
-  // A retest that failed before it reached a reading (such as a sidebar error while the helper starts) stays due.
-  const before = loadState(ownerId, 'watch');
-  const retest = !catching && !retestedSaved && (before?.failures ?? 0) > 0;
-  if (!catching) retestedSaved = true;
   let listed: ReturnType<typeof sidebar> | undefined;
   const items = () => (listed ??= sidebar());
-  catching ??= cueCatchUp(service, {
+  // Share the strict history with the following evidence write, never take
+  // authorization from the display cache or a previous discovery phase.
+  let current: { thread: string; messages: Promise<any[]> } | undefined;
+  const turns = (thread: string) => {
+    if (current?.thread !== thread) {
+      const messages = history(thread).then(rows => [...rows.values()]);
+      current = { thread, messages: cacheHistory(thread, messages).messages };
+    }
+    return current.messages;
+  };
+  return cueCatchUp(service, {
+    statusOnly,
+    inactive,
+    personal: async (source, latest) => {
+      if (source.dialog) {
+        const socket = existingThreadSocket(source.thread);
+        return !!socket?.resumed && socket.threadId === source.thread && ownerDialog(ownerId, socket.log, source.dialog);
+      }
+      const messages = await turns(source.thread);
+      const m = messages.find(m => (m.protocolMessageID ?? m.messageId) === source.message);
+      return ownerPrompted(ownerId, messages, source.message, !!source.stop, latest) &&
+        Array.isArray(m.content) && cueSourceHash(JSON.stringify(m.content)) === source.hash;
+    },
+    dialogs: async () => cueDialogReports((await items()).work, ownerId, existingThreadSocket),
     look: async threads => {
       const { work } = await items();
       const { threads: found } = await amp.threads({ limit: threads.length, threadIDs: threads, includeArchived: true });
@@ -270,18 +306,22 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
         const t = found.find(t => t.id === id), w = work.find(w => w.id === id);
         // A thread missing from one reply is unknown, not gone: deleted work already reads as unavailable.
         const gone = Boolean(t && (t.archived || t.creatorUserID !== ownerId));
-        return [id, { gone, answeredAt: w?.answeredAt ?? null, latest: w?.finished && w.finishedAt ? { message: w.finished, at: w.finishedAt } : null }];
+        const closedDialogs = t?.creatorUserID === ownerId ? cueDialogs(existingThreadSocket(id)).closedDialogs : [];
+        return [id, { gone, closedDialogs, answeredAt: w?.answeredAt ?? null, latest: w?.finished && w.finishedAt ? { message: w.finished, at: w.finishedAt } : null }];
       }));
     },
     inFlight: async () => new Set((await cueSending()?.discover())?.operations.filter(o => ['reserved', 'dispatching', 'unconfirmed'].includes(o.state)).map(o => o.id)),
     work: async () => {
       const { work } = await items();
+      pins.clear();
+      for (const w of work) if (w.pinned) pins.add(w.id);
       // A finished turn: idle, with the ID of the turn Amp last saw finish; the update time only when that is unknown.
       // An agent that stopped with an error needs the person (decided 2026-12-08): a flagged ask, no reading. Each stop
       // is its own signal, so the same error does not ask twice and a later stop asks again.
       // A stop older than the first look's window is left alone, so old stops don't all arrive at once.
       const since = Date.now() - CUE_FIRST_DAYS * 86_400_000;
-      return work.filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && (w.state === 'idle' || w.state === null || (w.state === 'error' && Date.parse(w.finishedAt ?? w.updatedAt) >= since)))
+      return work.filter(w => w.standalone && w.ownerId === ownerId &&
+        (w.state === 'idle' || w.state === null || (w.state === 'error' && Date.parse(w.finishedAt ?? w.updatedAt) >= since)))
         .map(w => {
           const stopped = w.state === 'error';
           return { thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null,
@@ -295,30 +335,119 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
       const [{ threads }, pucks] = await Promise.all([amp.threads({ limit: 100, includeArchived: true }),
         cli(['threads', 'search', 'puck:true', '--json', '--limit', '100']).then(o => JSON.parse(o) as { id: string; title: string; updatedAt: string }[])]);
       const found = new Map<string, { title: string; activity: number }>();
-      for (const t of threads) if (t.creatorUserID === ownerId && t.title !== CUE_BACKGROUND && t.userLastInteractedAt > since) found.set(t.id, { title: t.title || 'Untitled', activity: t.userLastInteractedAt });
-      for (const t of pucks) if (t.title !== CUE_BACKGROUND && Date.parse(t.updatedAt) > since) found.set(t.id, { title: t.title || 'Puck', activity: Date.parse(t.updatedAt) });
+      for (const t of threads) if (t.creatorUserID === ownerId && t.userLastInteractedAt > since) found.set(t.id, { title: t.title || 'Untitled', activity: t.userLastInteractedAt });
+      for (const t of pucks) if (Date.parse(t.updatedAt) > since) found.set(t.id, { title: t.title || 'Puck', activity: Date.parse(t.updatedAt) });
+      const own = new Set((await cueSending()?.discover())?.operations.map(o => o.messageId));
+      for (const id of found.keys()) if (excludedDiscussion(id)) found.delete(id);
       const newest = [...found].sort((a, b) => b[1].activity - a[1].activity);
       const out: CueSaid[] = [];
       for (let i = 0; i < newest.length; i += 6) {
         const part = newest.slice(i, i + 6);
         (await Promise.all(part.map(([id, t]) => ownWords(id, ownerId, since, t.activity)))).forEach((ws, k) => out.push(...ws.map(w => ({ thread: part[k][0], title: part[k][1].title, ...w }))));
       }
-      return out;
+      return out.filter(w => !own.has(w.message));
     },
-    report: lastReply,
-    interpret: prompt => askPuck(CUE_BACKGROUND, prompt),
+    report: async (thread, stopped) => {
+      const reply = cueReply(await turns(thread), stopped);
+      if (reply) await cueDirections().recover(thread).catch(() => console.error('Cue could not check the reply’s delivery record.'));
+      return reply;
+    },
+    followups: async directions => {
+      historyGaps.clear();
+      return followups(ownerId, directions, (await cueSending()?.discover())?.operations ?? [], (await items()).work,
+        id => historyGaps.add(id), thread => cueDirections().recover(thread));
+    },
+    interpret: async (prompt, job) => {
+      const text = await jobs.run(job, prompt);
+      if (!text) throw new Error('Cue could not read the work.');
+      return text;
+    },
     // Only legs the work received; a direction view that fails shows Puck none rather than unsent words.
     delivered: async () => {
       try { return new Set((await cueSending()?.discover())?.operations.filter(o => o.state === 'received').map(o => o.id)); }
       catch { return new Set<string>(); }
     },
     state: { read: () => loadState(ownerId, 'watch'), write: v => saveState(ownerId, 'watch', v) },
-    ...(now || retest ? { gapMs: 0 } : {}),
-  }).catch(e => { console.error(`cue catch-up: ${e.status ?? ''} ${e.message}`); throw e; }).finally(() => {
-    catching = null;
-    if (retest && loadState(ownerId, 'watch')?.lastReadAt === before?.lastReadAt) retestedSaved = false;
+    ...(now ? { batchMs: 0 } : {}),
   });
-  return catching;
+}
+
+let checking: Promise<CueCaughtUp> | undefined, writing: Promise<CueCaughtUp> | undefined;
+let loop: CueLoop | undefined;
+let observed = 0;
+async function observeUrgency(status: boolean): Promise<boolean> {
+  // Start with completed discovery, never an intermediate writer or an individual window's read.
+  if (!status && !observed) return false;
+  const turn = ++observed;
+  try {
+    const deck = await cueDeck();
+    if (turn !== observed) return false;
+    cueUrgency.observe(deck, loadState(accountUserId(), 'watch')?.pending);
+    return true;
+  } catch { return false; } // A failed read is not an empty queue or a reason to retry a completed write.
+}
+async function trackedPhase(status: boolean, now = false) {
+  let ok = false;
+  try {
+    const result = await phase(status, now);
+    ok = result.skipped.length === 0;
+    await observeUrgency(status);
+    return result;
+  } finally {
+    if (status) statusOK = ok; else writerOK = ok;
+    checkedAt = Date.now();
+  }
+}
+const write = (now = false) => writing ??= trackedPhase(false, now).finally(() => { writing = undefined; cueEvents.emit('change'); });
+export async function cueCatchUpNow(now = false) {
+  const status = await (checking ??= trackedPhase(true).finally(() => { checking = undefined; cueEvents.emit('change'); }));
+  if (!now) return status;
+  const result = await write(true);
+  return { ...result, first: status.first, checked: status.checked, asks: [...status.asks, ...result.asks], skipped: [...status.skipped, ...result.skipped] };
+}
+
+export function cueClock() {
+  accountToken();
+  if (loop) return loop;
+  const saved = loadState(accountUserId(), 'interval');
+  const interval = [30000, 60000, 300000].includes(saved) ? saved : cueFirstLook() ? 30000 : 60000;
+  loop = new CueLoop(interval, async () => {
+    await cueCatchUpNow();
+    await cueDirections().resume();
+  });
+  let recovering = false;
+  const recovery = setInterval(async () => {
+    if (recovering) return;
+    recovering = true;
+    try { await cueDirections().recover(); }
+    catch { console.error('Cue could not check delivery.'); }
+    finally { recovering = false; }
+  }, 1000).unref();
+  // The producer persists the batch deadline and backoff independently of status checks.
+  let lastAttempt = 0;
+  const writer = setInterval(() => {
+    const watch = loadState(accountUserId(), 'watch');
+    if (!watch || writing) return;
+    const now = Date.now();
+    const due = Math.max((watch.pendingAt ?? 0) + 30000, (watch.lastReadAt ?? 0) + 120000 * 2 ** Math.min(watch.failures, 4));
+    const answerDue = Math.max(lastAttempt + 120000, (watch.heard?.at ?? 0) + 120000 * 2 ** Math.min(watch.heard?.failed ?? 0, 4));
+    if (watch.pending?.length ? now >= due : now >= answerDue && !checking) {
+      lastAttempt = now;
+      void write().catch(() => console.error('Cue could not read finished work.'));
+    }
+  }, 5000).unref();
+  onAccountAuthStop(() => { loop?.stop(); clearInterval(writer); clearInterval(recovery); });
+  return loop;
+}
+
+export function cueInterval(ms: number, migrate: boolean) {
+  const clock = cueClock();
+  const owner = accountUserId();
+  if (!migrate || loadState(owner, 'interval') === null) {
+    if (ms !== null) clock.setInterval(ms);
+    saveState(owner, 'interval', clock.interval);
+  }
+  return { interval: clock.interval };
 }
 
 /** Opt-in local reservations only. No caller exposes dispatch until the remaining acceptance gates close. */
@@ -332,7 +461,7 @@ export function coordinatorOperations() {
   try { journal = new CoordinatorJournal(PATHS.state, {ownerId, kind:'personal', helperId:coordinatorIdentity(PATHS.state), base:BASE}); }
   catch { throw Object.assign(new Error('Coordinator recovery storage is unavailable; sending is blocked'), {status:409}); }
   const check = () => { accountToken(); if (accountUserId() !== ownerId) throw Object.assign(new Error('Coordinator scope changed'), {status:403}); };
-  const recipient = async (id: string) => Boolean(await puckConversation(id, ownerId));
+  const recipient = async (id: string) => !excludedDiscussion(id) && Boolean(await puckConversation(id, ownerId));
   root = new CoordinatorOperations(journal, {
     check, recipient,
     source: async source => Boolean(await findHistoryMessage(source.thread, source.message)),

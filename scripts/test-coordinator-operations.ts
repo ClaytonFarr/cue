@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CoordinatorJournal, reservation, type Reservation } from '../server/coordinator-journal.ts';
-import { CoordinatorOperations, type OperationAccess, type OperationTransport } from '../server/coordinator-operations.ts';
+import { CoordinatorOperations, exactCueMessage, type OperationAccess, type OperationTransport } from '../server/coordinator-operations.ts';
 
 const scope = {ownerId:'user_operationsA', kind:'personal' as const, helperId:'operations-helper', base:'/'};
 const input = (recipient: string | null = 'T-original'): Reservation => ({id:crypto.randomUUID(), topic:crypto.randomUUID(), recipient, text:'Exclude private comments; preserve the 17 selected findings.', source:{thread:'T-source',message:'M-exact-source'}});
@@ -19,6 +19,74 @@ function setup() {
   const operations = new CoordinatorOperations(journal, access, transport);
   return {dir,journal,operations,access,transport,effects, auth:(v:boolean)=>allowed=v, recipient:(v:boolean)=>recipientAllowed=v, source:(v:boolean)=>sourceAllowed=v, found:(v:boolean)=>found=v};
 }
+
+test('history proof requires exact ID, owner and unmodified words, not a relay or lookalike', () => {
+  const m = { role: 'user', protocolMessageID: 'M-1', meta: { fromUserID: scope.ownerId }, content: [{ type: 'text', text: ' Yes.' }] };
+  const matches = (message: unknown) => exactCueMessage(message, scope.ownerId, 'M-1', ' Yes.');
+  assert(matches(m));
+  for (const patch of [{ protocolMessageID: 'M-2' }, { role: 'assistant' }, { meta: {} }, { meta: { fromUserID: 'user_other' } },
+    { meta: { ...m.meta, fromExecutorThreadID: 'T-child' } }, { meta: { ...m.meta, fromToolUseID: 'tool' } },
+    { content: [{ type: 'text', text: 'Yes.' }] }, { content: [...m.content, ...m.content] }]) assert(!matches({ ...m, ...patch }));
+});
+
+test('automatic looks at 5s and 20s, movement, incomplete reads and two recent absences survive restart', async t => {
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const s = setup();
+  let ops = new CoordinatorOperations(s.journal, s.access, s.transport, { profile: 'cue-direction' });
+  try {
+    const a = input();
+    ops.acknowledge(s.journal.generation);
+    const row = await ops.reserve(a);
+    s.found(false);
+    let result: 'queued' | 'absent' | 'present' | 'failed' = 'absent';
+    const looks: number[] = [];
+    s.transport.absence = async (recipient, id, text) => {
+      assert.deepEqual([recipient, id, text], [a.recipient, row.messageId, a.text]);
+      looks.push(Date.now() - start);
+      if (result === 'failed') throw new Error('partial queue');
+      return result;
+    };
+    await ops.dispatch(a.id);
+    const tick = async (ms: number) => {
+      t.mock.timers.setTime(start + ms);
+      for (const item of ops.due()) await Promise.all([ops.settle(item.id, a.text, true), ops.settle(item.id, a.text, true)]);
+      return (await ops.discover()).operations[0];
+    };
+    await tick(4999); await tick(5000); await tick(19999); await tick(20000);
+    assert.deepEqual(looks, [5000, 20000]);
+    result = 'failed';
+    await assert.rejects(tick(600000), /partial queue/);
+    const failed = await tick(600001);
+    assert.equal(failed.absentAt, null);
+    assert.equal(failed.notice, 'pending');
+    ops.dismiss(a.id);
+    result = 'absent';
+    assert.equal((await tick(720000)).notSent, 0);
+    result = 'queued';
+    assert.equal((await tick(840000)).absentAt, null);
+    result = 'absent';
+    await tick(1439999);
+    assert.equal(looks.at(-1), 840000);
+    assert.equal((await tick(1440000)).notSent, 0);
+    ops.close();
+    ops = new CoordinatorOperations(new CoordinatorJournal(s.dir, scope), s.access, s.transport, { profile: 'cue-direction' });
+    const late = await tick(3240001);
+    assert.equal(late.notSent, 0, 'older than 30 minutes is not a pair');
+    ops.close();
+    ops = new CoordinatorOperations(new CoordinatorJournal(s.dir, scope), s.access, s.transport, { profile: 'cue-direction' });
+    assert.equal((await tick(3360000)).notSent, 0);
+    const final = await tick(3360001);
+    assert.equal(final.notSent, 1);
+    assert.equal(final.notice, 'dismissed');
+    result = 'present';
+    assert.equal(ops.due(a.recipient!).length, 1);
+    assert.equal(await ops.settle(a.id, a.text, true), 'received');
+    assert.equal(ops.due(a.recipient!).length, 0);
+    assert.equal((await ops.dispatch(a.id)).state, 'received');
+    assert.equal(s.effects.length, 1);
+  } finally { ops.close(); }
+});
 
 test('reservation discovery requires current authority and cannot import caller scope or mutable payloads', async () => {
   const s=setup();

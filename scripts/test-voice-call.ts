@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import { handleApi } from '../server/api.ts';
 import { BASE } from '../server/config.ts';
+import { coordinatorCall } from '../ui/lib/coordinator-call.ts';
 
 // Fail closed if a test accidentally reaches any network dependency.
 globalThis.fetch = async () => { throw new Error('Network forbidden in voice tests'); };
@@ -248,6 +249,141 @@ async function request(endpoint: string, body: Buffer, headers: any = {}) {
   await handleApi(req, res as any);
   return { status, data };
 }
+test('coordinator cannot enter a Work bridge or carry a chat destination', async () => {
+  const h = harness();
+  await h.message({ type: 'hello', protocol: 2, kind: 'coordinator', thread: 'T-wrong' });
+  await h.message({ type: 'say', text: 'Never dispatch' });
+  assert.ok(h.ws.output.some(m => m.error === 'Invalid call target'));
+  assert.deepEqual([...h.sent, ...h.posts, ...h.api], []);
+  for (const data of [{}, { kind: 'coordinator', thread: 'T-wrong' }, { kind: 'coordinator', session: 'session' }]) {
+    assert.equal((await request('offer', Buffer.from(JSON.stringify({ requestData: data })))).status, 400);
+  }
+});
+test('coordinator drafts one turn locally, switches in place and speaks only explicit current replies', () => {
+  const drafts: unknown[] = [], speech: unknown[] = [];
+  const cue = coordinatorCall('B', 'b1', (id, text) => drafts.push([id, text]));
+  let stops = 0;
+  cue.connect((text, epoch) => speech.push([text, epoch]), () => stops++);
+  cue.message({ type: 'cue-start', turn: 1, revision: 0 });
+  cue.select('B', 'b1');
+  cue.message({ type: 'cue-transcript', turn: 1, revision: 0, text: ' Send it ' });
+  cue.message({ type: 'cue-transcript', turn: 1, revision: 0, text: 'duplicate' });
+  assert.deepEqual(drafts, [['B', 'Send it']]);
+  assert.deepEqual(speech, []);
+  const stale = cue.reply('B', 'b1');
+  cue.message({ type: 'cue-start', turn: 2, revision: 0 });
+  cue.select('A', 'a1');
+  cue.select('B', 'b1');
+  assert.equal(stops, 2);
+  cue.message({ type: 'cue-transcript', turn: 2, revision: 0, text: 'late' });
+  cue.message({ type: 'cue-start', turn: 3, revision: 1 });
+  cue.message({ type: 'cue-transcript', turn: 3, revision: 1, text: 'delayed start' });
+  cue.message({ type: 'cue-start', turn: 4, revision: 2 });
+  cue.message({ type: 'cue-transcript', turn: 4, revision: 2, text: 'current' });
+  cue.message({ type: 'cue-state', state: 'listening', epoch: 4, revision: 2 });
+  stale('obsolete');
+  cue.reply('A', 'a1')('wrong ask');
+  cue.message({ type: 'cue-quiet', epoch: 3, revision: 2 });
+  assert.deepEqual(speech, []);
+  cue.message({ type: 'cue-quiet', epoch: 4, revision: 2 });
+  cue.reply('B', 'b1')('discussion');
+  assert.deepEqual(speech, [['discussion', 4]]);
+  cue.reply('B', 'b1')('queued');
+  cue.select(null, 'home');
+  cue.browserQuiet(true);
+  const home = cue.browserDraft();
+  home('Home draft');
+  const after = cue.reply(null, 'home');
+  cue.close();
+  after('ended');
+  home('ended');
+  assert.deepEqual(drafts, [['B', 'Send it'], ['B', 'current'], [null, 'Home draft']]);
+  assert.deepEqual(speech, [['discussion', 4]]);
+});
+test('long coordinator speech keeps the final qualification, consumes each native quiet grant once and drops interrupted tails', () => {
+  const spoken: string[] = [];
+  const cue = coordinatorCall('A', 'v1', () => {});
+  cue.connect((text, epoch) => {
+    spoken.push(text);
+    cue.message({ type: 'cue-playback', epoch, revision: 0, accepted: true });
+  }, () => {});
+  const quiet = (epoch: number) => {
+    cue.message({ type: 'cue-state', state: 'listening', epoch, revision: 0 });
+    cue.message({ type: 'cue-quiet', epoch, revision: 0 });
+  };
+  const answer = 'x'.repeat(1999) + '🟢' + ' Check first.'.repeat(160) + ' Do not publish.';
+  cue.reply('A', 'v1')(answer);
+  quiet(1); quiet(1);
+  assert.deepEqual(spoken, ['x'.repeat(1999)]);
+  quiet(2); quiet(3);
+  assert.equal(spoken.join(' '), answer.replace('🟢', ' 🟢'));
+  assert.ok(spoken.every(text => text.length <= 2000));
+  cue.reply('A', 'v1')(answer);
+  quiet(4);
+  cue.message({ type: 'cue-start', turn: 1, revision: 0 });
+  cue.message({ type: 'cue-transcript', turn: 1, revision: 0, text: 'Please stop talking' });
+  quiet(5);
+  assert.equal(spoken.length, 4);
+});
+
+test('a rejected native grant retains the first words until the next quiet window', () => {
+  const offered: string[] = [];
+  const cue = coordinatorCall('A', 'v1', () => {});
+  cue.connect(text => offered.push(text), () => {});
+  cue.reply('A', 'v1')('Do not publish.');
+  for (const epoch of [1, 3, 5]) {
+    cue.message({ type: 'cue-state', state: 'listening', epoch, revision: 0 });
+    cue.message({ type: 'cue-quiet', epoch, revision: 0 });
+    if (epoch === 1) cue.message({ type: 'cue-state', state: 'hearing', epoch: 2, revision: 0 });
+    cue.message({ type: 'cue-playback', epoch, revision: 0, accepted: epoch !== 1 });
+  }
+  assert.deepEqual(offered, ['Do not publish.', 'Do not publish.']);
+});
+
+test('browser playback retains the full long reply without a native frame limit', () => {
+  const spoken: string[] = [];
+  const cue = coordinatorCall(null, 'home', () => {});
+  cue.connect(text => spoken.push(text), () => {});
+  cue.browserQuiet(true);
+  const answer = 'Check the draft. '.repeat(200) + 'Wait for tomorrow.';
+  cue.reply(null, 'home')(answer);
+  assert.deepEqual(spoken, [answer]);
+});
+
+for (const browser of [false, true]) test(`${browser ? 'browser' : 'native'}: replacement and suspension invalidate drafts and speech even on the same ask`, () => {
+  const drafts: unknown[] = [], speech: unknown[] = [], stops: unknown[] = [];
+  const cue = coordinatorCall('A', 'v1', (...parts) => drafts.push(parts));
+  cue.connect((text, _, revision) => speech.push([text, revision]), (...args) => stops.push(args));
+  function begin(revision: number) {
+    if (browser) return cue.browserDraft();
+    const turn = revision + 1;
+    cue.message({ type: 'cue-start', turn, revision });
+    return (text: string) => cue.message({ type: 'cue-transcript', turn, revision, text });
+  }
+  function quiet(revision: number) {
+    if (browser) return cue.browserQuiet(true);
+    const epoch = revision + 1;
+    cue.message({ type: 'cue-state', state: 'listening', revision, epoch });
+    cue.message({ type: 'cue-quiet', revision, epoch });
+  }
+  const old = begin(0), reply = cue.reply('A', 'v1');
+  reply('queued');
+  cue.select('A', 'v2');
+  old('old'); quiet(1); reply('obsolete');
+  cue.reply('A', 'v1')('wrong evidence');
+  cue.reply('A', 'v2')('current');
+  const late = begin(1), beforePause = cue.reply('A', 'v2');
+  cue.suspend();
+  const paused = begin(2);
+  quiet(2); cue.reply(null, 'home')('not Home');
+  cue.select('A', 'v2');
+  late('late'); paused('Work'); beforePause('cancelled');
+  begin(3)('fresh'); quiet(3);
+  cue.reply('A', 'v2')('resumed');
+  assert.deepEqual(stops, [[1, false], [2, true], [3, false]]);
+  assert.deepEqual(drafts, [['A', 'fresh', 'v2']]);
+  assert.deepEqual(speech, [['current', 1], ['resumed', 3]]);
+});
 test('all modifying voice routes reject cross-origin before touching services', async () => {
   for (const endpoint of ['warm', 'stop', 'transcribe', 'start', 'offer', 'typed']) {
     assert.equal((await request(endpoint, Buffer.alloc(0), { 'sec-fetch-site': 'cross-site' })).status, 403);
@@ -298,6 +434,8 @@ test('UI typed send uses HTTP and waits for acknowledged photo send', async () =
   await pending;
   assert.equal(bound, 'T-created');
   assert.equal(complete, true);
+  call.target = { kind: 'coordinator' };
+  await assert.rejects(fn('Never send', files), /Discuss or Send/);
 });
 
 test('dictation retains takes while starting; ready proxy forwards exact raw bytes and result', async () => {

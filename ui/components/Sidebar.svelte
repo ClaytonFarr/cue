@@ -49,8 +49,8 @@
     onclose: () => void;
   } = $props();
 
-  /** Version 3 writes the app identity for the launcher's force-quit watch; 4 has the Cue bundle ID, window.cueShell and Settings… (⌘,). Both update only with the install command (scripts/install.sh) or mac:update. */
-  const SHELL_VERSION = 4;
+  /** Version 5 handles wake and active voice turns. The install command or mac:update updates the shell. */
+  const SHELL_VERSION = 5;
   const shell = (window as any).cueShell as { version: number } | undefined;
   const macUpdate = $derived(
     [shell && shell.version < SHELL_VERSION ? 'the Mac app' : null, live?.update?.launcherChanged ? 'the launcher' : null].filter(Boolean).join(' and '),

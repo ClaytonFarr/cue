@@ -24,7 +24,8 @@ from pipecat.audio.speech_segment_buffer import SpeechSegmentBuffer
 from pipecat.transcriptions.language import Language
 from pipecat.utils.time import time_now_iso8601
 
-MODEL = "mlx-community/parakeet-tdt-0.6b-v3"
+from speech_models import PARAKEET as MODEL, verified_source
+
 MAX_PCM_BYTES = 16000 * 2 * 600
 MAX_WAV_BYTES = MAX_PCM_BYTES + 65536
 CHUNK_BYTES = 20 * 16000 * 2
@@ -81,7 +82,7 @@ def shared(model: str = MODEL):
         if model not in _MODELS:
             def load():
                 mx.set_cache_limit(0)
-                m = from_pretrained(model)
+                m = from_pretrained(verified_source(model))
                 m.generate(get_logmel(mx.zeros(16000), m.preprocessor_config))
                 return m
 

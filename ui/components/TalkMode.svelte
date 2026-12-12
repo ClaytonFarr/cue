@@ -18,9 +18,10 @@
   import Icon from './Icon.svelte';
   import { markdown } from '../lib/markdown.ts';
   import LivePuck from './LivePuck.svelte';
+  import DecisionEvidence from './DecisionEvidence.svelte';
 
   let { project = null }: { project?: { id: string; name: string } | null } = $props();
-  loadPuck();
+  if (call.target?.kind !== 'coordinator') loadPuck();
 
   let root = $state<HTMLElement>();
   let ear = $state<HTMLElement>();
@@ -52,14 +53,16 @@
   const focus = $derived(callFocus());
   // A Puck call from Home orients first: how many things wait, and no topic until the talk is on one (Clayton,
   // 2026-12-09). Then the ask in focus. A Puck call with no deck shows the topic Amp gave it, else nothing.
-  const deck = $derived(target?.kind === 'puck' ? target.asks?.length ?? 0 : 0);
+  const cue = $derived(target?.kind === 'coordinator');
+  const controls = $derived(cue && !call.suspended ? call.controls : null);
+  const deck = $derived((cue && !call.suspended) || target?.kind === 'puck' ? target?.asks?.length ?? 0 : 0);
   const count = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
   const orient = $derived(deck && !focus ? `${count[deck] ?? deck} ${deck === 1 ? 'thing needs' : 'things need'} you` : '');
   // Both states share one header: a pill names what kind of moment it is, a heading line says it (Clayton, 2026-12-09).
-  const heading = $derived(target?.kind === 'puck' ? (focus?.title || orient || (!target.asks?.length && topic && !echo(topic) ? topic : '')) : target?.title ?? '');
-  const shownProject = $derived(target?.kind === 'puck' ? focus?.project ?? null : project);
+  const heading = $derived(cue ? focus?.title || orient || 'Cue' : target?.kind === 'puck' ? (focus?.title || orient || (!target.asks?.length && topic && !echo(topic) ? topic : '')) : target?.title ?? '');
+  const shownProject = $derived(cue || target?.kind === 'puck' ? focus?.project ?? null : project);
   // One small line names the project, only when it says more than the title does.
-  const where = $derived(target?.kind === 'puck' ? (focus?.project?.name ?? '') : project && project.name.toLowerCase() !== target?.title.toLowerCase() ? project.name : '');
+  const where = $derived(cue || target?.kind === 'puck' ? (focus?.project?.name ?? '') : project && project.name.toLowerCase() !== target?.title.toLowerCase() ? project.name : '');
 
   // Seconds spent getting ready, so a long first start shows it is moving.
   let now = $state(Date.now());
@@ -103,9 +106,10 @@
   // One sign each for the two states that matter (Clayton, 2026-12-09): listening shows a row of dots that rises with
   // his voice, and talking shows Puck bobbing with the line he says. Other states show one word.
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const talking = $derived(live && !call.muted && call.state === 'speaking');
-  const listening = $derived(live && !call.muted && (call.state === 'listening' || call.state === 'hearing'));
+  const talking = $derived(live && !call.suspended && !call.muted && call.state === 'speaking');
+  const listening = $derived(live && !call.suspended && !call.muted && (call.state === 'listening' || call.state === 'hearing'));
   const word = $derived(call.error && !live ? 'Ended'
+    : call.suspended ? 'Paused'
     : call.muted ? 'Muted'
     : call.state === 'preparing' ? 'Starting'
     : call.state === 'connecting' ? 'Connecting'
@@ -197,10 +201,20 @@
     {#if where || orient}<p class="where"><span class="pill" class:neutral={!where}><i aria-hidden="true"></i>{where || "What's Next"}</span></p>{/if}
     {#if heading}<h1>{heading}</h1>{/if}
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
+    {#if cue}<p class="note">{call.suspended ? 'Return to Cue and review the current work to resume.' : 'Speech adds to your draft. Nothing is sent automatically.'}</p>{/if}
   </header>
 
   <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} gaze={reduced ? undefined : gaze} mouth={reduced ? undefined : mouth} /></div></div></div>
-    {#if shown}<figure class="visual md" aria-label="From the report" transition:fade={{ duration: reduced ? 0 : 300 }}>{@html markdown(shown)}{#if code !== null}<button class="text-btn copy" onclick={() => copy(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
+    {#if shown}
+      <figure class="visual" class:md={!cue} aria-label="From the report" transition:fade={{ duration: reduced || cue ? 0 : 300 }}>
+        {#if cue}
+          {#if focus?.message}<DecisionEvidence text={shown} message={focus.message} revision={focus.revision} move={controls?.move} stage />{/if}
+        {:else}
+          {@html markdown(shown)}
+          {#if code !== null}<button class="text-btn copy" onclick={() => copy(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}
+        {/if}
+      </figure>
+    {/if}
   </div>
 
   <div class="now">
@@ -228,6 +242,27 @@
       <p class="detail error" role="alert">{call.error}</p>
     {/if}{/if}
   </div>
+
+  {#if controls && live && !setup}
+    {#key controls.binding}
+      {@const c = controls}
+      {@const locked = c.busy || !c.draft.trim()}
+      <section class="talk-draft" aria-label="Cue reply">
+        <textarea rows="2" aria-label="Talk draft" placeholder="Speak or type a draft" value={c.draft}
+          oninput={e => { if (call.controls === c) c.edit(e.currentTarget.value); }}></textarea>
+        {#if c.notice}<p class="note" role="status">{c.notice}</p>{/if}
+        {#if c.discuss && c.draft.trim().endsWith('?')}<p class="note">Discuss uses Puck. It can act outside Cue without asking first.</p>{/if}
+        <div class="actions">
+          {#if c.command}<button disabled={locked} onclick={() => { if (call.controls === c) c.command?.(); }}>Run Command · No Send</button>{/if}
+          {#if c.discuss}<button disabled={locked} title="Ask Cue a question. Puck may use its own tools." onclick={() => { if (call.controls === c) c.discuss?.(); }}>Discuss</button>{/if}
+          {#if focus && c.destination}
+            {#if c.askWorker}<button disabled={locked} title={`Ask ${c.destination} without answering`} onclick={() => { if (call.controls === c) c.askWorker?.(); }}>{c.correcting ? 'Correct question for' : 'Ask Worker:'} {c.destination}</button>{/if}
+            {#if c.send}<button class="primary" disabled={locked} onclick={() => { if (call.controls === c) c.send?.(); }}>{c.correcting ? 'Send correction to' : 'Send answer to'} {c.destination}</button>{/if}
+          {/if}
+        </div>
+      </section>
+    {/key}
+  {/if}
 
   <footer>
     {#if setup}
@@ -304,6 +339,13 @@
   .state { margin: 0; font-size: clamp(22px, 3vw, 32px); font-weight: var(--weight-medium); color: var(--fg); }
   .detail { margin: var(--sp-2) auto 0; max-width: 520px; color: var(--muted); text-wrap: balance; }
   .detail.error { color: var(--danger); }
+  .talk-mode:has(.talk-draft) { grid-template-rows: auto minmax(120px, 1fr) auto auto auto; overflow: auto; }
+  .talk-mode:has(.talk-draft) .now { height: auto; }
+  .talk-mode:has(.talk-draft) .stage { overflow: auto; }
+  .talk-draft { width: min(640px, 100%); min-width: 0; }
+  .talk-draft textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; padding: var(--sp-3); }
+  .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+  .actions button { overflow-wrap: anywhere; white-space: normal; }
   footer { min-height: 52px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-4); }
   .round { width: 52px; height: 52px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
   .round[aria-pressed='true'] { background: var(--accent-fill); color: var(--on-accent); }

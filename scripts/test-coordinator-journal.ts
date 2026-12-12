@@ -8,6 +8,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import Database from 'better-sqlite3';
 import { CoordinatorJournal, type JournalScope, type Reservation } from '../server/coordinator-journal.ts';
 
 const scope: JournalScope = { ownerId:'user_testA', kind:'personal', helperId:'helper-a', base:'/' };
@@ -60,13 +61,68 @@ if (process.argv[2] === '--crash-journal') {
     assert.equal(expired.payload,null);assert.equal(expired.hash,first.hash);assert.equal(expired.state,'unconfirmed');
     assert.equal(j.claim(a.id,now+week),null);
     assert.equal(j.reserve(a).payload,null,'same ID does not resurrect expired text');
-    const second=input('T-original');j.reserve(second,now+week);assert.equal(j.claim(second.id,now+week),null,'uncertainty blocks another intent to the same recipient');
+    const second=input('T-original');j.reserve(second,now+week);assert(j.claim(second.id,now+week),'uncertainty does not block an unrelated intent to the same recipient');
     const unrelated=input('T-unrelated');j.reserve(unrelated,now+week);assert(j.claim(unrelated.id,now+week),'unrelated work is not replay of uncertainty');
     for(const file of fs.readdirSync(dir)) assert.equal(fs.statSync(path.join(dir,file)).mode & 0o777,0o600);
     assert.equal(fs.statSync(dir).mode & 0o777,0o700);
     j.close();
     const reopened = new CoordinatorJournal(dir,scope);
     assert.equal(reopened.boundaryAcknowledged,true);assert.equal(reopened.get(a.id)?.messageId,first.messageId);assert.equal(reopened.get(a.id)?.payload,null);reopened.close();
+  });
+
+  test('atomic claims require a received predecessor at this destination, not just a terminated operation', () => {
+    const dir = directory();
+    const j = new CoordinatorJournal(dir, scope);
+    try {
+      j.acknowledgeBoundary();
+      const first = input(), fix = input(), wrong = input('T-other');
+      const binding = { ask: 'price', evidence: 'hash', predecessor: first.id, questionOnly: false };
+      j.reserve(first);
+      j.reserve(fix, Date.now(), binding);
+      j.reserve(wrong, Date.now(), binding);
+      assert.throws(() => j.reserve(fix), /conflicts/);
+      assert.equal(j.claim(fix.id), null);
+      const original = j.claim(first.id)!;
+      assert.equal(j.claim(fix.id), null);
+      j.unconfirmed(first.id);
+      j.observe(first.id, 'absent', true, 0, 0);
+      j.observe(first.id, 'absent', true, 0, 0);
+      assert.equal(j.get(first.id)?.notSent, 1);
+      assert.equal(j.claim(fix.id), null);
+      j.recordReceipt(first.id, first.recipient!, original.messageId);
+      assert.equal(j.claim(wrong.id), null);
+      assert(j.claim(fix.id));
+      assert.equal(j.claim(fix.id), null);
+    } finally { j.close(); }
+  });
+
+  test('upgrade a populated v1 journal atomically, preserving generation, claim identity and proof', () => {
+    const dir = directory(), dbPath = path.join(dir, 'coordinator-operations-v1.sqlite');
+    const initial = new CoordinatorJournal(dir, scope);
+    initial.acknowledgeBoundary();
+    const first = initial.reserve(input()), second = initial.reserve(input());
+    initial.claim(first.id); initial.claim(second.id);
+    initial.recordReceipt(first.id, first.recipient!, first.messageId);
+    initial.close();
+    // Reconstruct the previous on-disk schema on this throwaway copy, not a live store.
+    const db = new Database(dbPath);
+    for (const column of ['sentAt', 'nextCheck', 'absentAt', 'notice', 'notSent', 'queued']) db.exec(`ALTER TABLE operations DROP COLUMN ${column}`);
+    db.exec(`UPDATE identity SET schema=1; CREATE TRIGGER interrupt BEFORE UPDATE ON identity BEGIN SELECT RAISE(ABORT,'interrupt'); END`);
+    db.close();
+    assert.throws(() => new CoordinatorJournal(dir, scope), /storage is unavailable/);
+    const failed = new Database(dbPath);
+    assert.equal(failed.prepare('SELECT schema FROM identity').pluck().get(), 1);
+    assert.throws(() => failed.prepare('SELECT nextCheck FROM operations'), /no such column/);
+    failed.exec('DROP TRIGGER interrupt'); failed.close();
+    const upgraded = new CoordinatorJournal(dir, scope);
+    try {
+      assert.equal(upgraded.generation, initial.generation);
+      assert.equal(upgraded.get(first.id)?.state, 'received');
+      assert.equal(upgraded.get(second.id)?.messageId, second.messageId);
+      assert.equal(upgraded.get(second.id)?.state, 'unconfirmed');
+      assert.equal(upgraded.claim(second.id), null);
+      assert.deepEqual(upgraded.due(undefined, Date.now() + 5000).map(o => o.id), [second.id]);
+    } finally { upgraded.close(); }
   });
 
   test('concurrent reservations/claims and cancellation have one durable winner', async () => {

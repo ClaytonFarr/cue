@@ -6,7 +6,7 @@
   import { checkParakeet, parakeet, setParakeet } from '../lib/browser-stt.svelte.ts';
   import { PHONON_BYTES, mb } from '../lib/voice-models.ts';
   import { confirmAction } from '../lib/dialog.svelte.ts';
-  import { call, endCall, inCall, loadDevices, setMic, setMode, setSpeaker, type Mode } from '../lib/voice.svelte.ts';
+  import { applyShortening, call, endCall, inCall, loadDevices, setMacVoice, setMic, setMode, setSpeaker, type Mode } from '../lib/voice.svelte.ts';
 
   /**
    * Settings > Voice shows only what works where the page runs (docs/voice-input-design.md):
@@ -15,11 +15,15 @@
   let status = $state<any>(null);
   let error = $state('');
   let stopping = $state(false);
+  let michaelAvailable = $state<boolean>();
   let localVoices = $state<SpeechSynthesisVoice[]>([]);
   const previewing = $derived(browserSpeech.speaking && browserSpeech.key === 'voice-preview');
   onDestroy(() => { if (browserSpeech.key === 'voice-preview') stopSpeech(); });
   async function refresh() {
-    try { status = await api('voice/status'); error = ''; } catch (e: any) { error = e.message; }
+    try { status = await api('voice/status'); error = ''; } catch (e: any) { status = null; error = e.message; }
+    applyShortening(status?.shortening === true);
+    try { michaelAvailable = (await api<{ michaelAvailable?: boolean }>('voice/models')).michaelAvailable; }
+    catch { michaelAvailable = undefined; }
   }
   onMount(() => {
     if (FAKE_PREVIEW) return;
@@ -158,10 +162,24 @@
         </select>
       </div>
     {/if}
-    <div class="item set">
-      <label for="mode">Spoken Replies</label>
-      <select id="mode" value={call.mode} onchange={(e) => setMode(e.currentTarget.value as Mode)}><option value="condensed">Short Summary</option><option value="verbatim">Full Reply</option></select>
+    <div class="item">
+      <div class="set">
+        <label for="mac-voice">Call Voice</label>
+        <select id="mac-voice" value={call.macVoice} disabled={inCall()} onchange={(e) => setMacVoice(e.currentTarget.value)}>
+          <option value="af_heart">Heart (Default)</option>
+          <option value="am_michael" disabled={!michaelAvailable}>Michael</option>
+        </select>
+      </div>
+      {#if michaelAvailable === false}
+        <p class="note">{call.macVoice === 'am_michael' ? 'Using Heart for now. ' : ''}Choose Repair under Speech Models to add Michael.</p>
+      {/if}
     </div>
+    {#if call.shortening}
+      <div class="item set">
+        <label for="mode">Spoken Replies</label>
+        <select id="mode" value={call.mode} onchange={(e) => setMode(e.currentTarget.value as Mode)}><option value="condensed">Short Summary</option><option value="verbatim">Full Reply</option></select>
+      </div>
+    {/if}
     <div class="item set">
       <span>Speech Engine</span>
       <span class="value" role="status">{process}{#if status?.memory?.physical_footprint_bytes} · {(status.memory.physical_footprint_bytes / 1e9).toFixed(1)} GB{/if}

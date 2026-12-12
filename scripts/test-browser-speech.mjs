@@ -281,6 +281,7 @@ function phononHarness(h) {
     currentTime = 0;
     async resume() {}
     async close() {}
+    createAnalyser() { return { connect() {} }; }
     createBuffer(_c, length, rate) { const data = new Float32Array(length); return { duration: length / rate, getChannelData: () => data }; }
     createBufferSource() { const node = { connect() {}, start(at) { this.at = at; } }; nodes.push(node); return node; }
   });

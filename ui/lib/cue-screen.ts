@@ -1,0 +1,107 @@
+import { evidenceBlocks, type EvidenceBlock } from './cue-evidence.ts';
+
+export type ScreenReport = { text: string; message: string; revision?: string };
+export type ScreenMove = {
+  action: 'show' | 'details' | 'scroll' | 'focus' | 'highlight' | 'clear';
+  blockId: string;
+  revision: string;
+  part?: string;
+  words?: string;
+};
+
+/** Local only. When there is no saved revision, compare the exact source, not
+ * an offset, length or excerpt. Never send this index to an agent. */
+export function screenIndex({ text, message, revision }: ScreenReport) {
+  return { blocks: evidenceBlocks(text, message), revision: revision || text };
+}
+
+/** Literal, case-sensitive words. Don't mark `12` in `120` or `paid` in `unpaid`. */
+export function exactWords(text: string, words: string) {
+  if (!words.trim()) return -1;
+  const word = /[\p{L}\p{M}\p{N}_]/u;
+  for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
+    if (word.test(words[0]) && word.test(text[at - 1] ?? '')) continue;
+    if (word.test(words.at(-1)!) && word.test(text[at + words.length] ?? '')) continue;
+    return at;
+  }
+  return -1;
+}
+
+/** The only addressable objects. Keep these names in step with CueEvidence's
+ * data-part attributes. Neither markup nor controls are part of this list. */
+function* parts(block: EvidenceBlock): Generator<[string, string]> {
+  switch (block.kind) {
+    case 'table':
+      for (const [i, value] of block.columns.entries()) yield [`header-${i + 1}`, value];
+      for (const [i, row] of block.rows.entries()) {
+        yield [`row-${i + 1}`, ''];
+        for (const [j, value] of row.entries()) yield [`cell-${i + 1}-${j + 1}`, value];
+      }
+      break;
+    case 'code': case 'diff':
+      for (const [i, line] of block.code.split('\n').entries()) yield [`line-${i + 1}`, line];
+      break;
+    case 'image':
+      for (const [i, image] of block.images.entries()) yield [`image-${i + 1}`, image.label];
+      break;
+    case 'link':
+      for (const [i, link] of block.links.entries()) {
+        yield [`link-${i + 1}`, link.label];
+        yield [`link-${i + 1}`, link.href];
+      }
+      break;
+    default: yield ['', block.text];
+  }
+}
+
+function contains(block: EvidenceBlock, part?: string, words?: string) {
+  if (words !== undefined && (typeof words !== 'string' || exactWords(block.text, words) < 0)) return false;
+  if (part === undefined && words === undefined) return true;
+  for (const [name, value] of parts(block)) {
+    if (part !== undefined && (!part || name !== part)) continue;
+    if (words === undefined || exactWords(value, words) >= 0) return true;
+  }
+  return false;
+}
+
+export function validMove(index: ReturnType<typeof screenIndex>, move?: ScreenMove): ScreenMove | undefined {
+  if (!move || move.revision !== index.revision || Object.keys(move).some(key =>
+    !['action', 'revision', 'blockId', 'part', 'words'].includes(key))) return;
+  const target = index.blocks.find(block => block.id === move.blockId);
+  if (!target || !contains(target, move.part, move.words)) return;
+  switch (move.action) {
+    case 'clear': if (move.part !== undefined) return; break;
+    case 'show': case 'details': case 'focus': case 'scroll': break;
+    case 'highlight': return move; // Without words, ring the object itself.
+    default: return;
+  }
+  if (move.words === undefined) return move;
+}
+
+type Drawer = 'evidence' | 'overview';
+export function resolveDrawerRequest(text: string, available: readonly Drawer[]) {
+  const match = /^(?:open|show)(?: me)? (?:the )?(details|what['’]s in play)(?: drawer)?$/i.exec(text.trim());
+  if (!match) return;
+  const drawer = /^details$/i.test(match[1]) ? 'evidence' : 'overview';
+  if (available.includes(drawer)) return drawer;
+}
+
+/** Explicit user/engine commands only, never a discussion reply. One-based,
+ * in source order. Ambiguous targets and compound instructions fail closed. */
+export function resolveScreenRequest(report: ScreenReport, text: string): ScreenMove | undefined {
+  const { blocks, revision } = screenIndex(report);
+  if (!blocks.length) return;
+  const request = text.trim();
+  if (/^clear(?: highlights?)?$/i.test(request)) return { action: 'clear', blockId: blocks[0].id, revision };
+  if (/^(?:show (?:me )?(?:the )?)?(?:details|source report)$/i.test(request)) return { action: 'details', blockId: blocks[0].id, revision };
+  const command = /^(show|focus|details|highlight|scroll)(?: me| on| to)? (?:the )?(?:"([^"\r\n]+)"(?: in (?=\w)|$))?(?:(row|cell|header|line|image|link)[ -]([1-9]\d*(?:[ -][1-9]\d*)?)(?: in (?=\w)|$))?(?:block ([1-9]\d*)|([a-z]+))?$/i.exec(request);
+  if (!command) return;
+  const [, verb, words, object, position, number, kind] = command;
+  const action = verb.toLowerCase() as ScreenMove['action'];
+  if ((!words && !object && !number && !kind) || (words && action !== 'highlight')) return;
+  const part = object && `${object.toLowerCase()}-${position.replace(' ', '-')}`;
+  const matches = blocks.filter((block, i) => (!number || i + 1 === Number(number)) &&
+    (!kind || block.kind === kind.toLowerCase() || block.format === kind.toLowerCase()) && contains(block, part, words));
+  if (matches.length !== 1) return;
+  return { action, blockId: matches[0].id, revision, ...(words && { words }), ...(part && { part }) };
+}

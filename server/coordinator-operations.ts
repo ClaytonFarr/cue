@@ -1,4 +1,13 @@
-import { CoordinatorJournal, reservation, type Operation, type Reservation } from './coordinator-journal.ts';
+import { CoordinatorJournal, reservation, type CueBinding, type Operation, type Reservation } from './coordinator-journal.ts';
+
+/** Use only on a page read from the exact authorized destination. An ID collision or
+ * unidentifiable author is neither a receipt nor proof that the message is absent. */
+export function exactCueMessage(message: any, owner: string, id: string, text: string): boolean {
+  const blocks = message?.content;
+  return message?.role === 'user' && (message.protocolMessageID ?? message.messageId) === id &&
+    message.meta?.fromUserID === owner && !message.meta.fromToolUseID && !message.meta.fromExecutorThreadID &&
+    Array.isArray(blocks) && blocks.length === 1 && blocks[0]?.type === 'text' && !blocks[0].hidden && blocks[0].text === text;
+}
 
 /** The helper supplies current authority; neither the payload nor a journal row grants access. */
 export type OperationAccess = {
@@ -6,15 +15,17 @@ export type OperationAccess = {
   recipient(id: string): Promise<boolean>;
   source(source: NonNullable<Reservation['source']>): Promise<boolean>;
 };
+type SavedText = string | (() => string | undefined);
 export type OperationTransport = {
   create(): Promise<string>;
   send(recipient: string, messageId: string, text: string): Promise<void>;
-  receipt(recipient: string, messageId: string): Promise<boolean>;
+  /** Verified owner, destination, message ID and exact content. No transport-only acknowledgment. */
+  receipt(recipient: string, messageId: string, text: string): Promise<boolean>;
   /**
    * A strict look for the message: 'present' in the recipient's history, 'queued' in its queue, else 'absent'. Throws
    * when the look is incomplete; a failed read is never absence. Only Cue direction provides it.
    */
-  absence?(recipient: string, messageId: string): Promise<'present' | 'queued' | 'absent'>;
+  absence?(recipient: string, messageId: string, text: string): Promise<'present' | 'queued' | 'absent'>;
 };
 const unavailable = () => Object.assign(new Error('Coordinator recovery is unavailable; sending is blocked'), {status:409});
 const missing = () => Object.assign(new Error('Coordinator operation or current source is unavailable'), {status:404});
@@ -26,7 +37,7 @@ export class CoordinatorOperations {
   /**
    * `profile: 'cue-direction'` relaxes three checks for Cue direction legs; the default keeps the coordinator contract
    * (every row checked on discovery, authority checked again after a claim).
-   * - Received, cancelled and unconfirmed operations are returned without an access check and without their payload.
+   * - Claimed and terminal operations are returned without a recipient check and without their payload.
    *   None can be sent again (unconfirmed is only reconciled, which reads a receipt). Re-checking them made every
    *   discovery re-read every finished leg's source for seven days, which Amp's per-thread read limit refuses, and let
    *   one archived or deleted recipient fail all discovery (O 2026-12-08).
@@ -36,8 +47,7 @@ export class CoordinatorOperations {
    *   only leave the leg unconfirmed with nothing sent.
    */
   constructor(private journal: CoordinatorJournal, private access: OperationAccess, private transport: OperationTransport, private opts: { profile?: 'coordinator' | 'cue-direction'; settleAfterMs?: number; confirmAfterMs?: number } = {}) {}
-  /** First absent look per Not Confirmed operation, in memory: losing it on restart only asks for another look. */
-  private absentSince = new Map<string, number>();
+  private checking = new Map<string, Promise<'received' | 'queued' | 'absent' | 'too-soon'>>();
   private get cue() { return this.opts.profile === 'cue-direction'; }
   close() { if (this.closed) return; this.closed = true; this.journal.close(); }
   private check() { this.access.check(); if (this.closed) throw unavailable(); }
@@ -51,7 +61,7 @@ export class CoordinatorOperations {
     this.check(); this.journal.expire();
     const op = this.journal.get(id);
     if (!op) throw missing();
-    if (this.cue && (op.state === 'received' || op.state === 'cancelled' || op.state === 'unconfirmed')) return { ...op, payload: null };
+    if (this.cue && op.state !== 'reserved') return { ...op, payload: null };
     await this.authorize({recipient:op.recipient, source:op.payload ? JSON.parse(op.payload).source : null});
     return op;
   }
@@ -68,7 +78,7 @@ export class CoordinatorOperations {
     this.check();
     return {generation:this.journal.generation, boundaryAcknowledged:this.journal.boundaryAcknowledged, dispatchEnabled:false as const, operations};
   }
-  async reserve(value: unknown, generation = this.journal.generation) {
+  async reserve(value: unknown, generation = this.journal.generation, binding?: CueBinding) {
     this.check();
     if (generation !== this.journal.generation) throw unavailable();
     const input = reservation(value);
@@ -79,7 +89,7 @@ export class CoordinatorOperations {
     const recipient = this.journal.topicRecipient(input.topic);
     if (recipient && recipient !== input.recipient) await this.authorize({recipient, source:input.source});
     this.check();
-    const op = this.journal.reserve(input);
+    const op = this.journal.reserve(input, Date.now(), binding);
     // A topic may already have bound its recipient while the browser still knows only its topic ID.
     return this.operation(op.id);
   }
@@ -97,59 +107,88 @@ export class CoordinatorOperations {
     this.journal.cancel(id);
     return this.operation(id);
   }
-  async reconcile(id: string) {
+  async reconcile(id: string, savedText?: string) {
     const op = await this.operation(id);
-    if (op.state === 'unconfirmed' && op.recipient) {
-      const found = await this.transport.receipt(op.recipient, op.messageId);
+    if ((op.state === 'unconfirmed' || op.notSent) && op.recipient) {
+      if (this.cue && !await this.access.recipient(op.recipient)) throw missing();
+      const text = this.words(id, savedText);
+      const found = await this.transport.receipt(op.recipient, op.messageId, text);
       this.check();
       if (found) this.journal.recordReceipt(id, op.recipient, op.messageId);
     }
     // Absence is not permission to retry; unknown creation cannot be reconciled by title/body.
     return this.operation(id);
   }
-  /**
-   * Cue direction only: how a Not Confirmed operation stands now, by a strict look (see `absence`). 'absent' is
-   * reported only once `settleAfterMs` (default 10 minutes) has passed since it became Not Confirmed or was last seen on
-   * its way, which restarts the wait, and then only on the second of two absent looks at least `confirmAfterMs` apart. Amp was seen to list an accepted message about a minute late (O 2026-12-08); the
-   * margin also covers a send that timed out but is processed late, whose bound is not known (I). A 'present' message
-   * records the receipt.
-   */
-  async settle(id: string): Promise<'received' | 'queued' | 'absent' | 'too-soon'> {
-    if (!this.cue || !this.transport.absence) throw Object.assign(new Error('Marking a direction as not sent is not available here'), {status:501});
-    const op = await this.operation(id);
-    if (op.state !== 'unconfirmed' || !op.recipient) throw Object.assign(new Error('Only a leg that is not confirmed can be checked this way'), {status:409});
-    const found = await this.transport.absence(op.recipient, op.messageId);
+  private words(id: string, saved?: SavedText): string {
     this.check();
-    if (found !== 'absent') this.absentSince.delete(id);
-    if (found === 'present') { this.journal.recordReceipt(id, op.recipient, op.messageId); return 'received'; }
-    if (found === 'queued') { this.journal.seen(id); return 'queued'; }
-    if (Date.now() - op.updated < (this.opts.settleAfterMs ?? 600_000)) return 'too-soon';
-    // Two absent looks, at least `confirmAfterMs` (default 2 minutes) apart. A message that left the queue between two
-    // looks is in no socket log, and Amp lists it about a minute late (O 2026-12-08): the second look finds it.
-    // A first look older than 30 minutes no longer counts: the pair must bracket a recent stretch.
-    const first = this.absentSince.get(id);
-    if (first === undefined || Date.now() - first > 30 * 60_000) { this.absentSince.set(id, Date.now()); return 'too-soon'; }
-    return Date.now() - first < (this.opts.confirmAfterMs ?? 120_000) ? 'too-soon' : 'absent';
+    this.journal.expire();
+    const payload = this.journal.get(id)?.payload;
+    // After seven days Cue still has the immutable words linked by operation ID.
+    if (payload) return JSON.parse(payload).text;
+    const linked = typeof saved === 'function' ? saved() : saved;
+    if (!linked) throw missing();
+    return linked;
   }
-  /** Cue direction only: marks a Not Confirmed operation Not Sent, after a fresh strict look finds it absent. */
-  async abandon(id: string) {
-    const state = await this.settle(id);
-    if (state === 'absent') this.journal.abandon(id);
+  dismiss(id: string) { this.check(); this.journal.dismiss(id); }
+  /** Cheap local timer gate. No discovery, authorization reads or upstream traffic on idle ticks. */
+  due(thread?: string) {
+    this.check();
+    return this.journal.due(thread);
+  }
+  hasDependent(id: string) { this.check(); return this.journal.hasDependent(id); }
+  async settle(id: string, savedText?: SavedText, finalize = false) {
+    this.check();
+    const running = this.checking.get(id);
+    if (running) return running;
+    const run = this.look(id, savedText, finalize);
+    this.checking.set(id, run);
+    try { return await run; } finally { this.checking.delete(id); }
+  }
+  private async look(id: string, savedText: SavedText | undefined, finalize: boolean) {
+    if (!this.cue) throw Object.assign(new Error('Direction recovery unavailable'), {status:501});
+    const op = this.journal.get(id);
+    if (!op?.recipient || (op.state !== 'unconfirmed' && op.state !== 'dispatching' && !op.notSent)) throw unavailable();
+    const observe = (look: 'queued' | 'absent' | 'incomplete') => {
+      this.check();
+      this.journal.unconfirmed(id);
+      return this.journal.observe(id, look, finalize, this.opts.settleAfterMs, this.opts.confirmAfterMs);
+    };
+    try {
+      if (!await this.access.recipient(op.recipient)) throw missing();
+      const text = this.words(id, savedText);
+      this.check();
+      const found = this.transport.absence ? await this.transport.absence(op.recipient, op.messageId, text) :
+        await this.transport.receipt(op.recipient, op.messageId, text) ? 'present' : 'incomplete';
+      this.check();
+      if (found === 'present') {
+        this.journal.recordReceipt(id, op.recipient, op.messageId);
+        return 'received' as const;
+      }
+      return observe(found);
+    } catch (error) {
+      observe('incomplete');
+      throw error;
+    }
+  }
+  async abandon(id: string, savedText?: string) {
+    const state = await this.settle(id, savedText, true);
     return { state, operation: await this.operation(id) };
   }
-  async dispatch(id: string) {
+  async dispatch(id: string, ready?: (op: Operation) => Promise<boolean>) {
     await this.operation(id);
     let running = this.pending.get(id);
     if (!running) {
-      running = this.attempt(id);
+      running = this.attempt(id, ready);
       this.pending.set(id, running);
       void running.finally(() => this.pending.delete(id)).catch(() => {});
     }
     await running;
     return this.operation(id);
   }
-  private async attempt(id: string) {
-    await this.operation(id); this.check();
+  private async attempt(id: string, ready?: (op: Operation) => Promise<boolean>) {
+    const op = await this.operation(id);
+    if (op.state !== 'reserved' || (ready && !await ready(op))) return;
+    this.check();
     const claimed = this.journal.claim(id);
     if (!claimed) return;
     try {
@@ -166,7 +205,7 @@ export class CoordinatorOperations {
       if (created || !this.cue) { await this.authorize({recipient, source:payload.source}); this.check(); }
       await this.transport.send(recipient, claimed.messageId, payload.text);
       this.check();
-      const found = await this.transport.receipt(recipient, claimed.messageId);
+      const found = await this.transport.receipt(recipient, claimed.messageId, payload.text);
       this.check();
       if (found) this.journal.recordReceipt(id, recipient, claimed.messageId);
       else this.journal.unconfirmed(id);

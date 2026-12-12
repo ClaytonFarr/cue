@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import type http from 'node:http';
 import os from 'node:os';
@@ -9,6 +10,7 @@ import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { httpError, route } from './api.ts';
 import { APP_ROOT, BASE, INSTANCE, LABEL_PREFIX, MODE, PATHS, PORT } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
+import { launchInstaller, speechCache, speechFiles } from './speech-install.ts';
 import { jobInfo, jobPath, logFile, startJob, stopJob } from './supervisor.ts';
 
 /**
@@ -22,7 +24,8 @@ import { jobInfo, jobPath, logFile, startJob, stopJob } from './supervisor.ts';
 export const VOICE_PORT = Number(process.env.CUE_VOICE_PORT ?? 4319);
 const LABEL = `${LABEL_PREFIX}.voice`;
 /** The voice project: the live checkout's in the live app (a build folder holds no Python), else this repo's. */
-const VOICE_DIR = path.join(MODE === 'live' ? PATHS.live : APP_ROOT, 'voice');
+const ROOT = MODE === 'live' ? PATHS.live : APP_ROOT;
+const VOICE_DIR = path.join(ROOT, 'voice');
 const BRIDGE = `ws://127.0.0.1:${PORT}/voice/puck`;
 /** The bridge messages' version; voice/puck.py sends the same. The live app can run a newer voice/ than its server. */
 const PROTOCOL = 2;
@@ -58,41 +61,31 @@ function uvPath() {
   return null;
 }
 
-/** The voice project's code and lock file, so a changed voice/ restarts the job. */
+/** A change to voice/, its lock file or the model cache restarts the job between calls. */
 function codeHash() {
-  const h = crypto.createHash('sha256');
+  const h = crypto.createHash('sha256').update(speechCache).update('\0');
   for (const f of fs.readdirSync(VOICE_DIR).filter((f) => f.endsWith('.py') || f === 'uv.lock').sort()) h.update(f).update(fs.readFileSync(path.join(VOICE_DIR, f)));
   return h.digest('hex').slice(0, 16);
 }
 
-// The job's own cache: its environment sets only HOME, so no HF_HOME applies there.
-const HUB = path.join(os.homedir(), '.cache', 'huggingface', 'hub');
-const MODELS = ['models--mlx-community--parakeet-tdt-0.6b-v3', 'models--mlx-community--Kokoro-82M-bf16'];
-/** The two models' weights on Hugging Face: Parakeet 2.51 GB and Kokoro 0.33 GB (D, 2026-12-09). */
-export const MODEL_BYTES = 2_840_000_000;
-const list = (d: string) => { try { return fs.readdirSync(d); } catch { return []; } };
-/** Bytes of the speech models on disk so far, finished and unfinished parts, for the first download's progress. */
-function downloadedBytes() {
-  let n = 0;
-  for (const m of MODELS) for (const f of list(path.join(HUB, m, 'blobs'))) { try { n += fs.statSync(path.join(HUB, m, 'blobs', f)).size; } catch {} }
-  return Math.min(n, MODEL_BYTES);
-}
-
-/** Whether the first start still has to install the Python packages and download the speech models (about 2.8 GB). */
-function firstStart() {
-  // A model's folders appear before its download starts: it is there once a snapshot has weights and no part is unfinished.
-  const missing = (m: string) => list(path.join(HUB, m, 'blobs')).some((f) => f.endsWith('.incomplete'))
-    || !list(path.join(HUB, m, 'snapshots')).some((c) => list(path.join(HUB, m, 'snapshots', c)).some((f) => f.endsWith('.safetensors')));
-  return !fs.existsSync(path.join(VOICE_DIR, '.venv')) || MODELS.some(missing);
+const setupMessage = 'Install or repair speech models in Settings → Voice → Speech Models.';
+/** Cheap preflight only. Neither a matching size nor a previous install proves integrity. */
+function modelsPresent() {
+  try {
+    return speechFiles.every(({ model, revision, file, size }) => {
+      const stat = fs.lstatSync(path.join(speechCache, revision, path.basename(model), file));
+      return stat.isFile() && stat.size === size;
+    });
+  } catch { return false; }
 }
 
 let starting: Promise<void> | null = null;
 let startError: string | null = null;
-/** Starts the voice job if it is not running for this server. The first start installs Python packages and
- *  downloads about 2.8 GB of models; later starts load the models in about 3.5 s. */
+/** Only explicit setup installs models. Check them before starting a crash-restarting job. */
 function ensureJob() {
   starting ??= (async () => {
     startError = null;
+    if (!modelsPresent()) throw new Error(setupMessage);
     // The running job is reused while it serves this server and runs this code; a deploy that changed voice/
     // restarts it on the next call (never during one: a call holds no restart).
     if (!fs.existsSync(path.join(VOICE_DIR, 'server.py'))) throw new Error(`No voice project at ${VOICE_DIR}`);
@@ -108,9 +101,16 @@ function ensureJob() {
     }
     const uv = uvPath();
     if (!uv) throw new Error('uv is not installed: brew install uv, or see https://docs.astral.sh/uv/');
+    // Verify is read-only, including on a fresh machine. The loaders check again at use.
+    const check = launchInstaller(ROOT, speechCache, jobPath(), 'verify');
+    check.stdout.resume();
+    const [code] = await once(check, 'close').catch(() => [null]);
+    if (code !== 0) throw new Error(setupMessage);
     fs.mkdirSync(STAMP_DIR, { recursive: true });
     // bootout returns before the old process exits, and bootstrap fails while it is still loaded ("5: Input/output error").
     if ((await jobInfo(LABEL)).loaded) {
+      // Another window or copy may have started a call during the checksum pass.
+      if ((await health())?.calls) throw new Error('Voice is in a call. End it before restarting voice.');
       await stopJob(LABEL);
       for (let i = 0; i < 100 && (await jobInfo(LABEL)).loaded; i++) await new Promise((r) => setTimeout(r, 100));
     }
@@ -122,7 +122,8 @@ function ensureJob() {
       program: uv,
       args: ['run', '--frozen', '--project', VOICE_DIR, 'python', 'server.py', '--port', String(VOICE_PORT), '--bridge', BRIDGE],
       cwd: VOICE_DIR,
-      env: { CUE_VOICE_KEY: key, PATH: jobPath(), HOME: process.env.HOME ?? '', CUE_HOME: PATHS.home, PYTHONUNBUFFERED: '1' },
+      env: { CUE_VOICE_KEY: key, PATH: jobPath(), HOME: process.env.HOME ?? '', CUE_HOME: PATHS.home, PYTHONUNBUFFERED: '1',
+        CUE_SPEECH_MODEL_DIR: speechCache, HF_HUB_OFFLINE: '1' },
       keepAlive: 'crash',
     });
   })()
@@ -133,21 +134,16 @@ function ensureJob() {
   return starting;
 }
 
-/** The start's state while the job is not ready: with the first download's progress while it runs. */
-function startingState() {
-  const downloading = firstStart();
-  return { state: 'starting' as const, downloading, ...(downloading && { bytes: downloadedBytes(), total: MODEL_BYTES }) };
-}
-
 /** off: not started. starting: the job runs but the models are loading. ready. error: with the log's last lines. */
-async function status() {
+async function status(passive = false) {
   // While ensureJob runs, the old process can still answer: it may be about to restart.
-  if (starting) return startingState();
-  if (startError) return { state: 'error' as const, error: startError };
+  if (starting) return { state: 'starting' as const };
+  // Settings owns verification status; a previous failed start may predate a repair.
+  if (startError && !(passive && startError === setupMessage)) return { state: 'error' as const, error: startError, message: startError };
   const h = await health();
   if (h?.loaded) return { state: 'ready' as const, calls: h.calls, exitIn: h.exit_in ?? null, memory: h.memory };
   const job = await jobInfo(LABEL);
-  if (job.pid) return startingState();
+  if (job.pid) return { state: 'starting' as const };
   if (job.loaded && job.lastExit) {
     const tail = fs.existsSync(logFile(LABEL)) ? fs.readFileSync(logFile(LABEL), 'utf8').trim().split('\n').slice(-3).join('\n') : '';
     return { state: 'error' as const, error: `The voice process stopped (exit ${job.lastExit}). ${tail}` };
@@ -155,7 +151,15 @@ async function status() {
   return { state: 'off' as const };
 }
 
-route('GET', '/voice/status', () => status());
+// Local opt-in only. The Python process checks the same file independently before rendering.
+function shorteningEnabled() {
+  try {
+    const flag = path.join(PATHS.home, 'claude-speech');
+    return fs.statSync(flag).isFile() && ['1', '1\n'].includes(fs.readFileSync(flag, 'utf8'));
+  } catch { return false; }
+}
+
+route('GET', '/voice/status', async () => ({ ...await status(true), shortening: shorteningEnabled() }));
 /** Browsers mark cross-site requests: another site's page must not start the voice process or a call. */
 function sameSite(req: http.IncomingMessage) {
   const site = req.headers['sec-fetch-site'];
@@ -164,9 +168,10 @@ function sameSite(req: http.IncomingMessage) {
 }
 route('POST', '/voice/start', async (req) => {
   sameSite(req);
-  // A pointer on the mic or Talk loads the models ahead of the click, but never starts the first download unasked.
+  // Hover must not bootstrap Python or initiate setup.
   const body: any = await readJSON(req).catch(() => ({}));
-  if (body?.prewarm && firstStart()) return status();
+  if (!modelsPresent()) return { state: 'error', error: setupMessage, message: setupMessage };
+  if (body?.prewarm && !fs.existsSync(path.join(VOICE_DIR, '.venv'))) return status();
   void ensureJob();
   return status();
 });
@@ -179,7 +184,7 @@ route('POST', '/voice/warm', async (req, res) => {
   try {
     const r = await fetch(`http://127.0.0.1:${VOICE_PORT}/warm`, { method: 'POST', signal: AbortSignal.timeout(2000) });
     const data = await r.json();
-    sendJSON(res, r.status, { ...data, state: data.loaded ? 'ready' : 'starting' });
+    sendJSON(res, r.status, { ...data, state: data.loaded ? 'ready' : 'starting', shortening: shorteningEnabled() });
   } catch {
     return { state: 'starting' };
   }
@@ -250,6 +255,15 @@ route('POST', '/voice/typed', (req, res) => typedVoice(req, res));
 async function forward(req: http.IncomingMessage, res: http.ServerResponse) {
   sameSite(req);
   const body = await readJSON(req);
+  // Coordinator signalling names only the local pipeline. No chat, session, draft or evidence crosses this boundary.
+  if (req.method === 'POST') {
+    const data = body?.requestData;
+    if (body?.request_data !== undefined || !['coordinator', 'puck', 'chat', 'space', 'new'].includes(data?.kind)) {
+      throw httpError(400, 'Expected an explicit voice target');
+    }
+    if (data.kind === 'coordinator' && Object.keys(data).length !== 1) throw httpError(400, 'Invalid coordinator offer');
+    if (data.kind !== 'coordinator' && !shorteningEnabled()) data.mode = 'verbatim';
+  }
   try {
     const r = await fetch(`http://127.0.0.1:${VOICE_PORT}/offer`, {
       method: req.method,

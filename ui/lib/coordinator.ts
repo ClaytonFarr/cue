@@ -1,4 +1,28 @@
 import type { Item, PuckConversation } from '../../server/sidebar.ts';
+import type { CueDirectionView } from '../../server/cue-direction.ts';
+
+/** Receipt questions stay local even when no record matches. Never ask Puck to infer delivery. */
+export function receiptQuery(text: string) {
+  if (/^did (?:it|that|my (?:reply|answer|message)) (?:arrive|go through)\??$/i.test(text)) return { name: null };
+  const match = /^what did I (?:tell|send to) (.+?)\??$/i.exec(text);
+  return match ? { name: match[1].trim().toLowerCase() } : undefined;
+}
+
+export function receiptFor(query: { name: string | null }, ask: string | null, directions: CueDirectionView[],
+  work: (thread: string) => { title: string; project: { name: string } | null }) {
+  if (!query.name) {
+    const latest = directions.filter(d => !ask || d.ask === ask).at(-1);
+    return latest && latest.legs.length !== 1 ? 'ambiguous' : latest;
+  }
+  let match: CueDirectionView | undefined;
+  for (const direction of directions) for (const leg of direction.legs) {
+    const row = work(leg.destination);
+    if (![row.title, row.project?.name].some(name => name?.toLowerCase() === query.name)) continue;
+    if (match && match.legs[0].destination !== leg.destination) return 'ambiguous';
+    match = direction.legs.length === 1 ? direction : { ...direction, text: leg.text, legs: [leg] };
+  }
+  return match;
+}
 
 export type CoordinatorRead = {
   scope: { kind: 'personal'; ownerId: string };

@@ -4,6 +4,8 @@
   import { showThread } from '../lib/optimistic.svelte.ts';
   import Icon from './Icon.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
+  import SpeechModels from './SpeechModels.svelte';
+  import CuePreferences from './CuePreferences.svelte';
   import { CUE_THEMES, cueTheme, setCueTheme } from '../lib/cue-theme.svelte.ts';
   import { CUE_CHECK_EVERY, cueCheckEvery, setCueCheckEvery } from '../lib/cue-check.ts';
 
@@ -21,11 +23,14 @@
     await nextTick();
     document.getElementById(id)?.scrollIntoView({ block: 'start' });
   }
+  let interval = $state(cueCheckEvery());
   onMount(() => {
+    const syncInterval = () => { interval = cueCheckEvery(); };
+    window.addEventListener('storage', syncInterval);
     void showHash();
     window.addEventListener('hashchange', showHash);
     window.addEventListener('popstate', showHash);
-    return () => { window.removeEventListener('hashchange', showHash); window.removeEventListener('popstate', showHash); };
+    return () => { window.removeEventListener('storage', syncInterval); window.removeEventListener('hashchange', showHash); window.removeEventListener('popstate', showHash); };
   });
 
   let error = $state<string | null>(null);
@@ -188,13 +193,21 @@
       <div class="item">
         <div class="set">
           <label for="cue-every">Check Work Every</label>
-          <select id="cue-every" value={cueCheckEvery()} onchange={(e) => setCueCheckEvery(Number(e.currentTarget.value))}>{#each CUE_CHECK_EVERY as [n, t] (n)}<option value={n}>{t}</option>{/each}</select>
+          <select id="cue-every" value={interval} onchange={async e => {
+            const select = e.currentTarget;
+            select.disabled = true;
+            try { await setCueCheckEvery(Number(select.value)); interval = cueCheckEvery(); }
+            catch { select.value = String(cueCheckEvery()); error = 'Could not save the check interval.'; }
+            finally { select.disabled = false; }
+          }}>{#each CUE_CHECK_EVERY as [n, t] (n)}<option value={n}>{t}</option>{/each}</select>
         </div>
-        <p class="note">Only while Cue is open.</p>
+        <p class="note">While Cue is visible. When hidden, Cue checks every 5 minutes.</p>
       </div>
+      <CuePreferences />
     </section>
 
     <VoiceSettings />
+    <SpeechModels />
 
     {#if prefs && upd}
       <section class="group" aria-labelledby="updates-heading">

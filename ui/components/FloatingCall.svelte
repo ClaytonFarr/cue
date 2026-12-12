@@ -5,7 +5,7 @@
   import puckArt from '../assets/puck.webp';
   let { current }: { current: string } = $props();
   // A Puck call names the ask it is on, not "Puck": his picture already says who (Clayton, 2026-12-09).
-  const title = $derived(call.target?.kind === 'puck' ? callFocus()?.title ?? '' : call.target?.title ?? '');
+  const title = $derived(call.target?.kind === 'coordinator' ? callFocus()?.title || 'Cue' : call.target?.kind === 'puck' ? callFocus()?.title ?? '' : call.target?.title ?? '');
   const key = $derived(call.target ? `${call.target.kind}:${call.thread ?? ''}` : '');
 </script>
 

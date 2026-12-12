@@ -12,6 +12,8 @@ import { cueCatchUp, type CueWatch } from './cue-producer.ts';
 import { CoordinatorJournal } from './coordinator-journal.ts';
 import { CoordinatorOperations } from './coordinator-operations.ts';
 import { CueDirections } from './cue-direction.ts';
+import { ranked } from './cue-loop.ts';
+import { CueTranscript } from './cue-transcript.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
 
 const allow = previewAccess(process.env.PUBLIC_URL, process.env.CUE_PREVIEW_OWNER_ID, { framed: true });
@@ -92,7 +94,7 @@ const cueFixtures = [
   { id: 'pricing', project: 'Product', title: 'Annual Pricing', question: 'Change checkout before the launch?', summary: 'Checkout charges $249. The launch draft says $290. Billing needs to verify tax before the price changes; copy can proceed separately.', blocking: 'Launch checkout verification', thread: 'T-preview-client', show: '| Plan | Checkout | Launch draft |\n| --- | --- | --- |\n| Monthly | $25 | $29 |\n| Annual | $249 | $290 |' },
   { id: 'copy', project: 'Marketing', title: 'Launch Copy', question: 'Keep the launch copy ready but unpublished?', summary: 'The copy can be prepared while Billing checks the tax. Publishing is a separate decision.', blocking: null, thread: 'T-preview-field' },
   { id: 'research', project: 'Studio', title: 'Buyer Research', question: 'Which buyer group should the next interviews cover?', summary: 'The first five interviews are complete. We can focus on **small teams** or independent operators next.', blocking: 'Recruiting the next interview group', thread: 'T-preview-studio' },
-  { id: 'comments', project: 'Field Notes', title: 'Private Reviewer Comments', question: 'Include private reviewer comments in the export?', summary: 'This older concern is still unresolved. The export excludes private comments unless you explicitly choose otherwise.', blocking: null, thread: 'T-preview-wait', show: '```sh\npnpm export --include-private-comments\n```' },
+  { id: 'comments', project: 'Field Notes', title: 'Private Reviewer Comments', question: 'Which comments: export public comments only or include private comments?', summary: 'There are 38 public comments and 12 private comments. Only reviewers can see the private comments.', blocking: null, thread: 'T-preview-wait' },
 ];
 const day = (d: number, h: number) => { const t = new Date(); t.setDate(t.getDate() + d); t.setHours(h, 0, 0, 0); return t.toISOString(); };
 const fixtureSchedules = new Map([
@@ -182,7 +184,12 @@ const openOperations = () => fixtureOperations !== undefined ? fixtureOperations
   // No two-minute wait in the fixture: a dropped message here is known never to have arrived.
 }, { profile: 'cue-direction', settleAfterMs: 0, confirmAfterMs: 0 }); } catch { return null; } })());
 const directions = new CueDirections(cue, { operations: openOperations, open: async thread => !archivedWork.has(thread) });
-process.once('exit', () => { fixtureOperations?.close(); cue.close(); firstCue.close(); });
+const discussion = new CueTranscript(path.join(process.env.HOME!, 'cue-fixture'), cue, async input => {
+  if (!input.text.trim().endsWith('?')) throw Object.assign(new Error('Ask one clear discussion question.'), { status: 400 });
+  return input.context?.includes('private') ? 'Private comments may contain notes intended only for reviewers. Exporting public comments keeps those notes private.' : 'This preview can discuss the decision without sending anything to the worker.';
+});
+let interval = 30000;
+process.once('exit', () => { discussion.close(); fixtureOperations?.close(); cue.close(); firstCue.close(); });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const subscriptions = new Map<import('ws').WebSocket, string>();
 const events = new Set<http.ServerResponse>();
@@ -255,7 +262,13 @@ server.on('request', async (req, res) => {
     }
     if (req.method === 'GET') {
       if (p === '/health') return json(res, 200, { ok: true, fake: true });
-      if (p === '/cue') return json(res, 200, scenario === 'first' ? await firstCue.read() : await cue.read());
+      if (p === '/cue') {
+        const snapshot = await (scenario === 'first' ? firstCue : cue).read();
+        const ops = snapshot.record.directions.length ? (await openOperations()?.discover())?.operations : [];
+        const inactive = new Set(ops?.filter(op => op.state === 'cancelled' || op.notSent).map(op => op.id));
+        return json(res, 200, ranked(snapshot, new Set(), Date.now(), inactive));
+      }
+      if (p === '/cue/discussion') return json(res, 200, scenario === 'first' ? [] : await discussion.read(url.searchParams.get('ask')));
       if (scenario === 'first' && (p === '/coordinator' || p === '/sidebar')) return json(res, 200, p === '/sidebar' ? { pinned: [], projects: [], spaces: [], recent: [] } : { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: [], conversations: [], coverage: { loaded: 0, limit: 200, complete: true }, observedAt: new Date().toISOString() });
       if (p === '/coordinator') return json(res, 200, { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: coordinatorWork, conversations: [puckConversation, olderPuckConversation], coverage: { loaded: coordinatorWork.length, limit: 200, complete: false }, observedAt: new Date().toISOString() });
       if (p === '/cue/directions') return json(res, 200, await directions.view());
@@ -328,6 +341,12 @@ server.on('request', async (req, res) => {
         return json(res, 200, a);
       }
       if (p === '/cue') return json(res, 200, await cue.update(body));
+      if (p === '/cue/discussion/end-call') { discussion.endCall(body.call); return json(res, 200, { ok: true }); }
+      if (p === '/cue/discussion') return json(res, 200, await discussion.submit(body));
+      if (p === '/cue/interval') {
+        if ([30000, 60000, 300000].includes(body.interval)) interval = body.interval;
+        return json(res, 200, { interval });
+      }
       if (p === '/cue/catch-up' && scenario === 'first') { await wait(4000); return json(res, 200, { read: 0, asks: [], skipped: [], checked: 0, waiting: 0, first: true, fixture: true }); }
       if (p === '/cue/catch-up' && scenario === 'failed') { await wait(2500); return json(res, 502, { error: "Puck's reading was not valid JSON; nothing was saved" }); }
       if (p === '/cue/catch-up' && scenario === 'slow') await wait(5000);
@@ -336,8 +355,8 @@ server.on('request', async (req, res) => {
         interpret: fixtureReader, state: { read: () => watch, write: v => { watch = v; } } })), fixture: true });
       if (p === '/cue/direction/plan') return json(res, 200, await directions.plan(body));
       if (p === '/cue/direction') return json(res, 200, await directions.send(body));
-      const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/(check|cancel|abandon)$/.exec(p);
-      if (leg) return json(res, 200, await directions.leg(leg[1], leg[2] as 'check' | 'cancel' | 'abandon'));
+      const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/(cancel|dismiss)$/.exec(p);
+      if (leg) return json(res, 200, await directions.leg(leg[1], leg[2] as 'cancel' | 'dismiss'));
       if (p === '/cue-preview/delivery') {
         if (!chats.has(body.thread) || !['ok', 'late', 'drop'].includes(body.mode)) return json(res, 400, { error: 'Expected a fixture thread and ok, late or drop' });
         delivery.set(body.thread, body.mode);

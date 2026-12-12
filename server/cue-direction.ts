@@ -1,220 +1,221 @@
 import type { CoordinatorOperations } from './coordinator-operations.ts';
-import type { Operation } from './coordinator-journal.ts';
+import type { CueBinding, Operation } from './coordinator-journal.ts';
 import type { CueService } from './cue-service.ts';
-import type { CueAsk, CueDirection, CueLeg } from './cue-store.ts';
+import { cueSourceHash, cueSourceKey, type CueAsk, type CueDirection, type CueLeg } from './cue-store.ts';
 
-/**
- * Direction on a Cue ask (milestone 3; no model since 2026-12-08). The person's words go unchanged to the work that
- * asked, straight away. To reach more work, the person asks for it: every piece of work with an open ask gets the same
- * words in an editable preview, where any can be left out or trimmed before sending. Each leg is a reservation in the
- * operation journal, which alone owns delivery state: a confirmed leg is never resent, an unconfirmed one is only
- * checked again, and the Cue record keeps just the words and the operation IDs.
- */
-/** At most this many legs per direction; Send to More Work beyond it asks the person to leave some out. */
-export const CUE_MAX_LEGS = 8;
 export type CueDestination = { thread: string; ask: string; subject: string; project: string | null; question: string };
-export type CuePlan = { legs: { destination: string; text: string }[]; review: boolean; why: string | null; straight: boolean };
+export type CuePlan = { legs: { destination: string; text: string }[]; review: boolean; why: string | null; straight: boolean; evidence: string };
 export type CueLegState = Operation['state'] | 'missing';
-/** What the last strict look found for a Not Confirmed leg (Check Again): only 'absent' offers Mark Not Sent. */
 export type CueLegLook = 'queued' | 'absent' | 'too-soon';
-export type CueLegView = CueLeg & { state: CueLegState; held: boolean; review: boolean; archived: boolean; look: CueLegLook | null; updated: number | null };
+export type CueLegView = CueLeg & {
+  state: CueLegState; held: boolean; review: boolean; archived: boolean; look: CueLegLook | null; updated: number | null;
+  messageId: string | null; sentAt: number | null; notice: boolean; notSent: boolean; queued: boolean;
+};
 export type CueDirectionView = Omit<CueDirection, 'legs'> & { legs: CueLegView[] };
 export type CueDirectionPorts = {
-  /** The journal-backed effect boundary, opened on first use; null where sending is not enabled (the real account, for now). */
   operations: () => CoordinatorOperations | null;
-  /** False for work that takes no new direction: archived, or no longer available; `fresh` skips any recent lookup. Absent: all work is open. */
   open?: (thread: string, fresh?: boolean) => Promise<boolean>;
+  /** Fresh per-work check immediately before claim: later replies, queue order and live dialogs.
+   * False or an incomplete read leaves the original reservation cancellable. Never steer. */
+  ready?: (thread: string, ask: CueAsk, predecessorMessageId: string | null, operationMessageId: string) => Promise<boolean>;
 };
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 const disabled = () => fail(501, 'Sending direction is not enabled here yet. Your draft is kept.');
-const str = (v: unknown, max: number) => typeof v === 'string' && v.trim().length > 0 && v.length <= max ? v.trim() : null;
-
+const words = (v: unknown) => typeof v === 'string' && v.trim() && v.length <= 16000 ? v : fail(400, 'Write the direction first');
 type CueRead = Awaited<ReturnType<CueService['read']>>;
-const held = (read: CueRead, a: CueAsk) => Boolean(a.pending) || a.sources.some(s => read.staleSources.some(t => JSON.stringify(t) === JSON.stringify(s)));
-/** Work whose ask has changed evidence takes no direction from any ask until that update is reviewed. */
-const heldThreads = (read: CueRead) => new Set(read.record.asks.filter(a => a.state !== 'resolved' && held(read, a)).flatMap(a => a.sources.map(s => s.thread)));
+const evidence = (a: CueAsk) => cueSourceHash(JSON.stringify([a.question, a.summary, a.show, a.sources.map(cueSourceKey)]));
+const held = (read: CueRead, a: CueAsk) => Boolean(a.pending) || a.sources.some(s => s.dialog || read.staleSources.some(t => cueSourceKey(t) === cueSourceKey(s)));
 
-/** Work Cue may direct: the source conversation of each unresolved ask whose evidence is current, the current ask's own first. */
+/** The sole recipient is the work that asked. Never forward to other open asks. */
 export function cueDestinations(read: CueRead, current: string): CueDestination[] {
-  const record = read.record, blocked = heldThreads(read);
-  const title = (id: string) => { const s = record.subjects.find(s => s.id === id); return s && !('unavailable' in s) ? s : null; };
-  const asks = record.asks.filter(a => a.state !== 'resolved' && title(a.subject) && !blocked.has(a.sources[0].thread));
-  asks.sort((a, b) => Number(b.id === current) - Number(a.id === current));
-  const out: CueDestination[] = [];
-  for (const a of asks) {
-    const s = title(a.subject)!;
-    if (!out.some(d => d.thread === a.sources[0].thread)) out.push({ thread: a.sources[0].thread, ask: a.id, subject: s.title, project: s.project?.name ?? null, question: a.question });
-  }
-  return out;
+  const a = read.record.asks.find(a => a.id === current);
+  if (!a || a.state === 'resolved' || held(read, a)) return [];
+  const s = read.record.subjects.find(s => s.id === a.subject);
+  if (!s || 'unavailable' in s) return [];
+  return [{ thread: a.sources[0].thread, ask: a.id, subject: s.title, project: s.project?.name ?? null, question: a.question }];
 }
 
 export class CueDirections {
   private queue: Promise<unknown> = Promise.resolve();
-  /** The last strict look per Not Confirmed leg, kept in memory: a restart only hides Mark Not Sent until the next check. */
   private looks = new Map<string, CueLegLook>();
+  private blocked = new Set<string>();
   constructor(private service: CueService, private ports: CueDirectionPorts) {}
-  /** One send at a time, so the one-correction rule cannot race between two tabs. */
   send(input: unknown) { const run = this.queue.then(() => this.sendNow(input)); this.queue = run.catch(() => {}); return run; }
-  
-  /** `destinations`: work the caller may send to; asks touching it are re-read now, with the ask itself. */
-  private async ask(id: unknown, destinations: string[] = []) {
-    if (typeof id !== 'string') return fail(400, 'Expected an ask');
-    const read = await this.service.read(a => a.id === id || a.sources.some(s => destinations.includes(s.thread)));
+
+  private async ask({ ask: id, generation, revision }: Record<string, unknown>, text: string) {
+    if (typeof id !== 'string' || typeof generation !== 'string' || !generation || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)
+      return fail(400, 'Expected an ask and its displayed Cue generation and revision');
+    const read = await this.service.read(a => a.id === id);
+    if (generation !== read.generation || revision !== read.record.revision) fail(409, 'Cue changed elsewhere. Review the current ask before sending.');
     const ask = read.record.asks.find(a => a.id === id) ?? fail(404, 'This ask is unavailable');
-    if (ask.state === 'resolved') fail(409, 'This ask is already resolved.');
-    if (held(read, ask)) fail(409, 'The evidence changed. Review the update before giving direction; your draft is kept.');
-    return { read, ask };
+    if (ask.sources.some(s => s.dialog)) fail(409, 'Answer this dialog in the original work. Your draft is kept.');
+    const destinations = cueDestinations(read, id);
+    if (!destinations.length) fail(409, 'Review the current ask and evidence before giving direction. Your draft is kept.');
+    const another = read.record.asks.some(a => a.id !== id && a.state !== 'resolved' && a.sources[0].thread === destinations[0].thread);
+    if (/^(?:(?:ok(?:ay)?|yes)[, ]+)?(?:do (?:it|that|this)|go ahead|same|that|this|it)[.!]?$/i.test(text.trim()) ||
+        (another && /^(?:yes|no|ok(?:ay)?|sure|[a-z]|option [a-z0-9])[.!]?$/i.test(text.trim())))
+      fail(409, 'Write the instruction in full so the worker knows which decision you mean.');
+    return { read, ask, destinations };
   }
 
-  /**
-   * The words as written, to the work that asked; with `several`, to every piece of work with an open ask, shown first.
-   * No model call: the receiving work takes its own part (decided 2026-12-08).
-   */
   async plan(input: unknown): Promise<CuePlan & { destinations: CueDestination[] }> {
     if (!this.ports.operations()) return disabled();
     const b = input as Record<string, unknown>;
-    if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['ask', 'text', 'several'].includes(k)) || (b.several !== undefined && typeof b.several !== 'boolean')) return fail(400, 'Expected an ask, text and whether it goes to several pieces of work');
-    const text = str(b.text, 16000) ?? fail(400, 'Write the direction first');
-    const { read, ask } = await this.ask(b.ask);
-    const destinations = cueDestinations(read, ask.id);
-    const own = destinations.find(d => d.thread === ask.sources[0].thread) ?? fail(409, 'The work that asked cannot take direction right now. Your draft is kept.');
-    const legs = (b.several ? destinations : [own]).map(d => ({ destination: d.thread, text }));
-    const review = legs.length > 1;
-    // Send to More Work always shows its preview, even when the asking work is the only open one.
-    return { legs, review, why: review ? 'It goes to more than one piece of work, each with your words as written.' : null, straight: !b.several && !review, destinations };
+    if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['ask', 'text', 'generation', 'revision'].includes(k))) return fail(400, 'Expected one ask, text and displayed snapshot');
+    const text = words(b.text);
+    const { ask, destinations } = await this.ask(b, text);
+    return { legs: [{ destination: destinations[0].thread, text }], review: false, why: null, straight: true, destinations, evidence: evidence(ask) };
   }
 
-  /** Reserves every leg, records the direction, then starts delivery. A repeated request with the same ID sends nothing new. */
   private async sendNow(input: unknown) {
     const ops = this.ports.operations() ?? disabled();
     const b = input as Record<string, any>;
-    if (Array.isArray(b?.legs) && b.legs.length > CUE_MAX_LEGS) fail(400, `Send to at most ${CUE_MAX_LEGS} pieces of work at once. Leave some out.`);
-    if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['id', 'ask', 'text', 'corrects', 'legs'].includes(k)) ||
-        typeof b.id !== 'string' || !/^[\w-]{16,90}$/.test(b.id) || !Array.isArray(b.legs) || !b.legs.length ||
-        !(b.corrects === null || typeof b.corrects === 'string')) return fail(400, 'Expected a direction ID, ask, text, correction and legs only');
-    const text = str(b.text, 16000) ?? fail(400, 'Write the direction first');
-    const { read, ask } = await this.ask(b.ask, b.legs.map((l: any) => typeof l?.destination === 'string' ? l.destination : '').filter(Boolean));
+    if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['id', 'ask', 'text', 'corrects', 'legs', 'questionOnly', 'evidence', 'generation', 'revision'].includes(k)) ||
+        typeof b.id !== 'string' || !/^[\w-]{16,90}$/.test(b.id) || !Array.isArray(b.legs) || b.legs.length !== 1 ||
+        typeof b.evidence !== 'string' || !b.evidence ||
+        (b.questionOnly !== undefined && typeof b.questionOnly !== 'boolean') || !(b.corrects === null || typeof b.corrects === 'string'))
+      return fail(400, 'Expected one named destination, direction ID, ask, text, correction and planned evidence');
+    const text = words(b.text), l = b.legs[0];
+    const { read, ask, destinations } = await this.ask(b, text);
+    const destination = destinations[0].thread;
+    if (!l || typeof l !== 'object' || Object.keys(l).some(k => !['destination', 'text'].includes(k)) || l.destination !== destination)
+      fail(400, 'Only the work that asked may receive this direction');
+    const revision = evidence(ask);
+    if (l.text !== text || b.evidence !== revision) fail(409, 'Review the current evidence and exact words before sending.');
+    const leg = { operation: `${b.id}-1`, destination, text };
     const prior = read.record.directions.find(d => d.id === b.id);
+    if (prior) {
+      if (prior.ask !== ask.id || prior.corrects !== b.corrects || prior.text !== text || !!prior.questionOnly !== !!b.questionOnly ||
+          prior.legs.length !== 1 || prior.legs[0].destination !== destination || prior.legs[0].text !== text) fail(409, 'A saved direction cannot be changed.');
+      return this.view();
+    }
     const earlier = b.corrects === null ? null : read.record.directions.find(d => d.id === b.corrects && d.ask === ask.id) ?? fail(404, 'The direction being corrected is unavailable');
-    // One correction per direction, so two corrections can never race each other; correct the newest one instead.
-    const live = new Map((await ops.discover()).operations.map(o => [o.id, o.state]));
-    const counts = (d: CueDirection) => d.legs.some(l => live.get(l.operation) !== 'cancelled');
-    if (earlier && !prior && read.record.directions.some(d => d.corrects === earlier.id && counts(d))) fail(409, 'That direction was already corrected. Correct the newest one instead.');
-    // A leg goes to work with an open ask, or, for a correction, to work the corrected direction went to; never to work
-    // whose evidence changed since its ask was read.
-    const blocked = heldThreads(read);
-    const allowed = new Set([...cueDestinations(read, ask.id).map(d => d.thread), ...(earlier?.legs.map(l => l.destination) ?? [])]);
-    const legs: CueLeg[] = b.legs.map((l: any, i: number) => {
-      if (l && typeof l === 'object' && blocked.has(l.destination)) return fail(409, 'The evidence changed for some of this work. Review the update before giving it direction.');
-      if (!l || typeof l !== 'object' || Object.keys(l).some(k => !['destination', 'text'].includes(k)) || !allowed.has(l.destination)) return fail(400, 'A leg names work Cue cannot direct');
-      return { operation: `${b.id}-${i + 1}`, destination: l.destination as string, text: str(l.text, 16000) ?? fail(400, 'A leg is empty') };
-    });
-    if (new Set(legs.map(l => l.destination)).size !== legs.length) fail(400, 'Each piece of work gets one leg');
-    if (!prior && this.ports.open) for (const l of legs) if (!await this.ports.open(l.destination, true)) fail(409, 'Some of this work is archived or no longer available. Leave it out, or unarchive it; nothing was sent.');
-    if (!prior) {
-      const discovered = await ops.discover();
-      // A new journal beside recorded directions means their delivery records were lost: block, never guess.
-      if (!discovered.boundaryAcknowledged) {
-        const known = new Set(discovered.operations.map(o => o.id));
-        if (read.record.directions.some(d => d.legs.some(l => !known.has(l.operation)))) fail(409, 'Delivery records for earlier directions are missing; sending is blocked');
-        ops.acknowledge(discovered.generation);
-      }
-      const source = { thread: ask.sources[0].thread, message: ask.sources[0].message };
-      try {
-        for (const l of legs) await ops.reserve({ id: l.operation, topic: l.operation, recipient: l.destination, text: l.text, source }, discovered.generation);
-      } catch (e: any) {
-        if (e.status !== 409) throw e;
-        // An earlier try of this split was reserved against evidence that has since been reviewed. It was never recorded,
-        // so it was never sent: drop it and ask for a fresh split rather than reusing the old one.
-        for (const l of legs) await ops.cancel(l.operation).catch(() => {});
-        return fail(409, 'This split was made before the evidence changed. Nothing was sent; send again to see a fresh split.');
-      }
+    if (earlier && !!earlier.questionOnly !== !!b.questionOnly) fail(409, 'A correction must keep the original reply type.');
+    if (text.trim().endsWith('?') !== !!b.questionOnly) fail(400, 'Use Ask Worker for a question ending in “?”. Write a decision as a statement.');
+    const predecessor = earlier ? earlier.legs.find(l => l.destination === destination)?.operation ?? fail(409, 'That direction went to different work.') : null;
+    const discovered = await ops.discover();
+    const live = new Map(discovered.operations.map(o => [o.id, o]));
+    const active = read.record.directions.filter(d => d.ask === ask.id && d.legs.some(l => live.get(l.operation)?.state !== 'cancelled'));
+    if (earlier ? active.at(-1)?.id !== earlier.id : !b.questionOnly && active.some(d => !d.questionOnly))
+      fail(409, 'Already answered. Correct the newest direction instead.');
+    if (this.ports.open && !await this.ports.open(destination, true)) fail(409, 'This work is archived or no longer available. Nothing was sent.');
+    if (!discovered.boundaryAcknowledged) {
+      if (read.record.directions.some(d => d.legs.some(l => !live.has(l.operation)))) fail(409, 'Delivery records are missing; sending is blocked');
+      ops.acknowledge(discovered.generation);
     }
-    const direction = { id: b.id, ask: ask.id, question: prior?.question ?? ask.question, text, legs, corrects: earlier?.id ?? null };
-    for (let attempt = 0; ; attempt++) {
-      const now = await this.service.read();
-      try { await this.service.change(now.generation, now.record.revision, { kind: 'direction', direction }); break; }
-      catch (e: any) { if (e.status !== 409 || attempt >= 3 || /cannot be changed|evidence|resolved|belongs/.test(e.message)) throw e; }
-    }
-    // Delivery runs in the background; the page follows each leg's journal state.
-    for (const l of legs) this.next(ops, l.destination);
+    const binding = { ask: ask.id, evidence: revision, predecessor, questionOnly: !!b.questionOnly };
+    await ops.reserve({ id: leg.operation, topic: leg.operation, recipient: destination, text,
+      source: { thread: destination, message: ask.sources[0].message } }, discovered.generation, binding);
+    const direction = { id: b.id, ask: ask.id, question: ask.question, text, legs: [leg], corrects: b.corrects,
+      ...(b.questionOnly === undefined ? {} : { questionOnly: b.questionOnly }) };
+    // Commit against the revision checked above. Never carry a stale correction through a concurrent edit.
+    await this.service.change(read.generation, read.record.revision, { kind: 'direction', direction });
+    this.start(ops, leg.operation);
     return this.view();
   }
 
-  /**
-   * One queue per piece of work, in the order the person sent: only the oldest reserved leg to that work may go, and the
-   * journal's claim refuses it while an earlier one is sending or unconfirmed. When a leg is received, the next follows.
-   */
-  private next(ops: CoordinatorOperations, destination: string) {
-    void (async () => {
-      // Work whose evidence changed after a leg was queued waits until the update is reviewed.
-      const read = await this.service.read(a => a.sources.some(s => s.thread === destination));
-      if (heldThreads(read).has(destination)) return;
-      // Archived work keeps its queued legs reserved (cancellable), never claimed: a claim that then fails before
-      // sending would leave the leg unconfirmed for good and block that work.
-      if (this.ports.open && !(await this.ports.open(destination))) return;
-      // Only legs of a recorded direction go. A reservation whose direction was never saved (the save was refused after
-      // reserving) is never sent; a retry with the same direction ID records it and then it goes.
-      const recorded = new Set(read.record.directions.flatMap(d => d.legs.map(l => l.operation)));
-      const first = (await ops.discover()).operations.find(o => o.recipient === destination && o.state === 'reserved' && recorded.has(o.id));
-      if (!first) return;
-      const done = await ops.dispatch(first.id);
-      if (done.state === 'received') this.next(ops, destination);
-    })().catch(e => console.error(`cue direction to ${destination}: ${e.message}`));
+  /** Old split reservations and expired payloads remain visible for discard, never auto-forwarded. */
+  private valid(read: CueRead, d: CueDirection, op: Operation) {
+    const a = read.record.asks.find(a => a.id === d.ask);
+    if (!a || a.state === 'resolved' || held(read, a) || !op.payload || d.legs.length !== 1) return false;
+    const { binding, text }: { binding?: CueBinding; text: string } = JSON.parse(op.payload);
+    return binding?.ask === d.ask && binding.evidence === evidence(a) && binding.questionOnly === !!d.questionOnly &&
+      op.recipient === a.sources[0].thread && d.legs[0].destination === op.recipient && text === d.legs[0].text && text === d.text;
+  }
+
+  private start(ops: CoordinatorOperations, id: string) {
+    void ops.dispatch(id, async op => {
+      const binding: CueBinding | undefined = op.payload && JSON.parse(op.payload).binding;
+      if (!binding || !op.recipient) return false;
+      const previous = binding.predecessor ? (await ops.discover()).operations.find(o => o.id === binding.predecessor) : null;
+      if (binding.predecessor && previous?.state !== 'received') return false;
+      if (this.ports.open && !await this.ports.open(op.recipient, true)) return false;
+      const read = await this.service.read(a => a.id === binding.ask);
+      const d = read.record.directions.find(d => d.legs.some(l => l.operation === id));
+      if (!d || !this.valid(read, d, op)) return false;
+      const ask = read.record.asks.find(a => a.id === d.ask)!;
+      if (this.ports.ready && !await this.ports.ready(op.recipient, ask, previous?.messageId ?? null, op.messageId)) {
+        this.blocked.add(id);
+        return false;
+      }
+      this.blocked.delete(id);
+      const latest = await this.service.read();
+      return this.valid(latest, d, op);
+    }).then(done => {
+      if (done.state === 'received') return this.resume(id);
+    }).catch(() => this.blocked.add(id));
+  }
+
+  /** Start only never-claimed, recorded intents. Call on startup and when work becomes available. */
+  async resume(after?: string) {
+    const ops = this.ports.operations();
+    if (!ops || (after && !ops.hasDependent(after))) return;
+    const read = await this.service.read();
+    const rows = new Map((await ops.discover()).operations.map(o => [o.id, o]));
+    for (const d of read.record.directions) for (const l of d.legs) {
+      const op = rows.get(l.operation);
+      if (op?.state !== 'reserved') continue;
+      if (read.record.asks.some(a => a.id === d.ask && a.state === 'resolved')) { await ops.cancel(op.id); continue; }
+      if (!this.valid(read, d, op)) continue;
+      const binding: CueBinding = JSON.parse(op.payload!).binding;
+      if (after && binding.predecessor !== after) continue;
+      if (!binding.predecessor || rows.get(binding.predecessor)?.state === 'received') this.start(ops, op.id);
+    }
+  }
+
+  /** Timer: due checks only. A new reply forces a read for this work, including late proof after Not Sent. */
+  async recover(thread?: string) {
+    const ops = this.ports.operations();
+    if (!ops) return;
+    // Source visibility gates new writes, not receipt reads. Finish all due reads before
+    // revalidating any held correction, which may need a now-unavailable source.
+    const received: string[] = [];
+    for (const op of ops.due(thread)) {
+      this.looks.delete(op.id);
+      const result = await ops.settle(op.id, () => this.service.directionText(op.id), true).catch(() => null);
+      if (result === 'received') received.push(op.id);
+    }
+    for (const id of received) await this.resume(id).catch(() => { /* Still held; resume rechecks on the next work refresh. */ });
   }
 
   async view(): Promise<{ enabled: boolean; directions: CueDirectionView[] }> {
-    const read = await this.service.read();
     const ops = this.ports.operations();
     if (!ops) return { enabled: false, directions: [] };
-    const recorded = new Set(read.record.directions.flatMap(d => d.legs.map(l => l.operation)));
+    const read = await this.service.read();
     const all = (await ops.discover()).operations;
-    const byId = new Map(all.map(o => [o.id, o]));
-    // Unrecorded reservations hold nothing back and are never shown.
-    const operations = all.filter(o => recorded.has(o.id));
-    const blocked = heldThreads(read);
-    // Queued legs to work archived or gone since wait, and say so, instead of looking like they are still sending.
-    const closed = new Set<string>(operations.filter(o => 'unavailable' in o && o.recipient).map(o => o.recipient!));
-    if (this.ports.open) for (const o of operations) if (o.state === 'reserved' && o.recipient && !closed.has(o.recipient) && !(await this.ports.open(o.recipient))) closed.add(o.recipient);
+    const rows = new Map(all.map(o => [o.id, o]));
+    const closed = new Set<string>();
+    if (this.ports.open) for (const o of all) if (o.state === 'reserved' && o.recipient && !await this.ports.open(o.recipient)) closed.add(o.recipient);
     const directions = read.record.directions.map(d => ({ ...d, legs: d.legs.map(l => {
-      const op = byId.get(l.operation);
-      // Held: waiting behind an earlier direction to the same work that is not yet received (journal order).
-      const held = op?.state === 'reserved' && operations.some(o => o.id !== op.id && o.recipient === l.destination && o.created <= op.created &&
-        (o.state === 'dispatching' || o.state === 'unconfirmed' || (o.state === 'reserved' && (o.created < op.created || o.id < op.id))));
-      return { ...l, state: op?.state ?? 'missing' as CueLegState, held, review: op?.state === 'reserved' && blocked.has(l.destination), archived: op?.state === 'reserved' && closed.has(l.destination), look: op?.state === 'unconfirmed' ? this.looks.get(l.operation) ?? null : null, updated: op?.updated ?? null };
+      const op = rows.get(l.operation);
+      const reserved = op?.state === 'reserved';
+      const previous = d.corrects && read.record.directions.find(p => p.id === d.corrects)?.legs.find(x => x.destination === l.destination);
+      const held = reserved && (this.blocked.has(l.operation) || (d.corrects !== null && (!previous || rows.get(previous.operation)?.state !== 'received')));
+      const review = reserved && !this.valid(read, d, op);
+      const archived = reserved && (!!op.unavailable || closed.has(l.destination));
+      const notice = op?.notice === 'pending' && !read.record.asks.some(a => a.id === d.ask && a.state === 'resolved');
+      return { ...l, state: op?.state ?? 'missing' as CueLegState, held, review, archived, notice, notSent: !!op?.notSent, queued: !!op?.queued,
+        messageId: op?.messageId ?? null, sentAt: op?.sentAt ?? null, updated: op?.updated ?? null,
+        look: op?.state === 'unconfirmed' ? this.looks.get(l.operation) ?? null : null };
     }) }));
-    // A queue can stop (a failed check, a restart, an update now reviewed): start the oldest free leg again.
-    // Safe to repeat: the journal's claim lets only one caller send it.
-    for (const d of directions) for (const l of d.legs) if (l.state === 'reserved' && !l.held && !l.review && !l.archived) this.next(ops, l.destination);
     return { enabled: true, directions };
   }
 
-  /** Leg actions: check only re-reads the destination; cancel only an unsent leg. Either may let the next leg to that work go. */
-  /**
-   * Check Again looks strictly where the journal supports it (history and queue; see CoordinatorOperations.settle) and
-   * remembers what it found; Mark Not Sent looks again and changes only a leg found absent. Elsewhere Check Again only
-   * reconciles the receipt.
-   */
-  async leg(operation: string, action: 'check' | 'cancel' | 'abandon') {
+  async leg(operation: string, action: 'check' | 'cancel' | 'abandon' | 'dismiss') {
     const ops = this.ports.operations() ?? disabled();
     const read = await this.service.read();
     const leg = read.record.directions.flatMap(d => d.legs).find(l => l.operation === operation) ?? fail(404, 'This direction is unavailable');
-    let state: string;
-    if (action === 'cancel') state = (await ops.cancel(operation)).state;
+    if (action === 'cancel') await ops.cancel(operation);
+    else if (action === 'dismiss') ops.dismiss(operation);
     else {
       const op = (await ops.discover()).operations.find(o => o.id === operation);
-      if (action === 'check' && op?.state !== 'unconfirmed') state = (await ops.reconcile(operation)).state;
-      else {
-        const found = action === 'abandon' ? await ops.abandon(operation) : { state: await ops.settle(operation).catch(e => e.status === 501 ? null : Promise.reject(e)) };
-        if (found.state === null) state = (await ops.reconcile(operation)).state;
-        else {
-          if (found.state === 'received' || (action === 'abandon' && found.state === 'absent')) this.looks.delete(operation);
-          else this.looks.set(operation, found.state);
-          state = found.state === 'received' ? 'received' : action === 'abandon' && found.state === 'absent' ? 'cancelled' : 'unconfirmed';
-        }
+      if (action === 'abandon' || op?.state === 'unconfirmed' || op?.notSent) {
+        this.looks.delete(operation);
+        const found = await ops.settle(operation, leg.text, action === 'abandon');
+        if (found === 'received') await this.resume(operation);
+        else this.looks.set(operation, found);
       }
     }
-    if (state === 'received' || state === 'cancelled') this.next(ops, leg.destination);
     return this.view();
   }
 }

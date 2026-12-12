@@ -21,7 +21,7 @@ mode changes travel as RTVI messages on the WebRTC data channel:
   from the page: client-message "set-mode" {"mode": "condensed"|"verbatim"}
 
 Parakeet, Smart Turn and Kokoro run here. The selected chat's normal agent answers; an optional
-fresh Sonnet renderer condenses its written response for speech, without a separate conversation.
+locally enabled renderer condenses its written response for speech, without a separate conversation.
 """
 
 import argparse
@@ -50,7 +50,7 @@ skip_torch()
 from aiohttp import web
 from loguru import logger
 
-from pipecat.frames.frames import TTSSpeakFrame
+from pipecat.frames.frames import InterruptionFrame, TTSSpeakFrame
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.frameworks.rtvi.frames import RTVIServerMessageFrame
 from pipecat.transports.base_transport import TransportParams
@@ -66,9 +66,11 @@ from pipecat.workers.runner import WorkerRunner
 
 import greeting
 from audio_route import detect as detect_route
+from coordinator_call import CoordinatorCall
 from front import FrontBrain
-from pipeline import Config, Recorder, build
+from pipeline import Config, Recorder, Tap, build
 from puck import PuckBackend
+from speech_models import call_voice
 
 # AMC_* names: an older helper (until its new build goes live) starts this code with the names from before the rename.
 HOME = Path(os.environ.get("CUE_HOME") or os.environ.get("AMC_HOME") or Path.home() / ".cue")
@@ -132,15 +134,20 @@ class Call:
         self.conn = conn
         self.data = data or {}
         self.bridge = bridge
+        self.worker: PipelineWorker | None = None
+        self.state = "connecting"
+        self.thread: str | None = None
+        self.coordinator = CoordinatorCall(self.send) if self.data.get("kind") == "coordinator" else None
+        if self.coordinator:
+            return  # Local dictation only: no call recordings, transcript logs or agent bridge.
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         prune_logs(KEEP_CALLS - 1)  # this call makes the last one
         self.log_path = LOG_DIR / f"session-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
         self._log = open(self.log_path, "a")
-        self.worker: PipelineWorker | None = None
-        self.state = "connecting"
-        self.thread: str | None = None
 
     def event(self, name: str, data: dict):
+        if self.coordinator:
+            return self.coordinator.event(name, data)
         if self._log.closed:  # a task that outlived the call
             return
         self._log.write(json.dumps({"t": time.time(), "event": name, **data}) + "\n")
@@ -184,20 +191,28 @@ class Call:
         d = detect_route()  # synchronous: the transport's hang-up handlers exist only once it is built below
         if route == "auto":
             route = "headphones" if d["detected"] == "headphones" else "speakers"
-        self.cfg = Config(route=route)
+        self.cfg = Config(route=route, voice=call_voice(self.data.get("voice")))
         # How old the voice process is: a call that started it waited for its start (voice/evals/call_timings.py).
         self.event("call_started", {"process_age_s": round(time.monotonic() - STARTED, 2), "models_load_s": LOAD_SECS})
         self.event("audio_route", {"route": route, **d, "asked": self.data.get("route"), "output_label": self.data.get("output")})
-        self.backend = PuckBackend(self.bridge, mode=self.data.get("mode") or "condensed",
-                                   thread=self.data.get("thread") or None, on_thread=self._on_thread,
-                                   kind=self.data.get("kind") or "puck", title=self.data.get("title") or "",
-                                   new_chat=self.data.get("newChat"), on_event=self.event,
-                                   opening=self.data.get("opening"), deck=self.data.get("deck"))
-        self.brain = FrontBrain(self.backend, on_event=self.event)
+        if self.coordinator:
+            self.brain = Tap()
+        else:
+            self.backend = PuckBackend(self.bridge, mode=self.data.get("mode") or "verbatim",
+                                       thread=self.data.get("thread") or None, on_thread=self._on_thread,
+                                       kind=self.data.get("kind") or "puck", title=self.data.get("title") or "",
+                                       new_chat=self.data.get("newChat"), on_event=self.event,
+                                       opening=self.data.get("opening"), deck=self.data.get("deck"))
+            self.brain = FrontBrain(self.backend, on_event=self.event)
         transport = SmallWebRTCTransport(webrtc_connection=self.conn,
                                          params=TransportParams(audio_in_enabled=True, audio_out_enabled=True))
-        rec = Recorder()
+        rec = None if self.coordinator else Recorder()
         pipeline, user_agg = build(transport, self.cfg, self.brain, self.event, rec)
+
+        if self.coordinator:
+            @user_agg.event_handler("on_user_turn_started")
+            async def _started(agg, strategy):
+                self.event("user_turn_started", {})
 
         @user_agg.event_handler("on_user_turn_stopped")
         async def _stopped(agg, strategy, message):
@@ -210,6 +225,8 @@ class Call:
         async def _ready(rtvi):
             self.event("client_ready", {"s": round(time.monotonic() - begun, 2)})  # from the call's start to live
             self.state = "listening"
+            if self.coordinator:
+                return self.coordinator.ready()
             frames = [RTVIServerMessageFrame(data=self.status())]
             opening = self.data.get("opening")
             if isinstance(opening, str) and opening.strip():
@@ -227,6 +244,21 @@ class Call:
 
         @self.worker.rtvi.event_handler("on_client_message")
         async def _message(rtvi, msg):
+            if self.coordinator:
+                if msg.type == "cue-focus":
+                    revision = (msg.data or {}).get("revision")
+                    if isinstance(revision, int) and revision > self.coordinator.revision:
+                        self.coordinator.revision = revision
+                        if self.coordinator.bot:
+                            await self.worker.queue_frames([InterruptionFrame()])
+                elif msg.type == "cue-speak":
+                    line = self.coordinator.take(msg.data)
+                    if line:
+                        # Coordinator offers contain only the destination. Apply the
+                        # local voice only after accepting this playback window.
+                        self.cfg.voice = call_voice(msg.data.get("voice"))
+                        await self.worker.queue_frames([TTSSpeakFrame(line, append_to_context=False)])
+                return
             if msg.type == "typed-message":
                 data = msg.data or {}
                 request_id = data.get("requestId")
@@ -241,27 +273,34 @@ class Call:
                 self.event(f"page_{msg.type}", msg.data or {})
             if msg.type == "set-mode" and (msg.data or {}).get("mode") in ("condensed", "verbatim"):
                 await self.backend.set_mode(msg.data["mode"])
-                self.event("puck_mode", {"mode": msg.data["mode"]})
+                self.event("puck_mode", {"mode": self.backend.mode})
                 self.send(self.status())
 
         @transport.event_handler("on_client_disconnected")
         async def _gone(transport, client):
             self.state = "ended"
+            if self.coordinator:
+                self.coordinator.close()
             await runner.cancel()
 
         await runner.add_workers(self.worker)
-        logger.info(f"call: route {route}, mode {self.backend.mode}; log {self.log_path}")
+        if not self.coordinator:
+            logger.info(f"call: route {route}, mode {self.backend.mode}; log {self.log_path}")
         try:
             await runner.run()
         finally:
             self.state = "ended"
-            try:
-                await self.brain.close()  # end audio, never cancel ordinary chat work
-                rec.write(self.log_path.with_suffix(".wav"))
-                self.event("call_ended", {})
-            finally:
-                self._log.close()
+            if self.coordinator:
+                self.coordinator.close()
                 free_cache()
+            else:
+                try:
+                    await self.brain.close()  # end audio, never cancel ordinary chat work
+                    rec.write(self.log_path.with_suffix(".wav"))
+                    self.event("call_ended", {})
+                finally:
+                    self._log.close()
+                    free_cache()
 
     def _on_thread(self, thread: str):
         self.thread = thread

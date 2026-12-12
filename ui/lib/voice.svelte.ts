@@ -4,6 +4,8 @@ import { api, BASE, BROWSER_SPEECH, store } from './api.ts';
 import { speechMeter as browserMeter } from './browser-speech.svelte.ts';
 import { confirmAction } from './dialog.svelte.ts';
 import { wire, type Attachment } from './files.ts';
+import { coordinatorCall } from './coordinator-call.ts';
+import type { CoordinatorControls } from './coordinator-controls.ts';
 
 /**
  * One same-destination call at a time, shared across views (docs/voice-input-design.md).
@@ -15,8 +17,11 @@ export type CallState = 'idle' | 'preparing' | 'connecting' | 'listening' | 'hea
 export type Line = { who: 'you' | 'puck'; text: string; at: number };
 export type Mode = 'condensed' | 'verbatim';
 /** `show`: the one block of the ask's report it shows (code, a list, a table or an image), as written. */
-export type Ask = { id?: string; project: { id: string | null; name: string } | null; title: string; question?: string; show?: string };
-export type CallTarget = { kind: 'puck' | 'chat' | 'space' | 'new'; thread: string | null; title: string; newChat?: { where: string; dir?: string; project?: string; model?: string; effort?: string; fast?: boolean };
+export type Ask = { id?: string; project: { id: string | null; name: string } | null; title: string; question?: string; show?: string;
+  binding?: string; message?: string; revision?: string };
+export type CallTarget = ({ kind: 'puck' | 'chat' | 'space' | 'new'; thread: string | null } |
+  { kind: 'coordinator'; thread: null; ask: Ask | null; binding: string; onDraft: (askId: string | null, text: string, binding: string) => void }) & {
+  title: string; newChat?: { where: string; dir?: string; project?: string; model?: string; effort?: string; fast?: boolean };
   /** The project it belongs to, for Talk mode's colour and label, when the Work list does not name it. */
   project?: { id: string; name: string };
   /** Cue's first spoken line (Talk on Home: what is on deck); Puck's chat sees it with the first turn. */
@@ -34,7 +39,9 @@ export const call = $state({
   thread: null as string | null,
   target: null as CallTarget | null,
   typedDraft: null as { text: string; files: Attachment[] } | null,
-  mode: (store.get('voice:mode') as Mode | null) ?? 'condensed',
+  shortening: false,
+  mode: 'verbatim' as Mode,
+  macVoice: store.get('voice:kokoro') === 'am_michael' ? 'am_michael' : 'af_heart',
   route: null as string | null,
   lines: [] as Line[],
   mics: [] as MediaDeviceInfo[],
@@ -58,9 +65,39 @@ export const call = $state({
    *  the page he is on (an ask, or Home's null); the talk moves it by opening that ask (CueView). Elsewhere the talk
    *  sets it itself. */
   onAsk: null as Ask | null,
+  controls: null as CoordinatorControls | null,
+  suspended: false,
 });
 
 let client: PipecatClient | null = null;
+let coordinator: ReturnType<typeof coordinatorCall> | null = null;
+
+/** Keep Home (null) distinct from Work or evidence that cannot safely receive a turn. */
+export function suspendCoordinator() {
+  if (!coordinator || call.target?.kind !== 'coordinator') return;
+  call.suspended = true;
+  call.controls = null;
+  call.lines = [];
+  call.onAsk = null;
+  untrack(() => coordinator?.suspend());
+}
+
+export function setCoordinatorAsk(ask: Ask | null, controls: CoordinatorControls) {
+  if (!coordinator || call.target?.kind !== 'coordinator') return;
+  if (!controls.binding || (ask && (!ask.id || ask.binding !== controls.binding))) return suspendCoordinator();
+  untrack(() => coordinator?.select(ask?.id ?? null, controls.binding));
+  call.suspended = false;
+  call.onAsk = ask;
+  call.target.ask = ask;
+  call.target.binding = controls.binding;
+  call.controls = controls;
+}
+
+/** Capture before awaiting Discuss. Not a send, and never forwarded to Work. */
+export function coordinatorReply(askId: string | null, binding: string | null) {
+  return coordinator?.reply(askId, binding ?? '') ?? (() => {});
+}
+
 /** Where Talk mode's Puck flies in from: the call bar's Puck, measured as it is clicked (the bar is gone by then). */
 export const flyFrom: { rect: DOMRect | null } = { rect: null };
 /** Home shows the minimized call under its own Puck: the corner bar stays away while it does (Clayton, 2026-12-09). */
@@ -72,12 +109,13 @@ export function followCallThread(target: CallTarget, onthread: (id: string) => v
   if (inCall() && !call.thread && !target.thread && call.target?.kind === target.kind) onCallThread = onthread;
 }
 export function bindThread(id: string) {
-  if (id === call.thread) return;
+  if (call.target?.kind === 'coordinator' || id === call.thread) return;
   call.thread = id;
   if (call.target) call.target = { ...call.target, thread: id, kind: call.target.kind === 'new' ? 'chat' : call.target.kind };
   onCallThread(id);
 }
 export async function sendTypedToCall(text: string, files: Attachment[]) {
+  if (call.target?.kind === 'coordinator') throw new Error('Use Discuss or Send in Cue');
   if (BROWSER_SPEECH) return void (await (await browserCall()).sendTypedToBrowserCall(text, files));
   if (!client?.connected || !session) throw new Error('Wait for the call to connect');
   const currentSession = session;
@@ -103,6 +141,7 @@ const browserCall = () => import('./browser-call.svelte.ts').catch(() => {
 let gen = 0;
 /** Puck's voice: the transport hands over the remote track; the page plays it, so the page picks the speaker. */
 let audio: HTMLAudioElement | null = null;
+let cuePlayback = false;
 /** Puck's loudness for Talk mode's motion. The context is made during the click that starts the call, since WebKit
  *  keeps a context made later suspended. It only measures: the audio element plays the voice. */
 let meterContext: AudioContext | null = null;
@@ -124,6 +163,7 @@ function listenTo(track: MediaStreamTrack) {
 export const micLevel = () => speechLevel(micMeter);
 function play(track: MediaStreamTrack) {
   audio ??= Object.assign(document.createElement('audio'), { autoplay: true });
+  audio.muted = !!coordinator && !cuePlayback;
   audio.srcObject = new MediaStream([track]);
   if (call.speaker && call.speakerPick) (audio as any).setSinkId(call.speaker).catch(() => {});
   audio.play().catch(() => {});
@@ -160,7 +200,8 @@ const BOT_PAUSE_MS = 900;
 let botPause: ReturnType<typeof setTimeout> | undefined;
 
 function show() {
-  if (!client || call.state === 'error' || call.state === 'idle') return;
+  // Coordinator state arrives on the revision-tagged data channel, not unbound RTC events.
+  if (coordinator || !client || call.state === 'error' || call.state === 'idle') return;
   call.state = userTalking ? 'hearing' : botTalking ? 'speaking' : working ? 'working' : 'listening';
 }
 
@@ -197,17 +238,27 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Starts a call at this destination; a new conversation is created only on its first input. */
 export async function startCall(target: CallTarget, onthread: (id: string) => void = () => {}) {
+  if (target.kind === 'coordinator' && (!target.binding || (target.ask && (!target.ask.id || target.ask.binding !== target.binding)))) return;
   if (!BROWSER_SPEECH && !meterContext) try { meterContext = new AudioContext(); } catch {}
   void meterContext?.resume().catch(() => {});
   if (inCall()) {
-    if (call.thread === target.thread && call.target?.kind === target.kind) return void (call.focus = true);
+    if (call.thread === target.thread && call.target?.kind === target.kind) {
+      return void (call.focus = true);
+    }
     if (!(await confirmAction({ title: 'Switch Calls?', body: `End the call with ${call.target?.title ?? 'this chat'} and call ${target.title}?`, action: 'End and Call', danger: true }))) return;
     await endCall();
   }
   const thread = target.thread;
-  call.onAsk = null;
+  call.suspended = false;
+  call.controls = null;
+  cuePlayback = false;
+  call.onAsk = target.kind === 'coordinator' ? target.ask : null;
+  coordinator?.close();
+  const cue = coordinator = target.kind === 'coordinator' ? coordinatorCall(target.ask?.id ?? null, target.binding, target.onDraft) : null;
+  if (target.kind === 'coordinator' && target.opening) cue?.reply(target.ask?.id ?? null, target.binding)(target.opening);
   const my = ++gen;
   const callSession = crypto.randomUUID();
+  const voice = call.macVoice;
   session = callSession;
   onCallThread = onthread;
   const gone = () => my !== gen;
@@ -228,9 +279,11 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
   const mark = (k: string) => (start[k] = Math.round(performance.now() - t0) / 1000);
   if (BROWSER_SPEECH) {
     try {
-      if (!(await (await browserCall()).startBrowserCall(target, gone)) && !gone()) await endCall();
+      if (!(await (await browserCall()).startBrowserCall(target, gone, cue)) && !gone()) await endCall();
     } catch (e: any) {
       if (gone()) return;
+      cue?.close();
+      call.controls = null;
       call.state = 'error';
       call.error = e?.message ?? String(e);
     }
@@ -240,7 +293,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     // The voice process starts on the first call; its first start loads the models. It exits 5 s after the last
     // contact when no call runs (voice/server.py), so this runs again just before the offer.
     const ready = async () => {
-      let s = await api<{ state: string; error?: string; downloading?: boolean; bytes?: number; total?: number }>('voice/warm', {});
+      let s = await api<{ state: string; error?: string; downloading?: boolean; bytes?: number; total?: number; shortening?: boolean }>('voice/warm', {});
       for (let i = 0; s.state !== 'ready'; i++) {
         if (refused) throw refused;
         call.downloading = Boolean(s.downloading);
@@ -254,6 +307,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
         // The process exited (such as its idle exit) between the start and this check: start it again.
         if (s.state === 'off') s = await api('voice/start', {});
       }
+      if (!gone()) applyShortening(s.shortening === true);
       return !gone();
     };
     // The mic prompt and Pipecat's code come while the models start, not after them (2026-12-09: on Clayton's
@@ -284,8 +338,11 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
             void endCall();
             return;
           }
-          if (m?.type === 'voice-state') {
-            call.mode = m.mode;
+          if (cue) {
+            const state = cue.message(m);
+            if (state === 'speaking' || state === 'listening' || state === 'hearing') call.state = state;
+          } else if (m?.type === 'voice-state') {
+            call.mode = call.shortening && m.mode === 'condensed' ? 'condensed' : 'verbatim';
             call.route = m.route;
             working = m.state === 'working';
             if (m.thread && m.thread !== call.thread) {
@@ -301,6 +358,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
         onBotStartedSpeaking: () => { clearTimeout(botPause); botTalking = true; show(); },
         onBotStoppedSpeaking: () => { clearTimeout(botPause); botPause = setTimeout(() => { botTalking = false; show(); }, BOT_PAUSE_MS); },
         onTrackStarted: (track: MediaStreamTrack, p?: { local?: boolean }) => {
+          if (gone()) return;
           if (track.kind === 'audio') { if (p?.local) listenTo(track); else play(track); }
         },
         // While connecting, a failed connect rejects below and shows the reason.
@@ -322,12 +380,24 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     await c.connect({
       webrtcRequestParams: {
         endpoint: `${BASE}api/voice/offer`,
-        requestData: { ...target, session: callSession, mode: call.mode, route: 'auto', output: speakerLabel() },
+        requestData: cue ? { kind: 'coordinator' } : { ...target, session: callSession, mode: call.mode, voice, route: 'auto', output: speakerLabel() },
       },
     } as any);
     if (gone()) throw new Error('ended');
     mark('listening_s');
     call.state = 'listening';
+    cue?.connect((text, epoch, revision) => {
+      cuePlayback = true;
+      if (audio) audio.muted = false;
+      c?.sendClientMessage('cue-speak', { text, epoch, revision, voice });
+    }, (revision, suspended) => {
+      // Silence buffered WebRTC audio immediately; only a new bound reply can unmute it.
+      cuePlayback = false;
+      if (audio) audio.muted = true;
+      call.state = 'listening';
+      c?.sendClientMessage('cue-focus', { revision });
+      c?.enableMic(!suspended && !call.muted);
+    });
     show();
     await loadDevices();
     // For the session log: the devices this call really uses.
@@ -337,6 +407,8 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     await c?.disconnect().catch(() => {});
     if (gone()) return; // hung up while starting: endCall already set the state
     client = null;
+    cue?.close();
+    call.controls = null;
     call.state = 'error';
     call.error = e?.message ?? String(e);
   }
@@ -348,6 +420,11 @@ function speakerLabel() {
 
 export async function endCall() {
   gen++;
+  coordinator?.close();
+  coordinator = null;
+  call.controls = null;
+  call.suspended = false;
+  if (audio) audio.srcObject = null;
   clearTimeout(botPause);
   session = null;
   const c = client;
@@ -359,7 +436,6 @@ export async function endCall() {
   void meterContext?.suspend().catch(() => {}); // startCall resumes it
   if (BROWSER_SPEECH) await browserCall().then((b) => b.endBrowserCall(), () => {});
   await c?.disconnect().catch(() => {});
-  if (audio) audio.srcObject = null;
 }
 
 /** A refused account must leave no call destination, transcript or authored payload in shared UI state. */
@@ -367,6 +443,7 @@ export function purgeCall() {
   void endCall();
   onCallThread = () => {};
   call.thread = call.target = call.typedDraft = null;
+  call.onAsk = null;
   call.lines = [];
   call.error = null;
   call.route = null;
@@ -374,11 +451,22 @@ export function purgeCall() {
   call.focus = false;
 }
 
+export function applyShortening(enabled: boolean) {
+  call.shortening = enabled;
+  call.mode = enabled && store.get('voice:mode') !== 'verbatim' ? 'condensed' : 'verbatim';
+}
+
 export function setMode(mode: Mode) {
+  if (!call.shortening) return;
   call.mode = mode;
   store.set('voice:mode', mode);
   // Before the call is connected, the mode goes with the offer instead.
   if (client?.connected) client.sendClientMessage('set-mode', { mode });
+}
+
+export function setMacVoice(id: string) {
+  call.macVoice = id === 'am_michael' ? id : 'af_heart';
+  store.set('voice:kokoro', call.macVoice);
 }
 
 export function setMic(id: string) {
@@ -395,7 +483,7 @@ export function setSpeaker(id: string) {
 
 export function toggleMute() {
   call.muted = !call.muted;
-  client?.enableMic(!call.muted);
+  client?.enableMic(!call.muted && !call.suspended);
   if (BROWSER_SPEECH) void browserCall().then((b) => b.muteBrowserCall(call.muted), () => {});
 }
 
@@ -408,7 +496,7 @@ export function prewarmVoice() {
   void api('voice/start', { prewarm: true }).catch(() => {});
 }
 /** The call's state in a few words, the same in Talk mode, the floating bar and the composer. */
-export const callStatus = () => call.error || (call.muted ? 'Muted' : call.micPrompt === 'asking' ? 'Allow the microphone' : call.state === 'preparing' && call.downloading ? 'Downloading speech models' : callLabels[call.state]);
+export const callStatus = () => call.error || (call.suspended ? 'Paused' : call.muted ? 'Muted' : call.micPrompt === 'asking' ? 'Allow the microphone' : call.state === 'preparing' && call.downloading ? 'Downloading speech models' : callLabels[call.state]);
 const plain = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 /** The ask the talk is on, for Talk mode, the call bar and Home: none at first, so Puck orients before any topic shows
  * (Clayton, 2026-12-09). The newest line that names an ask under discussion puts it in focus. No model reads the talk:
@@ -478,6 +566,7 @@ export function setFocusHost(host: ((ask: Ask) => void) | null) { focusHost = ho
 let proposed: { target: CallTarget | null; ask: Ask | null } = { target: null, ask: null };
 $effect.root(() => {
   $effect(() => {
+    if (call.target?.kind === 'coordinator') return;
     const ask = talkAsk(), target = call.target;
     if (!ask || (proposed.target === target && proposed.ask === ask)) return;
     proposed = { target, ask };

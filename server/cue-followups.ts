@@ -1,0 +1,102 @@
+import { amp } from './amp/internal.ts';
+import { history } from './cue-transport.ts';
+import type { Operation } from './coordinator-journal.ts';
+import { exactCueMessage } from './coordinator-operations.ts';
+import type { CueReport } from './cue-producer.ts';
+import type { CueDirection } from './cue-store.ts';
+
+type Work = { id: string; title: string; updatedAt: string; finished?: string | null; projectId: string | null; projectName: string | null;
+  ownerId?: string; kind?: string; model?: string | null; startedBy?: string | null };
+type Parent = { operation: string; messageId: string; text: string };
+const special = (mode: string) => ['puck', 'project-puck', 'subagent'].includes(mode);
+
+// A journal destination can outlive the bounded sidebar. Recheck authority before
+// each use, even when its last successful history scan is still cached.
+async function outsideSidebar(owner: string, id: string): Promise<Work | undefined> {
+  const { threads } = await amp.threads({ limit: 1, threadIDs: [id], includeArchived: true });
+  const [t, duplicate] = threads.filter(t => t.id === id);
+  if (!t || duplicate) throw new Error('Cue could not verify the follow-up destination');
+  if (t.creatorUserID !== owner || typeof t.agentMode !== 'string' || !t.agentMode.trim() || special(t.agentMode) ||
+      (t.meta?.agentMode && t.meta.agentMode !== t.agentMode) || t.meta?.deleted || t.startedBy || t.parentThreadID ||
+      t.parentSetByUser || t.origin?.sourceThreadID || t.joinedSpaceThreadID || t.createdByThreadID) return;
+  // User interaction alone is not a change signal for an assistant reply.
+  return { id, title: t.title || 'Untitled', projectId: t.project?.id ?? null, projectName: t.project?.name ?? null,
+    updatedAt: t.updatedAt || t.v != null ? JSON.stringify([t.updatedAt, t.v]) : '' };
+}
+
+// Like lastReply, follow a prompt through tool and subagent results, not through another prompt.
+async function replies(owner: string, work: Work, parents: Parent[], found: Set<string>): Promise<CueReport[]> {
+  const out: CueReport[] = [];
+  let parent: Parent | undefined;
+  const messages = await history(work.id);
+  const first = messages.values().next().value;
+  if (first?.meta?.fromExecutorThreadID || first?.meta?.fromToolUseID || first?.meta?.fromSubagentToolUseID) return [];
+  for (const [message, m] of messages) {
+    const blocks = m.content ?? [];
+    const meta = m.meta;
+    if (meta?.fromAutomation || meta?.fromPuck || meta?.generatedByPlugin || meta?.fromExecutorThreadID || meta?.fromToolUseID) {
+      parent = undefined;
+      continue;
+    }
+    if (m.role === 'user') {
+      if (meta?.fromSubagentToolUseID || (blocks.length && blocks.every((b: any) => b.type === 'tool_result'))) continue;
+      parent = parents.find(p => exactCueMessage(m, owner, p.messageId, p.text));
+      if (parent) found.add(parent.operation);
+      continue;
+    }
+    if (!parent || m.role !== 'assistant') continue;
+    if (m.state?.type === 'complete' && blocks.some((b: any) => b.type === 'tool_use')) continue;
+    const replyTo = parent.operation;
+    parent = undefined;
+    if (m.state?.type !== 'complete') continue;
+    const text = blocks.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim();
+    if (!text) continue;
+    const at = Date.parse(m.createdAt);
+    out.push({ thread: work.id, title: work.title, project: work.projectName ? { id: work.projectId, name: work.projectName } : null,
+      message, content: m.content, text, replyTo, ...(Number.isFinite(at) && { at }) });
+  }
+  return out;
+}
+
+// Keep matches, never entire histories. Replay them until the producer has durably linked each
+// message + content hash: a failed write must not turn a cache hit into a missed report.
+const cache = new Map<string, { signal: string; reports: CueReport[]; found: Set<string> }>();
+
+export async function followups(ownerId: string, directions: CueDirection[], operations: Operation[], work: Work[],
+  onGap?: (thread: string) => void, recover?: (thread: string) => Promise<void>): Promise<CueReport[]> {
+  if (!ownerId?.trim()) return [];
+  const byId = new Map(operations.map(o => [o.id, o]));
+  const affected = new Map<string, Parent[]>();
+  for (const { legs } of directions) for (const { operation, destination, text } of legs) {
+    const op = byId.get(operation);
+    if (op?.recipient !== destination || !op.messageId?.trim() || op.state === 'reserved' || (op.state === 'cancelled' && !op.notSent)) continue;
+    const parents = affected.get(destination) ?? [];
+    parents.push({ operation, messageId: op.messageId, text });
+    affected.set(destination, parents);
+  }
+  const out: CueReport[] = [];
+  const listed = new Map(work.map(w => [w.id, w]));
+  for (const [thread, parents] of affected) {
+    try {
+      const item = listed.get(thread) ?? await outsideSidebar(ownerId, thread);
+      if (!item || ('ownerId' in item && item.ownerId !== ownerId) || item.startedBy || (item.kind && item.kind !== 'chat') ||
+          ('model' in item && (!item.model || special(item.model)))) continue;
+      const key = JSON.stringify([ownerId, thread]);
+      // A correction can change updatedAt without changing the newest completed message ID.
+      const signal = JSON.stringify([item.updatedAt, item.finished, parents]);
+      let hit = cache.get(key);
+      if (!item.updatedAt || hit?.signal !== signal) {
+        const found = new Set<string>();
+        hit = { signal, found, reports: await replies(ownerId, item, parents, found) };
+        if (item.updatedAt) cache.set(key, hit);
+      }
+      out.push(...hit.reports);
+      // Not Sent has no timer. A later exact match warrants a fresh journal check, never a resend.
+      if ([...hit.found].some(id => byId.get(id)?.notSent)) await recover?.(thread);
+    } catch (error) {
+      if (!onGap) throw error;
+      onGap(thread);
+    }
+  }
+  return out;
+}

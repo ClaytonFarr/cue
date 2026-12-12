@@ -248,24 +248,12 @@ export class ThreadSocket {
     return null;
   }
 
-  /**
-   * Runs a command with the socket open. When the socket drops (for example close code 1011),
-   * reconnects and tries again, up to twice, so callers don't see the drop.
-   */
+  /** A disconnect after issuing a command cannot tell us whether it took effect. */
   async call<T>(fn: (s: ThreadSocket) => Promise<T>): Promise<T> {
     const release = this.hold();
     try {
-      for (let i = 0; ; i++) {
-        try {
-          await this.open();
-          return await fn(this);
-        } catch (e: any) {
-          // A timeout/disconnect cannot tell us whether a mutation already ran.
-          if (VERIFIED_AUTH) throw e;
-          if (i >= 2 || !/socket (closed|not open)|timeout/.test(e.message ?? '')) throw e;
-          await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
-        }
-      }
+      await this.open();
+      return await fn(this);
     } finally {
       release();
     }
@@ -351,6 +339,7 @@ function remember(id: string, log: ThreadEvent[]) {
 
 const sockets = new Map<string, ThreadSocket>();
 if (VERIFIED_AUTH) onAccountAuthStop(() => { lastLogs.clear(); sockets.clear(); });
+export const existingThreadSocket = (threadId: string) => sockets.get(threadId);
 export function threadSocket(threadId: string) {
   let s = sockets.get(threadId);
   if (!s) sockets.set(threadId, (s = new ThreadSocket(threadId)));

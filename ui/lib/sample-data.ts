@@ -1,7 +1,7 @@
 /**
  * Sample Data (developer only, Demo States panel): the whole app shows made-up work instead of the person's, in this
  * tab until switched back to Live Data. The page answers the reads that carry the person's work (Work, Home's asks,
- * chats, Spaces, Puck conversations, schedules, boxes, archived chats); settings and the account stay real. Like a demo
+ * chats, Spaces, Puck conversations, schedules, boxes, archived chats), including fictional settings and account. Like a demo
  * state it sends nothing and keeps no drafts (ui/lib/demo-states.ts, ui/lib/api.ts), and a demo state applies on top of it.
  * A call refuses to start too: its first step asks the voice process to start, which is a write.
  *
@@ -14,12 +14,18 @@
  * a Puck reading gives a short topic, blocking work, a shown block or a due date, and a due date only when the reply
  * states it. All names and numbers are made up.
  */
-import { BASE } from './api.ts';
+import { cueOpenAsks, cuePressing } from '../../server/cue-ranking.ts';
+import type { CueRecord } from '../../server/cue-store.ts';
 
+const BASE = import.meta.env?.BASE_URL ?? '/';
 const KEY = 'cue:sample';
-export function sampleOn() { try { return sessionStorage.getItem(KEY) === '1'; } catch { return false; } }
+// A demo must also isolate thread sockets and saved drafts, which check sampleOn directly.
+export function sampleOn() { try { return sessionStorage.getItem(KEY) === '1' || !!sessionStorage.getItem('cue:demo'); } catch { return false; } }
 export function setSample(on: boolean) {
-  try { if (on) sessionStorage.setItem(KEY, '1'); else sessionStorage.removeItem(KEY); } catch { /* Storage denied: Live Data only. */ }
+  try {
+    if (on) sessionStorage.setItem(KEY, '1');
+    else for (const key of [KEY, 'cue:demo', 'cue:demo-dev']) sessionStorage.removeItem(key);
+  } catch { /* Storage denied: Live Data only. */ }
   // Home, not the page that was open: its URL may name a chat or topic from the other data.
   location.assign(BASE);
 }
@@ -357,7 +363,7 @@ function spaceThreads(space: string, level: SampleLevel) {
 export type SampleFocus = keyof typeof PROJECTS;
 /** Cue's record for this level: every ask from the rows here, oldest first, as catch-up writes them, with the priority if one is named. */
 export function sampleCue(level: SampleLevel, focus?: SampleFocus) {
-  const subjects: any[] = [], asks: any[] = [];
+  const subjects: CueRecord['subjects'] = [], asks: CueRecord['asks'] = [];
   const mine = rows(level).filter(r => r.waiting || r.ask)
     .map(r => ({ r, turn: r.ask?.turn ?? lastIndex(r, 'assistant') }))
     .sort((a, b) => turnAt(a.r, a.turn) - turnAt(b.r, b.turn));
@@ -382,7 +388,10 @@ export function sampleCue(level: SampleLevel, focus?: SampleFocus) {
       ...(a.show ? { show: fill(a.show) } : {}),
     });
   }
-  return { generation: 'sample', record: { revision: subjects.length + asks.length + (focus ? 1 : 0), subjects, asks, priorities: focus ? [{ id: `p-${focus}`, text: `${PROJECTS[focus].name} first this week`, origin: 'user', projects: [projectId(focus)], expiresAt: null, retiredAt: null }] : [], visits: [], directions: [] }, staleSources: [], unavailable: { asks: [], visits: [], subjects: [] } };
+  const record: CueRecord = { revision: subjects.length + asks.length + (focus ? 1 : 0), subjects, asks, priorities: focus ? [{ id: `p-${focus}`, text: `${PROJECTS[focus].name} first this week`, origin: 'user', projects: [projectId(focus)], expiresAt: null, retiredAt: null }] : [], visits: [], directions: [] };
+  const now = Date.now(), pins = new Set(rows(level).filter(r => r.pinned && !r.archived).map(r => tid(r.key)));
+  const deck = cueOpenAsks(record, now, pins).map(a => ({ id: a.id, urgent: cuePressing(a, now) }));
+  return { generation: 'sample', record, deck, staleSources: [], unavailable: { asks: [], visits: [], subjects: [] } };
 }
 
 /** Puck conversations as Amp's Puck list gives them: pinned first, then newest. */
@@ -429,15 +438,21 @@ function schedules(level: SampleLevel) {
   });
 }
 
-/** The page's answer for one read in Sample Data, or undefined to let the helper answer (settings, account, models). */
-export function sampleAnswer(path: string, level: SampleLevel = 'normal'): { status: number; body: unknown } | undefined {
+/** Unknown reads stay local too: new helper endpoints may contain personal data. */
+export function sampleAnswer(path: string, level: SampleLevel = 'normal'): { status: number; body: unknown } {
   const ok = (body: unknown) => ({ status: 200, body });
   const missing = (error: string) => ({ status: 404, body: { error } });
+  if (path === 'signed-in') return ok({ ok: true });
+  if (path === 'account') return ok({ name: 'Sample Owner', email: 'sample@example.com', picture: null });
+  if (path === 'settings') return ok({ theme: null, updates: 'ask', checkEverySecs: 0, applyAfterSecs: 60 });
+  if (path === 'composer-settings') return ok({ sendBehavior: 'steer', enterKey: 'send', suggestedReplies: false });
+  if (path === 'models') return ok({ models: [] });
+  if (path === 'puck/settings') return ok({ avatar: { image: '', thumbnail: '' }, model: { model: 'sample' }, pinned: true, fast: false });
+  if (/^cue\/discussion(?:\?|$)/.test(path)) return ok([]);
   if (path === 'sidebar') return ok(sidebar(level));
   if (path === 'coordinator') { const w = sidebar(level).work; return ok({ scope: { kind: 'personal', ownerId: 'sample' }, helperId: 'sample', work: w, conversations: puck(), coverage: { loaded: w.length, limit: 200, complete: false }, observedAt: new Date().toISOString() }); }
   if (path === 'cue') return ok(sampleCue(level));
   if (path === 'cue/catch-up') return ok({ first: false });
-  // Sending direction is off on real accounts for now (server/cue-direction.ts), so the sample has none either.
   if (path === 'cue/directions') return ok({ enabled: false, directions: [] });
   if (path === 'puck') return ok(puck());
   if (path === 'projects') return ok((Object.keys(PROJECTS) as ProjectKey[]).map(k => ({ id: projectId(k), name: PROJECTS[k].name, namespace: NS })));
@@ -461,8 +476,7 @@ export function sampleAnswer(path: string, level: SampleLevel = 'normal'): { sta
     const since = iso(Date.now() - s.readThrough * HOUR);
     return ok({ since, threads: spaceThreads(s.key, level).filter(t => t.updatedAt > since).map(t => ({ id: t.id, title: t.title, status: t.status, state: t.state, archived: t.archived, updatedAt: t.updatedAt })) });
   }
-  if (/^chats\//.test(path)) return missing('Not in the sample data');
-  return undefined;
+  return missing('Not in the sample data');
 }
 
 /** A sample chat's, Space's or Puck conversation's history, as the chat reader's events; null for any other thread. */

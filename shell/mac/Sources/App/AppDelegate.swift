@@ -25,8 +25,9 @@ let contractJS = """
 (() => {
   const post = (m) => window.webkit.messageHandlers.cueShell.postMessage(m);
   window.cueShell = Object.freeze({
-    version: 4,
+    version: 5,
     platform: 'mac',
+    setVoiceState: (kind, state) => post({ op: 'voiceTurn', active: kind === 'coordinator' && ['hearing', 'working', 'speaking'].includes(state) }),
     openExternal: (url) => post({ op: 'openExternal', url: String(url) }),
     openWindow: (url) => post({ op: 'openWindow', url: String(new URL(url, location.href)) }),
     notify: (n) => post({ op: 'notify', title: String(n?.title ?? ''), body: String(n?.body ?? ''), url: n?.url ? String(n.url) : '' }),
@@ -84,6 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     main = makeWindow(title: appName, autosave: "CueMain")
     mainView = makeWebView(config, in: main)
     main.delegate = self
+    NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake(_:)),
+      name: NSWorkspace.didWakeNotification, object: nil)
     load()
     show()
 
@@ -93,12 +96,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
   }
 
+  // The helper coalesces checks across windows. Wake hidden pages without bringing them forward.
+  @objc func didWake(_ n: Notification) {
+    guard !quitPending else { return }
+    for window in [main!] + extra {
+      guard let view = window.contentView as? WKWebView, sameOrigin(view.url) else { continue }
+      view.evaluateJavaScript("window.dispatchEvent(new Event('cue-wake'))")
+    }
+  }
+
+  // One token per page, not per state transition. A quiet window cannot release another's turn.
+  private var turns: [ObjectIdentifier: NSObjectProtocol] = [:]
+  private func setTurn(_ view: WKWebView, active: Bool) {
+    let id = ObjectIdentifier(view)
+    if active {
+      guard !quitPending, turns[id] == nil else { return }
+      turns[id] = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Cue voice turn")
+    } else if let token = turns.removeValue(forKey: id) {
+      ProcessInfo.processInfo.endActivity(token)
+    }
+  }
+
   // Closing the main window hides it; the app keeps running for the shortcut and notifications.
   func windowShouldClose(_ w: NSWindow) -> Bool {
     if w === main { main.orderOut(nil); return false }
     return true
   }
-  func windowWillClose(_ n: Notification) { extra.removeAll { $0 === n.object as? NSWindow } }
+  func windowWillClose(_ n: Notification) {
+    guard let window = n.object as? NSWindow else { return }
+    if let view = window.contentView as? WKWebView { setTurn(view, active: false) }
+    extra.removeAll { $0 === window }
+  }
   func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return true }
   func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
 
@@ -108,8 +136,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   var quitPending = false
   var stopping = false
   func applicationShouldTerminate(_ s: NSApplication) -> NSApplication.TerminateReply {
-    if CommandLine.arguments.contains("--no-helper") { return .terminateNow }
     quitPending = true
+    if !turns.isEmpty {
+      shellLog("quit: interrupted coordinator voice turns: \(turns.count)")
+      for token in turns.values { ProcessInfo.processInfo.endActivity(token) }
+      turns.removeAll()
+    }
+    if CommandLine.arguments.contains("--no-helper") { return .terminateNow }
     if !starting { stopHelperAndQuit() }
     return .terminateLater
   }
@@ -218,6 +251,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
   func webViewDidClose(_ v: WKWebView) { v.window?.close() }
 
+  func webView(_ v: WKWebView, didCommit n: WKNavigation!) {
+    setTurn(v, active: false)
+  }
+
   func webView(_ v: WKWebView, didFinish n: WKNavigation!) {
     if sameOrigin(v.url) { shellLog("loaded \(v.url?.absoluteString ?? "")") }
   }
@@ -231,6 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     waitForHelper(v)
   }
   func webViewWebContentProcessDidTerminate(_ v: WKWebView) {
+    setTurn(v, active: false)
     if v === mainView { load() } else { v.reload() }
   }
 
@@ -270,6 +308,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     guard m.frameInfo.isMainFrame, o.protocol == appURL.scheme, o.host == appURL.host, o.port == (appURL.port ?? 0),
       let b = m.body as? [String: Any], let op = b["op"] as? String else { return }
     switch op {
+    case "voiceTurn":
+      guard let view = m.webView, view === mainView || extra.contains(where: { $0.contentView === view }),
+        let active = b["active"] as? Bool else { return }
+      setTurn(view, active: active)
     case "openExternal":
       if let s = b["url"] as? String, let u = URL(string: s) { openOutside(u) }
     case "openWindow":

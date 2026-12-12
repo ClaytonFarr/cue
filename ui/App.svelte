@@ -3,6 +3,7 @@
   import { fly } from 'svelte/transition';
   import { cubicIn, cubicOut } from 'svelte/easing';
   import { api, BASE, preload, store, FAKE_PREVIEW } from './lib/api.ts';
+  import { setCueCheckEvery } from './lib/cue-check.ts';
   import { demoState, demoAllowedHere } from './lib/demo-states.ts';
   import DemoStates from './components/DemoStates.svelte';
   import { sampleOn } from './lib/sample-data.ts';
@@ -12,6 +13,8 @@
   import { purgeMarkdownCaches } from './lib/markdown.ts';
   import { purgePuckCache } from './lib/puck.svelte.ts';
   import { call, inCall, purgeCall } from './lib/voice.svelte.ts';
+  import { dictation } from './lib/dictation.svelte.ts';
+  import { browserDictation, browserSpeech } from './lib/browser-speech.svelte.ts';
   import { dialogs } from './lib/dialog.svelte.ts';
   import Icon from './components/Icon.svelte';
   import { setCueBar } from './lib/cue-theme.svelte.ts';
@@ -91,6 +94,9 @@
   const demo = demoState();
   // A demo call's lines come once Cue is on screen, as in a real call, so the talk can open the ask it names.
   if (demo?.call) { const lines = demo.call.lines ?? []; Object.assign(call, { focus: true, ...demo.call, lines: [] }); setTimeout(() => { if (call.target) call.lines = lines; }, 1500); }
+  $effect(() => {
+    (window as any).cueShell?.setVoiceState?.(call.target?.kind, call.state);
+  });
   if (demo?.connection) {
     refuseAccess('Demo state', 'connection');
     accessBlocked = accessError();
@@ -349,6 +355,58 @@
     return () => (clearInterval(t), window.removeEventListener('focus', onFocus), window.removeEventListener('cue-open', onOpen));
   });
 
+  // Only send readiness while a notice is pending. A call or dictation in another window counts too.
+  const shell = (window as any).cueShell;
+  const notices = FAKE_PREVIEW || demo || sampleOn() || embedded ? 'off' : shell?.platform === 'mac' && shell.notify ? 'mac' : 'web';
+  const urgentMessage = 'Something urgent needs your attention in Cue.';
+  let gap = $state<string | null>(null), urgent = $state(false);
+  let sequence = 0;
+  let focused = $state(document.hasFocus()), editing = $state(false), activeInput = $state(false);
+  let busy = $derived(!recoveryReady || accessBlocked || inCall() || dictation.active || dictation.busy ||
+    browserDictation.active || browserDictation.busy || browserSpeech.speaking || dialogs.ask || dialogs.toast ||
+    editing || activeInput || urgent);
+  onMount(() => {
+    let timer: number;
+    const activity = () => {
+      focused = document.hasFocus();
+      editing = !document.hidden && focused && !!document.activeElement?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]');
+      activeInput = true;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => activeInput = false, 1500);
+    };
+    const events = ['focus', 'blur', 'keydown', 'input', 'pointerdown', 'visibilitychange'];
+    for (const event of events) window.addEventListener(event, activity, true);
+    activity();
+    return () => {
+      for (const event of events) window.removeEventListener(event, activity, true);
+      clearTimeout(timer);
+    };
+  });
+  function reportGap(displayed?: boolean) {
+    if (!gap || accessBlocked) return;
+    const report = { token: gap, sequence: ++sequence, ready: !busy, focused, displayed };
+    const send = () => void api('cue/gap', report).catch(() => {
+      if (report.token === gap) setTimeout(() => {
+        if (report.token === gap && (displayed !== undefined || report.sequence === sequence)) send();
+      }, 5000);
+    });
+    send();
+  }
+  $effect(() => reportGap());
+  function offerUrgent() {
+    if (!gap || accessBlocked) return;
+    // Never queue a stale notice locally through a call. The helper rechecks at the next gap.
+    if (busy || (document.hidden && notices !== 'mac')) return reportGap(false);
+    if (!document.hidden) urgent = true;
+    else shell.notify({ title: 'Cue', body: urgentMessage });
+    reportGap(true);
+  }
+  $effect(() => {
+    if (!urgent) return;
+    const timer = setTimeout(() => urgent = false, 7000);
+    return () => clearTimeout(timer);
+  });
+
   // Reload when the served UI changes (after a deploy whose built UI differs), so the page runs the new UI. A docs-only
   // or server-only deploy keeps the page. The open view, typed text, open folds and scroll positions survive.
   $effect(() => {
@@ -363,21 +421,42 @@
     };
     const connect = () => {
       es?.close();
-      es = new EventSource(`${BASE}api/events`);
+      gap = null;
+      es = new EventSource(`${BASE}api/events?visible=${document.hidden ? 0 : 1}&notices=${notices}`);
+      es.addEventListener('cue-gap', e => gap = JSON.parse((e as MessageEvent).data));
+      es.addEventListener('cue-urgent', offerUrgent);
+      es.addEventListener('cue', () => tick++);
       es.addEventListener('access-refused', () => refuseAccess('Cue lost its connection to your Amp account.', 'connection'));
       // A hello after the first (the helper restarted, or the page came back) refreshes the views; the first comes as
       // they load, so it would only read everything twice.
-      es.addEventListener('hello', (e) => { check(JSON.parse((e as MessageEvent).data).uiHash); if (greeted) tick++; greeted = true; readStatus(); });
+      es.addEventListener('hello', (e) => {
+        check(JSON.parse((e as MessageEvent).data).uiHash);
+        if (greeted) tick++;
+        else void setCueCheckEvery().catch(() => {});
+        greeted = true;
+        readStatus();
+      });
       es.addEventListener('deploy', (e) => (check(JSON.parse((e as MessageEvent).data).uiHash), readStatus()));
       es.addEventListener('update', () => (tick++, readStatus()));
     };
     // A back/forward-cached page is not unmounted. Release its HTTP stream before navigation.
     const hide = () => es.close();
     const show = (e: PageTransitionEvent) => { if (e.persisted) connect(); };
+    const wake = () => { void api('cue/catch-up', {}).catch(() => {}); };
     connect();
+    window.addEventListener('cue-wake', wake);
+    document.addEventListener('visibilitychange', connect);
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', show);
-    return () => { es.close(); window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show); };
+    return () => {
+      es.close();
+      gap = null;
+      urgent = false;
+      window.removeEventListener('cue-wake', wake);
+      document.removeEventListener('visibilitychange', connect);
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pageshow', show);
+    };
   });
 </script>
 
@@ -501,11 +580,13 @@
   <TalkMode project={p?.projectId ? { id: p.projectId, name: p.projectName } : call.target.project ?? null} />
 {/if}
 {#if !accessBlocked}<Dialogs /><VoiceSetup />{/if}
+{#if !accessBlocked && urgent}<div class="urgency" role="status">{urgentMessage}</div>{/if}
 <!-- Demo States are for developers only: in the rail above Settings, or at the bottom left on screens without the rail. -->
 {#if (developer || demo) && (accessBlocked || !recoveryReady)}<DemoStates preview={FAKE_PREVIEW} floating />{/if}
 <svelte:window onkeydown={onkey} {onpointerdown} />
 
 <style>
+  .urgency { position: fixed; top: var(--sp-4); left: 50%; transform: translateX(-50%); z-index: 60; pointer-events: none; padding: var(--sp-2) var(--sp-3); background: var(--bg-raised); color: var(--fg); border: 1px solid var(--rule); border-radius: var(--radius-m); box-shadow: var(--shadow-pop); }
   /* The content area is a card on the rail's ground, as in Codex: rounded, set apart only by its lighter color
      (docs/design-system.md, Shell). Home, Boxes and Settings all sit on it. */
   .app { display: grid; grid-template-columns: var(--rail-w) 1fr; height: 100%; background: var(--bg-side); }

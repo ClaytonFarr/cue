@@ -5,6 +5,7 @@ import { wire, type Attachment } from './files.ts';
 import { markdown } from './markdown.ts';
 import { ThreadState, type Message } from './thread.svelte.ts';
 import { bindThread, call, type CallTarget } from './voice.svelte.ts';
+import type { coordinatorCall } from './coordinator-call.ts';
 import { availability, browserSpeech, localRecognition, speak, speechEngine, spokenText, stopSpeech, type Recognition } from './browser-speech.svelte.ts';
 import { transcribe } from './browser-stt.svelte.ts';
 import { dbfs, openMic, type Mic } from './mic.ts';
@@ -117,7 +118,8 @@ class Session {
   /** Cue's opening line, until the first spoken turn carries it to Puck. */
   opening: string | null = null;
   deck: string | undefined;
-  constructor(readonly models: TurnWorker) {}
+  revision = 0;
+  constructor(readonly models: TurnWorker, readonly cue: ReturnType<typeof coordinatorCall> | null) {}
 }
 let session: Session | null = null;
 
@@ -130,7 +132,8 @@ function show(s: Session) {
  * Starts the call; false when the person declined the download. Downloads only after a dialog that names each
  * model's size. `gone` turns true when the call is hung up while it starts.
  */
-export async function startBrowserCall(target: CallTarget, gone: () => boolean): Promise<boolean> {
+export async function startBrowserCall(target: CallTarget, gone: () => boolean, cue: ReturnType<typeof coordinatorCall> | null): Promise<boolean> {
+  if ((target.kind === 'coordinator') !== Boolean(cue)) throw new Error('Invalid call target');
   const engine = await speechEngine();
   if (engine === 'chrome') {
     const { Ctor } = localRecognition();
@@ -146,8 +149,8 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean):
   try {
     await models.ask({ type: 'load' });
     if (gone()) return models.stop(), true;
-    const s = new Session(models);
-    s.taker = new TurnTaker({
+    const s = new Session(models, cue);
+    const makeTaker = (draft = cue?.browserDraft()) => new TurnTaker({
       smartTurn: (audio) => models.ask({ type: 'turn', audio }).then((d) => d.probability),
       transcribe: (audio) => s.chrome ? s.chrome.words() : transcribe(audio),
     }, {
@@ -157,19 +160,40 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean):
         show(s);
       },
       onquiet: () => { s.hearing = false; show(s); },
-      onturn: (text) => { s.hearing = false; s.chrome?.mark(); say(s, text, [], true).catch((e) => failTurn(s, e)); },
+      onturn: (text) => {
+        s.hearing = false;
+        s.chrome?.mark();
+        if (draft) { draft(text); show(s); }
+        else say(s, text, [], true).catch((e) => failTurn(s, e));
+      },
       onerror: (e) => { s.hearing = false; failTurn(s, e); },
     });
+    s.taker = makeTaker();
     session = s;
     if (call.thread) watch(s, call.thread);
     s.mic = await openMic((frame) => feed(s, frame), { deviceId: call.mic || undefined, echoCancellation: true });
     if (s !== session) { s.mic.stop(); return true; }
-    if (engine === 'chrome' && !call.muted) s.chrome = new ChromeWords(s.mic.track, (e) => failCall(s, e));
+    if (engine === 'chrome' && !call.muted && !cue?.suspended) s.chrome = new ChromeWords(s.mic.track, (e) => failCall(s, e));
     if (s !== session) return true;
     s.engine = engine;
-    s.mic.enabled = !call.muted;
+    s.mic.enabled = !call.muted && !cue?.suspended;
     call.state = 'listening';
-    if (target.opening) { s.opening = target.opening; s.deck = target.deck; void reply(s, target.opening); }
+    if (cue) {
+      cue.connect(text => void reply(s, text), (_, suspended) => {
+        if (s !== session || !s.mic) return;
+        s.revision++;
+        s.taker.reset(); s.models.reset(); s.hearing = false;
+        s.taker = makeTaker();
+        if (browserSpeech.key === 'call') stopSpeech();
+        s.speaking = false;
+        s.chrome?.stop(); s.chrome = null;
+        s.mic.enabled = !suspended && !call.muted;
+        if (s.mic.enabled && engine === 'chrome') s.chrome = new ChromeWords(s.mic.track, (e) => failCall(s, e));
+        show(s);
+        cue.browserQuiet(!suspended);
+      });
+      cue.browserQuiet(!cue.suspended && !s.speaking);
+    } else if (target.opening) { s.opening = target.opening; s.deck = target.deck; void reply(s, target.opening); }
     return true;
   } catch (error) {
     if (session?.models === models) endBrowserCall(); else models.stop();
@@ -178,10 +202,13 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean):
 }
 
 function feed(s: Session, frame: Float32Array) {
+  const revision = s.revision;
   s.frames = s.frames.then(async () => {
-    if (s !== session || !s.mic?.enabled) return;
+    if (s !== session || !s.mic?.enabled || revision !== s.revision) return;
     const { probability } = await s.models.ask({ type: 'vad', samples: frame });
-    if (s === session && s.mic?.enabled) s.taker.push(frame, probability, dbfs(frame));
+    if (s !== session || !s.mic?.enabled || revision !== s.revision) return;
+    s.taker.push(frame, probability, dbfs(frame));
+    s.cue?.browserQuiet(!s.taker.active && !s.speaking);
   }).catch((error) => failCall(s, error));
 }
 
@@ -204,6 +231,7 @@ function failTurn(s: Session, error: unknown) {
 
 /** Sends one turn through the chat's normal routes; a new conversation is created by its first turn. */
 async function say(s: Session, spoken: string, attachments: Attachment[] = [], byVoice = false) {
+  if (s.cue) throw new Error('Use Discuss or Send in Cue');
   if (spoken) call.lines = [...call.lines.slice(-49), { who: 'you', text: spoken, at: Date.now() }];
   let text = spoken;
   // Taken now, so a second turn during the first one's send does not carry it again; a failed send puts it back.
@@ -294,21 +322,24 @@ function watch(s: Session, id: string) {
 
 async function reply(s: Session, text: string) {
   if (s !== session || !text) return show(s);
-  call.lines = [...call.lines.slice(-49), { who: 'puck', text, at: Date.now() }];
+  const revision = s.revision;
+  if (!s.cue) call.lines = [...call.lines.slice(-49), { who: 'puck', text, at: Date.now() }];
   s.speaking = true; s.taker.gate = SPEAKING_GATE; show(s);
   // Words Chrome hears from the speakers while the agent talks are not the person's.
   if (!s.taker.active) s.chrome?.mark();
   await speak(text, 'call');
-  if (s !== session) return;
+  if (s !== session || revision !== s.revision) return;
   if (browserSpeech.key === 'call' && browserSpeech.error) call.error = browserSpeech.error;
   s.speaking = false; s.taker.gate = OPEN_GATE;
   if (!s.taker.active) s.chrome?.mark();
   show(s);
+  s.cue?.browserQuiet(!s.taker.active);
 }
 
 export function muteBrowserCall(muted: boolean) {
   const s = session;
   if (!s?.mic) return;
+  if (s.cue?.suspended) muted = true;
   s.mic.enabled = !muted;
   // Chrome's recognizer stops while muted and starts fresh after, so words from either side of a mute never join a turn.
   if (muted) {
@@ -322,6 +353,7 @@ export function endBrowserCall() {
   const s = session;
   session = null;
   if (!s) return;
+  s.cue?.close();
   s.chrome?.stop();
   s.mic?.stop();
   s.taker.reset();

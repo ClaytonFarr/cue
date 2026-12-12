@@ -41,9 +41,9 @@ from pipecat.frames.frames import (
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
+from speech_models import DEFAULT_VOICE
 from stt_parakeet import ParakeetMLXSTTService
 
-KOKORO_VOICE = "af_heart"
 LOW_GATE = 0.4  # VAD loudness gate with headphones (Round 3: 0.6 hears him 1-3 s late)
 # On speakers the mic stays shut this long after Puck's voice stops: its last words still play and echo then. The
 # output reports a stop 0.35 s after its last audio (Pipecat's BOT_VAD_STOP_SECS), so this adds to that.
@@ -66,12 +66,13 @@ class Config:
     route: str = "speakers"
     vad_min_volume: float = 0.6  # Silero VAD loudness gate, 0-1 over -110..-10 LUFS (Pipecat: 0.6, about -50 LUFS)
     first_clause: bool = True  # Kokoro: speak a reply's first clause without waiting for the full sentence (round 5)
+    voice: str = DEFAULT_VOICE
 
 
 def make_tts(cfg: Config):
     from tts_kokoro_mlx import KokoroMLXTTSService
 
-    return KokoroMLXTTSService(voice=KOKORO_VOICE, first_clause=cfg.first_clause)
+    return KokoroMLXTTSService(cfg)
 
 
 class SmartTurn(LocalSmartTurnAnalyzerV3):

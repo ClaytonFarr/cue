@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { test, type TestContext } from 'node:test';
+import type { Discussion } from '../server/cue-conversation.ts';
+import { CueService } from '../server/cue-service.ts';
+import { CueStore, cueSourceHash, type CueChange } from '../server/cue-store.ts';
+import { CueTranscript } from '../server/cue-transcript.ts';
+import { resolveScreenRequest } from '../ui/lib/cue-screen.ts';
+
+function fixture(t: TestContext, show?: string) {
+  mkdirSync('.amp/in/orb-backup', { recursive: true });
+  const dir = mkdtempSync('.amp/in/orb-backup/transcript-');
+  const store = new CueStore(dir, { ownerId: 'user_test', kind: 'personal', helperId: 'test', base: '/' });
+  const write = (change: CueChange) => store.change(store.read().revision, change);
+  const source = { thread: 'T-test', message: 'M-test', hash: cueSourceHash('38 public') };
+  const content = { question: 'Which comments?', summary: '38 public', blocking: null, dueAt: null, sources: [source], ...(show && { show }) };
+  write({ kind: 'subject', subject: { id: 'export', title: 'Export', project: null } });
+  write({ kind: 'ask', subject: 'export', id: 'a', content, provisional: true });
+  const bodies = new Map([['M-test', '38 public']]);
+  const service = new CueService(store, {
+    check() {}, source: async (s, fresh) => fresh ? bodies.get(s.message) : { hash: s.hash }, visit: async () => false,
+  });
+  const calls: Discussion[] = [];
+  const input = (ask: string | null = 'a') => ({
+    ask, id: randomUUID(), generation: store.generation, revision: store.read().revision, text: 'Why exclude private comments?',
+  });
+  const open = (reply: () => Promise<string> = async () => 'Privacy.', directory = dir) => {
+    const transcript = new CueTranscript(directory, service, async turn => { calls.push(turn); return reply(); });
+    t.after(() => transcript.close());
+    return transcript;
+  };
+  t.after(() => { service.close(); rmSync(dir, { recursive: true }); });
+  return { dir, open, input, calls, bodies, store, write, content };
+}
+
+test('opened before discussion, scoped durable pairs, idempotent replay, separate Home and account directory', async t => {
+  const f = fixture(t);
+  const c = f.open(async () => { assert.equal(f.store.read().asks[0].touched, true); return 'Privacy.'; });
+  const first = f.input();
+  const lines = await c.submit(first);
+  assert.deepEqual(lines.map(l => [l.role, l.text]), [['user', first.text], ['agent', 'Privacy.']]);
+  assert.ok(lines.every(l => Number.isSafeInteger(l.at)));
+  assert.match(f.calls[0].context!, /Which comments\?\n38 public/);
+  c.close();
+  const reopened = f.open();
+  assert.deepEqual(await reopened.submit(first), lines);
+  await assert.rejects(reopened.submit({ ...first, text: 'Why B?' }), { status: 409 });
+  assert.equal(f.calls.length, 1);
+  assert.equal((await reopened.submit(f.input())).length, 4);
+  assert.deepEqual(f.calls[1].history, lines.map(({ role, text }) => ({ role, text })));
+  assert.deepEqual(await reopened.read(null), []);
+  await reopened.submit(f.input(null));
+  assert.deepEqual(f.calls[2].history, []);
+  assert.equal(f.calls[2].context, undefined);
+  assert.equal((await reopened.read('a')).length, 4);
+  assert.deepEqual(await f.open(undefined, f.dir + '/other').read('a'), []);
+});
+
+test('discussion remembers the selected source part, never client text, a different ask or a stale revision', async t => {
+  const f = fixture(t, 'Unrelated default visual'), c = f.open();
+  const source = f.content.sources[0];
+  const text = 'Unrelated paragraph.\n\n| Group | Count |\n|---|---|\n| Public | 38 |\n| Private | 12 |';
+  f.write({ kind: 'report', report: { ...source, title: 'Export', at: Date.now(), seen: false, text } });
+  const shown = resolveScreenRequest({ text, message: source.message, revision: source.hash }, 'show cell 2 2')!;
+  for (const extra of [{ revision: 'old' }, { blockId: 'invented' }, { part: 'cell-3-1' }, { text: 'injected' }, { action: 'clear' }])
+    await assert.rejects(c.submit({ ...f.input(), shown: { ...shown, ...extra } }), { status: 409 });
+  await assert.rejects(c.submit({ ...f.input(null), shown }), { status: 409 });
+  assert.equal(f.calls.length, 0);
+  const first = { ...f.input(), shown };
+  const lines = await c.submit(first);
+  assert.deepEqual(lines[0].shown, shown);
+  assert.match(f.calls[0].context!, /row 2, column 2: 12/);
+  assert.doesNotMatch(f.calls[0].context!, /Unrelated/);
+  assert.equal(f.store.read().reports![0].seen, false);
+  c.close();
+  const reopened = f.open();
+  assert.deepEqual(await reopened.read('a'), lines);
+  await assert.rejects(reopened.submit({ ...first, shown: { ...shown, part: 'cell-1-2' } }), { status: 409 });
+  const next = await reopened.submit({ ...f.input(), shown: { ...shown, part: 'cell-1-2' } });
+  assert.equal(f.calls[1].history![0].selection, 'Selected row 2, column 2: 12');
+  assert.equal(next[2].selection, 'Selected row 1, column 2: 38');
+  assert.doesNotMatch(f.calls[1].context!, /Unrelated|12/);
+  f.bodies.clear();
+  await assert.rejects(reopened.read('a'), { status: 404 });
+});
+
+test('Talk topics follow completed decisions for one call only, rechecking sources before later use', async t => {
+  const f = fixture(t), c = f.open(), call = randomUUID();
+  f.bodies.set('M-date', 'Friday');
+  f.write({ kind: 'ask', subject: 'export', id: 'b', content: { ...f.content, question: 'Which day?', summary: 'Friday',
+    sources: [{ thread: 'T-date', message: 'M-date', hash: cueSourceHash('Friday') }] } });
+  f.write({ kind: 'priority', priority: { id: 'p', text: 'Audit first', projects: [], origin: 'user', expiresAt: null } });
+  const talk = (ask: string) => c.submit({ ...f.input(ask), call, screen: 'talk' });
+  await talk('a');
+  await talk('b');
+  assert.deepEqual(f.calls[1].briefing, { mode: 'voice', screen: 'talk', work: 'Export', source: 'T-date', priorities: ['Audit first'], earlier: ['Which comments?'] });
+  assert.deepEqual(f.calls[1].history, []);
+  await talk('a');
+  assert.deepEqual(f.calls[2].briefing?.earlier, ['Which day?']);
+  c.endCall(call);
+  await c.submit({ ...f.input(null), call });
+  assert.deepEqual(f.calls.pop()!.briefing?.earlier, []);
+  await c.submit({ ...f.input('b'), screen: 'details' });
+  assert.deepEqual(f.calls[3].briefing?.earlier, []);
+  assert.equal(f.calls[3].briefing?.mode, 'text');
+  assert.notEqual(f.calls[3].binding, f.calls[1].binding);
+  assert.equal((await c.read('b')).length, 4);
+  f.bodies.delete('M-test');
+  assert.deepEqual(await c.read('b'), []);
+  await talk('b');
+  assert.deepEqual(f.calls[4].briefing?.earlier, []);
+  assert.deepEqual(f.calls[4].history, []);
+});
+
+test('hang-up cancels the first reply before it can restore topics or history', async t => {
+  const f = fixture(t), call = randomUUID();
+  let release!: () => void;
+  const started = new Promise<void>(resolve => { release = resolve; });
+  const c = f.open(async () => { release(); return new Promise(() => {}); });
+  const pending = c.submit({ ...f.input(), call });
+  await started;
+  c.endCall(call);
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.ok(f.calls[0].signal?.aborted);
+  assert.deepEqual(await c.read('a'), []);
+});
+
+test('an earlier topic replaced during the final source read cannot enter a Home reply', async t => {
+  const f = fixture(t), call = randomUUID();
+  const c = f.open(async () => {
+    if (f.calls.length === 2) {
+      const get = f.bodies.get.bind(f.bodies);
+      f.bodies.get = key => {
+        f.bodies.get = get;
+        f.write({ kind: 'ask', subject: 'export', id: 'a', content: { ...f.content, question: 'Updated question?' } });
+        return get(key);
+      };
+    }
+    return 'Original reply';
+  });
+  await c.submit({ ...f.input(), call });
+  await assert.rejects(c.submit({ ...f.input(null), call }), { status: 409 });
+  assert.deepEqual(await c.read(null), []);
+});
+
+test('reject stale, missing and malformed requests before any outbound turn', async t => {
+  const f = fixture(t), c = f.open();
+  for (const fields of [{ id: 'bad' }, { text: '' }, { context: 'injected' }, { ask: undefined }])
+    await assert.rejects(c.submit({ ...f.input(), ...fields }), { status: 400 });
+  for (const fields of [{ generation: randomUUID() }, { revision: 0 }])
+    await assert.rejects(c.submit({ ...f.input(), ...fields }), { status: 409 });
+  f.bodies.set('M-test', 'changed');
+  await assert.rejects(c.submit(f.input()), { status: 409 });
+  f.bodies.clear();
+  await assert.rejects(c.submit(f.input()), { status: 404 });
+  assert.equal(f.calls.length, 0);
+  assert.ok(!f.store.read().asks[0].touched);
+});
+
+test('reviewed updates keep authorized history, revoked evidence hides it, late replies are discarded', async t => {
+  const f = fixture(t);
+  const c = f.open(async () => {
+    f.write({ kind: 'subject', subject: { id: 'unrelated', title: 'Unrelated', project: null } });
+    return 'Original reply';
+  });
+  const saved = await c.submit(f.input());
+  assert.equal(saved.length, 2);
+  const stale = f.open(async () => { f.bodies.set('M-test', 'edited'); return 'Late reply'; });
+  await assert.rejects(stale.submit(f.input()), { status: 409 });
+  await assert.rejects(c.read('a'), { status: 409 });
+  f.bodies.clear();
+  await assert.rejects(c.read('a'), { status: 404 });
+  f.bodies.set('M-test', '38 public');
+  assert.deepEqual(await c.read('a'), saved);
+  const replaced = f.open(async () => {
+    f.bodies.set('M-new', 'new');
+    const sources = [{ thread: 'T-test', message: 'M-new', hash: cueSourceHash('new') }];
+    f.write({ kind: 'ask', id: 'a', subject: 'export', content: { ...f.content, sources } });
+    f.write({ kind: 'review', id: 'a' });
+    return 'Wrong source';
+  });
+  await assert.rejects(replaced.submit(f.input()), { status: 409 });
+  assert.deepEqual(await c.read('a'), saved);
+  assert.deepEqual(await f.open().read('a'), saved);
+  f.bodies.delete('M-test');
+  assert.deepEqual(await c.read('a'), []);
+  await c.submit(f.input());
+  assert.deepEqual(f.calls.at(-1)!.history, []);
+  f.bodies.set('M-test', '38 public');
+  assert.equal((await c.read('a')).length, 4);
+  f.write({ kind: 'ask', subject: 'export', id: 'b', content: f.content });
+  assert.deepEqual(await c.read('b'), []);
+});
+
+test('editing a prior source hides dependent discussion even when the message still exists', async t => {
+  const f = fixture(t);
+  const c = f.open();
+  await c.submit(f.input());
+  f.bodies.set('M-new', 'new');
+  const sources = [{ thread: 'T-test', message: 'M-new', hash: cueSourceHash('new') }];
+  f.write({ kind: 'ask', id: 'a', subject: 'export', content: { ...f.content, sources } });
+  f.write({ kind: 'review', id: 'a' });
+  await c.submit(f.input());
+  assert.equal(f.calls.at(-1)?.history?.length, 2);
+  f.bodies.set('M-test', 'edited');
+  await c.submit(f.input());
+  assert.deepEqual(f.calls.at(-1)?.history, []);
+  assert.equal((await f.open().read('a')).length, 2);
+});
+
+test('abort interrupts even a hung provider, excludes late text and prevents replay after restart', async t => {
+  const f = fixture(t), controller = new AbortController();
+  let started!: () => void, finish!: (text: string) => void;
+  const pending = new Promise<void>(resolve => { started = resolve; });
+  const c = f.open(() => new Promise(resolve => { finish = resolve; started(); }));
+  const input = f.input();
+  const turn = c.submit(input, controller.signal);
+  await pending;
+  await assert.rejects(c.submit(f.input()), { status: 409 });
+  controller.abort();
+  await assert.rejects(turn, { name: 'AbortError' });
+  assert.ok(f.calls[0].signal?.aborted);
+  finish('too late');
+  c.close();
+  const reopened = f.open();
+  assert.deepEqual(await reopened.read('a'), []);
+  await assert.rejects(reopened.submit(input), { status: 409 });
+  assert.equal(f.calls.length, 1);
+});

@@ -1,4 +1,9 @@
-import { CueStore, cueChange, cueSourceHash, type CueAsk, type CueRecord, type CueSource } from './cue-store.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { CueStore, cueChange, cueSourceHash, cueSourceKey, type CueAsk, type CueRecord, type CueSavedReport, type CueSource } from './cue-store.ts';
+
+/** A discussion inspection must start its own history read for each affected thread,
+ * even when another request just warmed the shared cache. */
+export const discussionReads = new AsyncLocalStorage<Set<string>>();
 
 type Access = {
   check: () => void;
@@ -9,32 +14,54 @@ type Access = {
   source: (source: CueSource, fresh?: boolean) => Promise<string | { hash: string } | undefined>;
   /** Exact personal Puck ownership, independent of the bounded recent listing. */
   visit: (thread: string) => Promise<boolean>;
+  resolved?: (ask: string) => void;
 };
 const hashOf = (body: string | { hash: string }) => typeof body === 'string' ? cueSourceHash(body) : body.hash;
 const refused = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
+
+// A matching message hash alone cannot authorize arbitrary extracted words.
+// Match lastReply and followups: no hidden or non-text payloads in evidence.
+function matchesReport(body: string | { hash: string }, text: string) {
+  if (typeof body !== 'string') return false;
+  let content;
+  try { content = JSON.parse(body); } catch { return body === text; }
+  if (!Array.isArray(content)) return body === text;
+  const visible = content.filter(b => b?.type === 'text' && !b.hidden).map(b => b.text ?? '').join('\n\n');
+  return visible === text || visible.trim() === text;
+}
 
 /** Shared by the authenticated helper and isolated fixtures. Storage alone never grants current source access. */
 export class CueService {
   constructor(private store: CueStore, private access: Access) {}
   close() { this.store.close(); }
-  private async inspect(record: CueRecord, fresh: boolean | ((ask: CueAsk) => boolean) = false) {
+  /** Helper-only delivery recovery. Expired evidence hides the ask from the browser, not the immutable sent words. */
+  directionText(operation: string): string | undefined {
+    this.access.check();
+    return this.store.read().directions.flatMap(d => d.legs).find(l => l.operation === operation)?.text;
+  }
+  private async inspect(record: CueRecord, fresh: boolean | ((ask: CueAsk) => boolean) = false, discussion?: string | null, related?: Set<string>) {
     this.access.check();
     const sources = new Map<string, CueSource>(), now = new Set<string>();
-    for (const a of record.asks) for (const s of [...a.sources, ...(a.pending?.sources ?? [])]) {
-      sources.set(JSON.stringify(s), s);
-      if (fresh === true || (typeof fresh === 'function' && fresh(a))) now.add(JSON.stringify(s));
+    for (const { thread, message, hash } of record.reports ?? []) {
+      const s = { thread, message, hash };
+      sources.set(cueSourceKey(s), s);
+      if (fresh === true) now.add(cueSourceKey(s));
+    }
+    for (const a of record.asks) for (const s of [...a.sources, ...(a.pending?.sources ?? []), ...(a.priorSources ?? [])]) {
+      sources.set(cueSourceKey(s), s);
+      if (fresh === true || (typeof fresh === 'function' && fresh(a)) || related?.has(cueSourceKey(s))) now.add(cueSourceKey(s));
     }
     const staleSources: CueSource[] = [];
     const missing = new Set<string>();
     for (const s of sources.values()) {
-      const body = await this.access.source(s, now.has(JSON.stringify(s)));
+      const body = await this.access.source(s, now.has(cueSourceKey(s)));
       this.access.check();
-      if (body === undefined) missing.add(JSON.stringify(s));
+      if (body === undefined) missing.add(cueSourceKey(s));
       else if (hashOf(body) !== s.hash) staleSources.push(s);
     }
     const unavailable = { asks: [] as string[], visits: [] as string[], subjects: [] as string[] };
     const hiddenSubjects = new Set<string>();
-    for (const a of record.asks) if ([...a.sources, ...(a.pending?.sources ?? [])].some(s => missing.has(JSON.stringify(s)))) {
+    for (const a of record.asks) if ([...a.sources, ...(a.pending?.sources ?? [])].some(s => missing.has(cueSourceKey(s)))) {
       unavailable.asks.push(a.id); hiddenSubjects.add(a.subject);
     }
     for (const v of record.visits) if (v.thread) {
@@ -43,18 +70,48 @@ export class CueService {
       if (!available) { unavailable.visits.push(v.id); hiddenSubjects.add(v.subject); }
     }
     unavailable.subjects = [...hiddenSubjects];
+    // Keep reviewed revisions in the public record. Only the transcript's view
+    // excludes edited prior evidence from the history it can quote to Puck.
+    const stale = new Set(staleSources.map(cueSourceKey));
     // Unavailable markers are not writable subjects. Keep display labels out of saved metadata.
     const visible = { ...record,
       subjects: record.subjects.map(s => hiddenSubjects.has(s.id) ? { id: s.id, unavailable: true as const } : s),
-      asks: record.asks.filter(a => !unavailable.asks.includes(a.id)),
+      asks: record.asks.filter(a => !unavailable.asks.includes(a.id)).map(a => a.priorSources ? { ...a,
+        priorSources: a.priorSources.filter(s => !missing.has(cueSourceKey(s)) && (discussion === undefined || !stale.has(cueSourceKey(s)))),
+      } : a),
+      ...(record.reports ? { reports: record.reports.filter(r => !missing.has(cueSourceKey(r))).map((r): CueSavedReport => {
+        if (!r.ask || !unavailable.asks.includes(r.ask)) return r;
+        const { ask, ...source } = r;
+        return source;
+      }) } : {}),
       visits: record.visits.filter(v => !unavailable.visits.includes(v.id)),
       directions: record.directions.filter(d => !unavailable.asks.includes(d.ask)),
     };
     const authorizedThreads = new Set(visible.visits.map(v => v.thread).filter(Boolean));
     visible.visits = visible.visits.map(v => ({ ...v, prior: v.prior.filter(t => authorizedThreads.has(t)) }));
-    const visibleSources = new Set(visible.asks.flatMap(a => [...a.sources, ...(a.pending?.sources ?? [])]).map(s => JSON.stringify(s)));
+    const visibleSources = new Set(visible.asks.flatMap(a => [...a.sources, ...(a.pending?.sources ?? [])]).map(cueSourceKey));
+    // Invalidate displayed conversations without blocking answers on reviewed evidence.
+    const stalePriorSources = visible.asks.flatMap(a => a.priorSources ?? []).map(cueSourceKey).filter(key => stale.has(key));
     this.access.check();
-    return { generation: this.store.generation, record: visible, staleSources: staleSources.filter(s => visibleSources.has(JSON.stringify(s))), unavailable };
+    return { generation: this.store.generation, record: visible, staleSources: staleSources.filter(s => visibleSources.has(cueSourceKey(s))),
+      ...(stalePriorSources.length ? { stalePriorSources } : {}), unavailable };
+  }
+  async readDiscussion(id: string | null, related?: Set<string>, retry = true): ReturnType<CueService['inspect']> {
+    this.access.check();
+    const record = this.store.read();
+    const ask = record.asks.find(a => a.id === id);
+    const threads = new Set([...(ask?.sources ?? []), ...(ask?.priorSources ?? [])].map(s => s.thread));
+    for (const ref of related ?? []) threads.add(JSON.parse(ref)[0]);
+    const view = await discussionReads.run(threads, () => this.inspect(record, a => a.id === id, id, related));
+    this.access.check();
+    // A second window may have changed a prior topic, even while discussing Home.
+    const latest = this.store.read();
+    if (latest.revision !== record.revision) {
+      if (retry && JSON.stringify(latest.asks.find(a => a.id === id)) === JSON.stringify(ask))
+        return this.readDiscussion(id, related, false);
+      refused(409, 'The discussion changed. Refresh Cue before continuing.');
+    }
+    return view;
   }
   /**
    * `fresh` re-reads sources now, for decisions that send: every source, or the sources of the asks it picks. Plain
@@ -72,6 +129,8 @@ export class CueService {
     if ((value.change as any)?.kind === 'direction') refused(400, 'Directions are sent through their own route');
     // Settling follows Amp's own state of the work (cue-producer.ts, cueSettle), never a browser edit.
     if ((value.change as any)?.kind === 'settle') refused(400, 'Asks settle from the state of their work');
+    const change = cueChange(value.change);
+    if (change.kind === 'report' || (change.kind === 'ask' && ('provisional' in change || change.content.sources.length > 32 || change.content.sources.some(s => s.stop || s.dialog)))) refused(400, 'Only discovery can record work signals');
     if (typeof value.generation !== 'string' || !Number.isSafeInteger(value.revision) || value.revision < 0) refused(400, 'Invalid Cue generation or revision');
     return this.change(value.generation, value.revision, value.change);
   }
@@ -81,7 +140,8 @@ export class CueService {
     const change = cueChange(input);
     const before = await this.read();
     if (change.kind === 'subject' && before.unavailable.subjects.includes(change.subject.id)) refused(404, 'This subject history is unavailable; its saved title and project cannot be replaced');
-    if ('id' in change && before.unavailable.asks.includes(change.id) && ['ask', 'review', 'resolve', 'park', 'resume'].includes(change.kind)) refused(404, 'This ask source is unavailable; unrelated Cue work is still available');
+    if ('id' in change && before.unavailable.asks.includes(change.id) && ['ask', 'opened', 'review', 'resolve', 'park', 'resume'].includes(change.kind)) refused(404, 'This ask source is unavailable; unrelated Cue work is still available');
+    if (change.kind === 'seen' && !before.record.reports?.some(r => cueSourceKey(r) === cueSourceKey(change))) refused(404, 'Report revision is unavailable');
     if (change.kind === 'direction') {
       const ask = before.record.asks.find(a => a.id === change.direction.ask);
       if (!ask) refused(404, 'This ask source is unavailable; unrelated Cue work is still available');
@@ -91,11 +151,12 @@ export class CueService {
       const saved = this.store.read();
       if (saved.visits.some(v => v.subject === change.subject && before.unavailable.visits.includes(v.id))) refused(404, 'Recover access to this subject history before starting a new visit');
     }
-    if (change.kind === 'ask') {
-      for (const s of change.content.sources) {
+    if (change.kind === 'ask' || change.kind === 'report') {
+      for (const s of change.kind === 'ask' ? change.content.sources : [change.report]) {
         const body = await this.access.source(s, true);
         this.access.check();
-        if (body === undefined || hashOf(body) !== s.hash) refused(409, 'The proposed ask source changed or is unavailable');
+        if (body === undefined || hashOf(body) !== s.hash || (change.kind === 'report' && !matchesReport(body, change.report.text)))
+          refused(409, 'The proposed source changed or is unavailable');
       }
     }
     if (change.kind === 'bind-visit') {
@@ -109,6 +170,7 @@ export class CueService {
     }
     this.access.check();
     const record = this.store.change(revision, change);
+    if (change.kind === 'resolve' || change.kind === 'settle') this.access.resolved?.(change.id);
     // No asynchronous gap between the final epoch check and local commit.
     return this.inspect(record);
   }

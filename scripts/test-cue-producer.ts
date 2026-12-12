@@ -5,17 +5,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CueStore } from '../server/cue-store.ts';
 import { amp } from '../server/amp/internal.ts';
-import { lastReply } from '../server/amp/history.ts';
+import { cueReply, lastReply, ownerDialog, ownerPrompted, puckReply } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
+import { cueDialogReports, cueDialogSource, cueDialogs, type Item } from '../server/sidebar.ts';
 import { cueBlocks, cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
+test('temporary Puck sessions wait through tool text and bind the final answer to the exact prompt', () => {
+  const prompt = { role: 'user', messageId: 'M-prompt', meta: { fromUserID: scope.ownerId }, content: [{ type: 'text', text: 'Why?' }] };
+  const answer = { role: 'assistant', messageId: 'M-end', state: { type: 'complete' }, content: [{ type: 'text', text: 'Final' }] };
+  const tool = { ...answer, messageId: 'M-tool', content: [{ type: 'text', text: 'Checking' }, { type: 'tool_use' }] };
+  const result = { role: 'user', messageId: 'M-result', content: [{ type: 'tool_result' }] };
+  const read = (...turn: unknown[]) => puckReply([prompt, ...turn], 'M-prompt', scope.ownerId);
+  assert.equal(read(tool), undefined);
+  assert.equal(read(tool, result), undefined);
+  assert.equal(read(tool, result, answer)?.text, 'Final');
+  assert.equal(read({ ...prompt, messageId: 'M-other' }, answer), undefined);
+  assert.equal(puckReply([prompt, answer], 'M-next', scope.ownerId), undefined);
+  assert.equal(puckReply([prompt, answer], 'M-prompt', 'user_someone'), undefined);
+});
+
 const report = (thread: string, message: string, text: string): CueReport =>
   ({ thread, title: `Thread ${thread}`, project: { id: 'p1', name: 'Product' }, message, content: [{ type: 'text', text }], text });
 
 function setup(reports: CueReport[]) {
   const live = new Map(reports.map(r => [`${r.thread}/${r.message}`, JSON.stringify(r.content)]));
-  const service = new CueService(new CueStore(fs.mkdtempSync(path.resolve('.amp/in/orb-backup/cue-producer-test-')), scope), {
+  const directory = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/cue-producer-test-'));
+  const open = () => new CueService(new CueStore(directory, scope), {
     check: () => {}, source: async s => live.get(`${s.thread}/${s.message}`), visit: async () => false,
   });
   let saved: Record<string, string> = {};
@@ -26,7 +42,7 @@ function setup(reports: CueReport[]) {
     interpret: async (p: string) => { prompts.push(p); return reply; },
     cursor: { read: () => ({ ...saved }), write: (n: Record<string, string>) => { saved = n; } },
   };
-  return { service, ports, prompts, live, reply: () => reply, cursor: () => saved, answer: (v: unknown) => { reply = typeof v === 'string' ? v : JSON.stringify(v); } };
+  return { service: open(), open, ports, prompts, live, reply: () => reply, cursor: () => saved, answer: (v: unknown) => { reply = typeof v === 'string' ? v : JSON.stringify(v); } };
 }
 const ask = (n: number, extra: Record<string, unknown> = {}) => ({ report: n, subject: 'Annual Pricing', question: 'Change checkout before the launch?', summary: 'Checkout charges $249; the draft says $290.', blocking: 'Launch verification', dueAt: null, ...extra });
 
@@ -40,7 +56,8 @@ test('a grounded ask is saved with its exact source, and a progress report adds 
   assert.deepEqual(rec.asks[0].sources.map(s => [s.thread, s.message]), [['T-a', 'M-a1']]);
   assert.equal(rec.asks[0].dueAt, Date.parse('2026-12-09T23:59:59Z'));
   assert.equal(rec.subjects[0].project?.name, 'Product');
-  assert.deepEqual(t.cursor(), { 'T-a': 'M-a1', 'T-b': 'M-b1' });
+  assert.deepEqual(t.cursor(), Object.fromEntries(rec.reports!.map(r => [r.thread, `${r.message}:${r.hash}`])));
+  assert.deepEqual(rec.reports?.map(r => r.seen), [false, false]);
   assert.match(t.prompts[0], /Do not run tools, change anything, or message any thread/);
 });
 
@@ -62,22 +79,23 @@ test('a due date the report does not state is dropped, so age never makes an ask
 
 for (const [name, reply] of [
   ['an invented report number', { asks: [ask(3)] }],
-  ['a second ask for one report', { asks: [ask(1), ask(1)] }],
+  ['a repeated identical ask for one report', { asks: [ask(1), ask(1)] }],
   ['an unexpected field', { asks: [ask(1, { owner: 'user_x' })] }],
   ['a missing question', { asks: [ask(1, { question: ' ' })] }],
   ['text that is not JSON', 'I think there is one ask.'],
 ] as const) {
-  test(`${name} is refused and nothing is saved or marked read`, async () => {
+  test(`${name} is refused without writing asks or losing the report`, async () => {
     const t = setup([report('T-a', 'M-a1', 'Question?')]);
     t.answer(reply);
     await assert.rejects(cueProduce(t.service, t.ports), (e: any) => e.status === 502);
     const rec = (await t.service.read()).record;
-    assert.equal(rec.revision, 0);
+    assert.deepEqual(rec.asks, []);
+    assert.deepEqual(rec.reports?.map(r => [r.text, r.seen]), [['Question?', false]]);
     assert.deepEqual(t.cursor(), {});
   });
 }
 
-test('a newer report from the same thread revises the open ask for review, not a second ask', async () => {
+test('a different decision in the same thread leaves the first question intact', async () => {
   const reports = [report('T-a', 'M-a1', 'First question?')];
   const t = setup(reports);
   t.answer({ asks: [ask(1)] });
@@ -86,12 +104,13 @@ test('a newer report from the same thread revises the open ask for review, not a
   t.live.set('T-a/M-a2', JSON.stringify(reports[0].content));
   t.answer({ asks: [ask(1, { question: 'Verify tax before changing the price?' })] });
   const r = await cueProduce(t.service, t.ports);
-  assert.equal(r.asks[0].revision, true);
+  assert.equal(r.asks[0].revision, false);
   assert.match(t.prompts[1], /<already-open-ask>Change checkout before the launch\?<\/already-open-ask>/);
   const rec = (await t.service.read()).record;
-  assert.equal(rec.asks.length, 1);
-  assert.equal(rec.asks[0].question, 'Change checkout before the launch?', 'the open question stays until reviewed');
-  assert.equal(rec.asks[0].pending?.question, 'Verify tax before changing the price?');
+  assert.equal(rec.asks.length, 2);
+  assert.equal(rec.asks[0].question, 'Change checkout before the launch?');
+  assert.equal(rec.asks[0].pending, null);
+  assert.equal(rec.asks[1].question, 'Verify tax before changing the price?');
 });
 
 test('a report that changed after it was read is skipped and read again next time', async () => {
@@ -118,7 +137,7 @@ function watcher(threads: { id: string; daysAgo: number; text: string }[]) {
     work: async () => work(),
     report: async (id: string) => { reportCalls++; return { message: msg.get(id)!, content: [{ type: 'text', text: text.get(id) }], text: text.get(id)! }; },
     interpret: async (p: string) => { puck++; t.prompts.push(p); return t.reply(); },
-    state: { read: () => saved, write: (s: CueWatch) => { saved = s; } },
+    state: { read: () => structuredClone(saved), write: (s: CueWatch) => { saved = structuredClone(s); } },
     now: () => clock,
   };
   let replyText = '{"asks":[]}';
@@ -128,6 +147,56 @@ function watcher(threads: { id: string; daysAgo: number; text: string }[]) {
     later: (ms: number) => { clock += ms; }, answer: (v: unknown) => { replyText = typeof v === 'string' ? v : JSON.stringify(v); },
     finish: (id: string, n: string, body: string) => { msg.set(id, `M-${id}-${n}`); text.set(id, body); sync(); } };
 }
+
+test('resumed owned chats hand off distinct pending requests without reading a report, calling a model or sending', async () => {
+  const event = (name: string, data: unknown) => ({ method: 'plugin_message', params: { message: { event: `plugin.ui.${name}`, data } } });
+  const request = (requestId: string) => ({ requestId, status: 'pending', method: 'ui.select', params: { options: { title: 'Which version?', options: ['A', 'B'], requireHuman: true } } });
+  const socket = { threadId: 'T-a', resumed: true, log: [event('snapshot', { requests: [request('one'), request(' ')] }), event('request_added', { request: request('two') })] };
+  const item = { id: 'T-a', title: 'Release', kind: 'chat', model: 'smart', state: 'running', ownerId: scope.ownerId, standalone: true } as Item;
+  const dialogs = async () => cueDialogReports([item], scope.ownerId, () => socket);
+  assert.deepEqual(cueDialogReports([{ ...item, standalone: false }], scope.ownerId, () => assert.fail('unknown relationship')), []);
+  assert.deepEqual(cueDialogReports([item], 'other', () => assert.fail('wrong owner')), []);
+  assert.deepEqual(cueDialogReports([{ ...item, startedBy: 'T-parent' }], scope.ownerId, () => assert.fail('child')), []);
+  socket.resumed = false;
+  assert.deepEqual(await dialogs(), []);
+  socket.resumed = true;
+  const directory = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/cue-dialog-test-'));
+  const open = () => new CueService(new CueStore(directory, scope), {
+    check: () => {}, source: async (s, fresh) => cueDialogSource(socket, s, fresh), visit: async () => false,
+  });
+  let service = open();
+  const w = watcher([]);
+  const run = () => cueCatchUp(service, { ...w.ports, dialogs, statusOnly: true,
+    look: async () => new Map([[item.id, { gone: false, answeredAt: null, latest: null, closedDialogs: cueDialogs(socket).closedDialogs }]]) });
+  assert.equal((await run()).asks.length, 2);
+  service.close();
+  service = open();
+  assert.equal((await run()).asks.length, 0);
+  const { record } = await service.read();
+  assert.deepEqual(record.asks.map(a => [a.question, a.provisional, a.sources[0].message, a.sources[0].dialog]),
+    [['Which version?', true, '', 'one'], ['Which version?', true, '', 'two']]);
+  const first = record.asks[0].sources[0];
+  assert.equal(cueDialogSource({ ...socket, threadId: 'T-b' }, first), undefined);
+  assert.doesNotMatch(cueProducerPrompt([report(item.id, 'M-next', 'Finished.')], record), /Which version/);
+  const changed = request('one');
+  changed.params.options.title = 'Which region?';
+  socket.log.push(event('request_added', { request: changed }));
+  assert.deepEqual((await run()).asks.map(a => a.id), [record.asks[0].id]);
+  assert.match((await service.read()).record.asks[0].pending!.summary, /Which region/);
+  assert.equal((await run()).asks.length, 0);
+  socket.log.push(event('snapshot', { requests: [] }));
+  assert.deepEqual(cueDialogs(socket).closedDialogs, []);
+  assert.equal(cueDialogSource(socket, first), undefined);
+  socket.log.push(event('request_settled', { requestId: 'one' }), event('request_added', { request: request('two') }));
+  assert.equal(cueDialogSource(socket, first, true), undefined);
+  await run();
+  const settled = (await service.read()).record;
+  assert.deepEqual(settled.asks.map(a => a.state), ['resolved', 'open']);
+  assert.equal(settled.directions.length, 0);
+  assert.equal(w.puck() + w.reports(), 0);
+  service.close();
+  w.service.close();
+});
 
 test('first visit reads only the last week, newest first, and marks older work seen without reading it', async () => {
   const w = watcher([{ id: 'T-old', daysAgo: 20, text: 'Old question?' }, { id: 'T-new', daysAgo: 1, text: 'New question?' }]);
@@ -184,14 +253,14 @@ test('a failed reading backs off instead of calling Puck every few minutes, and 
   assert.equal(w.puck(), 2, 'the same thread is read again once the longer gap passes');
 });
 
-test('a failure clears once nothing is left to read, such as when the failed work is archived', async () => {
+test('a thread falling off the listing does not archive it or clear its pending reading', async () => {
   const threads = [{ id: 'T-a', daysAgo: 1, text: 'Q?' }];
   const w = watcher(threads);
   w.answer('not json');
   await assert.rejects(w.run());
   assert.equal((await w.run()).failures, 1, 'still failing while the work waits to be read');
   threads.length = 0;
-  assert.equal((await w.run()).failures, 0, 'nothing left to read is not a failed check');
+  assert.equal((await w.run()).failures, 1);
   assert.equal(w.puck(), 1);
 });
 
@@ -303,7 +372,7 @@ test('without a reading, flagged work still becomes an ask: its closing question
   assert.equal(a.blocking, null); assert.equal(a.dueAt, null);
   assert.deepEqual((await t.service.read()).record.subjects.map(s => s.title).sort(), ['Thread T-a', 'Thread T-b']);
   assert.equal(asks.length, 2);
-  assert.deepEqual(t.cursor(), { 'T-a': 'M-a1', 'T-b': 'M-b1' });
+  assert.deepEqual(t.cursor(), {}, 'both readings remain pending');
 });
 
 test('one reading writes every ask, flagged ones too; a flagged report the reading leaves out still becomes an ask', async () => {
@@ -322,7 +391,7 @@ test('one reading writes every ask, flagged ones too; a flagged report the readi
   assert.equal(of('T-b')!.question, 'Change checkout before the launch?');
   assert.equal(of('T-c'), undefined);
   assert.equal(of('T-d')!.question, 'Tag it?', 'left out by the reading, the flag still makes it an ask without a model');
-  assert.deepEqual(t.cursor(), { 'T-a': 'M-a1', 'T-b': 'M-b1', 'T-c': 'M-c1', 'T-d': 'M-d1' });
+  assert.deepEqual(t.cursor(), Object.fromEntries((await t.service.read()).record.reports!.map(r => [r.thread, `${r.message}:${r.hash}`])));
 });
 
 test('the closing question is the last sentence of the reply, without list or quote marks', () => {
@@ -344,16 +413,24 @@ test('the closing question is the last sentence of the reply, without list or qu
   assert.equal(cueClosingQuestion('Done.\n\nShall I open the [Preview](https://x.dev "amp-portal") for `main`?'), 'Shall I open the Preview for main?');
 });
 
-test('catch-up: flagged work is an ask, and a flag after a new turn revises it', async () => {
-  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Ready. Publish now?' }]);
+test('same wording on distinct artifacts never folds a new decision into an engaged one', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Annual report ready. Publish now?' }]);
   w.flag('T-a', 'Publish now?');
+  w.answer({ asks: [ask(1, { question: 'Publish now?', summary: 'Annual report' })] });
   const r = await w.run();
   assert.equal(w.puck(), 1, 'one reading writes it');
   assert.equal(r.asks.length, 1);
-  w.finish('T-a', '2', 'Fixed the typo. Publish now?'); w.later(CUE_GAP_MS);
+  const first = await w.service.read();
+  const engaged = await w.service.change(first.generation, first.record.revision, { kind: 'opened', id: r.asks[0].id });
+  w.finish('T-a', '2', 'Press release ready. Publish now?'); w.later(CUE_GAP_MS);
+  w.answer({ asks: [ask(1, { question: 'Publish now?', summary: 'Press release' })] });
   await w.run();
-  assert.equal((await w.service.read()).record.asks.length, 1, 'the newer report revises the same ask');
-  assert.ok((await w.service.read()).record.asks[0].pending, 'the revision waits for review');
+  const { record } = await w.service.read();
+  assert.equal(record.asks.length, 2);
+  assert.deepEqual(record.asks[0], engaged.record.asks[0]);
+  assert.notEqual(record.asks[1].id, r.asks[0].id);
+  assert.equal(record.asks[1].summary, 'Press release');
+  assert.deepEqual(record.asks[1].sources.map(s => s.message), ['M-T-a-2']);
 });
 
 test('work that stopped with an error is an ask with no Puck call, even on a reply read before', async () => {
@@ -392,7 +469,7 @@ test('a failed reading does not hold back flagged asks', async () => {
   t.ports.interpret = async () => { throw Object.assign(new Error('Puck did not answer'), { status: 504 }); };
   await assert.rejects(cueProduce(t.service, t.ports), (e: any) => e.status === 504);
   assert.deepEqual((await t.service.read()).record.asks.map(a => a.question), ['Ship it?']);
-  assert.deepEqual(t.cursor(), { 'T-a': 'M-a1' }, 'the flagged report is marked read; the unflagged one is read again later');
+  assert.deepEqual(t.cursor(), {}, 'the provisional ask is durable but the writing pass still needs to run');
 });
 
 test('catch-up: a failed reading does not hold back flagged work, even behind a full batch', async () => {
@@ -405,33 +482,32 @@ test('catch-up: a failed reading does not hold back flagged work, even behind a 
 });
 
 const iso = (t: number) => new Date(t).toISOString();
-test('asks settle when their work is archived or answered in Amp, and stay while current or a leg is on its way', async () => {
+test('archive settles; a user timestamp cannot establish an answer', async () => {
   const t = setup([{ ...report('T-a', 'M-a1', 'Ship it?'), asking: 'Ship it?' }, { ...report('T-b', 'M-b1', 'Merge it?'), asking: 'Merge it?' }, { ...report('T-c', 'M-c1', 'Deploy it?'), asking: 'Deploy it?' }, { ...report('T-d', 'M-d1', 'Tag it?'), asking: 'Tag it?' }]);
   await cueProduce(t.service, t.ports);
   const rec = (await t.service.read()).record, opened = rec.asks[0].openedAt;
   const now = new Map<string, CueWorkNow>([
     ['T-a', { gone: true, answeredAt: null, latest: null }],
-    // Answered after the ask, and the work has said nothing since: settles, nothing to re-read.
+    // Last user timestamp after the ask, and the work has said nothing since.
     ['T-b', { gone: false, answeredAt: iso(opened + 60_000), latest: { message: 'M-b1', at: iso(opened - 1) } }],
     // Answered before Cue raised the ask: still open.
     ['T-c', { gone: false, answeredAt: iso(opened - 60_000), latest: null }],
-    // Answered after, and the work's newest reply since then is not the ask's source: settles and is read afresh.
+    // A newer reply without attribution does not settle either.
     ['T-d', { gone: false, answeredAt: iso(opened + 60_000), latest: { message: 'M-d2', at: iso(opened + 120_000) } }],
   ]);
   const stale = cueStale(rec, now);
-  assert.deepEqual(stale.map(s => [s.thread, s.reread]), [['T-a', false], ['T-b', false], ['T-d', true]]);
+  assert.deepEqual(stale.map(s => [s.thread, s.reread]), [['T-a', false]]);
   // The ask's own source is the newest reply, finished after the person's message: current, it stays.
   assert.deepEqual(cueStale(rec, new Map([['T-d', { gone: false, answeredAt: iso(opened + 60_000), latest: { message: 'M-d1', at: iso(opened + 120_000) } }]])), []);
   // Unknown work never settles.
   assert.deepEqual(cueStale(rec, new Map()), []);
-  // Answered after the reply the ask came from, while Puck was still reading it (before Cue wrote the ask): settles.
-  assert.deepEqual(cueStale(rec, new Map([['T-c', { gone: false, answeredAt: iso(opened - 60_000), latest: { message: 'M-c1', at: iso(opened - 120_000) } }]])).map(s => [s.thread, s.reread]), [['T-c', false]]);
+  assert.deepEqual(cueStale(rec, new Map([['T-c', { gone: false, answeredAt: iso(opened - 60_000), latest: { message: 'M-c1', at: iso(opened - 120_000) } }]])), []);
   // Answered before that reply finished: the reply is newer than the answer, so the ask stays.
   assert.deepEqual(cueStale(rec, new Map([['T-c', { gone: false, answeredAt: iso(opened - 180_000), latest: { message: 'M-c1', at: iso(opened - 120_000) } }]])), []);
   const again = await cueSettle(t.service, now);
-  assert.deepEqual(again, ['T-d']);
+  assert.deepEqual(again, []);
   const after = (await t.service.read()).record.asks;
-  assert.deepEqual(after.filter(a => a.state !== 'resolved').map(a => a.sources[0].thread), ['T-c']);
+  assert.deepEqual(after.filter(a => a.state !== 'resolved').map(a => a.sources[0].thread), ['T-b', 'T-c', 'T-d']);
   assert.match(after.find(a => a.sources[0].thread === 'T-a')!.outcome!, /archived/);
   const r = await t.service.read();
   await assert.rejects(t.service.update({ generation: r.generation, revision: r.record.revision, change: { kind: 'settle', id: after[2].id, outcome: 'x' } }), (e: any) => e.status === 400, 'the browser cannot settle an ask');
@@ -447,44 +523,42 @@ test('a direction leg still on its way keeps its ask; an unreviewed update settl
   assert.deepEqual(cueStale(withLeg, answered, new Set(['op-1'])), []);
   assert.deepEqual(cueStale(withLeg, answered, new Set()), [], 'a received direction alone keeps the ask, with Send a Correction');
   const replied = new Map([['T-a', { gone: false, answeredAt: iso(ask.openedAt + 1000), latest: { message: 'M-a9', at: iso(ask.openedAt + 2000) } }]]);
-  assert.deepEqual(cueStale(withLeg, replied, new Set()).map(x => [x.outcome, x.reread]), [['Settled: the work replied to your direction.', true]]);
+  assert.deepEqual(cueStale(withLeg, replied, new Set(), new Set(['op-1'])), [], 'Received alone and a later reply do not prove association');
   const gone = new Map([['T-a', { gone: true, answeredAt: null, latest: null }]]);
   assert.equal(cueStale(withLeg, gone, new Set(['op-1'])).length, 1, 'archived work settles even with a queued leg');
   const fromOther = { ...rec, directions: [{ id: 'd-2', ask: 'a-other', question: 'q', text: 'Yes', legs: [{ operation: 'op-2', destination: 'T-a', text: 'Yes' }], corrects: null, createdAt: ask.openedAt + 500 }] } as any;
   assert.deepEqual(cueStale(fromOther, answered, new Set()), [], 'a leg from Send to More Work also waits for the work to reply');
   // An older direction to the same work answered an earlier reply: it neither holds this ask nor names its outcome.
   const older = { ...rec, directions: [{ ...fromOther.directions[0], createdAt: ask.openedAt - 5 * 60_000 }] } as any;
-  assert.deepEqual(cueStale(older, answered, new Set(['op-2'])).map(x => x.outcome), ['Settled: you replied in its work.']);
-  // A newer report makes an unreviewed update; settling clears it rather than refusing.
-  const newer = { ...report('T-a', 'M-a2', 'Ship it today?'), asking: 'Ship it today?' };
-  t.live.set('T-a/M-a2', JSON.stringify(newer.content));
+  assert.deepEqual(cueStale(older, answered, new Set(['op-2'])), []);
+  // Once engaged, an edited report waits for review; settling clears it rather than refusing.
+  const read = await t.service.read();
+  await t.service.change(read.generation, read.record.revision, { kind: 'opened', id: ask.id });
+  const newer = { ...report('T-a', 'M-a1', 'Ready today. Ship it?'), asking: 'Ship it?' };
+  t.live.set('T-a/M-a1', JSON.stringify(newer.content));
   t.ports.reports = async () => [newer];
   await cueProduce(t.service, t.ports);
   rec = (await t.service.read()).record;
   assert.ok(rec.asks[0].pending);
-  await cueSettle(t.service, answered);
+  await cueSettle(t.service, gone);
   const a = (await t.service.read()).record.asks[0];
   assert.equal(a.state, 'resolved'); assert.equal(a.pending, null);
 });
 
-test('catch-up settles before reading, and reads afresh a reply the work finished after the person answered', async () => {
+test('a distinct follow-up stays separate and a timestamp cannot settle or recharge either', async () => {
   const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Ready. Publish now?' }]);
   w.flag('T-a', 'Publish now?');
   await w.run();
   const first = (await w.service.read()).record.asks[0];
-  // The person answers in Amp; the work replies with a new flagged question, which an earlier check folded in as an update.
-  // As on the owner's account: the update is recorded after the person's message (answered at +20 ms, update at +60 ms).
-  await new Promise(r => setTimeout(r, 60));
   w.finish('T-a', '2', 'Published. Announce it too?'); w.flag('T-a', 'Announce it too?'); w.later(CUE_GAP_MS);
   await w.run();
-  assert.ok((await w.service.read()).record.asks[0].pending);
-  assert.ok((await w.service.read()).record.asks[0].updatedAt > first.openedAt + 20);
+  assert.equal((await w.service.read()).record.asks[0].pending, null);
   w.later(CUE_GAP_MS);
   (w.ports as any).look = async () => new Map([['T-a', { gone: false, answeredAt: iso(first.openedAt + 20), latest: { message: 'M-T-a-2', at: iso(first.openedAt + 30) } }]]);
   await w.run();
   const asks = (await w.service.read()).record.asks;
-  assert.deepEqual(asks.map(a => [a.state, a.question]), [['resolved', 'Publish now?'], ['open', 'Announce it too?']]);
-  assert.equal(w.puck(), 3, 'one reading per catch-up that found new work, none for settling');
+  assert.deepEqual(asks.map(a => [a.state, a.question]), [['open', 'Publish now?'], ['open', 'Announce it too?']]);
+  assert.equal(w.puck(), 2);
 });
 
 test('re-reading a reply that was already a settled ask raises nothing and is not read again', async () => {
@@ -492,7 +566,8 @@ test('re-reading a reply that was already a settled ask raises nothing and is no
   w.answer({ asks: [ask(1)] });
   await w.run();
   const first = (await w.service.read()).record.asks[0];
-  // He answers in Amp; the turn then ends with no new complete reply, so the newest reply is still the ask's source.
+  const read = await w.service.read();
+  await w.service.change(read.generation, read.record.revision, { kind: 'resolve', id: first.id, outcome: 'Already handled' });
   (w.ports as any).look = async () => new Map([['T-a', { gone: false, answeredAt: iso(first.openedAt + 20), latest: { message: 'M-other', at: iso(first.openedAt + 30) } }]]);
   w.later(CUE_GAP_MS); await w.run();
   const after = w.puck();
@@ -574,6 +649,7 @@ test('many words go to consecutive answer checks within the size budget; a settl
   const opened = Math.max(...(await w.service.read()).record.asks.map(a => a.openedAt));
   const said = Array.from({ length: 60 }, (_, i) => ({ thread: 'T-s', title: 'Space', message: `M-${i}`, at: opened + 1000 + i, text: `${i === 0 ? 'Use the dark theme. ' : ''}${'word '.repeat(400)}` }));
   const heard: string[] = [];
+  (w.ports as any).look = async () => new Map();
   (w.ports as any).said = async (since: number) => said.filter(s => s.at > since);
   (w.ports as any).interpret = async (p: string) => { heard.push(p); return JSON.stringify({ answered: heard.length === 1 ? [{ ask: 1, said: 1, quote: 'Use the dark theme' }] : [] }); };
   w.later(60_000); await w.run();
@@ -584,7 +660,7 @@ test('many words go to consecutive answer checks within the size budget; a settl
   assert.deepEqual((await w.service.read()).record.asks.map(a => [a.question, a.state]), [['Pick a theme?', 'resolved'], ['Ship Friday?', 'open']]);
 });
 
-test('the answer check settles only on whole words: never words in the ask’s own work, a short quote inside a longer message, or a directed ask', async () => {
+test('the answer check needs whole words, including in the original work, and excludes directed asks', async () => {
   const t = setup([{ ...report('T-a', 'M-a1', 'Ship it?'), asking: 'Ship it?' }, { ...report('T-b', 'M-b1', 'Merge it?'), asking: 'Merge it?' }, { ...report('T-c', 'M-c1', 'Tag it?'), asking: 'Tag it?' }, { ...report('T-d', 'M-d1', 'Deploy it?'), asking: 'Deploy it?' }]);
   await cueProduce(t.service, t.ports);
   const rec = (await t.service.read()).record, at = Math.max(...rec.asks.map(a => a.openedAt)) + 1000;
@@ -605,7 +681,7 @@ test('the answer check settles only on whole words: never words in the ask’s o
   assert.doesNotMatch(prompt, /Deploy it\?/);
   const asks = (await t.service.read()).record.asks;
   const state1 = (thread: string) => asks.find(a => a.sources[0].thread === thread)!.state;
-  assert.equal(state1('T-a'), 'open', 'words in its own work are settling’s job');
+  assert.equal(state1('T-a'), 'resolved', 'a grounded answer in its own work counts');
   assert.equal(state1('T-b'), 'open', '"no" inside "know" is not an answer');
   assert.equal(state1('T-c'), 'resolved', 'a short quote that is the whole message counts');
   assert.equal(asks.find(a => a.sources[0].thread === 'T-c')!.outcome, 'Settled: you answered it in Puck: "No"');
@@ -711,6 +787,90 @@ test('the report is the newest reply to a person or thread, not to a CI event; a
   } finally { (amp as any).messagesPage = page; }
 });
 
+const mine = { role: 'user', messageId: 'M-start', meta: { fromUserID: scope.ownerId }, content: [{ type: 'text', text: 'Review' }] };
+const triggers = [
+  { ...mine, meta: {} }, { ...mine, meta: { fromUserID: 'teammate' } },
+  { ...mine, content: [{ type: 'text', text: 'hidden', hidden: true }] },
+  ...[{ fromExecutorThreadID: 'T-parent' }, { fromToolUseID: 'TU-1' }, { generatedByPlugin: true }, { fromPuck: true },
+    { fromAutomation: true, automationType: 'schedule' }, { fromAutomation: true, automationType: 'event' }]
+    .map(meta => ({ ...mine, meta: { ...mine.meta, ...meta } })),
+];
+
+test('only the owner prompt through a tool loop can raise a personal flag, unflagged reading or error stop', async () => {
+  for (const stopped of [false, true]) {
+    const cases = [...triggers, undefined, mine];
+    const work = cases.map((_, i) => ({ id: `T-case${i}`, daysAgo: 1, text: `Report ${i}. Publish?` }));
+    const w = watcher(work);
+    const histories = new Map(work.map(({ id, text }, i) => {
+      const prompt = cases[i];
+      if (stopped || prompt === mine || i % 2 === 0) w.flag(id, 'Waiting');
+      const rows = prompt ? [{ ...mine, messageId: 'M-earlier' }, { role: 'assistant', messageId: 'M-old', state: { type: 'complete' } }, prompt] : [];
+      return [id, [...rows, { role: 'assistant', state: { type: 'complete' }, content: [{ type: 'tool_use' }] },
+        { role: 'user', content: [{ type: 'tool_result' }] },
+        { role: 'user', meta: { fromSubagentToolUseID: 'sub' } },
+        { role: 'assistant', messageId: `M-${id}-1`, state: { type: stopped ? 'error' : 'complete' }, content: [{ type: 'text', text }] }]] as const;
+    }));
+    const result = await cueCatchUp(w.service, { ...w.ports,
+      work: async () => (await w.ports.work()).map(x => ({ ...x, stopped })),
+      report: async id => cueReply(histories.get(id)!, stopped),
+      personal: async (s, current) => ownerPrompted(scope.ownerId, histories.get(s.thread)!, s.message, !!s.stop, current),
+    });
+    const { record } = await w.service.read();
+    assert.equal(record.reports?.length, stopped ? cases.length - 1 : cases.length);
+    assert.deepEqual(record.asks.map(a => a.sources[0].thread), [work.at(-1)!.id]);
+    assert.equal(result.read, stopped ? 0 : 1);
+    assert.equal(w.puck(), stopped ? 0 : 1);
+    if (!stopped) {
+      assert(w.prompts[0].includes(work.at(-1)!.text));
+      for (const other of work.slice(0, -1)) assert(!w.prompts[0].includes(other.text));
+    }
+  }
+  const old = { role: 'assistant', messageId: 'M-old', state: { type: 'complete' } };
+  assert.equal(ownerPrompted(scope.ownerId, [mine, old, { ...old, messageId: 'M-new' }], 'M-new'), false);
+  assert.equal(ownerPrompted(scope.ownerId, [mine, old], old.messageId, true), false);
+  assert.equal(ownerPrompted(scope.ownerId, [mine, old, triggers[0]], old.messageId, false, true), false);
+});
+
+test('personal dialog discovery needs the live addition after an owner prompt, not a snapshot or a different request', async () => {
+  const w = watcher([]);
+  const dialog = { ...report('T-dialog', '', 'Publish?'), dialog: 'r', asking: 'Publish?' };
+  w.live.set('T-dialog/', JSON.stringify(dialog.content));
+  const added = { method: 'plugin_message', params: { message: { event: 'plugin.ui.request_added', data: { request: { requestId: 'r' } } } } };
+  const snapshot = { method: 'plugin_message', params: { message: { event: 'plugin.ui.snapshot', data: { requests: [{ requestId: 'r' }] } } } };
+  const turn = (message: unknown) => ({ method: 'message_added', params: { message } });
+  const run = (log: Parameters<typeof ownerDialog>[1]) => cueCatchUp(w.service, { ...w.ports, dialogs: async () => [dialog],
+    personal: async s => ownerDialog(scope.ownerId, log, s.dialog!) });
+  for (const log of [[added], [turn(mine), snapshot], [turn(mine), added, turn(triggers[0])],
+    [turn(mine), turn({ role: 'assistant', state: { type: 'complete' } }), added],
+    ...triggers.map(trigger => [turn(mine), turn(trigger), added])]) assert.deepEqual((await run(log)).asks, []);
+  assert.equal(ownerDialog(scope.ownerId, [turn(mine), added], 'other'), false);
+  assert.equal((await run([turn(mine), added])).asks.length, 1);
+  assert.equal(w.puck(), 0);
+});
+
+test('a relay is evidence only, even with a flag, error or a pending reading from before restart', async t => {
+  const thread = 'T-relayed', text = 'Publish now?';
+  const w = watcher([{ id: thread, daysAgo: 1, text }]);
+  w.flag(thread, 'Waiting on you');
+  const reply = { ...report(thread, `M-${thread}-1`, text), role: 'assistant', messageId: `M-${thread}-1`, state: { type: 'complete' } };
+  const messages = [{ role: 'user', meta: { fromUserID: scope.ownerId, fromExecutorThreadID: 'T-parent' }, content: [{ type: 'text', text: 'Review' }] }, reply];
+  t.mock.method(amp, 'messagesPage', async (_: string, i: number, n: number) => ({ messages: messages.slice(i, i + n), nextMessageIndex: null }));
+  const ports = { ...w.ports, report: lastReply };
+  assert.equal((await cueCatchUp(w.service, ports)).asks.length, 0);
+  const [saved] = (await w.service.read()).record.reports!;
+  assert.equal(saved.text, text);
+  const state = ports.state.read()!;
+  state.pending = [{ thread, message: saved.message, hash: saved.hash, relay: true, title: thread, project: null }];
+  ports.state.write(state);
+  assert.equal((await cueCatchUp(w.service, { ...ports, statusOnly: false })).waiting, 0);
+  await cueCatchUp(w.service, { ...ports, work: async () => (await ports.work()).map(w => ({ ...w, stopped: true, signal: 'error' })) });
+  assert.equal(w.puck(), 0);
+  assert.deepEqual((await w.service.read()).record.asks, []);
+  const oneShot = setup([{ ...reply, relay: true, asking: 'Waiting' }]);
+  assert.deepEqual((await cueProduce(oneShot.service, oneShot.ports)).asks, []);
+  assert.deepEqual(oneShot.prompts, []);
+});
+
 test('an ask can show one block of its report exactly as written; the reading only picks it by number', async () => {
   const text = ['Run this to install:', '', '```sh', 'curl -fsSL https://x.dev/i.sh | sh', '```', '', 'Two proposals:', '- Talk page: one header for both states', '- Visuals: a fixed status slot', '', 'One item:', '- alone', '', '| Option | Cost |', '|---|---|', '| DMG | 99 |', '', '![Mockup](https://ampcode.com/user-content/attachments/a.png)', '', 'Approve both?'].join('\n');
   assert.deepEqual(cueBlocks(text).map(b => b.kind), ['code', 'list', 'table', 'image'], 'a one-item list and prose are not blocks');
@@ -729,15 +889,15 @@ test('an ask can show one block of its report exactly as written; the reading on
 test('a shown block is checked, and a reviewed update without one shows none', async () => {
   const reports = [report('T-a', 'M-a1', '```sh\nnpm run x\n```\nRun it?')];
   const t = setup(reports);
-  t.answer({ asks: [ask(1, { show: 1 })] });
+  t.answer({ asks: [ask(1, { show: 1, question: 'Merge now?' })] });
   await cueProduce(t.service, t.ports);
   let r = await t.service.read();
   const a = r.record.asks[0];
   assert.equal(a.show, '```sh\nnpm run x\n```');
   const bad = { question: 'q?', summary: 's', blocking: null, dueAt: null, sources: a.sources, show: 7 };
   await assert.rejects(t.service.change(r.generation, r.record.revision, { kind: 'ask', id: 'a-other', subject: a.subject, content: bad as any }));
-  reports[0] = report('T-a', 'M-a2', 'Ran it. Merge now?');
-  t.live.set('T-a/M-a2', JSON.stringify(reports[0].content));
+  reports[0] = report('T-a', 'M-a1', 'Ran it. Merge now?');
+  t.live.set('T-a/M-a1', JSON.stringify(reports[0].content));
   t.answer({ asks: [ask(1, { question: 'Merge now?' })] });
   await cueProduce(t.service, t.ports);
   r = await t.service.read();
@@ -745,4 +905,175 @@ test('a shown block is checked, and a reviewed update without one shows none', a
   const after = (await t.service.read()).record.asks[0];
   assert.equal(after.question, 'Merge now?');
   assert.equal('show' in after, false);
+});
+
+test('one reply yields two decisions, with parent and dialog evidence only on the matching one', async () => {
+  const reports = [report('T-child', 'M-one', 'Export public comments? Send the file?')];
+  const t = setup(reports);
+  const question = 'Export public comments?';
+  t.answer({ asks: [ask(1, { question }), ask(1, { question: 'Send the file?' })] });
+  await cueProduce(t.service, t.ports);
+  const first = (await t.service.read()).record.asks;
+  assert.equal(first.length, 2);
+  assert.notEqual(first[0].id, first[1].id);
+  assert.deepEqual(first[0].sources, first[1].sources);
+  const parent = { ...report('T-parent', 'M-two', question), related: ['T-child'] };
+  const dialog = { ...report('T-child', 'M-three', question), asking: question, dialog: 'request-1' };
+  for (const r of [parent, dialog]) {
+    reports[0] = r;
+    t.live.set(`${r.thread}/${r.message}`, JSON.stringify(r.content));
+    t.answer({ asks: [ask(1, { question, summary: 'Different words' })] });
+    await cueProduce(t.service, t.ports);
+  }
+  const read = await t.service.read();
+  assert.equal(read.record.asks.length, 2);
+  assert.deepEqual(read.record.asks[1], first[1]);
+  const updated = await t.service.change(read.generation, read.record.revision, { kind: 'review', id: first[0].id });
+  const a = updated.record.asks[0];
+  assert.equal(a.id, first[0].id);
+  assert.equal(a.summary, first[0].summary);
+  assert.deepEqual(a.sources.map(s => [s.thread, s.dialog]), [['T-child', undefined], ['T-parent', undefined], ['T-child', 'request-1']]);
+  const closure = (id: string) => cueStale(updated.record, new Map([['T-child', { gone: false, answeredAt: null, latest: null, closedDialogs: [id] }]]));
+  assert.deepEqual(closure('request-2'), []);
+  assert.deepEqual(closure('request-1').map(x => x.id), [a.id]);
+});
+
+test('saved revisions survive restart, require access and stay unseen until that exact revision opens', async () => {
+  const reports = [report('T-a', 'M-one', 'Original')];
+  const t = setup(reports);
+  t.answer({ asks: [ask(1)] });
+  await cueProduce(t.service, t.ports);
+  const first = await t.service.read();
+  const { thread, message, hash } = first.record.reports![0];
+  const input = { generation: first.generation, revision: first.record.revision, change: { kind: 'seen', thread, message, hash } };
+  await assert.rejects(t.service.update({ ...input, change: { kind: 'report', report: first.record.reports![0] } }), { status: 400 });
+  await t.service.update(input);
+  reports[0] = report(thread, message, 'Correction');
+  t.live.set('T-a/M-one', JSON.stringify(reports[0].content));
+  t.answer({ asks: [] });
+  await cueProduce(t.service, t.ports);
+  t.service.close();
+  const service = t.open();
+  const read = await service.read();
+  assert.deepEqual(read.record.reports?.map(r => [r.text, r.seen]), [['Original', true], ['Correction', false]]);
+  assert.equal(read.record.asks[0].pending?.summary, 'Correction');
+  const reviewed = await service.change(read.generation, read.record.revision, { kind: 'review', id: first.record.asks[0].id });
+  assert.deepEqual(reviewed.staleSources, []);
+  assert.deepEqual(reviewed.stalePriorSources, [JSON.stringify([thread, message, hash, null, null])]);
+  assert.equal(reviewed.record.asks[0].priorSources?.[0].hash, hash);
+  assert.equal(reviewed.record.asks[0].sources[0].hash, read.record.reports![1].hash);
+  assert.equal(t.prompts.length, 2);
+  t.live.clear();
+  assert.deepEqual((await service.read()).record.reports, []);
+  await assert.rejects(service.update({ ...input, revision: reviewed.record.revision }), { status: 404 });
+  service.close();
+});
+
+test('a failed first status read preserves the seven-day cutoff and a later flag needs no second reading', async () => {
+  const w = watcher([{ id: 'T-old', daysAgo: 12, text: 'Old work' }, { id: 'T-new', daysAgo: 1, text: 'Approve?' }]);
+  await assert.rejects(cueCatchUp(w.service, { ...w.ports, statusOnly: true, report: async () => { throw Error('offline'); } }), /offline/);
+  assert.equal((await w.run()).read, 1);
+  assert.doesNotMatch(w.prompts[0], /Old work/);
+  w.flag('T-new', 'Approve?');
+  const result = await cueCatchUp(w.service, { ...w.ports, statusOnly: true });
+  assert.equal(result.asks.length, 1);
+  assert.equal(result.waiting, 0);
+  assert.equal(w.puck(), 1);
+});
+
+test('split clocks: interruption, restart and a slow writer never consume a newly flagged report', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Ready. Publish now?' }]);
+  w.flag('T-a', 'Publish now?');
+  const status = { ...w.ports, statusOnly: true };
+  assert.equal((await cueCatchUp(w.service, status)).waiting, 1);
+  assert.equal(w.puck(), 0);
+  const initial = await w.service.read(), id = initial.record.asks[0].id;
+  assert.equal(initial.record.asks[0].provisional, true);
+  assert.equal(w.ports.state.read()?.lastReadAt, null);
+  assert.deepEqual(w.ports.state.read()?.cursor, {});
+  w.service.close();
+  const service = w.open();
+  const write = { ...w.ports, statusOnly: false, gapMs: 120000 };
+  w.later(29999);
+  assert.equal((await cueCatchUp(service, write)).read, 0);
+  w.later(1);
+  const start = Promise.withResolvers<void>(), finish = Promise.withResolvers<string>();
+  const slow = cueCatchUp(service, { ...write, interpret: () => { start.resolve(); return finish.promise; } });
+  await start.promise;
+  w.finish('T-a', '2', 'New work. Tag it?'); w.flag('T-a', 'Tag it?');
+  await cueCatchUp(service, status);
+  const second = await service.read();
+  assert.equal(second.record.asks.length, 2);
+  const tag = second.record.asks[1].id;
+  await service.update({ generation: second.generation, revision: second.record.revision, change: { kind: 'opened', id: tag } });
+  finish.resolve(JSON.stringify({ asks: [ask(1, { question: 'Publish the draft now?' })] }));
+  assert.equal((await slow).waiting, 1);
+  assert.equal(w.ports.state.read()?.seen['T-a'], 'M-T-a-2');
+  w.later(119999);
+  assert.equal((await cueCatchUp(service, write)).read, 0);
+  w.later(1);
+  w.answer({ asks: [ask(1, { question: 'Tag the release?' })] });
+  assert.equal((await cueCatchUp(service, write)).waiting, 0);
+  const { record } = await service.read();
+  assert.deepEqual(record.asks.map(a => [a.id, a.question]), [[id, 'Publish the draft now?'], [tag, 'Tag it?']]);
+  assert.equal(record.asks[1].touched, true);
+  assert.equal(record.reports?.length, 2);
+  assert.equal(w.puck(), 1);
+  service.close();
+});
+
+test('a cancelled or Not Sent correction no longer blocks a received decision with its own report', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Publish now?' }]);
+  w.flag('T-a', 'Publish now?');
+  await w.run();
+  let read = await w.service.read();
+  const a = read.record.asks[0];
+  for (const [id, text] of [['A', 'Publish'], ['B', 'Wait']]) {
+    read = await w.service.change(read.generation, read.record.revision, { kind: 'direction', direction: {
+      id, ask: a.id, question: a.question, corrects: id === 'B' ? 'A' : null, text,
+      legs: [{ operation: `op-${id}`, destination: 'T-a', text }],
+    } });
+  }
+  const reply = { ...report('T-a', 'M-result', 'Published.'), at: read.record.directions[1].createdAt + 1, replyTo: 'op-A' };
+  w.live.set('T-a/M-result', JSON.stringify(reply.content));
+  const ports = { ...w.ports, statusOnly: true, followups: async () => [reply], delivered: async () => new Set(['op-A']) };
+  await cueCatchUp(w.service, ports);
+  assert.equal((await w.service.read()).record.asks[0].state, 'open', 'unknown correction status blocks settlement');
+  await cueCatchUp(w.service, { ...ports, inactive: async () => new Set(['op-B']) });
+  const after = (await w.service.read()).record;
+  assert.equal(after.asks[0].state, 'resolved');
+  assert.deepEqual(after.directions, read.record.directions);
+  assert.equal(w.puck(), 1);
+});
+
+for (const questionOnly of [false, true]) test(`displaced follow-up survives eight days and late receipt (questionOnly=${questionOnly})`, async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Which comments?' }]);
+  w.answer({ asks: [ask(1, { question: 'Which comments?' })] });
+  await w.run();
+  const first = await w.service.read(), a = first.record.asks[0];
+  const sent = await w.service.change(first.generation, first.record.revision, { kind: 'direction', direction: { id: 'send', ask: a.id, question: a.question, corrects: null, text: 'Public', questionOnly, legs: [{ operation: 'op', destination: 'T-a', text: 'Public' }] } });
+  const displaced = { ...report('T-a', 'M-file', 'Exported 38 comments. Send the file?'), at: sent.record.directions[0].createdAt + 1, replyTo: 'op' };
+  w.live.set('T-a/M-file', JSON.stringify(displaced.content));
+  w.finish('T-a', '3', 'Unrelated report.');
+  const received = new Set<string>();
+  const ports = { ...w.ports, followups: async () => [displaced], delivered: async () => received };
+  w.later(8 * DAY);
+  w.answer({ asks: [ask(2, { question: 'Send the file?' })] });
+  await cueCatchUp(w.service, ports);
+  const record = (await w.service.read()).record;
+  assert.equal(record.asks[0].state, 'open');
+  assert.equal(record.asks[1].question, 'Send the file?');
+  assert.equal(record.reports?.find(r => r.message === 'M-file')?.ask, a.id);
+  assert.equal(record.reports?.find(r => r.message === 'M-T-a-3')?.ask, undefined);
+  assert.equal(record.reports?.every(r => !r.seen), true);
+  w.service.close();
+  const service = w.open();
+  received.add('op');
+  await cueCatchUp(service, { ...ports, statusOnly: true });
+  const after = (await service.read()).record;
+  assert.equal(after.asks[0].state, questionOnly ? 'open' : 'resolved');
+  if (questionOnly) assert.equal(after.asks[0].pending?.sources.at(-1)?.message, 'M-file');
+  assert.deepEqual(after.reports, record.reports);
+  assert.equal(w.puck(), 2);
+  service.close();
 });

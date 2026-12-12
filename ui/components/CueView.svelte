@@ -1,29 +1,50 @@
+<script module lang="ts">
+  import type { CueSource } from '../../server/cue-store.ts';
+
+  type Drawer = { pane: 'overview' | 'evidence'; source: CueSource | null; report: boolean };
+  /** Commands temporarily cover the user's drawer. A manual choice takes ownership again. */
+  export class CueDrawers {
+    manual = $state.raw<Drawer>();
+    command = $state.raw<Drawer>();
+    get visible() { return this.command ?? this.manual; }
+    open(drawer?: Drawer, automatic = false) {
+      if (!automatic) this.manual = drawer;
+      this.command = automatic ? drawer : undefined;
+    }
+    clear() { this.command = undefined; }
+  }
+</script>
+
 <script lang="ts">
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
-  import { api, store, FAKE_PREVIEW, BROWSER_SPEECH, INSTALL_COMMAND } from '../lib/api.ts';
-  import { call, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, setFocusHost, startCall, toggleMute } from '../lib/voice.svelte.ts';
-  import { talkDeck, talkOpening } from '../lib/talk-opening.ts';
+  import { api, store, FAKE_PREVIEW, INSTALL_COMMAND } from '../lib/api.ts';
+  import { call, callStatus, coordinatorReply, dock, endCall, flyFrom, inCall, prewarmVoice, setCoordinatorAsk, startCall, suspendCoordinator, toggleMute } from '../lib/voice.svelte.ts';
+  import { resolveDrawerRequest, resolveScreenRequest, type ScreenMove } from '../lib/cue-screen.ts';
+  import DecisionEvidence from './DecisionEvidence.svelte';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
-  import type { CueChange, CueAsk, CueSource } from '../../server/cue-store.ts';
+  import type { CueChange, CueAsk, CueSavedReport } from '../../server/cue-store.ts';
   import type { CueService } from '../../server/cue-service.ts';
-  import type { CoordinatorRead } from '../lib/coordinator.ts';
+  import { activePriorities, deckRequest, sessionDeck, type DeckChoice } from '../../server/cue-ranking.ts';
+  import CuePriorities from './CuePriorities.svelte';
+  import CueScope from './CueScope.svelte';
+  import { receiptFor, receiptQuery, type CoordinatorRead } from '../lib/coordinator.ts';
   import { views } from '../lib/views.ts';
   import CueDirections, { type CueSplit } from './CueDirections.svelte';
-  import type { CueDirectionView } from '../../server/cue-direction.ts';
+  import type { CueDirectionView, CuePlan } from '../../server/cue-direction.ts';
   import Icon from './Icon.svelte';
   import { markdown } from '../lib/markdown.ts';
   import AgentModelPicker from './AgentModelPicker.svelte';
   import Composer, { voiceDraftFiles } from './Composer.svelte';
   import type { Attachment } from '../lib/files.ts';
   import LivePuck from './LivePuck.svelte';
-  import { cueCheckEvery } from '../lib/cue-check.ts';
   import { sampleOn } from '../lib/sample-data.ts';
+  import { pretending } from '../lib/demo-states.ts';
 
   let { active = true, version = 0, workOpen = false, projectNames = {}, titles = {}, onwork, onpuck }: { active?: boolean; version?: number; workOpen?: boolean; projectNames?: Record<string, string>; titles?: Record<string, string>; onwork: (keyboard: boolean) => void; onpuck: () => void } = $props();
-  type Snapshot = Awaited<ReturnType<CueService['read']>>;
+  type Snapshot = Awaited<ReturnType<CueService['read']>> & { deck: { id: string; urgent: boolean }[]; historyGaps?: number; cleanup?: number; modelNotice?: string | null; check?: { ok: boolean; waiting: boolean; at: number } };
   let snapshot = $state<Snapshot | null>(null);
   let workRead = $state<CoordinatorRead | null>(null);
   let workError = $state('');
@@ -32,32 +53,64 @@
   let notInstalled = $state(false);
   let busy = $state(false);
   let selected = $state<string | null>(null);
-  let pane = $state<'overview' | 'evidence' | null>(null);
-  let evidence = $state<CueSource | null>(null);
+  const drawers = new CueDrawers();
+  const pane = $derived(drawers.visible?.pane ?? null);
+  const evidence = $derived(drawers.visible?.source ?? null);
+  const showReport = $derived(drawers.visible?.report ?? false);
   let work = $state<CueSource | null>(null);
   let now = $state(Date.now());
   let narrow = $state(matchMedia('(max-width: 850px)').matches);
   let returnFocus: HTMLElement | null = null;
   let side = $state<HTMLElement>();
   let field = $state<HTMLTextAreaElement>();
-  let drafts = $state<Record<string, string>>({});
-  // Home's input is a Puck draft: Continue hands it to Puck's own composer, which starts the conversation.
+  type Draft = { evidence: string; text: string; previous?: string[] };
+  let drafts = $state<Record<string, Draft>>({});
+  const context = $derived(pane === 'overview' ? null : selected);
   let dockH = $state(150);
   let colsW = $state(0);
-  let homeDraft = $state(store.get('compose:cue:home') ?? '');
+  const draftKey = (id: string) => `compose:cue:bound:${id}`;
+  function savedDraft(id: string): Draft {
+    const saved = store.get(draftKey(id));
+    if (saved) {
+      try {
+        const value = JSON.parse(saved);
+        if (typeof value?.text === 'string' && typeof value.evidence === 'string' &&
+          (!value.previous || (Array.isArray(value.previous) && value.previous.every((v: unknown) => typeof v === 'string')))) return value;
+      } catch { /* Keep the old scoped draft available if the bound value is unreadable. */ }
+    }
+    return { evidence: '', text: store.get(`compose:cue:${id}`) ?? '' };
+  }
+  function draftEvidence(id: string | null) {
+    const a = id ? asks.find(a => a.id === id) : null;
+    return JSON.stringify([snapshot?.generation, id, a?.sources, a?.question, a?.summary, a?.show, a?.blocking, a?.dueAt]);
+  }
   let homeFiles = $state<Attachment[]>([]);
   let composer = $state<ReturnType<typeof Composer>>();
-  $effect(() => store.set('compose:cue:home', homeDraft));
+  function draft(id: string | null) {
+    const saved = drafts[id ?? 'home'];
+    return saved?.evidence === draftEvidence(id) ? saved.text : '';
+  }
+  function previousDrafts(id: string | null) {
+    const saved = drafts[id ?? 'home'];
+    const previous = saved?.previous ?? [];
+    return saved?.text && saved.evidence !== draftEvidence(id) ? [saved.text, ...previous] : previous;
+  }
+  function edit(id: string | null, text: string, previous = previousDrafts(id)) {
+    if (split && split.ask === id && !split.preserveDraft && !sending && split.text !== text) split = null;
+    const key = id ?? 'home';
+    const next = { evidence: draftEvidence(id), text, previous };
+    drafts[key] = next;
+    store.set(draftKey(key), JSON.stringify(next));
+  }
   loadPuck();
   function continueWithPuck() {
-    const text = homeDraft.trim();
-    if (!text) return;
-    if (suggestion && text === suggestion && !homeFiles.length) { homeDraft = ''; void choose(ordered[0]); return; }
+    const text = draft(null).trim();
+    if (!homeFiles.length || composer?.busy()) return;
     const before = store.get('puck:new')?.trim();
     store.set('puck:new', before ? `${before}\n\n${text}` : text);
     // Puck's own composer picks up files left for a new Puck conversation (Composer, voiceDraftFiles).
     if (homeFiles.length) voiceDraftFiles.set('puck:', [...(voiceDraftFiles.get('puck:') ?? []), ...homeFiles]);
-    homeDraft = '';
+    edit(null, '');
     homeFiles = [];
     onpuck();
   }
@@ -66,46 +119,60 @@
   // Controls shown for parity whose function comes later say so, as the prototype's toast does.
   let toast = $state(''); let toastTimer = 0;
   function say(text: string) { toast = text; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => (toast = ''), 7000); }
-  // Voice is the shared composer's (docs/voice-input-design.md): its mic, and Talk, which calls Puck from Home.
-  async function talkNow(onAsk: boolean, from?: HTMLElement | null) {
-    if (onAsk) return say('Talking about one ask comes with direction. Talk on Home calls Puck.');
-    if (FAKE_PREVIEW) return say('Voice is off in this preview. In the app, Talk starts a call with Puck.');
-    // The call shows in the floating call bar, which opens its Puck conversation; Cue stays where it is.
-    // Puck opens with what is on deck, in Home's order (Clayton, 2026-12-09); Cue writes it, so it comes at once.
-    const working = (workRead?.work ?? []).filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && w.state && !['idle', 'error'].includes(w.state)).length;
-    // Before Home has read the asks it cannot say what is on deck: that call opens as any other.
-    const deck = ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
-    const opening = snapshot ? talkOpening(deck, working) : undefined;
-    await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
-      asks: snapshot ? ordered.slice(0, 10).map(a => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show })) : undefined }), from);
+  const sessionKey = (a?: CueAsk | null) => JSON.stringify([snapshot?.generation, a?.id ?? null,
+    ...(a ? [a.sources, a.question, a.summary, a.show, a.state, a.blocking, a.dueAt] : [])]);
+  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question,
+    show: reportFor(a.sources[0])?.text ?? a.show, binding: sessionKey(a), message: a.sources[0].message, revision: a.sources[0].hash });
+  function voiceDraft(id: string | null, words: string, key: string) {
+    if (gone || !active || work || id !== context || key !== binding || (id && !current)) return;
+    const before = draft(id);
+    edit(id, before + (before && !/\s$/.test(before) ? ' ' : '') + words);
+    typing = true;
   }
-  // A minimized Puck call lives in Cue itself (Clayton, 2026-12-09): on Home under Home's Puck, where Talk was; on an
-  // ask in place of the composer, with Puck. The corner bar is for other pages, and for Cue while a pane covers it.
-  const puckCall = $derived(inCall() && call.target?.kind === 'puck');
-  const cueCall = $derived(active && !pane && Boolean(snapshot) && puckCall);
+  async function talkNow(onAsk: boolean, from?: HTMLElement | null) {
+    if (FAKE_PREVIEW || pretending()) return say('Voice is off in this preview.');
+    const id = context, initial = binding;
+    await requestVoice('talk', () => {
+      if (gone || !active || work || initial !== binding || context !== id || !snapshot || (onAsk && !current)) return;
+      const target = onAsk ? current : pane === 'overview' ? undefined : ordered[0];
+      if (!binding || target && (target.pending || stale(target))) return say('Review the updated evidence before starting Talk.');
+      if (target && !onAsk) void choose(target, false);
+      const ask = target ? askInfo(target) : null;
+      const opening = ask ? `${ask.title}. ${ask.question}` : 'What would you like to discuss?';
+      return startCall({ kind: 'coordinator', thread: null, title: 'Cue', binding: sessionKey(target), ask, asks: ordered.map(askInfo), opening, onDraft: voiceDraft });
+    }, from);
+  }
+  const coordinator = $derived(inCall() && call.target?.kind === 'coordinator');
+  const cueCall = $derived(active && !pane && !work && Boolean(snapshot) && coordinator);
   const homeCall = $derived(cueCall && !selected);
   const deck = $derived(call.target?.asks ?? []);
   let typing = $state(false); // Type Instead: the composer comes back for this call
   $effect(() => { if (!inCall()) typing = false; });
   // After Type Instead on an ask the composer has no call controls, so the corner bar comes back.
   $effect(() => { dock.home = cueCall && !(selected && typing); });
-  onDestroy(() => { dock.home = false; setFocusHost(null); });
-  // One state (Clayton, 2026-12-09: the header showed a feature while he was back on Home): in Cue the call is on the
-  // page he is on, Home or an ask, and the talk moves it by opening that ask, as if he clicked it.
-  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show });
-  $effect(() => { if (active && puckCall) call.onAsk = current ? askInfo(current) : null; });
-  let pendingAsk = $state<string | null>(null);
-  $effect(() => { const a = snapshot && pendingAsk ? asks.find(x => x.id === pendingAsk) : undefined; if (snapshot) pendingAsk = null; if (a && active && inCall()) void choose(a); });
+  let gone = false;
+  onDestroy(() => { gone = true; suspendCoordinator(); dock.home = false; clearTimeout(toastTimer); });
   $effect(() => {
-    if (!active) return void setFocusHost(null);
-    // Not while a pane is open or a reply is being written: the talk then leaves the page, and the header, as they are.
-    setFocusHost((ask) => {
-      // Before Home has read its asks, the move waits for them.
-      if (!snapshot) return void (pendingAsk = ask.id ?? null);
-      const a = ask.id ? asks.find(x => x.id === ask.id) : undefined;
-      if (!a || pane || (selected && drafts[selected]?.trim()) || (typing && (homeDraft.trim() || document.activeElement === field)) || a.id === selected) return;
-      void choose(a);
+    if (!coordinator || !call.target) return;
+    if (!active || work || !binding) return suspendCoordinator();
+    const key = binding, id = context;
+    const text = draft(id).trim();
+    const command = !!text && isCommand(text);
+    const valid = () => !gone && active && !work && binding === key && context === id && coordinator;
+    setCoordinatorAsk(id && current ? askInfo(current) : null, {
+      binding: key, draft: draft(id), busy: sending || busy || discussing,
+      edit: text => { if (valid()) edit(id, text); },
+      notice: discussionError || error || toast,
+      move,
+      command: command ? () => { if (valid()) localCommand(); } : undefined,
+      discuss: !command && (!id || current?.state !== 'resolved') ? () => { if (valid()) void discuss(); } : undefined,
+      ...(id && current && canDirect && !localOnly(text) ? {
+        destination: workName(current.sources[0].thread), correcting: Boolean(correcting),
+        askWorker: (!correcting || correctingQuestion) && draft(id).trim().endsWith('?') ? () => { if (valid()) void direct(true); } : undefined,
+        send: (!answered || correcting) && !correctingQuestion && !draft(id).trim().endsWith('?') ? () => { if (valid()) void direct(); } : undefined,
+      } : {}),
     });
+    call.target.asks = ordered.map(askInfo);
   });
   const themeIds = Object.keys(CUE_THEMES);
   let strip = $state<HTMLElement>();
@@ -116,24 +183,22 @@
   const stepTheme = (by: number) => setCueTheme(themeIds[(themeIds.indexOf(cueTheme.id) + by + themeIds.length) % themeIds.length]);
   const asks = $derived(snapshot?.record.asks ?? []);
   const current = $derived(asks.find(a => a.id === selected));
-  const open = $derived(asks.filter(a => a.state === 'open' || (a.state === 'parked' && a.returnAt !== null && a.returnAt <= now)));
-  const pressing = (a: CueAsk) => Boolean(a.blocking || (a.dueAt !== null && a.dueAt <= now + 3 * 86400000));
-  const priorityText = $derived(snapshot?.record.priorities.filter(p => p.retiredAt === null && (p.expiresAt === null || p.expiresAt > now)).at(-1)?.text ?? '');
-  // Ranking (decided 2026-12-08), with no model: work he favours (a project his current priority names, earlier names
-  // first, or work he pinned in Amp), then a due date within 3 days, soonest first, then blocking work, longest waiting
-  // first, then the rest, newest first. A new ask takes its place by the same rule; the open subject never changes.
-  const favour = (a: CueAsk) => {
-    const name = subject(a.subject)?.project?.name;
-    const at = name ? priorityText.search(new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')) : -1;
-    if (at >= 0) return at;
-    return workRead?.work.some(w => w.id === a.sources[0]?.thread && w.pinned) ? priorityText.length : -1;
-  };
-  const tier = (a: CueAsk) => favour(a) >= 0 ? 0 : a.dueAt !== null && a.dueAt <= now + 3 * 86400000 ? 1 : a.blocking ? 2 : 3;
-  const rank = (a: CueAsk, b: CueAsk) => tier(a) - tier(b)
-    || (tier(a) === 0 ? favour(a) - favour(b) : tier(a) === 1 ? a.dueAt! - b.dueAt! : tier(a) === 2 ? a.openedAt - b.openedAt : b.openedAt - a.openedAt)
-    || a.id.localeCompare(b.id);
-  const top = (a: CueAsk) => tier(a) < 3;
-  const ordered = $derived([...open].sort(rank));
+  const ranked = $derived(snapshot?.deck ?? []);
+  const pressing = (a: CueAsk) => ranked.some(row => row.id === a.id && row.urgent);
+  const priorities = $derived(activePriorities(snapshot?.record.priorities ?? [], now));
+  const priorityText = $derived(priorities[0]?.text ?? '');
+  const top = pressing;
+  let choice = $state<DeckChoice | null>(null);
+  let callChoice = $state(false);
+  $effect(() => { if (!coordinator && callChoice) { choice = null; callChoice = false; } });
+  const fullDeck = $derived(ranked.flatMap(row => asks.find(a => a.id === row.id) ?? []));
+  const ordered = $derived(sessionDeck(fullDeck, choice, column, pressing));
+  const nextAsk = $derived.by(() => {
+    const deck = ordered.filter(a => subject(a.subject));
+    const index = deck.findIndex(a => a.id === selected);
+    return deck.length && (index < 0 || deck.length > 1) ? deck[(index + 1) % deck.length] : undefined;
+  });
+  const open = $derived(ordered);
   const cards = $derived(ordered.filter(top).slice(0, 3));
   const rows = $derived(ordered.filter(a => !cards.some(c => c.id === a.id)));
   const done = $derived(asks.filter(a => a.state === 'resolved'));
@@ -141,15 +206,12 @@
   let opened = $state<string[]>((() => { try { const v = JSON.parse(store.get('cue:opened') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })());
   // Sample Data keeps no visits, so it shows one 3 hours ago: its newest asks carry the mark until opened.
   const newSince = sampleOn() ? Date.now() - 3 * 3600000 : Number(store.get('cue:new-since')) || (store.set('cue:new-since', String(Date.now())), Date.now());
-  const fresh = (a: CueAsk) => a.openedAt > newSince && a.openedAt > now - 86400000 && !opened.includes(a.id);
+  const fresh = (a: CueAsk) => !a.touched && a.openedAt > newSince && a.openedAt > now - 86400000 && !opened.includes(a.id);
   const markOpened = (id: string) => { if (opened.includes(id)) return; opened = [...opened, id].slice(-300); store.set('cue:opened', JSON.stringify(opened)); };
-  // Finished since you looked (decided 2026-12-08), with no model: his work that finished in the last day, that he has
-  // not opened since (Amp's unread), that asks nothing (no flag, no open ask) and that no other thread started (it
-  // reports there). A line leaves when he opens the work or after a day.
-  const asked = $derived(new Set(asks.filter(a => a.state !== 'resolved').map(a => a.sources[0]?.thread)));
-  const finished = $derived((workRead?.work ?? []).filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && w.unread === true
-    && w.state === 'idle' && !w.asking && !w.startedBy && !asked.has(w.id) && w.finishedAt && Date.parse(w.finishedAt) > now - 86400000)
-    .sort((a, b) => b.finishedAt!.localeCompare(a.finishedAt!)));
+  const reports = $derived(snapshot?.record.reports ?? []);
+  const reportKey = (r: CueSource) => JSON.stringify([r.thread, r.message, r.hash]);
+  const reportFor = (src?: CueSource | null) => src && reports.find(r => reportKey(r) === reportKey(src));
+  const finished = $derived(reports.filter(r => !r.seen).sort((a,b) => b.at - a.at));
   const openThread = (id: string) => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id } }));
   // Home offers its first ask as the reply (prototype): Tab fills it, Enter opens it.
   const suggestion = $derived(!selected && ordered[0] && subject(ordered[0].subject) ? `Start with ${subject(ordered[0].subject)!.title}` : '');
@@ -175,7 +237,7 @@
   const greeting = $derived(new Date(now).getHours() < 12 ? 'Good morning' : new Date(now).getHours() < 18 ? 'Good afternoon' : 'Good evening');
   // What's in Play: one column per project, bands by what the person owes, then Amp's loaded work.
   // Columns are keyed by project id when known, so a rename or two same-named projects stay correct.
-  const column = (a: CueAsk) => { const p = subject(a.subject)?.project; return p?.id ?? p?.name ?? 'Personal'; };
+  function column(a: CueAsk) { const p = subject(a.subject)?.project; return p?.id ?? p?.name ?? 'Personal'; }
   // Loaded Work rows without a project id join the column of a known project with the same name.
   // Both the current name and the name saved in the Cue record (before a rename) identify the project.
   const namedColumns = $derived(new Map([
@@ -206,16 +268,44 @@
   }
   let homeHeading = $state<HTMLElement>();
   let subjectHeading = $state<HTMLElement>();
-  async function goHome() { selected = null; work = null; split = null; correcting = null; await tick(); homeHeading?.focus({ preventScroll: true }); }
+  async function goHome() {
+    selected = null; work = null; split = null; correcting = null; resetPane();
+    await tick(); homeHeading?.focus({ preventScroll: true });
+  }
+  let readId = 0;
   async function refresh() {
+    const id = ++readId;
     try {
       const next = await api<Snapshot>('cue');
-      if (snapshot && next.generation !== snapshot.generation) { error = 'This page is out of date. Reload to see the latest; this draft has not been sent.'; return; }
-      if (!snapshot || next.record.revision >= snapshot.record.revision) snapshot = next;
-      void loadDirections();
+      if (gone || id !== readId) return;
+      now = Date.now();
+      if (snapshot && next.generation !== snapshot.generation) throw new Error('This page is out of date. Reload to see the latest; this draft has not been sent.');
+      if (!snapshot || next.record.revision >= snapshot.record.revision) {
+        const before = current?.sources[0];
+        const after = next.record.asks.find(a => a.id === selected)?.sources[0];
+        if (before && (!after || reportKey(before) !== reportKey(after))) {
+          clearMove();
+          const manual = drawers.manual;
+          if (manual?.source && reportKey(manual.source) === reportKey(before)) {
+            drawers.open(after ? { ...manual, source: after } : undefined);
+          }
+        }
+        snapshot = next;
+        if ((move || drawers.command?.pane === 'evidence') && ((selected && !screenAsk) ||
+          (evidence && (staleSource(evidence) || (!shownReport && (!current || reportKey(current.sources[0]) !== reportKey(evidence))))))) clearMove();
+      }
+      drafts.home ??= savedDraft('home');
+      if (next.check) sync = next.check;
       error = '';
+      await loadDirections();
     }
-    catch (e: any) { error = failure(e); notInstalled = e?.code === 'CUE_NOT_INSTALLED'; }
+    catch (e: any) {
+      if (id !== readId) return;
+      directionRead++;
+      dirView = null;
+      error = failure(e);
+      notInstalled = e?.code === 'CUE_NOT_INSTALLED';
+    }
   }
   const failure = (e: any) => e instanceof TypeError ? 'Cue could not reach the helper.' : e.message;
   // Direction (docs/intent-and-direction.md, Direction and receipts). Leg states come from the helper's operation journal.
@@ -223,21 +313,33 @@
   let split = $state<CueSplit | null>(null);
   let correcting = $state<string | null>(null);
   let sending = $state(false);
-  const loadDirections = () => api<typeof dirView>('cue/directions').then(v => { dirView = v; }, () => {});
+  let directionRead = 0;
+  async function loadDirections() {
+    const id = ++directionRead;
+    try {
+      const view = await api<typeof dirView>('cue/directions');
+      if (id === directionRead) dirView = view;
+    } catch { if (id === directionRead) { dirView = null; error = 'Delivery status is unavailable. Sending is on hold.'; } }
+  }
   const askDirections = $derived(dirView?.directions.filter(d => d.ask === selected) ?? []);
+  const correctingQuestion = $derived(Boolean(askDirections.find(d => d.id === correcting)?.questionOnly));
   // A split is kept per ask with its ID, so a reload or a repeated Send uses the same record and cannot send twice.
   $effect(() => { if (selected) store.set(`cue:split:${selected}`, split && split.ask === selected ? JSON.stringify(split) : null); });
   const workOf = (thread: string) => {
-    const a = asks.find(a => a.state !== 'resolved' && a.sources[0]?.thread === thread) ?? asks.filter(a => a.sources[0]?.thread === thread).at(-1);
-    const s = a ? subject(a.subject) : null;
-    return { title: s?.title || titles[thread] || 'This work', project: s?.project ?? null };
+    const row = workRead?.work.find(w => w.id === thread);
+    return { title: row?.title || titles[thread] || thread, project: row?.projectName ? { id: row.projectId, name: row.projectName } : null };
   };
-  const workName = (thread: string) => workOf(thread).title;
-  const legSummary = (d: CueDirectionView) => {
-    const n = (s: string) => d.legs.filter(l => l.state === s).length, all = d.legs.length;
-    if (n('received') === all) return all === 1 ? 'Received' : 'All received';
-    return [n('received') && `${n('received')} received`, n('unconfirmed') && `${n('unconfirmed')} not confirmed`, (n('reserved') + n('dispatching')) && `${n('reserved') + n('dispatching')} sending or waiting`, n('cancelled') && `${n('cancelled')} not sent`].filter(Boolean).join(' · ');
-  };
+  function workName(thread: string) {
+    const row = workOf(thread);
+    const duplicate = workRead?.work.some(w => w.id !== thread && w.title === row.title) ||
+      Object.entries(titles).some(([id, title]) => id !== thread && title === row.title);
+    return duplicate ? [row.title, row.project?.name, thread].filter(Boolean).join(' · ') : row.title;
+  }
+  const legSummary = (d: CueDirectionView) => d.legs.map(l => (l.notSent ? 'Not Sent' : ({
+    received: 'Received', unconfirmed: 'Uncertain', reserved: 'Waiting', dispatching: 'Sending…', cancelled: 'Cancelled', missing: 'Record unavailable',
+  })[l.state]) + (l.queued ? ' · Queued' : '')).join(' · ');
+  const notices = $derived(dirView?.directions.filter(d => d.legs.some(l => l.notice)) ?? []);
+  const latest = $derived(dirView?.directions.filter(d => !d.questionOnly && d.legs.some(l => l.state !== 'cancelled')).at(-1));
   /**
    * The options a question names, such as "D, A or C?", "Light or dark?" or "Next round: small agencies or solo
    * freelancers?": 2 to 4 short options joined by "or", else none. Without a lead-in ("Next round: ") each option is at
@@ -314,66 +416,87 @@
    * The answer buttons the open ask shows now: none once it is settled, held for new evidence, already answered (a reply
    * that went or may still go), or while a correction is being written; Send a Correction covers a change of mind.
    */
-  const offered = $derived(!current || current.state === 'resolved' || current.pending || stale(current) || correcting
-    || askDirections.some(d => d.legs.some(l => l.state !== 'cancelled')) ? null : answers(current.question));
+  const dialog = $derived((current?.pending?.sources ?? current?.sources)?.find(s => s.dialog));
+  const canDirect = $derived(current && !dialog && current.state !== 'resolved' && !current.pending && !stale(current) && dirView?.enabled && !split);
+  const answered = $derived(askDirections.some(d => !d.questionOnly && d.legs.some(l => l.state !== 'cancelled')));
+  const offered = $derived(current && canDirect && !correcting && !answered ? answers(current.question) : null);
   // With a recommendation, it leads as the one filled button and the other options are secondary (Clayton, 2026-12-09).
   const pick = $derived(current ? recommended(current) : null);
   const orderedAnswers = $derived(offered && pick ? [pick, ...offered.filter(o => o !== pick)] : offered);
-  /** An answer button sends its option to the work that asked, as a reply; words already in the box go with it, after it. */
-  function answer(option: string) {
-    if (!current) return;
-    const draft = (drafts[current.id] ?? '').trim();
-    void direct(false, draft ? `${option}\n\n${draft}` : option);
-  }
-  /** Sends the draft as written to the work that asked; `several` first shows it going to every piece of work with an open ask. */
-  async function direct(several = false, typed?: string) {
-    if (!current || sending) return;
-    // An answer button passes its words; they never enter the box, so a refused answer can't ride along with a later one.
-    const text = typed ?? (drafts[current.id] ?? '').trim();
-    if (!text) return several ? say('Write the direction first, then choose Send to More Work.') : undefined;
-    if (!dirView?.enabled) return say('Sending direction is not enabled here yet. Your draft is kept.');
+  /** Explicit actions only. An option sends its visible label, never a discussion draft. */
+  async function direct(questionOnly = false, option?: string) {
+    if (!snapshot || !current || context !== current.id || !canDirect || sending || busy || discussing || (!questionOnly && answered && !correcting)) return;
+    const ask = current.id, corrects = correcting, bound = session;
+    const generation = snapshot.generation, revision = snapshot.record.revision;
+    const text = option ?? draft(ask);
+    if (!text.trim()) return;
+    if (questionOnly && !text.trim().endsWith('?')) return say('Write a question for the worker ending in “?”.');
     if (composer?.busy()) return say('Finish or discard the dictation first.');
-    if (split) return say('Send or discard the split above first. Your draft is kept.');
     sending = true;
     try {
-      const plan = await api<{ legs: CueSplit['legs']; why: string | null; straight: boolean }>('cue/direction/plan', { ask: current.id, text, ...(several ? { several } : {}) });
-      split = { id: `d-${crypto.randomUUID()}`, ask: current.id, text, corrects: correcting, why: plan.why, legs: plan.legs };
-      error = '';
-      // The split's Send must be visible above the dock; focus stays in the composer with the draft.
-      if (!plan.straight) { toast = ''; await tick(); document.querySelector('.handoff:not(.sent) .chips')?.scrollIntoView({ block: 'nearest' }); }
-      if (plan.straight) { sending = false; await commit(); }
-    } catch (e: any) { error = `${failure(e)} Nothing was sent.`; }
+      const plan = await api<CuePlan>('cue/direction/plan', { ask, text, generation, revision });
+      if (gone || bound !== session || !active || context !== ask || work || corrects !== correcting || !canDirect ||
+          snapshot?.generation !== generation || snapshot.record.revision !== revision ||
+          plan.legs.length !== 1 || plan.legs[0].destination !== current?.sources[0]?.thread || plan.legs[0].text !== text || !plan.evidence ||
+          (!option && draft(ask) !== text)) return say('The draft or ask changed. Review it before sending.');
+      split = { id: `d-${crypto.randomUUID()}`, ask, text, corrects, generation, revision, why: plan.why, legs: plan.legs, evidence: plan.evidence, questionOnly, preserveDraft: !!option };
+      if (!plan.straight || (!option && (isCommand(text.trim()) || /^(yes|no|that|this|it|do it|go ahead|same|[a-z])[.!]?$/i.test(text.trim())))) {
+        if (coordinator) call.focus = false;
+        resetPane();
+        sending = false;
+        await tick();
+        const chips = document.querySelector<HTMLElement>('.handoff:not(.sent) .chips');
+        chips?.scrollIntoView({ block: 'nearest' });
+        chips?.querySelector<HTMLButtonElement>('.quiet')?.focus({ preventScroll: true });
+      } else { sending = false; await commit(); }
+    } catch (e: any) {
+      if (e.status === 409) await refresh();
+      error = `${failure(e)} Nothing was sent.`;
+    }
     finally { sending = false; }
   }
   async function commit() {
-    if (!split || sending) return;
-    const s = split;
+    if (!split || sending || busy || discussing || context !== split.ask || !current) return;
+    const s = split, bound = session;
+    if (!s.preserveDraft && s.text !== draft(s.ask)) {
+      split = null;
+      return say('The draft changed. Review it before sending.');
+    }
+    if (!snapshot || s.generation !== snapshot.generation || s.revision !== snapshot.record.revision || current.pending || stale(current) || dialog || current.state === 'resolved') {
+      split = null;
+      await refresh();
+      return say('This reply is out of date. Check the ask and your draft before sending.');
+    }
+    if (!s.evidence || s.legs.length !== 1 || s.legs[0].destination !== current.sources[0].thread || s.legs[0].text !== s.text) return say('Review the current destination and reply first.');
+    store.set(`cue:split:${s.ask}`, JSON.stringify(s));
     sending = true;
     try {
-      dirView = await api('cue/direction', { id: s.id, ask: s.ask, text: s.text, corrects: s.corrects, legs: s.legs.map(l => ({ destination: l.destination, text: l.text })) });
-      split = null; correcting = null; error = '';
-      drafts[s.ask] = ''; store.set(`compose:cue:${s.ask}`, null);
-      await tick(); const sentNow = document.querySelector(`[data-direction="${s.id}"]`) as HTMLElement | null;
-      sentNow?.scrollIntoView({ block: 'nearest' }); sentNow?.focus({ preventScroll: true });
-      const mine = dirView?.directions.find(d => d.id === s.id)?.legs ?? [];
-      const waiting = mine.filter(l => l.state === 'reserved' && (l.held || l.review));
-      // A reply to one piece of work shows its own status where it was sent, so it needs no toast.
-      if (waiting.length) say(`${waiting.map(l => workName(l.destination)).join(' and ')} waits behind your earlier direction; it goes once that one is received.`);
-      else if (s.legs.length > 1) say(`Sent to ${s.legs.length} pieces of work, each with its own receipt.`);
+      const { id, ask, text, corrects, legs, generation, revision, evidence, questionOnly } = s;
+      dirView = await api('cue/direction', { id, ask, text, corrects, legs, generation, revision, evidence, questionOnly });
+      directionRead++;
+      store.set(`cue:split:${ask}`, null);
+      if (split?.id === id) { split = null; correcting = null; }
+      if (!s.preserveDraft && draft(ask) === text) edit(ask, '');
+      await refresh();
+      if (gone || bound !== session || !active || context !== ask || work || pane) return;
+      if (coordinator && !questionOnly && !corrects) {
+        const next = ordered.find(a => a.id !== ask);
+        if (next) await choose(next, false); else await goHome();
+      } else {
+        await tick(); const sentNow = document.querySelector<HTMLElement>(`[data-direction="${CSS.escape(id)}"]`);
+        sentNow?.scrollIntoView({ block: 'nearest' }); sentNow?.focus({ preventScroll: true });
+      }
     } catch (e: any) {
-      // The split keeps its ID: if the first try did arrive, sending again finds the same record and sends nothing new.
-      error = e instanceof TypeError ? 'Cue could not reach the helper, so it is not known whether this was sent. Send again checks first and cannot send twice.' : failure(e);
-      // A split made before the evidence changed cannot be reused; the draft stays for a fresh split.
-      if (e.status === 409 && /fresh split/.test(e.message)) split = null;
+      if (e.status === 409 && split?.id === s.id) split = null;
+      await refresh();
+      error = e instanceof TypeError ? 'Delivery is uncertain. Check Earlier Directions before sending another message.' : failure(e);
     } finally { sending = false; }
   }
-  async function leg(operation: string, action: 'check' | 'cancel' | 'abandon') {
+  async function leg(operation: string, action: 'cancel' | 'dismiss') {
     sending = true;
     try {
       dirView = await api(`cue/direction/legs/${operation}/${action}`, {}); error = '';
-      const now = dirView?.directions.flatMap(d => d.legs).find(l => l.operation === operation);
-      if (action === 'check') say(now?.state === 'received' ? 'Received.' : now?.look === 'absent' ? 'Not in that work. You can mark it not sent.' : 'Still not confirmed. Nothing was sent again.');
-      if (action === 'abandon') say(now?.state === 'cancelled' ? 'Marked not sent. Later direction to this work can go.' : now?.state === 'received' ? 'It had arrived after all: Received.' : 'Not marked: Cue could not confirm it is absent. Nothing was sent.');
+      await refresh();
     } catch (e: any) { error = failure(e); } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.
     await tick(); (document.querySelector(`[data-leg="${operation}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
@@ -382,47 +505,29 @@
     correcting = id;
     await tick(); field?.focus({ preventScroll: true });
   }
-  // While a leg is sending, follow it closely; otherwise the 15-second refresh is enough.
-  $effect(() => {
-    if (!dirView?.directions.some(d => d.legs.some(l => l.state === 'dispatching' || (l.state === 'reserved' && !l.held && !l.review && !l.archived)))) return;
-    const t = setInterval(() => void loadDirections(), 1500);
-    return () => clearInterval(t);
-  });
-  // Catch-up runs automatically (docs/amp-routes.md, Cue catch-up): the helper checks Amp's thread list without a
-  // model call and reads only work that finished since its last look, every minute while Cue is open. "Checking for
-  // updates" shows only while a check takes long enough to notice; a check that worked leaves no line, since one
-  // runs every minute. A failed check says so until one succeeds: an all-clear counts only after a successful check
-  // (README, No false all-clears).
+  // The helper owns periodic checks. Cue asks on Home entry or an explicit Try Now.
   let reading = $state(false);
   let checking = false;
   /** waiting: finished work not read yet (the next reading comes after a gap), so the quiet headline is not an all-clear. */
   /** unreachable: the helper didn't answer at all, rather than a check that failed. */
   let sync = $state<{ ok: boolean; at: number; waiting?: boolean; unreachable?: boolean } | null>(null);
-  // The helper unreachable or erring for a moment (such as while it starts, or its restart right after sign-in) is not a
-  // failed check: one retry timer at a time, every 5 s, and the line changes only after 3 misses in a row. Before the
-  // first answer it says it is checking, never all clear (no false all-clears). Try Now shows a miss at once.
-  let retry = 0, misses = 0, pendingNow = false, gone = false;
-  /** now: Try Now, which shows the check at once and reads even inside the longer gap after a failure. */
+  let pendingNow = false;
+  /** Try Now skips the batching delay, but still respects reading backoff. */
   async function catchUp(now = false) {
     if (checking) { if (now) { pendingNow = true; reading = true; } return; }
     checking = true;
-    clearTimeout(retry);
     if (now) reading = true;
     const slow = setTimeout(() => (reading = true), 1500);
     try {
       const r = await api<{ asks: { revision: boolean }[]; checked: number; first: boolean; waiting?: number; failures?: number }>('cue/catch-up', now ? { now: true } : {});
       // A reading that failed is retried after a longer gap; until one works, the quiet answers between are not success.
-      misses = 0;
       sync = r.failures ? { ok: false, at: Date.now() } : { ok: true, at: Date.now(), waiting: Boolean(r.waiting) };
       const added = r.asks.filter(a => !a.revision).length, revised = r.asks.length - added;
       loadWork();
-      if (r.asks.length) { await refresh(); say(added ? `${added} new ask${added === 1 ? '' : 's'} from your work.` : `Updated ${revised} ask${revised === 1 ? '' : 's'} from your work.`); }
+      await refresh();
+      if (!selected && r.asks.length) say(added ? `${added} new ask${added === 1 ? '' : 's'} from your work.` : `Updated ${revised} ask${revised === 1 ? '' : 's'} from your work.`);
     } catch (e: any) {
-      if (e?.status !== 403) {
-        if (++misses >= 3 || now) sync = { ok: false, at: Date.now(), ...(e?.unreachable ? { unreachable: true } : {}) };
-        // An error that keeps coming back waits for the regular check; an unreachable helper is tried every 5 s.
-        if (!gone && (e?.unreachable || misses < 3)) retry = window.setTimeout(() => { if (!gone && active && document.visibilityState === 'visible') void catchUp(); }, 5000);
-      }
+      sync = { ok: false, at: Date.now(), unreachable: !!e?.unreachable };
     }
     finally {
       clearTimeout(slow); reading = false; checking = false;
@@ -442,54 +547,254 @@
   onMount(() => {
     // Asked just before the first check starts (the helper records that check only when it ends), and never waited on.
     api<{ first?: boolean }>('cue/catch-up').then(r => { if (!sync) firstLook = Boolean(r?.first); }, () => {});
-    void catchUp();
-    // The interval is a setting (Settings, Cue); a change applies at once.
-    let every = 0;
-    const start = () => { clearInterval(every); every = window.setInterval(() => { if (active && document.visibilityState === 'visible') void catchUp(); }, cueCheckEvery()); };
-    start();
-    const back = () => { if (active && document.visibilityState === 'visible') void catchUp(); };
-    document.addEventListener('visibilitychange', back);
-    window.addEventListener('cue-check-every', start);
-    return () => { gone = true; clearInterval(every); clearTimeout(retry); document.removeEventListener('visibilitychange', back); window.removeEventListener('cue-check-every', start); };
   });
+  $effect(() => { if (active && !selected) void catchUp(); });
   async function change(change: CueChange) {
     if (!snapshot || busy) return;
     busy = true;
-    try { snapshot = await api<Snapshot>('cue', { generation: snapshot.generation, revision: snapshot.record.revision, change }); error = ''; }
-    catch (e: any) { error = failure(e); }
+    try { await api('cue', { generation: snapshot.generation, revision: snapshot.record.revision, change }); await refresh(); return true; }
+    catch (e: any) { await refresh(); error = failure(e); }
     finally { busy = false; }
   }
   async function openWork(source: CueSource) {
-    work = source; pane = null;
+    work = source; resetPane();
     await tick(); document.getElementById('cue-work-back')?.focus({ preventScroll: true });
   }
-  async function choose(a: CueAsk) {
-    markOpened(a.id);
-    selected = a.id; work = null; pane = null; correcting = null;
-    drafts[a.id] ??= store.get(`compose:cue:${a.id}`) ?? '';
-    try { split = JSON.parse(store.get(`cue:split:${a.id}`) ?? 'null'); } catch { split = null; }
+  async function choose(a: CueAsk, visit = true) {
+    const switched = selected !== a.id;
+    if (visit) {
+      markOpened(a.id);
+      if (!a.touched && !pretending()) void change({ kind: 'opened', id: a.id });
+    }
+    resetPane();
+    selected = a.id; work = null; correcting = null;
+    drafts[a.id] ??= savedDraft(a.id);
+    try {
+      split = JSON.parse(store.get(`cue:split:${a.id}`) ?? 'null');
+      if (split && (split.ask !== a.id || !Array.isArray(split.legs) || snapshot?.record.directions.some(d => d.id === split?.id))) split = null;
+    } catch { split = null; }
     // Opened by the talk under Talk mode, the page must not take focus from it.
-    await tick(); if (!call.focus) subjectHeading?.focus({ preventScroll: true });
+    await tick();
+    if (selected !== a.id) return;
+    if (switched) subjectHeading?.closest('.subject-scroll')?.scrollTo({ top: 0, behavior: 'instant' });
+    if (visit && !call.focus) subjectHeading?.focus({ preventScroll: true });
+  }
+  let move = $state<ScreenMove>();
+  const screenAsk = $derived(current && subject(current.subject) && !current.pending && !stale(current) ? current : null);
+  const shownReport = $derived(reportFor(evidence));
+  const chat = $derived(evidence && !showReport ? evidence : drawers.manual?.report ? null : drawers.manual?.source);
+  let manualScroll = 0;
+  function viewReport(r: CueSavedReport) {
+    void openPane('evidence', r, false, true);
+    if (!r.seen) void change({ kind: 'seen', thread: r.thread, message: r.message, hash: r.hash });
   }
   // Details opens on the conversation an ask came from, its message marked.
-  async function openPane(next: 'overview' | 'evidence', source?: CueSource | null) {
+  async function openPane(next: 'overview' | 'evidence', source: CueSource | null = null, automatic = false, report = false) {
+    if (!automatic || !report) move = undefined;
     if (!pane) returnFocus = document.activeElement as HTMLElement;
-    pane = next;
-    if (source !== undefined) evidence = source;
+    if (automatic && !drawers.command) manualScroll = side?.querySelector('.overview, .report')?.scrollTop ?? 0;
+    drawers.open({ pane: next, source: next === 'evidence' ? source : null, report }, automatic);
     await tick();
+    if (automatic || pane !== next) return;
     // The overview covers the page, so focus moves into it; narrow evidence also covers the page.
     // The overview covers the page, so focus moves to the sheet itself (no ring until Tab, as in the Work drawer);
     // narrow evidence also covers the page, so focus moves to its first control.
     if (next === 'overview') side?.focus({ preventScroll: true });
     else if (narrow) side?.querySelector('button')?.focus();
   }
+  function resetPane() { drawers.open(); move = undefined; }
+  function clearMove() {
+    const original = drawers.command && drawers.manual;
+    drawers.clear(); move = undefined;
+    if (original) void tick().then(() => {
+      if (drawers.visible === original) side?.querySelector('.overview, .report')?.scrollTo({ top: manualScroll, behavior: 'instant' });
+    });
+  }
   async function closePane() {
-    pane = null;
+    resetPane();
     await tick();
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   }
+  function matchingProjects(name: string) {
+    return columns.filter(c => c.name.toLowerCase() === name.toLowerCase() && fullDeck.some(a => column(a) === c.key));
+  }
+  function localOnly(text: string) {
+    const request = deckRequest(text);
+    // “Do the migration first” can be an instruction to this worker, not a project order.
+    return !!receiptQuery(text) || (!!request && (request.mode === 'reset' || matchingProjects(request.name).length === 1));
+  }
+  // Only explicit user commands can move this view. Never interpret an agent's text.
+  function screen(text: string) {
+    if (!active || gone || work || !snapshot) return false;
+    const request = deckRequest(text);
+    if (request) {
+      if (request.mode === 'reset') choice = null;
+      else {
+        const matches = matchingProjects(request.name);
+        if (matches.length !== 1) {
+          say(matches.length ? 'Several projects have that name. The order is unchanged.' : 'No open asks match that project.');
+          return false;
+        }
+        if (request.mode === 'waiting') {
+          const project = matches[0];
+          const rows = fullDeck.filter(a => column(a) === project.key && (!request.others || a.id !== context));
+          const count = rows.length;
+          say(count ? `${project.name}: ${count} open ${count === 1 ? 'ask' : 'asks'}. ${count > 1 ? 'First: ' : ''}${rows[0].question}`
+            : `No other open asks for ${project.name}.`);
+          return true;
+        }
+        choice = { mode: request.mode, project: matches[0].key, name: matches[0].name };
+      }
+      callChoice = coordinator && !!choice;
+      if (coordinator && ordered[0]) void choose(ordered[0], false);
+      else void goHome();
+      return true;
+    }
+    const query = receiptQuery(text);
+    if (query) {
+      if (!dirView) { say('Delivery status is unavailable.'); return false; }
+      const record = receiptFor(query, context, dirView.directions, workOf);
+      if (!record || record === 'ambiguous') {
+        say(record === 'ambiguous' ? 'Several conversations match. Use the full thread title.' : 'No matching reply in Cue’s records.');
+        return false;
+      }
+      const target = asks.find(a => a.id === record.ask);
+      if (!target) { say('This reply is unavailable.'); return false; }
+      if (coordinator) call.focus = false;
+      void choose(target, false).then(() => {
+        if (selected === target.id) document.querySelector(`[data-leg="${CSS.escape(record.legs[0].operation)}"]`)?.scrollIntoView({ block: 'nearest' });
+      });
+      say(`${workName(record.legs[0].destination)} · ${legSummary(record)}`);
+      return true;
+    }
+    if (/^clear(?: highlights?)?$/i.test(text)) {
+      clearMove();
+      return true;
+    }
+    if (/^(?:next|show (?:me )?(?:the )?next ask)$/i.test(text) || (suggestion && text === suggestion)) {
+      const next = nextAsk;
+      if (!next) { say('There’s no next ask on the deck.'); return false; }
+      void choose(next, false);
+      return true;
+    }
+    const drawer = resolveDrawerRequest(text, screenAsk ? ['overview', 'evidence'] : ['overview']);
+    if (drawer) {
+      if (coordinator) call.focus = false;
+      if (drawer !== pane) void openPane(drawer, screenAsk?.sources[0], true);
+      return true;
+    }
+    if (!/^(?:show|focus|scroll|highlight|details|open|clear)\b/i.test(text)) return false;
+    const onStage = coordinator && call.focus;
+    const source = !onStage && pane === 'evidence' ? evidence : current?.sources[0];
+    const report = reportFor(source);
+    const body = report?.text ?? (current && source && reportKey(current.sources[0]) === reportKey(source) ? current.show : null);
+    const target = source && body && resolveScreenRequest({ text: body, message: source.message, revision: source.hash }, text);
+    if (!source || !target || (!onStage && pane === 'overview') || (selected && !screenAsk) || staleSource(source)) {
+      say('That target is unavailable or ambiguous. Try a block number or an exact quote.');
+      return false;
+    }
+    else {
+      move = target;
+      if (onStage) return true;
+      void openPane('evidence', source, true, true);
+    }
+    return true;
+  }
+  function localCommand() {
+    const id = context, text = draft(id).trim();
+    if (composer?.busy()) return;
+    if (isCommand(text)) { if (screen(text)) edit(id, ''); }
+    else say(id ? 'Choose Discuss, Ask Worker or Send. Your draft is kept.' : 'Choose Discuss to ask a question. Your draft is kept.');
+  }
+  const isCommand = (text: string) => !!deckRequest(text) || !!receiptQuery(text) || /^(?:show|focus|scroll|highlight|details|open|clear|next)\b/i.test(text) || text === suggestion;
+
+  type Line = { role: 'user' | 'agent'; text: string; at: number; selection?: string };
+  let lines = $state<Line[]>([]);
+  let discussing = $state(false);
+  let discussionError = $state('');
+  let turn: AbortController | undefined;
+  let session = 0;
+  const binding = $derived(!snapshot || (context && (!current || current.pending || stale(current))) ? null : sessionKey(context ? current : null));
+  // A reply can depend on an earlier topic from the same call, even on Home.
+  const historyAccess = $derived(JSON.stringify([snapshot?.unavailable.asks, snapshot?.staleSources, snapshot?.stalePriorSources,
+    asks.filter(a => a.priorSources?.length).map(a => [a.id, a.priorSources])]));
+  // Closing the HTTP request also cancels the helper's in-flight discussion.
+  async function discussionRequest(ask: string | null, signal: AbortSignal, body?: object): Promise<Line[]> {
+    const path = 'cue/discussion' + (ask && !body ? `?ask=${encodeURIComponent(ask)}` : '');
+    return api<Line[]>(path, body, undefined, signal);
+  }
+  $effect(() => {
+    const ask = context;
+    void historyAccess;
+    const currentSession = ++session;
+    lines = []; discussionError = ''; discussing = false;
+    if (!active || work || !binding) return;
+    const load = new AbortController();
+    turn = load;
+    void discussionRequest(ask, load.signal).then(history => {
+      if (currentSession === session && !load.signal.aborted) lines = history;
+    }, e => { if (!load.signal.aborted) discussionError = failure(e); });
+    return () => turn?.abort();
+  });
+  $effect(() => {
+    if (!coordinator) return;
+    call.lines = lines.map(l => ({ who: l.role === 'user' ? 'you' : 'puck', text: l.text, at: l.at }));
+  });
+  let discussionCall: string | undefined;
+  $effect(() => {
+    if (!coordinator) return;
+    const id = discussionCall = crypto.randomUUID();
+    return () => {
+      turn?.abort();
+      discussionCall = undefined;
+      void api('cue/discussion/end-call', { call: id }).catch(() => { /* Never reuse the call ID after disconnect. */ });
+    };
+  });
+  function discussionSelection() {
+    if (!current || context !== current.id) return;
+    const primary = current.sources[0];
+    const stage = coordinator && call.focus;
+    if (!stage && !(pane === 'evidence' && showReport && evidence && reportKey(evidence) === reportKey(primary))) return;
+    // A Talk chip can replace a target without changing the last screen command.
+    const article = document.querySelector<HTMLElement>(stage
+      ? '.talk-mode .visual article[data-block]'
+      : '.cue .evidence-view.report article[data-screen]');
+    const blockId = article?.dataset.block;
+    if (!article || !blockId || !article.getClientRects().length || article.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+    if (article.dataset.screen && move?.blockId === blockId) return move;
+    if (stage && article.dataset.picked) return { action: 'show', blockId, revision: primary.hash };
+  }
+  async function discuss() {
+    const ask = context, text = draft(ask), bound = session;
+    if (!snapshot || !text.trim() || composer?.busy() || sending || busy || discussing) return;
+    if (isCommand(text.trim())) return localCommand();
+    if (!text.trim().endsWith('?')) return say('Discuss needs a clear question. Your draft is kept.');
+    const speak = coordinatorReply(ask, binding);
+    turn?.abort();
+    const request = turn = new AbortController();
+    discussing = true; discussionError = '';
+    try {
+      const screen = coordinator && call.focus ? 'talk' : pane === 'evidence' ? 'details' : pane ?? (ask ? 'ask' : 'home');
+      const history = await discussionRequest(ask, request.signal, { id: crypto.randomUUID(), ask, text, screen, call: discussionCall,
+        shown: discussionSelection(), generation: snapshot.generation, revision: snapshot.record.revision });
+      if (bound !== session || request.signal.aborted || gone) return;
+      lines = history;
+      if (draft(ask) === text) edit(ask, '');
+      const last = history.at(-1);
+      if (last?.role === 'agent') speak(last.text);
+      await tick();
+      if (bound === session) document.querySelector('.cue .discussion:not([hidden])')?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+    } catch (e: any) { if (bound === session && !request.signal.aborted) discussionError = failure(e); }
+    finally {
+      if (bound === session) discussing = false;
+      if (!gone && !request.signal.aborted) await refresh();
+    }
+  }
   function loadWork() { api<CoordinatorRead>('coordinator').then(next => { workRead = next; workError = ''; }, e => workError = e.message); }
-  function stale(a: CueAsk) { return a.sources.some(s => snapshot?.staleSources.some(t => JSON.stringify(s) === JSON.stringify(t))); }
+  function staleSource(s: CueSource) {
+    return snapshot?.staleSources.some(t => reportKey(t) === reportKey(s) && t.dialog === s.dialog && t.stop === s.stop);
+  }
+  function stale(a: CueAsk) { return a.sources.some(staleSource); }
   $effect(() => {
     void version;
     if (active) {
@@ -500,12 +805,11 @@
   onMount(() => {
     // Home is where Talk is: the voice process loads now (about 2 GB for 10 minutes), so a call starts at once
     // (2026-12-09: Clayton's first call took over 20 s). It never starts the first download unasked.
-    if (!FAKE_PREVIEW) prewarmVoice();
-    const timer = setInterval(() => { now = Date.now(); if (active) void refresh(); }, 15000);
+    if (active && !FAKE_PREVIEW && !pretending()) prewarmVoice();
     const media = matchMedia('(max-width: 850px)');
     const resize = () => narrow = media.matches;
     media.addEventListener('change', resize);
-    return () => { clearInterval(timer); media.removeEventListener('change', resize); };
+    return () => media.removeEventListener('change', resize);
   });
 </script>
 
@@ -538,7 +842,7 @@
 <!-- On an ask the call takes the composer's place: Puck small, as on Home, over the same controls (Clayton, 2026-12-09). -->
 {#snippet askCall()}<div class="ask-call"><span class="dock-puck">{@render puckImage()}</span>{@render homeControls()}<button class="text-btn type-instead" onclick={() => (typing = true)}>Type Instead</button></div>{/snippet}
 {#snippet pi(n: string, cls = '')}<svg class="pi {cls}" viewBox="0 0 20 20" aria-hidden="true"><path d={glyph(n)} /></svg>{/snippet}
-{#snippet pri()}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/snippet}
+{#snippet pri()}{#if !choice}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/if}{/snippet}
 {#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
 {#snippet pulse()}<span class="pulse small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 <!-- Home's status line, in one place under Talk (Agenda: in the header, under the day) whatever it says, so nothing moves when it changes: getting the saved
@@ -547,16 +851,52 @@
      "You're all set" once a check has answered. -->
 {#snippet status()}<div class="status" role="status">{#if !snapshot}<p class="sync">{@render pulse()}Getting your work…</p>
   {:else if reading}<p class="sync">{@render pulse()}Checking your work…</p>
+  {:else if snapshot.modelNotice && !sync?.unreachable}<p class="sync failed">{snapshot.modelNotice} <button class="text-btn" bind:this={tryNow} onclick={retryCatchUp}>Try Now</button></p>
   {:else if sync?.ok === false}<p class="sync failed">{sync.unreachable ? "Your work isn't being checked right now." : "Couldn't check your work for anything new."} <button class="text-btn" bind:this={tryNow} onclick={retryCatchUp}>Try Now</button></p>
   {:else if !sync}<p class="sync">{@render pulse()}Checking your work…</p>
-  {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}</div>{/snippet}
+  {:else if snapshot.historyGaps}<p class="sync">Some reply histories were unavailable. Cue will check again.</p>
+  {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}
+  {#if snapshot?.cleanup}<p class="sync">Cue couldn’t confirm cleanup of {snapshot.cleanup} temporary {snapshot.cleanup === 1 ? 'discussion' : 'discussions'}. Check your Puck chats in Amp.</p>{/if}</div>{/snippet}
 <!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
-{#snippet quiet()}{#if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
-  {:else if sync}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
-{#snippet fr(w: (typeof finished)[number])}<button class="ur finished" data-thread={w.id} style={cueProjectStyle(w.projectId)} onclick={() => openThread(w.id)}><span class="lp">{w.projectName ?? 'Personal'}</span><span class="t"><b>{w.title}</b>{#if w.status}{` · ${w.status}`}{/if}</span><span class="when">{w.commits ? `${w.commits} commit${w.commits === 1 ? '' : 's'}` : new Date(w.finishedAt!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></button>{/snippet}
+{#snippet quiet()}{#if choice?.mode === 'only'}<p class="quiet-h">No open asks for {choice.name}</p>
+  {:else if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
+  {:else if sync?.ok && !sync.waiting && !snapshot?.historyGaps && !snapshot?.modelNotice && !snapshot?.cleanup && !reading && !error && !snapshot?.unavailable.asks.length && !notices.length}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
+{#snippet fr(w: CueSavedReport)}
+  {@const row = workRead?.work.find(x => x.id === w.thread)}
+  <button class="ur finished" disabled={busy} data-thread={w.thread} style={cueProjectStyle(row?.projectId)} onclick={() => viewReport(w)}>
+    <span class="lp">{row?.projectName ?? 'Personal'}</span><span class="t"><b>{w.title}</b> · {w.text.split('<suggested-replies>')[0].slice(0, 120)}</span><span class="when">{stamp(w.at)}</span>
+  </button>
+{/snippet}
+{#snippet discussion()}
+  {#if lines.length || discussing || discussionError}
+    <section class="discussion" aria-label="Discussion" aria-live="polite">
+      {#each lines as line}
+        <p class="detail">{line.role === 'user' ? 'You' : 'Cue'} · {stamp(line.at)}</p>
+        {#if line.selection}<p class="detail">{line.selection}</p>{/if}
+        {#if line.role === 'user'}<p class="words">{line.text}</p>{:else}<div class="md">{@html markdown(line.text)}</div>{/if}
+      {/each}
+      {#if discussing}<p role="status">Discussing…</p>{/if}
+      {#if discussionError}<p role="alert">{discussionError}</p>{/if}
+    </section>
+  {/if}
+{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
-<svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); if (inCall()) { call.focus = true; return; } const big = document.querySelector<HTMLElement>('section.cue .talk-big'); void (composer ? composer.talk(big) : talkNow(false, big)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
+<svelte:window onkeydown={e => {
+  if (!active) return;
+  const target = e.target instanceof Element ? e.target : null;
+  if (e.key === ' ' && !pane && !selected && !target?.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog')) {
+    e.preventDefault();
+    if (inCall()) { call.focus = true; return; }
+    const big = document.querySelector<HTMLElement>('section.cue .talk-big');
+    void (composer ? composer.talk(big) : talkNow(false, big));
+  }
+  if (e.key !== 'Escape') return;
+  if (cueBar.open && !pane) { void closeBar(); return; }
+  if (pane && !target?.closest('aside.flyout, .menu, dialog, .matters form, .cue-scope textarea')) {
+    e.preventDefault(); void closePane();
+  }
+}} />
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
     {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
@@ -594,35 +934,61 @@
           <!-- What settles the ask comes first (Clayton's review 2026-12-09): its answers (the options its question names, or
                Yes and No), else Answer, which puts you in the box; then Decide Later and Already Handled. Details only adds to the decision, so it
                is a quiet link at the end. Answering in your own words is the box below. -->
+          {#if !dialog && orderedAnswers?.length}
+            <p class="choice-effect" id="cue-choice-effect">Choose an answer to send to <b>{workName(current.sources[0].thread)}</b>.{draft(current.id).trim() ? ' Your draft stays here.' : ''}</p>
+          {/if}
           <div class="chips actions">
-            {#if offered}
-              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
+            {#if dialog && current.state !== 'resolved'}<button class="btn answer" onclick={() => openThread(dialog!.thread)}>Answer in Original Chat</button>
+            {:else if offered}
+              {#each orderedAnswers ?? [] as o (o)}{@const label = o[0].toUpperCase() + o.slice(1)}
+                <button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={busy || sending || discussing}
+                  aria-describedby="cue-choice-effect" title={`Send “${label}” to ${workName(current.sources[0].thread)}${o === pick ? ' (recommended)' : ''}`}
+                  onclick={() => direct(false, label)}>{label}</button>
               {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
             {/if}
             <!-- The quiet actions and Details wrap as one group, so they never split across lines. An ask whose return time
                  has passed is back, so it offers Decide Later again, not Bring Back Now. -->
             <span class="rest">
-            {#if parkedNow(current)}<button class="btn" disabled={busy} onclick={() => change({ kind: 'resume', id: current.id }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Bring Back Now</button>
-            {:else if current.state !== 'resolved'}<button class="btn later" disabled={busy} title="Set it aside until you bring it back; the work is not told" onclick={() => change({ kind: 'park', id: current.id, until: null }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Decide Later</button>{/if}
+            {#if !answered && parkedNow(current)}<button class="btn" disabled={busy} onclick={() => change({ kind: 'resume', id: current.id }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Bring Back Now</button>
+            {:else if !answered && current.state !== 'resolved'}<button class="btn later" disabled={busy} title="Set it aside until you bring it back; the work is not told" onclick={() => change({ kind: 'park', id: current.id, until: null }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Decide Later</button>{/if}
             {#if current.state !== 'resolved' && !current.pending && !stale(current)}<button class="btn later" disabled={busy} title="Close it in Cue: you answered it elsewhere, already did it, or it no longer applies. The work is not told." onclick={() => change({ kind: 'resolve', id: current.id, outcome: HANDLED }).then(() => subjectHeading?.focus({ preventScroll: true }))}>Already Handled</button>{/if}
             <span class="spacer"></span>
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
-          {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
-          <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
+          {#if !answered && parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
+          <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending}
+            canCorrect={active && !work && context === current.id && !!canDirect && !busy && !discussing}
+            preview={active && !work && context === current.id && !dialog && screenAsk && dirView?.enabled && snapshot
+              ? { generation: snapshot.generation, revision: snapshot.record.revision, ask: current.id, destination: current.sources[0].thread, draft: draft(current.id) } : null}
+            pending={busy || discussing} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
+          {#each reports.filter(r => r.ask === current.id) as r (reportKey(r))}
+            <p><button class="text-btn" disabled={busy} onclick={() => viewReport(r)}>Report from {r.title} · {stamp(r.at)}{r.seen ? '' : ' · New'}</button></p>
+          {/each}
+          {#if pane !== 'overview'}{@render discussion()}{/if}
           </div></div>
-          {#if ordered.find(a => a.id !== current.id && subject(a.subject))}{@const n = ordered.find(a => a.id !== current.id && subject(a.subject))!}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
+          {#if nextAsk}{@const n = nextAsk}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
+          {#if latest && latest.ask !== current.id}{@const previous = asks.find(a => a.id === latest?.ask)}
+            {#if previous}<button class="text-btn last-reply" onclick={() => choose(previous)}>Last reply to {workName(latest.legs[0].destination)} · {legSummary(latest)}</button>{/if}
+          {/if}
         </article>
       {:else}<article class="subject"><button class="home-link" onclick={goHome}>‹ Home</button><h1>This subject is unavailable</h1><p>The saved history has not been replaced. Recover source access, then refresh.</p></article>{/if}
       </div>
     {:else}
-      <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
+      <div class="home-scroll" class:filtered={!!choice} inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
+      {#if choice}
+        {@const hidden = fullDeck.filter(a => !ordered.includes(a))}
+        <p role="status" class="detail">{choice.name} {choice.mode === 'only' ? `only · ${hidden.length} hidden (${hidden.filter(pressing).length} urgent)` : 'first within each urgency level'} · <button class="text-btn" onclick={() => { choice = null; field?.focus(); }}>Reset Order and Filter</button></p>
+      {/if}
+      {#if snapshot.unavailable.asks.length}<p role="status">Some asks are unavailable. Check access in Work.</p>{/if}
+      {#each notices as d (d.id)}{@const a = asks.find(a => a.id === d.ask)}
+        {#if a}<button class="text-btn" onclick={() => choose(a)}>{workName(d.legs[0].destination)} · {legSummary(d)}. Sending again could create a duplicate. Review delivery</button>{/if}
+      {/each}
       {#if look.frame === 'board'}
         <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if open.length}{@render pri()}{/if}</div>
           {#if !open.length && (sync || firstLook)}<div class="tile b-quiet">{@render quiet()}</div>{/if}
           {#each cards as a (a.id)}{@render tc(a)}{/each}
           {#if rows.length}<div class="tile b-asks needs"><h2>{cards.length ? 'Any Time' : 'Needs You'}</h2>{#if extra.length}<p class="also">{extra.length} more for now</p>{/if}<div class="ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
-          {#if finished.length}<div class="tile b-done since"><h2>Finished Since You Looked</h2>{#each finished as w (w.id)}{@render fr(w)}{/each}</div>{/if}
+          {#if finished.length}<div class="tile b-done since"><h2>Finished Since You Looked</h2>{#each finished as w (reportKey(w))}{@render fr(w)}{/each}</div>{/if}
           {#if done.length}<div class="tile b-done done"><h2>Done</h2>{@render doneRows()}</div>{/if}
         </section>
       {:else if look.frame === 'slots'}
@@ -631,7 +997,7 @@
           {#if !open.length}<div class="needs">{@render quiet()}</div>{/if}
           {#if open.some(top)}<div class="slot now needs"><h3>Now</h3><div class="items pressing">{#each ordered.filter(top) as a (a.id)}{#if cards.includes(a)}{@render tc(a)}{:else}{@render ar(a)}{/if}{/each}</div></div>{/if}
           {#if open.some(a => !top(a))}<div class="slot"><h3>Any Time</h3><div class="items ask-rows">{#each ordered.filter(a => !top(a)) as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
-          {#if finished.length}<div class="slot since"><h3>Finished Since You Looked</h3><div class="items">{#each finished as w (w.id)}{@render fr(w)}{/each}</div></div>{/if}
+          {#if finished.length}<div class="slot since"><h3>Finished Since You Looked</h3><div class="items">{#each finished as w (reportKey(w))}{@render fr(w)}{/each}</div></div>{/if}
           {#if done.length}<div class="slot done"><h3>Done</h3><div class="items">{@render doneRows()}</div></div>{/if}
         </section>
       {:else}
@@ -644,10 +1010,14 @@
             {#if extra.length}<p class="also">{extra.length} more for now</p>{/if}
             {#if rows.length}<div class="asks ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div>{/if}
           </section>{/if}
-          {#if finished.length}<section class="hs since"><h2><span>Finished Since You Looked</span></h2>{#each finished as w (w.id)}{@render fr(w)}{/each}</section>{/if}
+          {#if finished.length}<section class="hs since"><h2><span>Finished Since You Looked</span></h2>{#each finished as w (reportKey(w))}{@render fr(w)}{/each}</section>{/if}
           {#if done.length}<section class="hs done"><h2><span>Done</span></h2>{@render doneRows()}</section>{/if}
         </section>
       {/if}
+      {#if latest}{@const prior = asks.find(a => a.id === latest?.ask)}
+        {#if prior}<button class="text-btn last-reply" onclick={() => choose(prior)}>Last reply to {workName(latest.legs[0].destination)} · {legSummary(latest)}</button>{/if}
+      {/if}
+      {#if pane !== 'overview'}{@render discussion()}{/if}
       </div></div>
     {/if}
     <footer class="dock" hidden={Boolean(work)} bind:offsetHeight={dockH}>
@@ -655,30 +1025,49 @@
       {#if cueCall && !typing}
         {#if selected}{@render askCall()}{:else}<div class="ask-call"><button class="text-btn type-instead" onclick={() => (typing = true)}>Type Instead</button></div>{/if}
       {:else if snapshot && (!selected || (current && subject(current.subject)))}
-        <!-- While What's in Play is open the box is a Puck draft, as on Home: what changed there goes to Puck, never to a work thread. -->
-        <!-- A settled ask takes no reply (the helper refuses one), so its box is Puck's too, unless a reply was being
-             written when it settled: that draft stays in view, and Send says the ask is resolved. -->
-        {@const onAsk = Boolean(selected && current) && (current?.state !== 'resolved' || Boolean(drafts[current.id]?.trim())) && pane !== 'overview'}
-        {@const value = onAsk ? drafts[current!.id] ?? '' : homeDraft}
-        {@const sug = !onAsk && pane !== 'overview' ? suggestion ?? '' : ''}
+        <!-- A recording and its setter belong to exactly one ask, even across A → B → A. -->
+        {#each [{ id: context, key: binding }] as entry (JSON.stringify([entry.id, entry.key, active, !!work]))}
+        {@const id = entry.id}
+        {@const onAsk = id !== null}
+        {@const value = draft(id)}
+        {@const prior = previousDrafts(id)}
+        {#if binding && prior.length}<p class="sync">A previous draft needs review. <button class="text-btn" onclick={() => edit(id, [value, prior[0]].filter(Boolean).join('\n\n'), prior.slice(1))}>{value ? 'Append Draft' : 'Restore Draft'}</button> <button class="text-btn" onclick={() => edit(id, value, prior.slice(1))}>Discard Previous</button></p>{/if}
+        {@const locked = sending || busy || discussing || !value.trim()}
+        {@const destination = onAsk && current ? workName(current.sources[0].thread) : ''}
         <Composer bind:this={composer} bind:field
-          bind:text={() => value, (v) => { if (onAsk) { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); } else homeDraft = v; }}
+          bind:text={() => value, (v) => { if (active && !work && context === id && entry.key === binding) edit(id, v); }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
           attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
-          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : !offered ? `Reply about ${subject(current!.subject)?.title}` : offered.length ? 'Or answer in your own words' : 'Write your answer') : 'Ask or give direction'}
-          suggestion={sug} label="Send" title={onAsk ? (dirView?.enabled ? 'Send direction' : 'Sending direction is not enabled here yet') : 'Send to Puck'}
-          disabled={sending || !value.trim()} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
+          placeholder={onAsk ? correcting ? 'Correct your direction' : `Reply about ${destination}` : 'Ask Cue a question or type a screen command'}
+          suggestion={pane ? '' : suggestion} screenCommand={!!value.trim() && isCommand(value.trim())} label="Run Command · No Send" title="Enter runs a screen command only. Choose Discuss or a named destination for a message."
+          disabled={locked} onsubmit={localCommand}
           ontalk={from => talkNow(onAsk, from)}
           onkey={(e) => { if (e.key === 'Escape' && onAsk && correcting) { e.preventDefault(); e.stopPropagation(); correcting = null; } }}
           menu={onAsk && current?.state !== 'resolved' ? askMenu : undefined}>
-          <!-- Text from Home goes to Puck, so its model menu is Puck's. A reply to an ask goes to that ask's work, which keeps its own model. -->
-          {#snippet tools()}{#if !onAsk}<AgentModelPicker kind="puck" />{/if}{/snippet}
+          {#snippet extra()}
+            {#if !onAsk && homeFiles.length}
+              <AgentModelPicker kind="puck" />
+              <button type="button" class="text-btn" onclick={continueWithPuck}>Move draft to Puck</button>
+            {:else}
+              {#if !onAsk || current?.state !== 'resolved'}<button type="button" class="text-btn" title="Ask Cue a question. Puck may use its own tools." disabled={locked || !binding} onclick={discuss}>{discussing ? 'Discussing…' : 'Discuss with Cue'}</button>{/if}
+              {#if onAsk && canDirect && !localOnly(value.trim())}
+                {#if correctingQuestion || (!correcting && value.trim().endsWith('?'))}<button type="button" class="btn send-work" disabled={locked || !value.trim().endsWith('?')} title={`Ask ${destination} a question without answering the ask`} onclick={() => direct(true)}><span>{correctingQuestion ? 'Correct question for' : 'Ask Worker:'} {destination}</span></button>
+                {:else if (!answered || correcting) && !value.trim().endsWith('?')}<button type="button" class="btn send-work" disabled={locked} onclick={() => direct()}><span>{correcting ? 'Send correction to' : 'Send answer to'} {destination}</span></button>{/if}
+              {/if}
+            {/if}
+            {#if value.trim() && !inCall()}<button type="button" class="text-btn" onclick={e => composer?.talk(e.currentTarget)}>Talk</button>{/if}
+          {/snippet}
         </Composer>
+        {#if value.trim().endsWith('?') && !isCommand(value.trim()) && (onAsk ? current?.state !== 'resolved' : !homeFiles.length)}
+          <p class="discussion-risk">Discuss uses Puck. It can act outside Cue without asking first.</p>
+        {/if}
+        {/each}
         {#snippet askMenu(close: () => void)}
+          {#if !answered}
           <button class="citem" onclick={() => { close(); change({ kind: 'park', id: current!.id, until: null }); }}>Park Until You Bring It Back</button>
           <button class="citem" onclick={() => { close(); const t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); change({ kind: 'park', id: current!.id, until: t.getTime() }); }}>Park Until Tomorrow Morning</button>
+          {/if}
           {#if current!.sources[0]}<button class="citem" onclick={() => { close(); openPane('evidence', current!.sources[0]); }}>Open Source Conversation</button>{/if}
-          <button class="citem" onclick={() => { close(); void direct(true); }}>Send to More Work</button>
         {/snippet}
       {/if}
       {#if cueBar.open}
@@ -699,17 +1088,24 @@
     {#if pane === 'overview'}<div class="overview">
       <!-- The prototype's map: Current Priorities, then one column per project, bands by what is yours, running, completed and parked. -->
       <div class="sheet-head"><h2>What's in Play</h2><span class="spacer"></span><button class="sh-x" aria-label="Close" title="Close" onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></div>
-      <!-- Priorities change by telling Puck in the box below (its placeholder asks what changed), so the sheet has no Change button. -->
+      {@render discussion()}
       <section class="matters"><h2 class="band">Current Priorities</h2>
-        {#if snapshot?.record.priorities.length}<ul class="priority-list">{#each snapshot.record.priorities as p}{@const off = p.retiredAt !== null || (p.expiresAt !== null && p.expiresAt <= now)}<li class:off><b>{p.text}</b><small>{[p.origin === 'user' ? 'You said' : 'Assumed', off && 'Not active now'].filter(Boolean).join(' · ')}</small></li>{/each}</ul>
-        {:else}<p class="none">Default priority: work that is blocked first, then what waiting costs.</p>{/if}
+        <CuePriorities {priorities} {columns} {change} {busy} {now} editable={!!snapshot && !pretending()} />
       </section>
+      {#if workRead && !workError}{#key workRead.scope.ownerId}<CueScope read={workRead} />{/key}{/if}
       <!-- Stacked, each band wraps its projects in named groups. -->
       <div class="cols" class:stack={stacked} style="--cols:{columns.length}" bind:clientWidth={colsW}>
         <!-- Stacked, the projects' columns wrap down the page, so every project stays listed here and each name jumps to its first group. -->
         {#if stacked}<nav class="legend" aria-label="Projects">{#each columns as c (c.key)}<button class="lg mk" style={cueProjectStyle(c.id)} onclick={() => side?.querySelector(`.cell[data-key="${CSS.escape(c.key)}"]:has(.orow)`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>{c.name}</button>{/each}</nav>{/if}
         {#each columns as c (c.key)}<h3 style={cueProjectStyle(c.id)}><span class="mk">{c.name}</span></h3>{/each}
-        {#snippet orow(a: CueAsk)}{@const st = subject(a.subject)}<button class="orow overview-row" data-ask={a.id} style={cueProjectStyle(st?.project?.id)} onclick={() => choose(a)}>{#if a.id === selected}<em>On now</em>{/if}<b>{st?.title ?? 'Unavailable Subject'}</b><small class="detail">{a.state === 'resolved' ? outcomeText(a) : parkedNow(a) ? `Parked${a.returnAt ? ` until ${stamp(a.returnAt)}` : ''} · Unresolved` : a.blocking ? a.blocking : waitText(a)}</small></button>{/snippet}
+        {#snippet orow(a: CueAsk)}{@const st = subject(a.subject)}{@const rank = open.indexOf(a)}
+          <button class="orow overview-row" data-ask={a.id} style={cueProjectStyle(st?.project?.id)} onclick={() => choose(a)}>
+            {#if a.id === selected}<em>On now</em>{/if}
+            <b>{rank >= 0 ? `${rank + 1}. ` : ''}{st?.title ?? 'Unavailable Subject'}</b>
+            {#if rank >= 0}<small>{a.question}</small>{/if}
+            <small class="detail">{a.state === 'resolved' ? outcomeText(a) : parkedNow(a) ? `Parked${a.returnAt ? ` until ${stamp(a.returnAt)}` : ''} · Unresolved` : a.blocking ? a.blocking : waitText(a)}</small>
+          </button>
+        {/snippet}
         {#if open.length}<h4 class="band">Needs You</h4>{#each columns as c (c.key)}<div class="cell" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each open.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
         {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}<div class="orow work-row" style={cueProjectStyle(c.id)}><em class:failed={row.state === 'error'}>{row.waitingOnInput ? 'Waiting for input' : row.state === 'idle' ? 'Idle' : row.state === 'error' ? 'Error' : row.state ? 'Running' : 'State unknown'}</em><b>{row.title}</b>{#if row.status}<small>{row.status}</small>{/if}</div>{/each}</div>{/each}{/if}
         {#if done.length}<h4 class="band">Completed</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
@@ -727,10 +1123,31 @@
       {#if current?.sources[0] && evidence}{@const src = current.sources[0]}{@const by = workRead?.work.find(x => x.id === src.thread)?.startedBy}{@const starter = by ? workRead?.work.find(x => x.id === by) : null}{@const space = by ? (starter?.title ?? titles[by] ?? null) : null}
         <!-- The line names the work that asked, even after a thread link in the transcript opened another chat here. -->
         <p class="asked">Asked by <b>{titles[src.thread] ?? workName(src.thread)}</b>{#if space}{' · '}started from {space}{/if}{' · '}{stamp(current.openedAt)}</p>
-        <p class="asked-links">{#if evidence.thread !== src.thread}<button class="text-btn" onclick={() => evidence = src}>‹ Back to the ask's chat</button>{:else}<button class="text-btn" onclick={() => openWork(src)}>Open the whole chat</button>{/if}{#if by && space}<button class="text-btn" onclick={() => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id: by, space: starter?.kind === 'space' } }))}>Open {space}</button>{/if}</p>
-        {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending?.sources[0] && current.pending.sources[0].message !== evidence.message} <button class="text-btn" onclick={() => evidence = current.pending!.sources[0]}>Show the new message</button>{/if}</p>{/if}
+        <p class="asked-links">{#if evidence.thread !== src.thread}<button class="text-btn" onclick={() => openPane('evidence', src)}>‹ Back to the ask's chat</button>{:else}<button class="text-btn" onclick={() => openWork(src)}>Open the whole chat</button>{/if}{#if by && space}<button class="text-btn" onclick={() => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id: by, space: starter?.kind === 'space' } }))}>Open {space}</button>{/if}</p>
+        {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending?.sources[0] && reportKey(current.pending.sources[0]) !== reportKey(evidence)} <button class="text-btn" onclick={() => openPane('evidence', current.pending!.sources[0])}>Show the new message</button>{/if}</p>{/if}
       {/if}{/if}
-    {#if pane === 'evidence' && evidence}<div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}{#await views.chat() then { default: ChatView }}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} />{:catch}{@render unopened()}{/await}{/key}</div>{/if}
+    {#if pane === 'evidence' && evidence}
+      {@const source = evidence}
+      {@const body = shownReport?.text ?? (current && reportKey(current.sources[0]) === reportKey(source) ? current.show : null)}
+      {#if body}
+        <div class="asked-links">
+          {#if showReport}<button class="text-btn" onclick={() => openPane('evidence', source)}>Source conversation</button>
+          {:else}<button class="text-btn" disabled={busy} onclick={() => shownReport ? viewReport(shownReport) : openPane('evidence', source, false, true)}>View Report</button>{/if}
+        </div>
+      {/if}
+      {#if showReport && body}
+        <div class="evidence-view report">
+          {#if shownReport}<p class="detail">{shownReport.title} · {stamp(shownReport.at)}</p>{/if}
+          <DecisionEvidence text={body} message={source.message} revision={source.hash} {move} />
+        </div>
+      {:else if showReport}
+        <p role="status">This report is no longer available.</p>
+      {/if}
+    {/if}
+    <!-- Keep the user's transcript mounted at their scroll position under a temporary report. -->
+    {#if chat}
+      <div class="evidence-view" hidden={pane !== 'evidence' || showReport}>{#key reportKey(chat)}{#await views.chat() then { default: ChatView }}<ChatView id={chat.thread} readOnly sourceMessage={chat.message || undefined} active={active && pane === 'evidence' && !showReport} onopenthread={(thread, _title, message) => openPane('evidence', { thread, message: message ?? '', hash: '' })} />{:catch}{@render unopened()}{/await}{/key}</div>
+    {/if}
   </aside>{/if}
 </section>
 
@@ -765,6 +1182,24 @@
   .side > h2 { margin:10px 0 2px; font:500 20px/1.5 var(--cue-display); letter-spacing:-.01em; }
   @keyframes sheet-in { from { transform:translateX(20px); } }
   .evidence-view,.work-view { flex:1; min-height:0; }
+  .report { overflow:auto; padding:8px; }
+  .discussion, .last-reply { margin-top:20px; overflow-wrap:anywhere; }
+  .text-btn.last-reply { white-space:normal; max-width:100%; }
+  .discussion .detail { margin:12px 0 4px; }
+  .words { white-space:pre-wrap; margin:0; }
+  .choice-effect { margin:18px 0 0; color:var(--muted); font-size:var(--text-s); overflow-wrap:anywhere; }
+  .choice-effect + .chips.actions { margin-top:8px; }
+  .dock .btn.send-work {
+    flex:0 0 auto;
+    max-width:100%;
+    height:auto;
+    min-height:var(--button-h);
+    padding-block:5px;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+  .send-work span { min-width:0; }
+  @media (prefers-reduced-motion: reduce) { .side { animation:none; } }
   /* An ask's summary is lines, one idea each (the recommendation, then one line per option): one block each. */
   .summary > p { margin: 0; }
   .summary > * + * { margin-top: 8px; }
@@ -810,10 +1245,8 @@
   /* The prototype's surface: the page scrolls under a dock that keeps the reply box at the bottom. */
   .primary { position:relative; }
   /* 52px above the stage is the prototype's space for its project flag (#main padding-top). */
-  .home-scroll,.subject-scroll { flex:1; min-height:0; overflow:auto; padding:52px 20px 0; scroll-padding-bottom:calc(var(--dock-h) + 8px); }
-  /* The room under the last row for the dock (its What's in Play pill and composer) is the content's own padding, not
-     the scroller's: WebKit can leave a scroller's bottom padding out of what it scrolls, so a row ended under the pill. */
-  .stage,.subject { max-width:var(--measure); margin:0 auto; padding-bottom:calc(var(--dock-h) + 8px); overflow-wrap:anywhere; }
+  .home-scroll,.subject-scroll { flex:1; min-height:0; overflow:auto; padding:clamp(12px, 5vh, 52px) 20px 0; margin-bottom:calc(var(--dock-h) - 32px); scroll-padding-bottom:16px; }
+  .stage,.subject { max-width:var(--measure); margin:0 auto; padding-bottom:20px; overflow-wrap:anywhere; }
   .h-greeting .greet { margin:0; }
   .greet-side { display:flex; align-items:center; gap:14px; }
   .hold { margin:16px 0 0; }
@@ -821,6 +1254,7 @@
   .dock { position:absolute; left:0; right:0; bottom:0; z-index:4; padding:44px 20px 14px; background:linear-gradient(transparent,color-mix(in srgb,var(--bg) 80%,transparent) 45%,var(--bg) 78%); pointer-events:none; }
   .dock[hidden] { display:none; }
   .dock > :global(*) { pointer-events:auto; max-width:var(--measure); margin-inline:auto; }
+  .discussion-risk { margin-block:6px 0; font-size:var(--small, 13px); color:var(--mute); }
   .deck { display:flex; justify-content:center; align-items:center; gap:6px; margin-bottom:8px; font-size:13px; color:var(--mute); }
   /* The theme bar stays neutral whatever theme it shows, so it reads as a tool laid over the page. */
   .themebar { display:flex; align-items:center; gap:4px; max-width:560px; margin-top:18px; padding:4px; border-radius:10px; background:var(--tb-bg); color:var(--tb-ink); font:13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; letter-spacing:0; text-transform:none; box-shadow:0 8px 24px color-mix(in srgb,var(--cue-shade) 20%,transparent); animation:tb-in .18s ease-out; }
@@ -844,6 +1278,16 @@
   .themebar .tb-done { display:grid; place-items:center; width:36px; background:var(--tb-fill); color:var(--tb-ink); }
   @media (max-width:640px) { .themebar { flex-wrap:wrap; } .tb-done { order:1; margin-left:auto; } .tb-step { display:none; } .tb-strip { order:2; flex-basis:100%; } }
   @media (max-width:850px) { .cue.split .side { width:100%; min-width:0; } .cue.split .primary { display:none; } .home-scroll,.subject-scroll { padding-inline:14px; } .dock { padding:44px 14px 12px; } }
+  @media (max-width:540px) {
+    .home-scroll,.subject-scroll { padding-top:12px; }
+    .filtered .home .hero :global(img.puck) { display:none; }
+    .filtered .home .hero { gap:6px; }
+    .filtered .home .hero .talk-big { height:44px; font-size:16px; }
+    .home .hero :global(img.puck) { max-height:86px; }
+    .subject .thing .hd,.subject .thing .bd { padding:14px; }
+    .subject .hd h1 { font-size:21px; }
+    .subject .hd .where { margin-bottom:8px; }
+  }
   .home-call { display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .hc-state { height: 24px; line-height: 24px; color: var(--muted); font-size: 17px; white-space: nowrap; }
   .hc-row { display: flex; align-items: center; justify-content: center; gap: 8px; }

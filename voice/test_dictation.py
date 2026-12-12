@@ -141,18 +141,20 @@ class SharedWorkerTests(unittest.IsolatedAsyncioTestCase):
     async def test_one_load_and_one_inference_thread(self):
         model = Mock(preprocessor_config={})
         loader = Mock(return_value=model)
+        verify = Mock(return_value='verified-model-path')
         mx = Mock()
         with ThreadPoolExecutor(max_workers=1) as executor:
             namespace = definitions("stt_parakeet.py", {"shared", "transcribe"}, {
                 "MODEL": "test", "_MODEL_LOCK": threading.Lock(), "_MODELS": {},
-                "_EXECUTOR": executor, "from_pretrained": loader, "mx": mx,
+                "_EXECUTOR": executor, "from_pretrained": loader, "verified_source": verify, "mx": mx,
                 "get_logmel": Mock(), "asyncio": asyncio,
                 "transcribe_pcm": lambda pcm, model: threading.get_ident()})
             first, second = await asyncio.gather(asyncio.to_thread(namespace["shared"]),
                                                   asyncio.to_thread(namespace["shared"]))
             self.assertIs(first[0], second[0])
             self.assertIs(first[1], second[1])
-            loader.assert_called_once_with("test")
+            verify.assert_called_once_with("test")
+            loader.assert_called_once_with("verified-model-path")
             mx.set_cache_limit.assert_called_once_with(0)
             threads = await asyncio.gather(*(namespace["transcribe"](b"\0\0") for _ in range(4)))
             self.assertEqual(len(set(threads)), 1)

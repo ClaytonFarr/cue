@@ -8,7 +8,11 @@ import { messageId } from './amp/message-id.ts';
 export type JournalScope = { ownerId: string; kind: 'personal'; helperId: string; base: string };
 export type Reservation = { id: string; topic: string; recipient: string | null; text: string; source: { thread: string; message: string } | null };
 type State = 'reserved' | 'dispatching' | 'received' | 'unconfirmed' | 'cancelled';
-export type Operation = { id: string; topic: string; recipient: string | null; messageId: string; state: State; payload: string | null; hash: string; created: number; updated: number };
+/** Internal only. Bind a Cue reservation to the decision the user saw, not just its recipient. */
+export type CueBinding = { ask: string; evidence: string; predecessor: string | null; questionOnly: boolean };
+export type Operation = { id: string; topic: string; recipient: string | null; messageId: string; state: State; payload: string | null; hash: string; created: number; updated: number;
+  sentAt?: number | null; nextCheck?: number | null; absentAt?: number | null; notice?: 'pending' | 'dismissed' | null; notSent?: number; queued?: number };
+const columns = 'id, topic, recipient, messageId, state, payload, hash, created, updated, sentAt, nextCheck, absentAt, notice, notSent, queued';
 const retention = 7 * 24 * 60 * 60 * 1000;
 const unavailable = () => new Error('Coordinator recovery storage is unavailable; sending is blocked');
 const conflict = () => Object.assign(new Error('Coordinator operation conflicts with its durable reservation'), {status:409});
@@ -100,7 +104,19 @@ export class CoordinatorJournal {
       }
       const identity = db.prepare('SELECT schema, generation FROM identity').get() as { schema: number; generation: string } | undefined;
       const recorded = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-      if (!identity || identity.schema !== 1 || recorded.schema !== 1 || identity.generation !== recorded.generation || !/^[0-9a-f-]{36}$/.test(identity.generation)) throw unavailable();
+      if (!identity || ![1, 2].includes(identity.schema) || recorded.schema !== 1 || identity.generation !== recorded.generation || !/^[0-9a-f-]{36}$/.test(identity.generation)) throw unavailable();
+      // The manifest format and generation stay fixed. Upgrade atomically under the lifecycle lock;
+      // older helpers reject schema 2 rather than claiming a leg without its dependency check.
+      if (identity.schema === 1) db.transaction(() => db!.exec(`
+        ALTER TABLE operations ADD COLUMN sentAt INTEGER;
+        ALTER TABLE operations ADD COLUMN nextCheck INTEGER;
+        ALTER TABLE operations ADD COLUMN absentAt INTEGER;
+        ALTER TABLE operations ADD COLUMN notice TEXT;
+        ALTER TABLE operations ADD COLUMN notSent INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE operations ADD COLUMN queued INTEGER NOT NULL DEFAULT 0;
+        UPDATE operations SET sentAt = updated, nextCheck = updated + 5000 WHERE state IN ('dispatching','unconfirmed');
+        UPDATE identity SET schema = 2;
+      `)).immediate();
       this.generation = identity.generation;
       for (const name of [manifest, `${file}-wal`, `${file}-shm`]) if (fs.existsSync(name)) fs.chmodSync(name, 0o600);
       this.db = db;
@@ -121,18 +137,28 @@ export class CoordinatorJournal {
   /** Explicit new-store acknowledgment allows unrelated work, never replays or clears an uncertain operation. */
   acknowledgeBoundary() { this.db.prepare('INSERT OR IGNORE INTO boundaries VALUES (?)').run(this.scope); }
   get(id: string): Operation | null {
-    return this.db.prepare('SELECT id, topic, recipient, messageId, state, payload, hash, created, updated FROM operations WHERE scope = ? AND id = ?').get(this.scope, id) as Operation | undefined ?? null;
+    return this.db.prepare(`SELECT ${columns} FROM operations WHERE scope = ? AND id = ?`).get(this.scope, id) as Operation | undefined ?? null;
   }
   list(): Operation[] {
-    return this.db.prepare('SELECT id, topic, recipient, messageId, state, payload, hash, created, updated FROM operations WHERE scope = ? ORDER BY created, id').all(this.scope) as Operation[];
+    return this.db.prepare(`SELECT ${columns} FROM operations WHERE scope = ? ORDER BY created, id`).all(this.scope) as Operation[];
+  }
+  due(thread?: string, now = Date.now()) {
+    // A helper timer must not load every retained payload (or publish it to callers).
+    const where = thread ? "recipient = ? AND (state IN ('dispatching','unconfirmed') OR notSent = 1)" : 'recipient IS NOT NULL AND nextCheck <= ?';
+    return this.db.prepare(`SELECT id, recipient FROM operations WHERE scope = ? AND ${where} ORDER BY created, id`)
+      .all(this.scope, thread || now) as { id: string; recipient: string }[];
+  }
+  hasDependent(id: string) {
+    return Boolean(this.db.prepare(`SELECT 1 FROM operations WHERE scope = ? AND state = 'reserved'
+      AND json_extract(payload, '$.binding.predecessor') = ? LIMIT 1`).get(this.scope, id));
   }
   topicRecipient(topic: string): string | null {
     return (this.db.prepare('SELECT recipient FROM topics WHERE scope = ? AND topic = ?').get(this.scope, topic) as {recipient:string | null} | undefined)?.recipient ?? null;
   }
 
-  reserve(input: Reservation, now = Date.now()): Operation {
+  reserve(input: Reservation, now = Date.now(), binding?: CueBinding): Operation {
     reservation(input);
-    const payload = JSON.stringify({ topic: input.topic, recipient: input.recipient, text: input.text, source: input.source ? { thread: input.source.thread, message: input.source.message } : null });
+    const payload = JSON.stringify({ topic: input.topic, recipient: input.recipient, text: input.text, source: input.source ? { thread: input.source.thread, message: input.source.message } : null, binding });
     const hash = crypto.createHash('sha256').update(payload).digest('hex');
     return this.db.transaction(() => {
       const old = this.get(input.id);
@@ -141,7 +167,7 @@ export class CoordinatorJournal {
       if (topic && input.recipient !== null && topic.recipient !== input.recipient) throw conflict();
       if (!topic) this.db.prepare('INSERT INTO topics VALUES (?, ?, ?, ?)').run(this.scope, input.topic, input.recipient, input.recipient === null ? input.id : null);
       else if (topic.recipient === null && topic.creator === null) this.db.prepare('UPDATE topics SET creator = ? WHERE scope = ? AND topic = ?').run(input.id, this.scope, input.topic);
-      this.db.prepare("INSERT INTO operations VALUES (?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)").run(this.scope, input.id, input.topic, topic?.recipient ?? input.recipient, messageId(), payload, hash, now, now);
+      this.db.prepare("INSERT INTO operations (scope,id,topic,recipient,messageId,state,payload,hash,created,updated) VALUES (?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)").run(this.scope, input.id, input.topic, topic?.recipient ?? input.recipient, messageId(), payload, hash, now, now);
       return this.get(input.id)!;
     }).immediate();
   }
@@ -154,10 +180,15 @@ export class CoordinatorJournal {
       if (!op || op.state !== 'reserved' || op.payload === null || op.created <= now - retention) return null;
       const topic = this.db.prepare('SELECT recipient, creator FROM topics WHERE scope = ? AND topic = ?').get(this.scope, op.topic) as { recipient: string | null; creator: string | null };
       if (topic.recipient === null && topic.creator !== id) return null;
+      const binding: CueBinding | undefined = JSON.parse(op.payload).binding;
+      if (binding?.predecessor) {
+        const previous = this.get(binding.predecessor);
+        if (previous?.state !== 'received' || previous.recipient !== topic.recipient) return null;
+      }
       const blocked = this.db.prepare(`SELECT 1 FROM operations WHERE scope = ? AND state IN ('dispatching','unconfirmed') AND
-        (topic = ? OR (recipient IS NOT NULL AND recipient = ?) OR (? IS NULL AND recipient IS NULL)) LIMIT 1`).get(this.scope, op.topic, topic.recipient, topic.recipient);
+        (topic = ? OR (? IS NULL AND recipient IS NULL)) LIMIT 1`).get(this.scope, op.topic, topic.recipient);
       if (blocked) return null;
-      const result = this.db.prepare("UPDATE operations SET state = 'dispatching', recipient = ?, updated = ? WHERE scope = ? AND id = ? AND state = 'reserved'").run(topic.recipient, now, this.scope, id);
+      const result = this.db.prepare("UPDATE operations SET state = 'dispatching', recipient = ?, updated = ?, sentAt = ?, nextCheck = ? WHERE scope = ? AND id = ? AND state = 'reserved'").run(topic.recipient, now, now, now + 5000, this.scope, id);
       return result.changes === 1 ? this.get(id) : null;
     }).immediate();
   }
@@ -179,7 +210,8 @@ export class CoordinatorJournal {
   recordReceipt(id: string, recipient: string, actorMessageId: string, now = Date.now()) {
     const op = this.get(id);
     if (!op || op.recipient !== recipient || op.messageId !== actorMessageId) throw conflict();
-    return this.db.prepare("UPDATE operations SET state = 'received', updated = ? WHERE scope = ? AND id = ? AND state IN ('dispatching','unconfirmed')").run(now, this.scope, id).changes === 1;
+    return this.db.prepare(`UPDATE operations SET state = 'received', updated = ?, nextCheck = NULL, notice = NULL, queued = 0, notSent = 0
+      WHERE scope = ? AND id = ? AND (state IN ('dispatching','unconfirmed') OR notSent = 1)`).run(now, this.scope, id).changes === 1;
   }
   cancel(id: string, now = Date.now()) {
     return this.db.transaction(() => {
@@ -189,16 +221,37 @@ export class CoordinatorJournal {
       return result.changes === 1;
     }).immediate();
   }
-  /**
-   * Not confirmed → cancelled ("Not sent"), the one way out of uncertainty. The caller must have just confirmed the
-   * message is absent from the recipient's history and queue. Never back to reserved, so it can never be sent again.
-   */
-  abandon(id: string, now = Date.now()) {
-    return this.db.prepare("UPDATE operations SET state = 'cancelled', updated = ? WHERE scope = ? AND id = ? AND state = 'unconfirmed'").run(now, this.scope, id).changes === 1;
+  /** One durable warning per operation, including across a transition from overdue to Not Sent. */
+  dismiss(id: string) {
+    this.db.prepare("UPDATE operations SET notice = 'dismissed' WHERE scope = ? AND id = ? AND notice = 'pending'").run(this.scope, id);
   }
-  /** A Not Confirmed operation was just seen on its way (queued or taken for a turn): its age starts again. */
-  seen(id: string, now = Date.now()) {
-    return this.db.prepare("UPDATE operations SET updated = ? WHERE scope = ? AND id = ? AND state = 'unconfirmed'").run(now, this.scope, id).changes === 1;
+  /** Record only observations, never permission to repeat a write. An incomplete read can advance
+   * the clock but never counts as evidence of absence. Movement invalidates even a prior Not Sent. */
+  observe(id: string, look: 'queued' | 'absent' | 'incomplete', finalize: boolean, margin = 600_000, gap = 120_000, now = Date.now()) {
+    return this.db.transaction(() => {
+      const op = this.get(id);
+      if (op?.state === 'received') return 'received' as const;
+      if (!op || (!op.notSent && op.state !== 'unconfirmed') || !op.recipient) throw conflict();
+      if (op.notSent && look !== 'queued') return 'absent' as const;
+      const moving = look === 'queued';
+      const updated = moving ? now : op.updated;
+      const due = updated + margin;
+      let first = moving ? null : op.absentAt ?? null;
+      let absent = false;
+      if (look === 'absent' && now >= due) {
+        if (first === null || now - first > 1_800_000) first = now;
+        else if (now - first >= gap) absent = true;
+      }
+      const done = finalize && absent;
+      const sent = op.sentAt ?? op.updated;
+      const next = now < sent + 5000 ? sent + 5000 : now < sent + 20000 ? sent + 20000 :
+        now < due ? due : first !== null && first + gap > now ? first + gap : now + 120_000;
+      const notice = op.notice === 'dismissed' ? 'dismissed' : now >= due && !moving ? 'pending' : null;
+      this.db.prepare(`UPDATE operations SET state = ?, notSent = ?, updated = ?, absentAt = ?, nextCheck = ?, notice = ?, queued = ?
+        WHERE scope = ? AND id = ?`).run(done ? 'cancelled' : 'unconfirmed', Number(done), updated, first, done ? null : next,
+          notice, look === 'incomplete' ? op.queued : Number(moving), this.scope, id);
+      return moving ? 'queued' as const : absent ? 'absent' as const : 'too-soon' as const;
+    }).immediate();
   }
   unconfirmed(id: string, now = Date.now()) {
     return this.db.prepare("UPDATE operations SET state = 'unconfirmed', updated = ? WHERE scope = ? AND id = ? AND state = 'dispatching'").run(now, this.scope, id).changes === 1;

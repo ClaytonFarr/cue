@@ -22,7 +22,7 @@
 {:else if live}
   {#if call.state !== 'preparing' && call.state !== 'connecting'}
     <!-- The browser call reads the final answer in full: no local model condenses it. -->
-    {#if !BROWSER_SPEECH}<button class="ghost" onclick={() => setMode(call.mode === 'condensed' ? 'verbatim' : 'condensed')} title="Change spoken rendering; the full reply stays in the chat">{call.mode === 'condensed' ? 'Condensed' : 'Verbatim'}</button>{/if}
+    {#if !BROWSER_SPEECH && call.shortening && target.kind !== 'coordinator'}<button class="ghost" onclick={() => setMode(call.mode === 'condensed' ? 'verbatim' : 'condensed')} title="Change spoken rendering; the full reply stays in the chat">{call.mode === 'condensed' ? 'Condensed' : 'Verbatim'}</button>{/if}
     <button class="ghost" aria-pressed={call.muted} onclick={toggleMute}><Icon name="mic-off" />{call.muted ? 'Unmute' : 'Mute'}</button>
   {/if}
   <button class="end" onclick={() => endCall()}><Icon name="hangup" />End</button>

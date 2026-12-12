@@ -1,12 +1,12 @@
 /**
  * Demo states (developer only): push the page into one state, such as signed out, a failed check or many asks, so it
- * can be judged on purpose. A state answers some API calls in the page itself; every other read goes to the helper as
- * usual, and nothing is ever sent: writes get a refusal. It lasts for this tab until Exit (sessionStorage).
+ * can be judged on purpose. A state overrides Sample Data; no API calls reach the helper. It lasts for this tab
+ * until Exit (sessionStorage).
  *
  * Shown in the developer preview, and in the live Cue only with `"developer": true` in the helper's settings.json.
  * Other areas add their states to DEMO_STATES: a group, a label, and the answers they need.
  */
-import { sampleAnswer, sampleCue, sampleOn, type SampleFocus, type SampleLevel } from './sample-data.ts';
+import { sampleAnswer, sampleCue, sampleOn, setSample, type SampleFocus, type SampleLevel } from './sample-data.ts';
 import type { call } from './voice.svelte.ts';
 
 export type DemoAnswer = 'hang' | { status: number; body: unknown; delay?: number };
@@ -14,7 +14,7 @@ export type DemoState = {
   id: string;
   group: string;
   label: string;
-  /** Answer for one call, or undefined to let the real helper answer a read. */
+  /** Answer for one call, or undefined to use Sample Data. */
   answer?: (path: string, method: string) => DemoAnswer | undefined;
   /** The page's own connection screens: shown without asking the helper. */
   connection?: 'reconnecting' | 'failed';
@@ -30,11 +30,11 @@ const fail = (status: number, body: unknown, delay?: number) => ({ status, body,
 
 /**
  * Saved asks from the sample world at this level, and a check that finds nothing new; `checked` 0 is a new account,
- * whose record is empty. With Live Data, No Asks keeps no sample history either, so it never mixes with real work.
+ * whose record is empty.
  */
-const EMPTY = { generation: 'demo', record: { revision: 0, subjects: [], asks: [], priorities: [], visits: [], directions: [] }, staleSources: [], unavailable: { asks: [], visits: [], subjects: [] } };
+const EMPTY = { generation: 'demo', deck: [], record: { revision: 0, subjects: [], asks: [], priorities: [], visits: [], directions: [] }, staleSources: [], unavailable: { asks: [], visits: [], subjects: [] } };
 const data = (level: SampleLevel, checked = 3) => (path: string) =>
-  path === 'cue' ? ok(checked === 0 || (level === 'none' && !sampleOn()) ? EMPTY : sampleCue(level)) : path === 'cue/catch-up' ? ok({ read: 0, asks: [], skipped: [], checked, waiting: 0, first: false })
+  path === 'cue' ? ok(checked === 0 ? EMPTY : sampleCue(level)) : path === 'cue/catch-up' ? ok({ read: 0, asks: [], skipped: [], checked, waiting: 0, first: false })
     : path === 'cue/directions' ? ok({ enabled: false, directions: [] }) : undefined;
 
 /** The latest Work list the helper sent, so Show Schedules can put sample schedules on work the person can see. */
@@ -92,7 +92,7 @@ export const DEMO_STATES: DemoState[] = [
   { id: 'reconnect-failed', group: 'Connection', label: "Couldn't Reconnect", connection: 'failed', answer: p => p === 'sign-in' ? SIGN_IN : undefined },
   { id: 'work-empty', group: 'Work Drawer', label: 'No Work Yet', answer: p => p === 'sidebar' ? ok({ work: [], coverage: { loaded: 0, limit: 200, complete: true }, pinned: [], projects: [], spaces: [], recent: [] }) : p === 'coordinator' ? fail(503, { error: 'No work (demo)' }) : undefined },
   { id: 'work-failed', group: 'Work Drawer', label: "Work Didn't Load", answer: p => p === 'sidebar' || p === 'coordinator' ? fail(502, { error: "Work didn't load (demo)" }) : undefined },
-  { id: 'schedules-show', group: 'Schedules', label: 'Show Schedules', answer: (p, m) => m === 'GET' && !sampleOn() ? scheduleAnswer(p) : undefined },
+  { id: 'schedules-show', group: 'Schedules', label: 'Show Schedules', answer: (p, m) => m === 'GET' ? scheduleAnswer(p) : undefined },
   { id: 'schedules-failed', group: 'Schedules', label: "Schedules Didn't Load", answer: p => p === 'automations' ? fail(502, { error: "Schedules didn't load (demo)" }) : undefined },
   { id: 'talk-mic', group: 'Talk Mode', label: 'First Call Asking for the Mic', call: { state: 'preparing', micPrompt: 'asking', downloading: true, firstRun: true, download: { bytes: 140_000_000, total: 2_840_000_000 }, target: { kind: 'puck', thread: null, title: 'Puck' } } },
   { id: 'talk-download', group: 'Talk Mode', label: 'First Call Downloading', call: { state: 'preparing', micPrompt: 'allowed', downloading: true, firstRun: true, download: { bytes: 1_210_000_000, total: 2_840_000_000 }, target: { kind: 'puck', thread: null, title: 'Puck' } } },
@@ -115,13 +115,19 @@ export const DEMO_STATES: DemoState[] = [
 ];
 
 const read = (k: string) => { try { return sessionStorage.getItem(k); } catch { return null; } };
-/** The active demo state in this tab, if any. */
-export const demoState = (): DemoState | null => DEMO_STATES.find(s => s.id === read(KEY)) ?? null;
+const selected = () => DEMO_STATES.find(s => s.id === read(KEY));
+/** Dictation asks the state directly before sending binary audio, bypassing api(). */
+export function demoState(): DemoState | null {
+  if (!sampleOn()) return null;
+  const state = selected() ?? { id: 'sample', group: 'Data', label: 'Sample Data' };
+  return { ...state, answer: demoAnswer };
+}
 /** A demo state or Sample Data is on: nothing the page does is sent or saved. */
-export const pretending = () => Boolean(demoState()) || sampleOn();
+export const pretending = sampleOn;
 /** Whether this tab was allowed the panel before a state hid the settings that allow it (signed out, opening). */
 export const demoAllowedHere = () => read(DEV) === '1';
 export function enterDemo(id: string | null) {
+  if (!id && !selected()) return setSample(false);
   try {
     // Exit also forgets the tab's permission; the real setting or the preview grants it again after the reload.
     if (id) { sessionStorage.setItem(KEY, id); sessionStorage.setItem(DEV, '1'); } else { sessionStorage.removeItem(KEY); sessionStorage.removeItem(DEV); }
@@ -130,13 +136,14 @@ export function enterDemo(id: string | null) {
 }
 /** The demo's answer for one call. Writes never reach the helper while a state is on. */
 export function demoAnswer(path: string, method: string): DemoAnswer | undefined {
-  const s = demoState(), sample = sampleOn();
-  if (!s && !sample) return undefined;
-  // A demo state answers first; Sample Data fills in the person's work under it.
-  const a = s?.answer?.(path, method) ?? (sample && (method === 'GET' || path === 'titles') ? sampleAnswer(path, s?.level) : undefined);
+  if (!sampleOn()) return undefined;
+  const s = selected();
+  // Never let a read fixture (notably GET cue) acknowledge a mutation on the same path.
+  const simulated = method === 'GET' || (method === 'POST' && ['cue/catch-up', 'sign-in', 'voice/warm'].includes(path));
+  const a = simulated ? s?.answer?.(path, method) : undefined;
   if (a) return a;
+  if (method === 'GET' || (method === 'POST' && path === 'titles')) return sampleAnswer(path, s?.level);
   // A catch-up reads only; states that don't set it get a quiet success, not the write refusal below.
-  if (path === 'cue/catch-up') return ok({ read: 0, asks: [], skipped: [], checked: 3, waiting: 0, first: false });
-  if (method !== 'GET') return fail(409, { error: s ? 'Demo state: nothing was sent. Exit the demo to act on your work.' : 'Sample Data: nothing was sent. Switch to Live Data to act on your work.' });
-  return undefined;
+  if (method === 'POST' && path === 'cue/catch-up') return ok({ read: 0, asks: [], skipped: [], checked: 3, waiting: 0, first: false });
+  return fail(409, { error: s ? 'Demo state: nothing was sent. Exit the demo to act on your work.' : 'Sample Data: nothing was sent. Switch to Live Data to act on your work.' });
 }

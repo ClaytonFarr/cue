@@ -3,7 +3,11 @@ import path from 'node:path';
 import { amp as cli, currentUserId } from './amp/cli.ts';
 import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
-import { noteThreads } from './amp/history.ts';
+import { generatedCuePrompt, noteThreads } from './amp/history.ts';
+import { collectFamilyFacts } from './cue-family.ts';
+import type { ThreadSocket } from './amp/threadSocket.ts';
+import type { CueReport } from './cue-producer.ts';
+import type { CueSource } from './cue-store.ts';
 
 /**
  * The sidebar (docs/build-plan.md, "Sidebar"): Puck, Pinned, Projects (their Spaces and the chats not in a
@@ -12,6 +16,7 @@ import { noteThreads } from './amp/history.ts';
 
 export type Item = {
   id: string;
+  ownerId?: string;
   kind: 'chat' | 'space';
   title: string;
   updatedAt: string;
@@ -39,6 +44,8 @@ export type Item = {
   commits?: number;
   /** The thread that started this one (`parentThreadID`); it reports to that thread. */
   startedBy?: string | null;
+  /** Metadata only. Dispatch also requires an owner start and unchanged history. */
+  standalone?: boolean;
   /** The Space a pinned child thread belongs to, for Pinned's hover card. */
   spaceName?: string;
   /** In a Space's Chats: 1 when the row belongs under the nearest row above it with depth 0, which started it. */
@@ -46,6 +53,65 @@ export type Item = {
 };
 
 export type Project = { id: string; name: string; namespace: string; repo: string | null; spaces: Item[]; chats: Item[] };
+
+type LiveThread = Pick<ThreadSocket, 'threadId' | 'resumed' | 'log'>;
+
+/** Only a resumed, account-scoped log identifies requests. Neither the sidebar flag nor
+ * a missing snapshot proves that a particular dialog opened or closed. Never open a socket here. */
+export function cueDialogs(socket?: LiveThread) {
+  const pending = new Map<string, { question: string; content: unknown[] }>();
+  const closed = new Set<string>();
+  const valid = (id: unknown): id is string => typeof id === 'string' && !!id.trim() && id.length <= 300;
+  const add = (r: any) => {
+    if (!valid(r?.requestId)) return;
+    closed.delete(r.requestId);
+    pending.delete(r.requestId);
+    if (r.status !== 'pending') return;
+    const options = r.params?.options;
+    const question = [options?.title, options?.message].find(t => typeof t === 'string' && t.trim());
+    pending.set(r.requestId, { question: question?.trim() || 'Review the dialog in the original chat.',
+      content: [r.requestId, r.method, options] });
+  };
+  if (socket?.resumed) for (const { method, params } of socket.log) {
+    if (method !== 'plugin_message') continue;
+    const { event, data } = params?.message ?? {};
+    if (event === 'plugin.ui.snapshot') {
+      pending.clear();
+      if (Array.isArray(data?.requests)) data.requests.forEach(add);
+    } else if (event === 'plugin.ui.request_added') add(data?.request);
+    else if (event === 'plugin.ui.request_removed' || event === 'plugin.ui.request_settled') {
+      const id = data?.requestId ?? data?.request?.requestId;
+      if (!valid(id)) continue;
+      pending.delete(id);
+      closed.add(id);
+    }
+  }
+  return { pending, closedDialogs: [...closed] };
+}
+
+/** A closure authorizes settlement of saved evidence, never a new request write. */
+export function cueDialogSource(socket: LiveThread | undefined, source: CueSource, fresh = false) {
+  if (!source.dialog || source.message || socket?.threadId !== source.thread) return;
+  const { pending, closedDialogs } = cueDialogs(socket);
+  const request = pending.get(source.dialog);
+  if (request) return JSON.stringify(request.content);
+  if (!fresh && closedDialogs.includes(source.dialog)) return { hash: source.hash };
+}
+
+/** Independent of finished turns: a dialog may be the very first thing a running chat asks. */
+export function cueDialogReports(work: Item[], owner: string, peek: (thread: string) => LiveThread | undefined): CueReport[] {
+  const reports: CueReport[] = [];
+  for (const w of work) {
+    if (!owner || !w.standalone || w.ownerId !== owner || w.kind !== 'chat' || !w.model || ['puck', 'subagent'].includes(w.model) || w.startedBy || w.archived) continue;
+    const socket = peek(w.id);
+    if (socket?.threadId !== w.id) continue;
+    for (const [dialog, { question, content }] of cueDialogs(socket).pending) {
+      reports.push({ thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null,
+        dialog, message: '', content, asking: question, text: question });
+    }
+  }
+  return reports;
+}
 
 const repoName = (url: string | undefined) => (url ? url.replace(/^https?:\/\/[^/]+\/@?/, '').replace(/\.git$/, '') : null);
 
@@ -73,6 +139,7 @@ function toItem(t: any, side: any | undefined): Item {
   const at = side?.updatedAt ?? (t.userLastInteractedAt ? new Date(t.userLastInteractedAt).toISOString() : new Date(t.created).toISOString());
   return {
     id: t.id,
+    ownerId: t.creatorUserID,
     kind: mode === 'project-puck' ? 'space' : 'chat',
     title: t.title || 'Untitled',
     updatedAt: at,
@@ -109,9 +176,35 @@ const childCache = new Map<string, { at: number; ids: string[] }>();
 async function children(space: string): Promise<string[]> {
   const c = childCache.get(space);
   if (c && Date.now() - c.at < 20_000) return c.ids;
-  const ids = (await amp.startedThreads(space).catch(() => [])).map((t) => t.threadID);
+  const ids = (await amp.startedThreads(space)).map((t) => t.threadID);
   childCache.set(space, { at: Date.now(), ids });
   return ids;
+}
+
+/** Dispatch cannot rely on navigation's cached Space lists or infer independence from a missing row. */
+export async function privateWorker(id: string, ownerId: string) {
+  const { threads } = await amp.threads({ threadIDs: [id], limit: 1 });
+  const [thread] = threads;
+  if (threads.length !== 1 || thread.id !== id || thread.creatorUserID !== ownerId || thread.archived !== false ||
+      thread.visibility !== 'private' || thread.multiplayerExpiresAt !== null) return;
+  const { recent, ancestors, spaces } = await amp.sidebar().then(side => {
+    if (side.recentThreadsHasMore !== false) throw new Error('Incomplete sidebar relationships');
+    const spaces = new Set<string>();
+    for (const row of side.recentThreads) {
+      const mode = row.agentMode ?? row.meta?.agentMode;
+      if (typeof mode !== 'string' || !mode.trim() || (row.meta?.agentMode != null && row.meta.agentMode !== mode))
+        throw new Error('Unknown sidebar thread type');
+      if (mode !== 'project-puck') continue;
+      if (typeof row.id !== 'string' || !row.id.startsWith('T-')) throw new Error('Missing Space identity');
+      spaces.add(row.id);
+    }
+    return { recent: side.recentThreads.filter(t => t.id === id), ancestors: side.sourceThreadAncestors?.[id], spaces };
+  });
+  if (recent.length !== 1) return;
+  const item = toItem(thread, recent[0]);
+  if (!collectFamilyFacts({ ownerId, id, item, thread, recent: recent[0], ancestors }).standalone) return;
+  for (const space of spaces) if ((await amp.startedThreads(space)).some(child => child.threadID === id)) return;
+  return item;
 }
 
 /**
@@ -179,11 +272,18 @@ async function readSidebar() {
   });
   const items = mine.map((t) => toItem(t, sideById.get(t.id)));
   const spaces = items.filter((i) => i.kind === 'space');
-  const kids = await Promise.all(spaces.map((s) => children(s.id)));
+  let complete = true;
+  const kids = await Promise.all(spaces.map(s => children(s.id).catch(() => { complete = false; return []; })));
   const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);
   lastSpaceIds = spaceIds;
   // Work another thread or a Space started reports there, however Amp links it.
-  for (const i of items) if (i.kind === 'chat') i.startedBy ??= fam.parent.get(i.id) ?? spaceIds.get(i.id) ?? null;
+  items.forEach((item, index) => {
+    if (item.kind !== 'chat') return;
+    const { id } = item;
+    item.startedBy ??= fam.parent.get(id) ?? spaceIds.get(id) ?? null;
+    item.standalone = complete && collectFamilyFacts({ ownerId: me ?? '', id, item, thread: mine[index], recent: sideById.get(id),
+      ancestors: side.sourceThreadAncestors?.[id] }).standalone;
+  });
   const spaceOf = new Map([...spaceIds].map(([id, s]) => [id, fam.title(s) || spaces.find((x) => x.id === s)?.title || 'Untitled'] as const));
   const inSpace = new Set(spaceOf.keys());
   // A pinned chat or Space shows only in Pinned (decided 2026-11-29); its hover card says where it lives.
@@ -259,7 +359,7 @@ export async function spaceThreads(space: string) {
   fs.mkdirSync(PATHS.state, { recursive: true });
   fs.writeFileSync(sourceFile(), JSON.stringify(sources ?? {}));
   const listed = [...fam.space].filter(([, s]) => s === space).map(([id]) => id);
-  const ids = [...new Set([...(await children(space)), ...listed, ...archivedKids])];
+  const ids = [...new Set([...(await children(space).catch(() => [])), ...listed, ...archivedKids])];
   if (!ids.length) return [];
   const { threads } = await amp.threads({ limit: ids.length, includeArchived: true, threadIDs: ids });
   const sideById = new Map(side.recentThreads.map((t: any) => [t.id, t]));
@@ -308,7 +408,7 @@ export type PuckConversation = { id: string; title: string; updatedAt: string; p
 export async function puckConversation(id: string, ownerId: string): Promise<PuckConversation | null> {
   const { threads } = await amp.threads({ limit: 1, threadIDs: [id], includeArchived: true });
   const t = threads.find(t => t.id === id);
-  if (!t || t.creatorUserID !== ownerId || t.agentMode !== 'puck' || t.archived || await isEditorChat(id, true)) return null;
+  if (!t || t.creatorUserID !== ownerId || t.agentMode !== 'puck' || t.archived || await internalChat(id, true)) return null;
   return { id, title: t.title || 'Untitled', updatedAt: t.userLastInteractedAt ? new Date(t.userLastInteractedAt).toISOString() : new Date(t.created).toISOString(), pinned: Boolean(t.pinned) };
 }
 export async function puckConversations(): Promise<PuckConversation[]> {
@@ -323,9 +423,7 @@ export async function puckConversations(): Promise<PuckConversation[]> {
       if (owner && (!t || t.creatorUserID !== owner || t.agentMode !== 'puck' || t.archived)) return null;
       const pinned = Boolean(t?.pinned);
       if (!pinned && !(t?.messageCount > 0)) return null;
-      // Cue's one-shot background readings, while they run; each is archived as soon as it answers.
-      if (t?.title === CUE_BACKGROUND) return null;
-      if (await isEditorChat(f.id).catch(() => false)) return null;
+      if (await internalChat(f.id).catch(() => true)) return null;
       return { id: f.id, title: t?.title || f.title || 'Untitled', updatedAt: f.updatedAt, pinned };
     }),
   );
@@ -337,9 +435,9 @@ export async function puckConversations(): Promise<PuckConversation[]> {
  * Amp's sideview editor starts Puck chats that Amp's Puck list leaves out. The only sign we can read is the tag the
  * editor wraps the first message in. The first message never changes, so the answer is cached.
  */
-const editorFile = () => path.join(PATHS.state, 'puck-editor-chats.json');
+const editorFile = () => path.join(PATHS.state, 'puck-internal-chats-v2.json');
 let editorChats: Record<string, boolean> | undefined;
-async function isEditorChat(id: string, force = false): Promise<boolean> {
+async function internalChat(id: string, force = false): Promise<boolean> {
   editorChats ??= (() => {
     try {
       return JSON.parse(fs.readFileSync(editorFile(), 'utf8'));
@@ -349,8 +447,10 @@ async function isEditorChat(id: string, force = false): Promise<boolean> {
   })();
   if (!force && id in editorChats!) return editorChats![id];
   const first = (await amp.messagesPage(id, 0, 1)).messages[0];
-  const text = (first?.content ?? []).map((b: any) => b.text ?? '').join('\n');
-  return (editorChats![id] = text.includes('<sideview_editor>'));
+  // Do not cache an empty conversation before its first prompt arrives.
+  if (!first) return !force;
+  const text = (first.content ?? []).map((b: any) => b.text ?? '').join('\n').trim();
+  return (editorChats![id] = text.includes('<sideview_editor>') || generatedCuePrompt(text));
 }
 function saveEditorChats() {
   fs.mkdirSync(PATHS.state, { recursive: true });

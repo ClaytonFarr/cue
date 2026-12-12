@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+test('worker preflight reads identity first, then only the selected owner start, without renewal or disclosure', t => {
+  const dir = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/preflight-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const id = 'T-00000000-0000-0000-0000-000000000001';
+  fs.writeFileSync(path.join(dir, 'login'), JSON.stringify({ 'apiKey@https://ampcode.com/': 'fake-only' }));
+  fs.writeFileSync(path.join(dir, 'amp'), '#!/bin/sh\necho renewal >> "$HOME/log"\nexit 1\n', { mode: 0o700 });
+  fs.writeFileSync(path.join(dir, 'fixture.mjs'), `
+    import fs from 'node:fs';
+    const scenario = process.env.CASE;
+    globalThis.fetch = async (url, init) => {
+      const { method, params } = JSON.parse(init.body);
+      fs.appendFileSync(process.env.HOME+'/log',JSON.stringify([method,params])+'\\n');
+      if (scenario==='expired') return new Response(null,{status:401});
+      const row = { id:'${id}', creatorUserID:'user_owner', visibility:'private', archived:false, multiplayerExpiresAt:null, agentMode:'smart', created:1 };
+      if (scenario==='child') row.parentThreadID='T-parent';
+      if (scenario==='shared') row.multiplayerExpiresAt=1;
+      if (scenario==='mode') row.meta={agentMode:'puck'};
+      if (scenario==='audience') delete row.visibility;
+      const space = {id:'T-space',agentMode:'project-puck'};
+      if (scenario==='conflict') Object.assign(space,{agentMode:'smart',meta:{agentMode:'project-puck'}});
+      if (scenario==='noMode') delete space.agentMode;
+      if (method==='listSidebarRecentThreads') return Response.json({ok:true,result:{recentThreads:[row,space],recentThreadsHasMore:scenario==='partial'}});
+      if (method==='getThreadMetadata') return Response.json({ok:true,result:scenario==='missing'?{}:{startedThreads:
+        scenario==='malformed'?[{threadID:42}]:scenario==='member'?[{threadID:row.id}]:[]}});
+      const meta = {fromUserID:'user_owner'};
+      if (scenario==='relay') meta.fromExecutorThreadID='T-parent';
+      return Response.json({ok:true,result:method==='getUserInfo'?{id:'user_owner'}:method==='listThreads'?{threads:[row]}:
+        {messages:[{role:'user',meta,content:[{type:'text',text:'confidential'}]}]}});
+    };
+  `);
+  const identity = ['getUserInfo', {}];
+  const metadata = ['listThreads', { offset: 0, includeArchived: false, threadIDs: [id], limit: 1 }];
+  const history = ['getThreadMessagesPage', { thread: id, fromIndex: 0, limit: 1 }];
+  const callsByCase = { identity: 1, wrong: 1, expired: 1, shared: 2, audience: 2, child: 3, mode: 3, partial: 3,
+    conflict: 3, noMode: 3, malformed: 4, missing: 4, member: 4, relay: 5, owner: 5 };
+  for (const [scenario, count] of Object.entries(callsByCase)) {
+    fs.writeFileSync(path.join(dir, 'log'), '');
+    const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', path.join(dir, 'fixture.mjs'),
+      'scripts/cue-worker-preflight.ts', scenario === 'wrong' ? 'user_other' : 'user_owner', ...(scenario === 'identity' ? [] : [id])],
+    { encoding: 'utf8', env: { HOME: dir, PATH: dir, CUE_CLI_SECRETS: path.join(dir, 'login'), CASE: scenario } });
+    assert.equal(result.status, ['identity', 'owner'].includes(scenario) ? 0 : 1, result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /fake-only|confidential/);
+    const calls = fs.readFileSync(path.join(dir, 'log'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(calls, [identity, metadata, ['listSidebarRecentThreads', {}],
+      ['getThreadMetadata', { thread: 'T-space', includeStartedThreads: true }], history].slice(0, count), scenario);
+  }
+});

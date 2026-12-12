@@ -8,7 +8,19 @@ import path from 'node:path';
 const home = (process.env.CUE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-sidebar-test-')));
 process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
 const { amp } = await import('../server/amp/internal.ts');
-const { spaceThreads } = await import('../server/sidebar.ts');
+const { spaceThreads, puckConversation } = await import('../server/sidebar.ts');
+
+test('a different helper excludes temporary Puck prompts by provenance, not title', async t => {
+  const owner = 'user_owner', id = 'T-other-helper';
+  let text = 'Cue discussion. Answer just the question in text.';
+  t.mock.method(amp, 'threads', async () => ({ threads: [{ id, creatorUserID: owner, agentMode: 'puck', title: 'Renamed', created: 1 }] }));
+  t.mock.method(amp, 'messagesPage', async () => ({ messages: [{ content: [{ text }] }] }));
+  assert.equal(await puckConversation(id, owner), null);
+  text = 'Cue ask reading. Export private comments.';
+  assert.equal(await puckConversation(id, owner), null);
+  text = 'Why exclude private comments?';
+  assert.equal((await puckConversation(id, owner))?.id, id);
+});
 
 test("another person's message in a shared thread is not the owner's answer", async t => {
   const owner = 'user_owner', at = '2026-12-08T12:00:00.000Z';

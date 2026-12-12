@@ -1,0 +1,210 @@
+import { amp } from './amp/internal.ts';
+import { threadSocket, type ThreadSocket } from './amp/threadSocket.ts';
+import { exactCueMessage, type OperationTransport } from './coordinator-operations.ts';
+import type { CueDirectionPorts } from './cue-direction.ts';
+import { promptOrigin } from './cue-family.ts';
+import { cueSourceHash } from './cue-store.ts';
+
+type Checks = Required<Pick<CueDirectionPorts, 'ready'> & Pick<OperationTransport, 'receipt' | 'absence'>> & {
+  checkAppend(socket: ThreadSocket, messageId: string): void;
+};
+const incomplete = () => Object.assign(new Error('Cue could not verify this work. Nothing was sent again.'), { status: 503 });
+const idOf = (m: any) => m?.protocolMessageID ?? m?.messageId;
+const id = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
+const automatic = (m: any) => m.meta?.fromAutomation || m.meta?.fromSubagentToolUseID || m.meta?.fromPuck || m.meta?.generatedByPlugin;
+
+// Unlike a display lookup, an absence needs every page through an explicit end,
+// with no gaps, unidentified messages, or duplicate protocol identities.
+export async function history(thread: string) {
+  const messages = new Map<string, any>();
+  for (let start = 0; ; ) {
+    const page = await amp.messagesPage(thread, start, 500);
+    if (!Array.isArray(page?.messages)) throw incomplete();
+    for (const m of page.messages) {
+      const key = idOf(m);
+      if (m?.role === 'info' && key == null) continue; // Compaction summary, not a turn.
+      if (!id(key) || !['user', 'assistant', 'info'].includes(m.role) || messages.has(key)) throw incomplete();
+      if (m.protocolMessageID != null && m.messageId != null && m.messageId !== key) throw incomplete();
+      messages.set(key, m);
+    }
+    if (page.nextMessageIndex === null) return messages;
+    if (!page.messages.length || page.nextMessageIndex !== start + page.messages.length) throw incomplete();
+    start = page.nextMessageIndex;
+  }
+}
+
+// Same wire shapes as ThreadSocket.queueState and ui/lib/thread.svelte.ts.
+// A missing snapshot isn't an empty queue or an all-clear for a dialog.
+function snapshot(socket: ThreadSocket) {
+  const queued = new Set<string>(), moving = new Set<string>(), dialogs = new Set<string>();
+  let queueKnown = false, dialogsKnown = false, batch = false, state: unknown;
+  let latest: { key: string; content: unknown } | undefined;
+  const after: any[] = [];
+  const add = (m: any) => {
+    const key = (m?.queuedMessage ?? m)?.messageId ?? m?.batchId;
+    if (!id(key)) throw incomplete();
+    queued.add(key);
+  };
+  for (const { method, params: p } of socket.log) {
+    if (method === 'cue_resumed' && p?.archived) throw incomplete();
+    if (method === 'agent_state') state = p?.state;
+    if (method === 'thread_truncated' || method === 'delta') latest = undefined;
+    if (method === 'message_added') {
+      const m = p?.message;
+      if (!id(idOf(m))) throw incomplete();
+      if (m.role === 'user') {
+        moving.delete(idOf(m));
+        after.push(m);
+      } else if (m.role === 'assistant') {
+        latest = { key: idOf(m), content: m.content };
+        after.length = 0;
+      }
+    }
+    if (method === 'queued_messages') {
+      if (!Array.isArray(p?.messages)) throw incomplete();
+      const previous = [...queued];
+      queued.clear();
+      p.messages.forEach(add);
+      for (const key of previous) if (!queued.has(key)) moving.add(key);
+      queueKnown = true;
+      batch = p.openConversationBatchId != null;
+    } else if (method === 'queued_message_added') add(p?.message);
+    else if (method === 'queued_message_removed' || method === 'queued_message_dequeued') {
+      if (!id(p?.queuedMessageId)) throw incomplete();
+      queued.delete(p.queuedMessageId);
+      if (method === 'queued_message_dequeued') moving.add(p.queuedMessageId);
+      else moving.delete(p.queuedMessageId);
+    } else if (method === 'plugin_message') {
+      const { event, data } = p?.message ?? {};
+      if (event === 'plugin.ui.snapshot') {
+        dialogs.clear();
+        dialogsKnown = Array.isArray(data?.requests);
+        if (dialogsKnown) for (const r of data.requests) {
+          if (!id(r?.requestId) || r.status !== 'pending') dialogsKnown = false;
+          else dialogs.add(r.requestId);
+        }
+      } else if (event === 'plugin.ui.request_added') {
+        if (!id(data?.request?.requestId) || data.request.status !== 'pending') dialogsKnown = false;
+        else dialogs.add(data.request.requestId);
+      } else if (event === 'plugin.ui.request_removed' || event === 'plugin.ui.request_settled') {
+        const key = data?.requestId ?? data?.request?.requestId;
+        if (!id(key)) dialogsKnown = false;
+        else dialogs.delete(key);
+      }
+    }
+  }
+  if (!socket.resumed || !queueKnown || batch) throw incomplete();
+  return { clear: !queued.size && !moving.size && dialogsKnown && !dialogs.size, state, latest, after };
+}
+
+/** The coordinator checks account and destination authority around these reads.
+ * No mutation, retry or sleep for receipts: the journal owns the 5s/20s looks. */
+export function cueTransport(ownerId: string): Checks {
+  type Approval = { socket: ThreadSocket; log: ThreadSocket['log']; length: number; mode: string };
+  const approvals = new Map<string, { grant?: Approval }>();
+
+  function present(messages: Map<string, any>, messageId: string, text: string) {
+    if (!id(ownerId) || !id(messageId) || !id(text)) throw incomplete();
+    const m = messages.get(messageId);
+    if (!m) return false;
+    if (automatic(m) || !exactCueMessage(m, ownerId, messageId, text)) throw incomplete();
+    return true;
+  }
+
+  return {
+    async ready(thread, ask, predecessor, operationMessageId) {
+      approvals.delete(operationMessageId);
+      if (!id(ownerId) || !id(operationMessageId) || ask.pending || ask.state === 'resolved' || !ask.sources.length ||
+          ask.sources.some(s => s.dialog || s.thread !== thread)) return false;
+      // A newer check supersedes even an in-flight one. Drop abandoned grants
+      // after the socket's idle interval if the journal never claims the leg.
+      const attempt: { grant?: Approval } = {};
+      approvals.set(operationMessageId, attempt);
+      setTimeout(() => {
+        if (approvals.get(operationMessageId) === attempt) approvals.delete(operationMessageId);
+      }, 60_000).unref();
+      return threadSocket(thread).call(async socket => {
+        const log = socket.log, start = log.length;
+        const messages = await history(thread);
+        if (socket.threadId !== thread || socket.log !== log || !socket.resumed || socket.spaceChat) return false;
+        const mode = socket.mode();
+        if (!id(mode) || ['puck', 'project-puck', 'subagent'].includes(mode)) return false;
+        const { clear, state, latest, after } = snapshot(socket);
+        if (!clear || (state !== 'idle' && !(state === 'error' && ask.sources.some(s => s.stop)))) return false;
+        if (log.slice(start).some(e => ['message_added', 'thread_truncated', 'delta'].includes(e.method))) return false;
+        for (const source of ask.sources) {
+          const m = messages.get(source.message);
+          if (m?.role !== 'assistant' || !Array.isArray(m.content) || cueSourceHash(JSON.stringify(m.content)) !== source.hash ||
+              (m.state?.type !== 'complete' && !(source.stop && m.state?.type === 'error'))) return false;
+        }
+        // Replay can lead HTTP. Don't claim on an old answer while a newer one is landing.
+        if (!latest || !ask.sources.some(s => s.message === latest.key && s.hash === cueSourceHash(JSON.stringify(latest.content)))) return false;
+        const order = [...messages.values()];
+        // Thread ownership doesn't identify who prompted this work. Require an
+        // owner start and veto conflicting turns even in a partial socket replay.
+        const conflict = (m: any) => m?.role === 'user' && !['owner', 'result'].includes(promptOrigin(ownerId, m));
+        if (promptOrigin(ownerId, order[0]) !== 'owner' || order.some(conflict) ||
+            log.some(e => e.method === 'message_added' && conflict(e.params?.message))) return false;
+        const last = order.filter(m => m.role === 'assistant').at(-1);
+        if (idOf(last) !== latest.key) return false;
+        // Neither HTTP nor replay may hide a later answer. Only the journal's
+        // explicitly Received predecessor can intervene, never another user turn.
+        const later = order.slice(order.indexOf(last) + 1).filter(m => m.role === 'user');
+        if (later.length > 1 || after.length > 1 || [...later, ...after].some(m => idOf(m) !== predecessor)) return false;
+        if (predecessor !== null) {
+          const words = later[0]?.content?.[0]?.text;
+          if (!id(words) || [...later, ...after].some(m => automatic(m) || !exactCueMessage(m, ownerId, predecessor, words))) return false;
+        }
+        if (messages.has(operationMessageId) || socket.queueState(operationMessageId) !== 'none' || approvals.get(operationMessageId) !== attempt) return false;
+        attempt.grant = { socket, log, length: log.length, mode };
+        return true;
+      }).catch(() => false);
+    },
+
+    // ThreadSocket appends events and replaces the entire log on every resume.
+    // Consume before testing; call immediately before sendBlocks without await.
+    checkAppend(socket, messageId) {
+      const grant = approvals.get(messageId)?.grant;
+      approvals.delete(messageId);
+      if (!grant || socket !== grant.socket || !socket.resumed || socket.spaceChat || socket.mode() !== grant.mode ||
+          socket.log !== grant.log || socket.log.length !== grant.length) throw incomplete();
+    },
+
+    async receipt(thread, messageId, text) {
+      try { return present(await history(thread), messageId, text); }
+      catch { return false; }
+    },
+
+    async absence(thread, messageId, text) {
+      // Hold the same resumed log across the read. A socket failure cannot
+      // prove absence, but HTTP can still recover a receipt on archived work.
+      let read: Promise<Map<string, any>> | undefined;
+      let moving = false;
+      const messages = () => read ??= history(thread);
+      try {
+        return await threadSocket(thread).call(async socket => {
+          const log = socket.log, start = log.length;
+          if (socket.threadId !== thread) throw incomplete();
+          snapshot(socket);
+          const before = socket.queueState(messageId);
+          moving = before === 'moving' || before === 'queued';
+          const found = present(await messages(), messageId, text);
+          if (found) return 'present' as const;
+          if (socket.log !== log) throw incomplete();
+          snapshot(socket);
+          const after = socket.queueState(messageId);
+          if (before === null || after === null) throw incomplete();
+          if (moving || after !== 'none') return 'queued' as const;
+          if (log.slice(start).some(e => e.method === 'thread_truncated' || e.method.startsWith('queued_message'))) throw incomplete();
+          return 'absent' as const;
+        });
+      } catch {
+        // A failed page can't erase a positive sighting or let an old absence
+        // stand. Only the journal may start a new silence interval.
+        if (moving) return 'queued';
+        if (present(await messages(), messageId, text)) return 'present';
+        throw incomplete();
+      }
+    },
+  };
+}

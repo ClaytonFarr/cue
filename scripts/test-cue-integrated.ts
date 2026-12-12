@@ -1,0 +1,355 @@
+/** pnpm exec tsx --test scripts/test-cue-integrated.ts — the normal verified helper, no live account. */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import type { CueRecord } from '../server/cue-store.ts';
+import { receiptFor, receiptQuery } from '../ui/lib/coordinator.ts';
+import { resolveScreenRequest } from '../ui/lib/cue-screen.ts';
+import { preflight, snapshotDigest } from './cue-restore.ts';
+
+const start = String(Date.now());
+async function run<T>(home: string, exercise: (api: (route?: string, body?: unknown, expected?: number) => Promise<any>, origin: string) => Promise<T>) {
+  const probe = net.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as net.AddressInfo;
+  await new Promise<void>(resolve => probe.close(() => resolve()));
+  // Do not inherit the developer's PATH (security, amp), login, proxy, env files or Node hooks.
+  const child = spawn(process.execPath, ['--import', 'tsx', '--import', './scripts/fixtures/cue-amp.ts', 'server/main.ts'], {
+    env: { HOME: home, PATH: home, TMPDIR: home, PORT: String(port), CUE_UI_DIR: home, FIXTURE_START: start,
+      CUE_LOCAL_AUTH: '1', CUE_KEYCHAIN_SERVICE: 'cue-test-only', AMP_API_KEY: 'fake-cue-only',
+      CUE_AMP_BIN: path.join(home, 'amp'), CUE_RUNNER_ID: 'fake-runner', CUE_PK_KEY: 'fake-publishable' },
+    stdio: ['ignore', 'pipe', 'pipe'], timeout: 45000,
+  });
+  const exited = once(child, 'exit');
+  let logs = '';
+  child.stdout.on('data', d => logs += d);
+  child.stderr.on('data', d => logs += d);
+  try {
+    const origin = `http://127.0.0.1:${port}`;
+    for (let i = 0; !logs.includes(`Cue dev on ${origin}/`); i++) {
+      assert(i < 200 && child.exitCode === null && child.signalCode === null, 'helper failed to start');
+      await wait(50);
+    }
+    return await exercise(async (route = '', body, expected = 200) => {
+      const response = await fetch(`${origin}/api/cue${route}`, { redirect: 'error', signal: AbortSignal.timeout(20000),
+        headers: { 'Content-Type': 'application/json', Origin: origin },
+        method: body === undefined ? 'GET' : 'POST', body: JSON.stringify(body) });
+      const value = await response.json();
+      assert.equal(response.status, expected, `/cue${route}: ${JSON.stringify(value)}`);
+      assert.deepEqual(JSON.parse(response.headers.get('x-cue-recovery-scope')!).slice(0, 2), ['user_fixture', 'personal']);
+      return value;
+    }, origin);
+  } catch (e) {
+    console.error(logs);
+    throw e;
+  } finally {
+    child.kill('SIGTERM');
+    assert.deepEqual(await exited, [0, null], logs);
+  }
+}
+
+const thread = 'T-comments';
+function source(message: string, text: string) {
+  const hash = createHash('sha256').update(JSON.stringify([{ type: 'text', text }])).digest('hex');
+  return { thread, message, hash };
+}
+
+function fixture(t: TestContext) {
+  const parent = path.resolve('.amp/in/orb-backup');
+  fs.mkdirSync(parent, { recursive: true });
+  const home = fs.mkdtempSync(path.join(parent, 'cue-integrated-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(home, 'index.html'), '<title>Test</title>'); // Static mode, no Vite.
+  fs.writeFileSync(path.join(home, 'amp'), `#!/bin/sh
+case "$*" in
+  'projects list --json'|'threads search puck:true --json --limit 100') echo '[]' ;;
+  'threads archive T-reading-'*) exit 0 ;;
+  *) echo "$*" >> "$0.unexpected"; exit 2 ;;
+esac
+`, { mode: 0o700 });
+  return home;
+}
+
+test('verified helper: import a legacy interval once, then keep the explicit setting across windows and restart', async t => {
+  const home = fixture(t);
+  await run(home, async api => {
+    assert.deepEqual(await api('/interval', { interval: 300000, migrate: true }), { interval: 300000 });
+    assert.deepEqual(await api('/interval', { interval: 30000, migrate: true }), { interval: 300000 });
+    assert.deepEqual(await api('/interval', { interval: 60000, migrate: false }), { interval: 60000 });
+    await api('/interval', { interval: 1000, migrate: false }, 400);
+  });
+  await run(home, async api => {
+    assert.deepEqual(await api('/interval', { interval: 300000, migrate: true }), { interval: 60000 });
+  });
+});
+
+test('verified helper: opening an ask invalidates both window views without disclosing content in events', async t => {
+  const home = fixture(t);
+  await run(home, async (api, origin) => {
+    await api('/catch-up', {});
+    const stop = new AbortController();
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(5000)]);
+    try {
+      async function connect() {
+        const response = await fetch(`${origin}/api/events?visible=1`, { headers: { Origin: origin }, signal });
+        assert.equal(response.status, 200);
+        const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+        return async (name: string) => {
+          for (;;) {
+            while (!buffer.includes('\n\n')) {
+              const { done, value } = await reader.read();
+              assert(!done);
+              buffer += value;
+            }
+            const end = buffer.indexOf('\n\n');
+            const event = buffer.slice(0, end);
+            buffer = buffer.slice(end + 2);
+            if (event.startsWith(`event: ${name}\n`)) return event;
+          }
+        };
+      }
+      const first = await connect();
+      await first('hello');
+      // The first visible window runs a check. Drain its invalidation before testing the edit.
+      await first('cue');
+      const second = await connect();
+      await second('hello');
+      const { generation, record } = await api();
+      const ask = record.asks[0];
+      assert(!ask.touched);
+      await api('', { generation, revision: record.revision, change: { kind: 'opened', id: ask.id } });
+      for (const next of [first, second]) {
+        assert.equal(await next('cue'), 'event: cue\ndata: {}');
+        assert.equal((await api()).record.asks[0].touched, true);
+      }
+      assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
+    } finally { stop.abort(); }
+  });
+});
+
+test('verified helper: a teammate prompt overrides the owner sidebar flag, including on deferred restart', async t => {
+  for (const deferred of [false, true]) {
+    const home = fixture(t);
+    if (deferred) await run(home, async api => {
+      await api('/catch-up', {});
+      assert.equal((await api()).record.asks.length, 1);
+      assert(!fs.existsSync(path.join(home, 'puck.log')));
+    });
+    fs.writeFileSync(path.join(home, 'trigger.json'), JSON.stringify({ fromUserID: 'someone-else' }));
+    await run(home, async api => {
+      const result = await api('/catch-up', { now: true });
+      assert.equal(result.read, 0);
+      assert.equal(result.waiting, 0);
+      const { record } = await api();
+      assert.equal(record.reports[0].message, 'M-counts');
+      assert.equal(record.asks.length, deferred ? 1 : 0, 'no new ask or destructive rewrite of saved decisions');
+      assert(!fs.existsSync(path.join(home, 'puck.log')));
+      assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
+    });
+  }
+});
+
+test('verified helper: unavailable readings retain a provisional ask, evidence and the warning across restart', async t => {
+  const home = fixture(t);
+  fs.writeFileSync(path.join(home, 'no-model'), '');
+  for (const first of [true, false]) {
+    await run(home, async api => {
+      await api('/catch-up', {});
+      if (first) assert(!fs.existsSync(path.join(home, 'refused.log')));
+      await api('/catch-up', { now: true }, first ? 500 : 200);
+      const { modelNotice, record, deck } = await api();
+      assert.match(modelNotice, /unavailable/);
+      assert.equal(deck.length, 1);
+      assert.equal(record.asks[0].question, 'Which comments should I export?');
+      assert.match(record.reports[0].text, /12 private comments/);
+      assert.equal(fs.readFileSync(path.join(home, 'refused.log'), 'utf8'), 'refused\n');
+      assert(!fs.existsSync(path.join(home, 'puck.log')));
+    });
+  }
+});
+
+test('verified helper: an edit during Puck socket resume prevents append even with a warm history cache', async t => {
+  const home = fixture(t);
+  await run(home, async api => {
+    await api('/catch-up', { now: true });
+    const { generation, record } = await api();
+    const ask = record.asks[0].id;
+    assert.deepEqual(await api(`/discussion?ask=${ask}`), []);
+    fs.writeFileSync(path.join(home, 'edit-on-resume'), '');
+    try {
+      await api('/discussion', { id: randomUUID(), ask, text: 'Why exclude private comments?', generation, revision: record.revision }, 503);
+    } finally {
+      assert(fs.existsSync(path.join(home, 'edited')));
+      assert.equal(fs.readFileSync(path.join(home, 'puck.log'), 'utf8'), 'reading\n');
+      assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
+    }
+  });
+});
+
+test('verified helper: discuss without sending, give one answer, recover transcript, receipt and attributed follow-up', async t => {
+  const home = fixture(t);
+  const log = path.join(home, 'worker.jsonl');
+  const puck = () => fs.readFileSync(path.join(home, 'puck.log'), 'utf8');
+  const text = 'Export public comments only';
+  const question = 'Which comments should I export?';
+  const summary = '38 public comments and 12 private comments.';
+  const id = 'd-comments-0000000001';
+  const saved = await run(home, async api => {
+    // Startup can already have discovered the flag. Force the pending reading now.
+    const check = await api('/catch-up', { now: true });
+    assert.equal(check.checked, 1);
+    assert.equal(check.read, 1);
+    assert.deepEqual(check.skipped, []);
+    assert.equal((await api('/catch-up', { now: true })).read, 0);
+    assert.equal(puck(), 'reading\n');
+    const { generation, record, staleSources, check: health } = await api();
+    assert.equal(health.ok, true);
+    assert.equal(health.waiting, false);
+    assert.deepEqual(staleSources, []);
+    assert.equal(record.asks.length, 1);
+    const [ask] = record.asks;
+    assert.equal(ask.state, 'open');
+    assert.equal(ask.question, question);
+    assert.equal(ask.summary, summary);
+    assert.deepEqual(ask.sources, [source('M-counts', `${summary}\n\n${question}`)]);
+    const discussion = `/discussion?ask=${encodeURIComponent(ask.id)}`;
+    assert.deepEqual(await api(discussion), []);
+    const why = 'Why exclude private comments?';
+    const report = record.reports!.find(r => r.message === 'M-counts')!;
+    const shown = resolveScreenRequest({ ...report, revision: report.hash }, 'highlight "12 private comments"');
+    assert.ok(shown);
+    const lines = await api('/discussion', { id: randomUUID(), ask: ask.id, text: why, shown, generation, revision: record.revision });
+    assert.deepEqual(lines[0].shown, shown);
+    assert.deepEqual(lines.map(({ role, text }: { role: string; text: string }) => ({ role, text })), [
+      { role: 'user', text: why },
+      { role: 'agent', text: 'The 12 private comments are not for public distribution.' },
+    ]);
+    assert.deepEqual(await api(discussion), lines);
+    assert.deepEqual((await api('/directions')).directions, []);
+    assert(!fs.existsSync(log), 'discussion must not message the worker');
+    // Opening the ask for discussion changes the visible revision, even though the evidence is identical.
+    const visible = await api();
+    assert.equal(visible.generation, generation);
+    assert(visible.record.revision > record.revision);
+    const request = { ask: ask.id, text, generation: visible.generation, revision: visible.record.revision };
+    const plan = await api('/direction/plan', request);
+    assert.deepEqual(plan.legs, [{ destination: thread, text }]);
+    assert.match(plan.evidence, /^[a-f0-9]{64}$/);
+    const send = { ...request, id, corrects: null, legs: plan.legs, evidence: plan.evidence };
+    for (const stale of [{ revision: record.revision }, { generation: randomUUID() }]) {
+      await api('/direction/plan', { ...request, ...stale }, 409);
+      await api('/direction', { ...send, ...stale }, 409);
+    }
+    assert.deepEqual((await api('/directions')).directions, []);
+    assert.deepEqual((await api()).record, visible.record);
+    assert(!fs.existsSync(log), 'planning and stale requests must not message the worker');
+    fs.writeFileSync(path.join(home, 'linked'), '');
+    await api('/direction', send, 409);
+    assert(!fs.existsSync(log), 'an unlisted parent still disqualifies the recipient');
+    assert.deepEqual((await api('/directions')).directions, []);
+    fs.unlinkSync(path.join(home, 'linked'));
+    assert.equal(puck(), 'reading\ndiscussion\n');
+    let view = await api('/direction', send);
+    for (let i = 0; view.directions[0]?.legs[0]?.state !== 'received'; i++) {
+      assert(i < 60, JSON.stringify(view));
+      await wait(250);
+      view = await api('/directions');
+    }
+    assert.equal(view.directions.length, 1);
+    const [direction] = view.directions;
+    assert.equal(direction.id, id);
+    assert.equal(direction.ask, ask.id);
+    assert.equal(direction.question, question);
+    assert.equal(direction.text, text);
+    assert.equal(direction.legs.length, 1);
+    const [leg] = direction.legs;
+    assert.equal(leg.destination, thread);
+    assert.equal(leg.text, text);
+    assert.match(leg.messageId, /^M-[a-zA-Z0-9]{22}$/);
+    const history = fs.readFileSync(log, 'utf8');
+    const { sentAt, ...append } = JSON.parse(history);
+    assert.deepEqual(append, { thread, messageId: leg.messageId, agentMode: 'smart', content: [{ type: 'text', text }] });
+    // An actor ACK alone isn't a receipt. The helper must have read this user message back from history.
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'receipt.json'), 'utf8')), {
+      role: 'user', protocolMessageID: leg.messageId, content: append.content, state: { type: 'complete' },
+      createdAt: new Date(sentAt).toISOString(), meta: { fromUserID: 'user_fixture', sentAt },
+    });
+    return { history, view, record: (await api()).record, ask: ask.id, discussion, lines };
+  });
+  const after = await run(home, async api => {
+    // Startup may have attributed the new report already, changing the original ask's state.
+    assert.deepEqual((await api()).record.directions, saved.record.directions);
+    const recovered = await api('/directions');
+    assert.deepEqual(recovered, saved.view);
+    const name = () => ({ title: 'Comment export', project: { name: 'Field Notes' } });
+    const [answer] = recovered.directions;
+    const arrival = receiptQuery('Did it arrive?')!;
+    assert.equal(receiptFor(arrival, saved.ask, recovered.directions, name), answer);
+    assert.equal(receiptFor(arrival, 'different', recovered.directions, name), undefined);
+    const named = receiptQuery('What did I tell Field Notes?')!;
+    assert.equal(receiptFor(named, null, recovered.directions, name), answer);
+    const other = { ...answer, legs: [{ ...answer.legs[0], destination: 'T-other' }] };
+    assert.equal(receiptFor(named, null, [answer, other], name), 'ambiguous');
+    const updated = { ...answer.legs[0], text: 'Updated scope', state: 'unconfirmed' };
+    const split = { ...answer, id: 'split', legs: [other.legs[0], updated] };
+    assert.equal(receiptFor(arrival, saved.ask, [answer, split], name), 'ambiguous');
+    assert.deepEqual(receiptFor(named, null, [answer, split], id => id === thread ? name() : { title: 'Other', project: null }),
+      { ...split, text: updated.text, legs: [updated] });
+    assert.equal(receiptQuery('Why exclude private comments?'), undefined);
+    assert.deepEqual(await api(saved.discussion), saved.lines);
+    // Try Now still checks the flag immediately, but the two-minute reading floor survives restart.
+    const check = await api('/catch-up', { now: true });
+    assert.equal(check.checked, 1);
+    assert.equal(check.read, 0);
+    assert.equal(check.waiting, 1);
+    assert.deepEqual(check.skipped, []);
+    const record: CueRecord = (await api()).record;
+    const reply = 'Exported 38 public comments. Should I send the file?';
+    const ref = source('M-file', reply);
+    const report = record.reports?.find(r => r.message === ref.message);
+    assert(report && !report.seen);
+    assert.equal(report.text, reply);
+    assert.equal(report.hash, ref.hash);
+    assert.equal(report.thread, ref.thread);
+    assert.equal(report.ask, saved.ask, 'the reply follows the exact user message in worker history');
+    const original = record.asks.find(a => a.id === saved.ask);
+    assert.equal(original?.state, 'resolved');
+    assert.deepEqual(original.sources, saved.record.asks[0].sources);
+    const fresh = record.asks.filter(a => a.id !== saved.ask && a.state === 'open');
+    assert.equal(fresh.length, 1);
+    assert.equal(fresh[0].question, 'Should I send the file?');
+    assert.deepEqual(fresh[0].sources, [ref]);
+    assert.deepEqual(await api(`/discussion?ask=${encodeURIComponent(fresh[0].id)}`), [], 'do not carry discussion into the new ask');
+    const repeated = await api('/catch-up', { now: true });
+    assert.equal(repeated.read, 0);
+    assert.equal(repeated.waiting, 1);
+    assert.deepEqual((await api()).record, record);
+    return record;
+  });
+  await run(home, async api => {
+    assert.deepEqual((await api()).record, after);
+    assert.deepEqual(await api(saved.discussion), saved.lines);
+    assert.deepEqual(await api('/directions'), saved.view);
+    assert.equal((await api('/catch-up', { now: true })).read, 0);
+    assert.deepEqual((await api()).record, after);
+  });
+  assert.equal(fs.readFileSync(log, 'utf8'), saved.history, 'no replay on restart or catch-up');
+  assert.equal(puck(), 'reading\ndiscussion\n', 'repeated Try Now must not start another Puck reading');
+  assert(!fs.existsSync(path.join(home, 'amp.unexpected')));
+  // Check the actual worker journal after shutdown, not the separate opt-in Puck journal.
+  const state = path.join(home, '.cue', 'state');
+  const snapshot = path.join(home, 'snapshot'), current = path.join(home, 'current');
+  fs.mkdirSync(snapshot);
+  for (const name of ['cue-record-v1.json', 'cue-record-v1.sqlite', 'cue-directions']) {
+    fs.cpSync(path.join(state, name), path.join(snapshot, name), { recursive: true });
+  }
+  fs.cpSync(snapshot, current, { recursive: true });
+  assert.equal(preflight(snapshot, current, snapshotDigest(snapshot)), 1);
+});

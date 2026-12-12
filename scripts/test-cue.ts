@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { CueStore, cueOpenAsks, cuePressing, cueSourceHash, type CueAskContent, type CueChange } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
+import { CueTranscript } from '../server/cue-transcript.ts';
 import type { JournalScope } from '../server/coordinator-journal.ts';
+import { screenIndex, validMove } from '../ui/lib/cue-screen.ts';
 
 const scope: JournalScope = { ownerId: 'user_testA', kind: 'personal', helperId: 'cue-test-helper', base: '/' };
 const directory = () => fs.mkdtempSync(path.resolve('.amp/in/orb-backup/cue-test-'));
@@ -25,6 +27,152 @@ if (process.argv[2] === '--crash-after-write') {
   write(s, { kind: 'park', id: 'price-ask', until: 5000 });
   process.kill(process.pid, 'SIGKILL');
 } else {
+  test('saved blocks include undisplayed evidence, match screen ranges and stay with their authorized revision', async () => {
+    const dir = directory(), thread = 'T-test', message = 'M-test';
+    const table = `| Option | Price |\r\n|---|---|\r\n${'| Other | $5 |\r\n'.repeat(9)}| Last | $99 |`;
+    const text = '🧾 Repeat.\r\n\r\n'.repeat(8) + table + '\n\n<suggested-replies>Buy</suggested-replies>';
+    const body = JSON.stringify([{ type: 'text', text }, { type: 'text', hidden: true, text: 'Private' }]);
+    const report = { thread, message, hash: cueSourceHash(body), title: 'Cost', text, at: 1, seen: false };
+    let source: string | { hash: string } | undefined = body;
+    const open = () => new CueService(new CueStore(dir, scope), { check() {}, source: async () => source, visit: async () => false });
+    let service = open();
+    try {
+      const { generation } = await service.read();
+      const change = { kind: 'report', report };
+      await assert.rejects(service.update({ generation, revision: 0, change }), { status: 400 });
+      for (const fake of ['Private', body, 'Invented', table])
+        await assert.rejects(service.change(generation, 0, { ...change, report: { ...report, text: fake } }), { status: 409 });
+      source = { hash: report.hash };
+      await assert.rejects(service.change(generation, 0, change), { status: 409 });
+      source = body;
+      const first = (await service.change(generation, 0, change)).record.reports![0];
+      const { version, blocks } = first.evidence;
+      assert.equal(version, 1);
+      assert.equal(blocks.length, 9);
+      assert.equal(new Set(blocks.map(b => b.id)).size, 9);
+      const screen = screenIndex({ message, text, revision: report.hash });
+      assert.deepEqual(blocks, screen.blocks.map(b => ({ id: b.id, start: b.start, end: b.start + b.text.length })));
+      assert.equal(first.text.slice(blocks[8].start, blocks[8].end), table);
+      assert.doesNotMatch(JSON.stringify(first.evidence), /Repeat|Price|Last|Buy|Private/);
+      await assert.rejects(service.change(generation, 1, { ...change, report: first }), { status: 400 });
+      await service.change(generation, 1, { kind: 'seen', thread, message, hash: report.hash });
+      const edit = text.replace('$99', '$98');
+      source = JSON.stringify([{ type: 'text', text: edit }]);
+      const hash = cueSourceHash(source);
+      await service.change(generation, 2, { ...change, report: { ...report, text: edit, hash } });
+      service.close();
+      service = open();
+      const saved = (await service.read()).record.reports!;
+      assert.deepEqual(saved[0], { ...first, seen: true });
+      assert.deepEqual(saved[1].evidence.blocks, blocks);
+      assert.notEqual(saved[1].evidence.digest, first.evidence.digest);
+      assert.equal(saved[1].seen, false);
+      const move = { action: 'show' as const, blockId: blocks[8].id, revision: first.hash };
+      assert.ok(validMove(screen, move));
+      assert.equal(validMove(screenIndex({ message, text: edit, revision: hash }), move), undefined);
+      source = undefined;
+      assert.deepEqual((await service.read()).record.reports, []);
+      assert.deepEqual((await service.readDiscussion(null)).record.reports, []);
+      source = { hash };
+      assert.deepEqual((await service.read()).record.reports, saved);
+      service.close();
+      service = new CueService(new CueStore(dir, scope), {
+        check() {}, source: async (_, fresh) => fresh ? undefined : source, visit: async () => false,
+      });
+      assert.deepEqual((await service.read()).record.reports, saved);
+      assert.deepEqual((await service.read(true)).record.reports, []);
+    } finally { service.close(); }
+  });
+
+  test('legacy reports upgrade on disk without a user edit; damaged indexes and substituted sources fail closed', () => {
+    const dir = directory(), store = new CueStore(dir, scope);
+    seed(store);
+    const old = { ...store.read(), reports: [{ ...content().sources[0], text: 'Checkout charges $249.', title: 'Checkout', at: 10, seen: true }] };
+    store.close();
+    const db = new Database(path.join(dir, 'cue-record-v1.sqlite'));
+    try {
+      const save = (record: unknown) => db.prepare('UPDATE cue_records SET body = ?').run(JSON.stringify(record));
+      const read = () => JSON.parse(db.prepare('SELECT body FROM cue_records').pluck().get() as string);
+      save(old);
+      db.exec(`CREATE TRIGGER interrupt BEFORE UPDATE ON cue_records BEGIN SELECT RAISE(ABORT, 'interrupt'); END`);
+      assert.throws(() => new CueStore(dir, scope), { status: 503 });
+      assert.deepEqual(read(), old);
+      assert(!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='cue_reports'").get());
+      db.exec('DROP TRIGGER interrupt');
+      const opened = new CueStore(dir, scope);
+      const upgraded = opened.read();
+      opened.close();
+      assert.equal(read().reports, undefined);
+      const payload = () => JSON.parse(db.prepare('SELECT payload FROM cue_reports').pluck().get() as string);
+      const saved = payload();
+      const { evidence, ...original } = upgraded.reports![0];
+      assert.deepEqual({ ...upgraded, reports: [original] }, old);
+      assert.deepEqual(evidence.blocks, [{ id: 'M-checkout-result:0', start: 0, end: original.text.length }]);
+      for (const change of [{ text: 'Checkout charges $290.' }, { hash: cueSourceHash('other') }, { thread: 'T-other' },
+        { evidence: { ...evidence, version: 2 } }, { evidence: { ...evidence, blocks: [] } },
+        { evidence: { ...evidence, blocks: [{ ...evidence.blocks[0], end: 5 }] } }]) {
+        const damaged = { ...saved, ...change };
+        db.prepare('UPDATE cue_reports SET payload = ?').run(JSON.stringify(damaged));
+        assert.throws(() => new CueStore(dir, scope), { status: 503 });
+        assert.deepEqual(payload(), damaged);
+      }
+      db.exec('DELETE FROM cue_reports');
+      assert.throws(() => new CueStore(dir, scope), { status: 503 });
+    } finally { db.close(); }
+  });
+
+  test('near-limit inline revisions migrate intact and remain writable without rewriting evidence', t => {
+    const dir = directory(), store = new CueStore(dir, scope);
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    seed(store);
+    const first = { ...content().sources[0], title: 'Checkout', text: 'Checkout charges $249.', at: 10, seen: false };
+    const earlier = write(store, { kind: 'report', report: first }).reports![0];
+    const next = { ...first, at: 20, seen: true, text: '```\n\n```', hash: '0'.repeat(64) };
+    const old = { ...store.read(), reports: [earlier, next] };
+    const limit = 8 * 1024 * 1024;
+    next.text = '```\n' + 'x'.repeat(limit - Buffer.byteLength(JSON.stringify(old)) - 1) + '\n```';
+    next.hash = cueSourceHash(next.text);
+    assert.equal(Buffer.byteLength(JSON.stringify(old)), limit - 1);
+    store.close();
+    const db = new Database(path.join(dir, 'cue-record-v1.sqlite'));
+    try {
+      db.exec('DROP TABLE cue_reports');
+      db.prepare('UPDATE cue_records SET body = ?').run(JSON.stringify(old));
+      const opened = new CueStore(dir, scope);
+      try {
+        assert.equal(opened.generation, store.generation);
+        const migrated = opened.read();
+        assert.equal(migrated.revision, old.revision);
+        assert.deepEqual(migrated.reports![0], earlier);
+        const { evidence, ...original } = migrated.reports![1];
+        assert.deepEqual(original, next);
+        assert.equal(evidence.blocks[0].end, next.text.length);
+        assert.ok(Buffer.byteLength(JSON.stringify(migrated)) > limit);
+        db.exec(`CREATE TRIGGER no_update BEFORE UPDATE ON cue_reports BEGIN SELECT RAISE(ABORT, 'rewrite'); END;
+          CREATE TRIGGER no_delete BEFORE DELETE ON cue_reports BEGIN SELECT RAISE(ABORT, 'delete'); END;
+          CREATE TRIGGER no_replace BEFORE INSERT ON cue_reports WHEN NEW.ordinal < 2 BEGIN SELECT RAISE(ABORT, 'replace'); END`);
+        const { thread, message, hash } = first;
+        opened.change(3, { kind: 'seen', thread, message, hash });
+        opened.change(4, { kind: 'park', id: 'price-ask', until: 5000 });
+        opened.change(5, { kind: 'direction', direction: { id: 'answer', ask: 'price-ask', question: null, text: 'Wait', corrects: null,
+          legs: [{ operation: 'op', destination: thread, text: 'Wait' }] } });
+        opened.change(6, { kind: 'report', report: { ...first, ask: 'price-ask' } });
+        opened.change(7, { kind: 'report', report: { ...first, text: 'Updated', hash: cueSourceHash('Updated') } });
+        assert.ok(Number(db.prepare('SELECT length(body) FROM cue_records').pluck().get()) < 4096);
+      } finally { opened.close(); }
+      const restarted = new CueStore(dir, scope);
+      try {
+        const record = restarted.read();
+        assert.equal(record.revision, 8);
+        assert.equal(record.asks[0].returnAt, 5000);
+        assert.equal(record.directions[0].text, 'Wait');
+        assert.deepEqual(record.reports?.map(r => [r.hash, r.seen, r.ask]), [
+          [first.hash, true, 'price-ask'], [next.hash, true, undefined], [cueSourceHash('Updated'), false, undefined],
+        ]);
+      } finally { restarted.close(); }
+    } finally { db.close(); }
+  });
+
   test('a parked ask survives abrupt process exit and returns at its boundary without a recent listing', () => {
     const dir = directory();
     const child = spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(import.meta.url), '--crash-after-write', dir], { encoding: 'utf8' });
@@ -40,6 +188,23 @@ if (process.argv[2] === '--crash-after-write') {
       for (const file of fs.readdirSync(dir)) assert.equal(fs.statSync(path.join(dir, file)).mode & 0o777, 0o600);
       assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
     } finally { s.close(); }
+  });
+
+  test('a stale Home page cannot submit under a replacement account at the same revision', async () => {
+    const dir = directory();
+    const old = new CueStore(dir, scope);
+    const generation = old.generation, revision = old.read().revision;
+    old.close();
+    const current = new CueStore(dir, { ...scope, ownerId: 'user_other' });
+    const service = new CueService(current, { check() {}, source: async () => undefined, visit: async () => false });
+    let calls = 0;
+    const transcript = new CueTranscript(dir, service, async () => { calls++; return 'Unexpected'; });
+    try {
+      assert.equal(current.read().revision, revision);
+      await assert.rejects(transcript.submit({ id: crypto.randomUUID(), ask: null, text: 'What changed?', generation, revision }), { status: 409 });
+      assert.equal(calls, 0);
+      assert.deepEqual(await transcript.read(null), []);
+    } finally { transcript.close(); service.close(); }
   });
 
   test('stale writers lose without overwriting and owner/helper/base scopes stay separate', () => {
@@ -74,9 +239,9 @@ if (process.argv[2] === '--crash-after-write') {
       assert.throws(() => write(s, { kind: 'resolve', id: 'price-ask', outcome: 'Change now' }), { status: 409 });
       write(s, { kind: 'ask', id: 'price-ask', subject: 'annual-pricing', content: content() });
       assert.deepEqual(s.read().asks[0].pending, next, 'a duplicate of the current readout cannot erase an unreviewed update');
-      assert.throws(() => write(s, { kind: 'ask', id: 'second-question', subject: 'annual-pricing', content: content('Another question?') }), { status: 409 });
       write(s, { kind: 'review', id: 'price-ask' });
       assert.equal(s.read().asks[0].question, next.question);
+      assert.deepEqual(s.read().asks[0].priorSources, content().sources);
       assert.equal(s.read().asks[0].pending, null);
       assert.throws(() => s.change(s.read().revision, { kind: 'resolve', id: 'price-ask', outcome: '' }), { status: 400 });
       write(s, { kind: 'resolve', id: 'price-ask', outcome: 'Tax fixed; launch copy remains unpublished.' });
@@ -86,6 +251,46 @@ if (process.argv[2] === '--crash-after-write') {
       write(s, { kind: 'ask', id: 'later-question', subject: 'annual-pricing', content: content('Is launch approved?') });
       assert.equal(s.read().asks.length, 2, 'later asks do not rewrite finished history');
     } finally { s.close(); }
+  });
+
+  test('a migrated subject holds independent choices, engagement, question and decision across restart', () => {
+    const dir = directory(); let s = new CueStore(dir, scope);
+    try {
+      seed(s);
+      write(s, { kind: 'visit', id: 'visit', subject: 'annual-pricing' });
+      const old = s.read(); s.close(); s = new CueStore(dir, scope);
+      write(s, { kind: 'ask', id: 'second', subject: 'annual-pricing', content: content('Publish too?'), provisional: true });
+      write(s, { kind: 'opened', id: 'second' });
+      const direction = { id: 'question', ask: 'second', text: 'Why?', question: 'Publish too?', corrects: null, legs: [{ operation: 'op1', destination: 'T-checkout', text: 'Why?' }], questionOnly: true };
+      write(s, { kind: 'direction', direction });
+      assert.throws(() => write(s, { kind: 'direction', direction: { ...direction, questionOnly: false } }), { status: 409 });
+      write(s, { kind: 'direction', direction: { ...direction, id: 'answer', ask: 'price-ask', questionOnly: false, text: 'Wait.', question: old.asks[0].question, legs: [{ operation: 'op2', destination: 'T-checkout', text: 'Wait.' }] } });
+      s.close(); s = new CueStore(dir, scope);
+      assert.deepEqual(s.read().visits, old.visits);
+      assert.equal(s.read().asks[1].touched, true);
+      assert.deepEqual(cueOpenAsks(s.read()).map(a => a.id), ['second']);
+      assert.deepEqual(s.read().directions.map(d => d.legs[0].operation), ['op1', 'op2']);
+    } finally { s.close(); }
+  });
+
+  test('delivery recovery reads only the scoped immutable leg after its source expires', async () => {
+    const dir = directory(), s = new CueStore(dir, scope);
+    seed(s);
+    write(s, { kind: 'direction', direction: { id: 'send', ask: 'price-ask', text: 'Combined direction', question: content().question, corrects: null,
+      legs: [{ operation: 'op1', destination: 'T-checkout', text: 'Wait.' }, { operation: 'op2', destination: 'T-other', text: 'Keep the draft.' }] } });
+    s.close();
+    let allowed = true;
+    const access = { check() { if (!allowed) throw Error('Signed out'); }, source: async () => undefined, visit: async () => false };
+    const service = new CueService(new CueStore(dir, scope), access);
+    const other = new CueService(new CueStore(dir, { ...scope, ownerId: 'user_other' }), access);
+    try {
+      assert.deepEqual((await service.read()).record.directions, []);
+      assert.equal(service.directionText('op2'), 'Keep the draft.');
+      assert.equal(service.directionText('send'), undefined);
+      assert.equal(other.directionText('op2'), undefined);
+      allowed = false;
+      assert.throws(() => service.directionText('op2'), /Signed out/);
+    } finally { service.close(); other.close(); }
   });
 
   test('explicit priorities reorder asymmetric projects, expire without erasure and preserve corrections', () => {
@@ -102,10 +307,24 @@ if (process.argv[2] === '--crash-after-write') {
       assert.throws(() => write(s, { kind: 'priority', priority: { id: 'today', text: 'Replace history', origin: 'user', projects: ['product'], expiresAt: null } }), { status: 409 });
       write(s, { kind: 'retire-priority', id: 'today' });
       assert.equal(s.read().priorities[1].retiredAt, 1000);
+      const record = s.read(), pins = new Set(['T-policy']);
+      const correction = { kind: 'priority' as const, replaces: 'default', priority: { id: 'adjusted', text: 'Finance first', origin: 'user' as const, projects: ['finance'], expiresAt: 4000 } };
+      assert.throws(() => write(s, { ...correction, replaces: 'today' }), { status: 409 });
+      assert.equal(s.read().priorities[0].retiredAt, null);
+      write(s, correction);
+      assert.deepEqual(s.read().priorities.map(p => [p.id, p.retiredAt]), [['default', 1000], ['adjusted', null], ['today', 1000]]);
+      assert.equal(cueOpenAsks(s.read(), 3000)[0].id, 'insurance-ask');
       const ask = { ...s.read().asks[0], blocking: null, dueAt: 1000 + 3 * 86400000 };
       assert.equal(cuePressing(ask, 1000), true);
       assert.equal(cuePressing({ ...ask, dueAt: ask.dueAt + 1 }, 1000), false);
       assert.equal(cuePressing({ ...ask, dueAt: null }, 1000), false);
+      const other = record.asks[1];
+      other.sources[0].thread = 'T-policy';
+      assert.equal(cueOpenAsks(record, 5000, pins)[0].id, 'price-ask', 'priority before pin');
+      record.priorities = [];
+      assert.equal(cueOpenAsks(record, 5000, pins)[0].id, other.id);
+      other.dueAt = null;
+      assert.equal(cueOpenAsks(record, 5000, pins)[0].id, 'price-ask', 'urgent before pinned routine');
     } finally { s.close(); }
   });
 
