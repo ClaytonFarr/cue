@@ -285,11 +285,15 @@ if (process.argv[2] === '--crash-after-write') {
     const other = new CueService(new CueStore(dir, { ...scope, ownerId: 'user_other' }), access);
     try {
       assert.deepEqual((await service.read()).record.directions, []);
-      assert.equal(service.directionText('op2'), 'Keep the draft.');
-      assert.equal(service.directionText('send'), undefined);
-      assert.equal(other.directionText('op2'), undefined);
+      assert.equal(service.directionText('op2', 'T-other'), 'Keep the draft.');
+      assert.equal(service.directionText('op2', 'T-checkout'), undefined);
+      assert.equal(service.directionText('op1', 'T-checkout'), 'Wait.');
+      assert.deepEqual(service.receivedLegs(new Map([['op1', 'T-other'], ['op2', 'T-other']])), new Set(['op2']));
+      assert.equal(other.receivedLegs(new Map([['op2', 'T-other']])).size, 0);
+      assert.equal(service.directionText('send', 'T-other'), undefined);
+      assert.equal(other.directionText('op2', 'T-other'), undefined);
       allowed = false;
-      assert.throws(() => service.directionText('op2'), /Signed out/);
+      assert.throws(() => service.directionText('op2', 'T-other'), /Signed out/);
     } finally { service.close(); other.close(); }
   });
 

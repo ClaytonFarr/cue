@@ -17,11 +17,20 @@ export function receiptFor(query: { name: string | null }, ask: string | null, d
   let match: CueDirectionView | undefined;
   for (const direction of directions) for (const leg of direction.legs) {
     const row = work(leg.destination);
-    if (![row.title, row.project?.name].some(name => name?.toLowerCase() === query.name)) continue;
+    if (![row.title, row.project?.name, leg.destination].some(name => name?.toLowerCase() === query.name)) continue;
     if (match && match.legs[0].destination !== leg.destination) return 'ambiguous';
     match = direction.legs.length === 1 ? direction : { ...direction, text: leg.text, legs: [leg] };
   }
   return match;
+}
+
+export function receiptSummary(direction: CueDirectionView, name: (id: string) => string) {
+  return direction.legs.map(leg => {
+    const status = leg.notSent ? 'Not Sent' : ({
+      received: 'Received', unconfirmed: 'Uncertain', reserved: 'Waiting', dispatching: 'Sending…', cancelled: 'Cancelled', missing: 'Record unavailable',
+    })[leg.state];
+    return `${name(leg.destination)} · ${status}${leg.queued ? ' · Queued' : ''}`;
+  }).join('; ');
 }
 
 export type CoordinatorRead = {

@@ -365,7 +365,7 @@ async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
     },
     // Only legs the work received; a direction view that fails shows Puck none rather than unsent words.
     delivered: async () => {
-      try { return new Set((await cueSending()?.discover())?.operations.filter(o => o.state === 'received').map(o => o.id)); }
+      try { return service.receivedLegs(new Map((await cueSending()?.discover())?.operations.filter(o => o.state === 'received').map(o => [o.id, o.recipient]))); }
       catch { return new Set<string>(); }
     },
     state: { read: () => loadState(ownerId, 'watch'), write: v => saveState(ownerId, 'watch', v) },

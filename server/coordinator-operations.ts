@@ -130,6 +130,12 @@ export class CoordinatorOperations {
     return linked;
   }
   dismiss(id: string) { this.check(); this.journal.dismiss(id); }
+  /** Inspect a known direction without reauthorizing every unrelated reservation. */
+  delivery(id: string, destination: string) {
+    this.check();
+    const op = this.journal.get(id);
+    return this.cue && op?.recipient === destination ? { state: op.state, notSent: op.notSent } : undefined;
+  }
   /** Cheap local timer gate. No discovery, authorization reads or upstream traffic on idle ticks. */
   due(thread?: string) {
     this.check();

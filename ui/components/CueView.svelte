@@ -32,7 +32,7 @@
   import { activePriorities, deckRequest, sessionDeck, type DeckChoice } from '../../server/cue-ranking.ts';
   import CuePriorities from './CuePriorities.svelte';
   import CueScope from './CueScope.svelte';
-  import { receiptFor, receiptQuery, type CoordinatorRead } from '../lib/coordinator.ts';
+  import { receiptFor, receiptQuery, receiptSummary, type CoordinatorRead } from '../lib/coordinator.ts';
   import { views } from '../lib/views.ts';
   import CueDirections, { type CueSplit } from './CueDirections.svelte';
   import type { CueDirectionView, CuePlan } from '../../server/cue-direction.ts';
@@ -331,9 +331,7 @@
       Object.entries(titles).some(([id, title]) => id !== thread && title === row.title);
     return duplicate ? [row.title, row.project?.name, thread].filter(Boolean).join(' · ') : row.title;
   }
-  const legSummary = (d: CueDirectionView) => d.legs.map(l => (l.notSent ? 'Not Sent' : ({
-    received: 'Received', unconfirmed: 'Uncertain', reserved: 'Waiting', dispatching: 'Sending…', cancelled: 'Cancelled', missing: 'Record unavailable',
-  })[l.state]) + (l.queued ? ' · Queued' : '')).join(' · ');
+  const legSummary = (d: CueDirectionView) => receiptSummary(d, workName);
   const notices = $derived(dirView?.directions.filter(d => d.legs.some(l => l.notice)) ?? []);
   const latest = $derived(dirView?.directions.filter(d => !d.questionOnly && d.legs.some(l => l.state !== 'cancelled')).at(-1));
   /**
@@ -652,7 +650,7 @@
       if (!dirView) { say('Delivery status is unavailable.'); return false; }
       const record = receiptFor(query, context, dirView.directions, workOf);
       if (!record || record === 'ambiguous') {
-        say(record === 'ambiguous' ? 'Several conversations match. Use the full thread title.' : 'No matching reply in Cue’s records.');
+        say(record === 'ambiguous' ? 'Several conversations match. Use the full thread title or ID.' : 'No matching reply in Cue’s records.');
         return false;
       }
       const target = asks.find(a => a.id === record.ask);
@@ -661,7 +659,7 @@
       void choose(target, false).then(() => {
         if (selected === target.id) document.querySelector(`[data-leg="${CSS.escape(record.legs[0].operation)}"]`)?.scrollIntoView({ block: 'nearest' });
       });
-      say(`${workName(record.legs[0].destination)} · ${legSummary(record)}`);
+      say(legSummary(record));
       return true;
     }
     if (/^clear(?: highlights?)?$/i.test(text)) {
@@ -973,7 +971,7 @@
           </div></div>
           {#if nextAsk}{@const n = nextAsk}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
           {#if latest && latest.ask !== current.id}{@const previous = asks.find(a => a.id === latest?.ask)}
-            {#if previous}<button class="text-btn last-reply" onclick={() => choose(previous)}>Last reply to {workName(latest.legs[0].destination)} · {legSummary(latest)}</button>{/if}
+            {#if previous}<button class="text-btn last-reply" onclick={() => choose(previous)}>Last reply to {legSummary(latest)}</button>{/if}
           {/if}
         </article>
       {:else}<article class="subject"><button class="home-link" onclick={goHome}>‹ Home</button><h1>This subject is unavailable</h1><p>The saved history has not been replaced. Recover source access, then refresh.</p></article>{/if}
@@ -986,7 +984,7 @@
       {/if}
       {#if snapshot.unavailable.asks.length}<p role="status">Some asks are unavailable. Check access in Work.</p>{/if}
       {#each notices as d (d.id)}{@const a = asks.find(a => a.id === d.ask)}
-        {#if a}<button class="text-btn" onclick={() => choose(a)}>{workName(d.legs[0].destination)} · {legSummary(d)}. Sending again could create a duplicate. Review delivery</button>{/if}
+        {#if a}<button class="text-btn" onclick={() => choose(a)}>{legSummary(d)}. Sending again could create a duplicate. Review delivery</button>{/if}
       {/each}
       {#if look.frame === 'board'}
         <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if open.length}{@render pri()}{/if}</div>
@@ -1020,7 +1018,7 @@
         </section>
       {/if}
       {#if latest}{@const prior = asks.find(a => a.id === latest?.ask)}
-        {#if prior}<button class="text-btn last-reply" onclick={() => choose(prior)}>Last reply to {workName(latest.legs[0].destination)} · {legSummary(latest)}</button>{/if}
+        {#if prior}<button class="text-btn last-reply" onclick={() => choose(prior)}>Last reply to {legSummary(latest)}</button>{/if}
       {/if}
       {#if pane !== 'overview'}{@render discussion()}{/if}
       </div></div>

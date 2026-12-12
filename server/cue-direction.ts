@@ -23,6 +23,10 @@ const fail = (status: number, message: string): never => { throw Object.assign(n
 const disabled = () => fail(501, 'Sending direction is not enabled here yet. Your draft is kept.');
 const words = (v: unknown) => typeof v === 'string' && v.trim() && v.length <= 16000 ? v : fail(400, 'Write the direction first');
 type CueRead = Awaited<ReturnType<CueService['read']>>;
+const deliveryFor = <T extends Operation>(rows: Map<string, T>, leg: CueLeg) => {
+  const row = rows.get(leg.operation);
+  return row?.recipient === leg.destination ? row : undefined;
+};
 const evidence = (a: CueAsk) => cueSourceHash(JSON.stringify([a.question, a.summary, a.show, a.sources.map(cueSourceKey)]));
 const held = (read: CueRead, a: CueAsk) => Boolean(a.pending) || a.sources.some(s => s.dialog || read.staleSources.some(t => cueSourceKey(t) === cueSourceKey(s)));
 
@@ -95,12 +99,13 @@ export class CueDirections {
     const predecessor = earlier ? earlier.legs.find(l => l.destination === destination)?.operation ?? fail(409, 'That direction went to different work.') : null;
     const discovered = await ops.discover();
     const live = new Map(discovered.operations.map(o => [o.id, o]));
-    const active = read.record.directions.filter(d => d.ask === ask.id && d.legs.some(l => live.get(l.operation)?.state !== 'cancelled'));
+    if (predecessor && live.get(predecessor)?.recipient !== destination) fail(409, 'Delivery record unavailable for this destination.');
+    const active = read.record.directions.filter(d => d.ask === ask.id && d.legs.some(l => deliveryFor(live, l)?.state !== 'cancelled'));
     if (earlier ? active.at(-1)?.id !== earlier.id : !b.questionOnly && active.some(d => !d.questionOnly))
       fail(409, 'Already answered. Correct the newest direction instead.');
     if (this.ports.open && !await this.ports.open(destination, true)) fail(409, 'This work is archived or no longer available. Nothing was sent.');
     if (!discovered.boundaryAcknowledged) {
-      if (read.record.directions.some(d => d.legs.some(l => !live.has(l.operation)))) fail(409, 'Delivery records are missing; sending is blocked');
+      if (read.record.directions.some(d => d.legs.some(l => !deliveryFor(live, l)))) fail(409, 'Delivery records are missing; sending is blocked');
       ops.acknowledge(discovered.generation);
     }
     const binding = { ask: ask.id, evidence: revision, predecessor, questionOnly: !!b.questionOnly };
@@ -128,7 +133,7 @@ export class CueDirections {
       const binding: CueBinding | undefined = op.payload && JSON.parse(op.payload).binding;
       if (!binding || !op.recipient) return false;
       const previous = binding.predecessor ? (await ops.discover()).operations.find(o => o.id === binding.predecessor) : null;
-      if (binding.predecessor && previous?.state !== 'received') return false;
+      if (binding.predecessor && (previous?.state !== 'received' || previous.recipient !== op.recipient)) return false;
       if (this.ports.open && !await this.ports.open(op.recipient, true)) return false;
       const read = await this.service.read(a => a.id === binding.ask);
       const d = read.record.directions.find(d => d.legs.some(l => l.operation === id));
@@ -153,13 +158,14 @@ export class CueDirections {
     const read = await this.service.read();
     const rows = new Map((await ops.discover()).operations.map(o => [o.id, o]));
     for (const d of read.record.directions) for (const l of d.legs) {
-      const op = rows.get(l.operation);
+      const op = deliveryFor(rows, l);
       if (op?.state !== 'reserved') continue;
       if (read.record.asks.some(a => a.id === d.ask && a.state === 'resolved')) { await ops.cancel(op.id); continue; }
       if (!this.valid(read, d, op)) continue;
       const binding: CueBinding = JSON.parse(op.payload!).binding;
       if (after && binding.predecessor !== after) continue;
-      if (!binding.predecessor || rows.get(binding.predecessor)?.state === 'received') this.start(ops, op.id);
+      const previous = binding.predecessor && rows.get(binding.predecessor);
+      if (!binding.predecessor || (previous && previous.state === 'received' && previous.recipient === l.destination)) this.start(ops, op.id);
     }
   }
 
@@ -172,7 +178,7 @@ export class CueDirections {
     const received: string[] = [];
     for (const op of ops.due(thread)) {
       this.looks.delete(op.id);
-      const result = await ops.settle(op.id, () => this.service.directionText(op.id), true).catch(() => null);
+      const result = await ops.settle(op.id, () => this.service.directionText(op.id, op.recipient), true).catch(() => null);
       if (result === 'received') received.push(op.id);
     }
     for (const id of received) await this.resume(id).catch(() => { /* Still held; resume rechecks on the next work refresh. */ });
@@ -187,10 +193,10 @@ export class CueDirections {
     const closed = new Set<string>();
     if (this.ports.open) for (const o of all) if (o.state === 'reserved' && o.recipient && !await this.ports.open(o.recipient)) closed.add(o.recipient);
     const directions = read.record.directions.map(d => ({ ...d, legs: d.legs.map(l => {
-      const op = rows.get(l.operation);
+      const op = deliveryFor(rows, l);
       const reserved = op?.state === 'reserved';
       const previous = d.corrects && read.record.directions.find(p => p.id === d.corrects)?.legs.find(x => x.destination === l.destination);
-      const held = reserved && (this.blocked.has(l.operation) || (d.corrects !== null && (!previous || rows.get(previous.operation)?.state !== 'received')));
+      const held = reserved && (this.blocked.has(l.operation) || (d.corrects !== null && (!previous || deliveryFor(rows, previous)?.state !== 'received')));
       const review = reserved && !this.valid(read, d, op);
       const archived = reserved && (!!op.unavailable || closed.has(l.destination));
       const notice = op?.notice === 'pending' && !read.record.asks.some(a => a.id === d.ask && a.state === 'resolved');
@@ -205,11 +211,12 @@ export class CueDirections {
     const ops = this.ports.operations() ?? disabled();
     const read = await this.service.read();
     const leg = read.record.directions.flatMap(d => d.legs).find(l => l.operation === operation) ?? fail(404, 'This direction is unavailable');
+    const op = ops.delivery(operation, leg.destination);
+    if (!op) return fail(409, 'Delivery record unavailable for this destination.');
     if (action === 'cancel') await ops.cancel(operation);
     else if (action === 'dismiss') ops.dismiss(operation);
     else {
-      const op = (await ops.discover()).operations.find(o => o.id === operation);
-      if (action === 'abandon' || op?.state === 'unconfirmed' || op?.notSent) {
+      if (action === 'abandon' || op.state === 'unconfirmed' || op.notSent) {
         this.looks.delete(operation);
         const found = await ops.settle(operation, leg.text, action === 'abandon');
         if (found === 'received') await this.resume(operation);

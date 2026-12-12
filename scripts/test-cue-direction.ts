@@ -9,6 +9,7 @@ import { CueService } from '../server/cue-service.ts';
 import { CoordinatorJournal } from '../server/coordinator-journal.ts';
 import { CoordinatorOperations } from '../server/coordinator-operations.ts';
 import { CueDirections, type CueDirectionPorts } from '../server/cue-direction.ts';
+import { receiptFor, receiptQuery, receiptSummary } from '../ui/lib/coordinator.ts';
 
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
@@ -84,6 +85,35 @@ async function setup(ready?: CueDirectionPorts['ready']) {
 }
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
 const D1 = 'd-pricing-0000000000001';
+
+test('a historical split never borrows another recipient’s status, words or cancel control', async () => {
+  const t = await setup();
+  const journal = new CoordinatorJournal(path.join(t.dir, 'journal'), scope);
+  try {
+    const first = { operation: `${D1}-1`, destination: 'T-price', text: 'Wait.' };
+    const second = { operation: `${D1}-2`, destination: 'T-copy', text: 'Review.' };
+    for (const leg of [first, second]) journal.reserve({ id: leg.operation, topic: leg.operation, recipient: 'T-price', text: leg.text, source: null });
+    const read = await t.service.read();
+    await t.service.change(read.generation, read.record.revision, { kind: 'direction', direction: {
+      id: D1, ask: 'ask-copy', question: 'Publish copy?', text: 'Wait and review.', corrects: null, legs: [first, second],
+    } });
+    const { directions } = await t.directions.view();
+    assert.equal(receiptSummary(directions[0], id => id), 'T-price · Waiting; T-copy · Record unavailable');
+    const work = () => ({ title: 'Checkout', project: null });
+    assert.equal(receiptFor(receiptQuery('What did I tell Checkout?')!, null, directions, work), 'ambiguous');
+    const match = receiptFor(receiptQuery('What did I tell T-copy?')!, null, directions, work);
+    assert.ok(match && match !== 'ambiguous');
+    assert.equal(match.text, 'Review.');
+    assert.equal(match.legs[0].messageId, null);
+    await assert.rejects(t.directions.leg(second.operation, 'cancel'), { status: 409 });
+    await assert.rejects(t.directions.send({ id: 'd-copy-correction-000002', ask: 'ask-copy', text: 'Hold it.', corrects: D1,
+      legs: [{ destination: 'T-copy', text: 'Hold it.' }] }), /Delivery record unavailable/);
+    await t.directions.leg(first.operation, 'cancel');
+    assert.equal(journal.get(first.operation)?.state, 'cancelled');
+    assert.equal(journal.get(second.operation)?.state, 'reserved');
+    assert.deepEqual(t.sends, []);
+  } finally { journal.close(); t.close(); }
+});
 
 test('a bare choice cannot answer one of two decisions in the same conversation', async () => {
   const t = await setup();
@@ -170,7 +200,7 @@ test('due recovery survives inaccessible evidence before and after expiry; recip
     context.mock.timers.tick(120_000);
     await t.directions.recover();
     assert.equal(visible.mock.callCount(), 0, 'no dependency requires a fresh ask read');
-    assert.deepEqual(lookup.mock.calls.map(c => c.arguments), [[original.operation]]);
+    assert.deepEqual(lookup.mock.calls.map(c => c.arguments), [[original.operation, 'T-price']]);
     assert.deepEqual(t.checks[1], ['T-price', original.messageId, text]);
     assert.equal((await t.rows())[0].state, 'received');
     assert.deepEqual(t.sends, ['T-price']);

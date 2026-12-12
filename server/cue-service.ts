@@ -35,9 +35,17 @@ export class CueService {
   constructor(private store: CueStore, private access: Access) {}
   close() { this.store.close(); }
   /** Helper-only delivery recovery. Expired evidence hides the ask from the browser, not the immutable sent words. */
-  directionText(operation: string): string | undefined {
+  directionText(operation: string, recipient: string): string | undefined {
     this.access.check();
-    return this.store.read().directions.flatMap(d => d.legs).find(l => l.operation === operation)?.text;
+    return this.store.read().directions.flatMap(d => d.legs).find(l => l.operation === operation && l.destination === recipient)?.text;
+  }
+  receivedLegs(receipts: Map<string, string | null>) {
+    this.access.check();
+    const received = new Set<string>();
+    if (receipts.size) for (const direction of this.store.read().directions) for (const leg of direction.legs) {
+      if (receipts.get(leg.operation) === leg.destination) received.add(leg.operation);
+    }
+    return received;
   }
   private async inspect(record: CueRecord, fresh: boolean | ((ask: CueAsk) => boolean) = false, discussion?: string | null, related?: Set<string>) {
     this.access.check();
