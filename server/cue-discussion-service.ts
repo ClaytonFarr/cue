@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { accountUserId, onAccountAuthStop, VERIFIED_AUTH } from './account-auth.ts';
-import { BASE, PATHS } from './config.ts';
+import { accountUserId, onAccountAuthStop, VERIFIED_AUTH, LOCAL_AUTH, ACCOUNT_AUTH } from './account-auth.ts';
+import { BASE, PATHS, MODE, PORTAL_CHECK } from './config.ts';
+import { execFile } from 'node:child_process';
+import { chatGPT } from './chatgpt.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
 import { ampDiscussionPuck, cueConversation } from './cue-conversation.ts';
 import type { CueService } from './cue-service.ts';
@@ -16,7 +18,14 @@ function openDiscussion(owner: string) {
     if (accountUserId() !== owner) throw Object.assign(new Error('Cue scope changed'), { status: 403 });
   };
   const preferences = cuePreferences(directory);
-  const conversation = cueConversation({ directory, check, puck: ampDiscussionPuck(check, owner), preferences: preferences.read });
+  const provider = process.platform === 'darwin' && LOCAL_AUTH && !ACCOUNT_AUTH && !PORTAL_CHECK && MODE === 'live' ? chatGPT(directory, {
+    check,
+    open: url => new Promise((resolve, reject) => execFile('/usr/bin/open', [url], error => error ? reject(error) : resolve())),
+    selected: role => preferences.read().models.find(m => m.role === role)?.selected ?? null,
+    // A signed subject and issued client ID do not prove personal workspace membership.
+    personal: () => false,
+  }) : undefined;
+  const conversation = cueConversation({ directory, check, puck: ampDiscussionPuck(check, owner), preferences: preferences.read, agent: provider?.agent });
   // Older helpers saved only the IDs still awaiting archive. Transfer each binding before dropping the list.
   const legacy = join(PATHS.state, `cue-producer-${owner}-readings.json`);
   if (existsSync(legacy)) {
@@ -32,6 +41,7 @@ function openDiscussion(owner: string) {
   }
   let current: { service: CueService; transcript: CueTranscript } | undefined;
   const stop = () => {
+    provider?.close();
     current?.transcript.close();
     // Auth stop is terminal. If already revoked, the durable bindings are cleaned
     // up by the next authenticated start, never under a replacement identity.
@@ -53,7 +63,7 @@ function openDiscussion(owner: string) {
     current = { service, transcript: result };
     return result;
   }
-  return { check, preferences, transcript, excluded: conversation.excluded, startReading: conversation.startReading, bindReading: conversation.bindReading,
+  return { check, provider, preferences, transcript, excluded: conversation.excluded, startReading: conversation.startReading, bindReading: conversation.bindReading,
     finishReading: conversation.finishReading, orphans: conversation.orphans, end: conversation.end };
 }
 
@@ -72,6 +82,10 @@ export function cueDiscussion(service: CueService): CueTranscript {
 export function agentSettings(patch?: unknown) {
   const { preferences } = discussions();
   return patch === undefined ? preferences.read() : preferences.update(patch);
+}
+
+export function directProvider() {
+  return discussions().provider;
 }
 
 export function endDiscussion(ask: string) {

@@ -149,7 +149,7 @@ export class CueTranscript {
     return this.history(await this.inspect(ask, false));
   }
 
-  async submit(input: unknown, signal?: AbortSignal): Promise<Line[]> {
+  async submit(input: unknown, signal?: AbortSignal, onDelta?: Discussion['onDelta']): Promise<Line[]> {
     const { id, ask, text, generation, revision, shown, call, screen } = submission(input);
     const sessionCall = call ? this.calls.get(call) ?? { topics: new Map<string, string>(), stop: new AbortController() } : undefined;
     const active = AbortSignal.any([this.stop.signal, ...(signal ? [signal] : []), ...(sessionCall ? [sessionCall.stop.signal] : [])]);
@@ -195,12 +195,15 @@ export class CueTranscript {
       const claimed = this.db.prepare('INSERT INTO turns(id,binding,request,submitted,session,refs) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
         .run(id, key, request, Date.now(), session, JSON.stringify([...dependencies]));
       if (!claimed.changes) changed();
-      const answer = await Promise.race([this.discuss({ id, ask, text, context, briefing: before.briefing, history, binding, verify, signal: turn.signal }), cancelled]);
+      let checkProvider: (() => void) | undefined;
+      const answer = await Promise.race([this.discuss({ id, ask, text, context, briefing: before.briefing, history, binding, verify,
+        signal: turn.signal, onDelta, guardCommit: check => { checkProvider = check; } }), cancelled]);
       active.throwIfAborted();
       if (typeof answer !== 'string' || !answer.trim()) fail(503, 'No discussion reply was available.');
       // Other asks can change revision during a long reply. Reauthorize only this binding.
       await Promise.race([verify(), cancelled]);
       active.throwIfAborted();
+      try { checkProvider?.(); } catch { fail(503, 'Discussion unavailable or interrupted. Cue will not retry it.'); }
       const saved = this.db.prepare('UPDATE turns SET question=?,answer=?,completed=?,shown=? WHERE id=?')
         .run(text, answer, Date.now(), shown ? JSON.stringify({ shown, selection: before.excerpt }) : null, id);
       if (!saved.changes) changed();

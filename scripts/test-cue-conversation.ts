@@ -35,6 +35,8 @@ test('20 turns share one chat, Home is separate, expiry restores only discussion
   for (let i = 0; i < 20; i++) {
     const text = await c.discuss({ ...question, id: String(i) });
     assert.equal(text, `T-1:${i ? 'M-' + i : 'undefined'}`);
+    if (i === 0) await assert.rejects(c.discuss({ ...question, id: 'short', text: 'Why?',
+      history: [{ role: 'agent', text }] }), { status: 400 });
   }
   assert.equal(await c.discuss({ ...question, ask: null }), 'T-2:undefined');
   await c.end(null);
@@ -184,7 +186,7 @@ test('preferences survive recommendation changes but do not authorize a model or
   assert.equal(empty.read().models.find(m => m.role === 'ask')?.selected, null);
   let calls = 0;
   const c = cueConversation({ ...f, preferences: empty.read, agent: { model: 'chat', authorized: () => true, toolsOff: true, async *stream() { calls++; yield 'bad'; } } });
-  await c.discuss(question);
+  await c.discuss({ ...question, onDelta: async () => assert.fail('Puck must never stream') });
   assert.equal(calls, 0);
   assert.doesNotMatch(f.prompts[0], /private wording/);
   assert(generatedCuePrompt(f.prompts[0]));
@@ -217,7 +219,9 @@ test('direct streaming revocation discards output without replay to Puck', async
   const c = cueConversation({ ...f, preferences: cuePreferences(f.directory, catalog).read, agent: { model: 'chat', authorized: () => allowed, toolsOff: true,
     async *stream() { yield 'partial'; allowed = false; yield 'late'; },
   } });
-  await assert.rejects(c.discuss(question), /unavailable/);
+  const previews: string[] = [];
+  await assert.rejects(c.discuss({ ...question, onDelta: async text => { previews.push(text); } }), /unavailable/);
+  assert.deepEqual(previews, ['partial']);
   await assert.rejects(c.discuss(question), /already attempted/);
   assert.equal(f.count(), 0);
   await c.close();

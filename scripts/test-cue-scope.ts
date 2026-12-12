@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { reviewScope } from '../ui/lib/cue-scope.ts';
+import { localRecipientReview, reviewScope } from '../ui/lib/cue-scope.ts';
 
 const chat = (id: string, startedBy?: string) => ({ id, title: 'Review', kind: 'chat' as const, projectName: 'Cue', startedBy });
 
@@ -19,4 +19,21 @@ test('links group through unmatched work without adding it, even with a cycle or
   const result = reviewScope(work, 'child\nparent\nb\nc\na\nd');
   assert.deepEqual([...result.groups.values()].map(group => group.map(row => row.id)), [['child', 'parent'], ['b', 'c', 'a'], ['d']]);
   assert.equal(result.excluded, 1);
+});
+
+test('local review preserves the draft and detects edits and match changes without qualifying any row', () => {
+  const work = [{ ...chat('T-A'), standalone: true }];
+  const scope = ' Review \nMissing\n', wording = ' Do this\n  exactly. ';
+  const draft = localRecipientReview(work, scope, wording)!;
+  assert.equal(draft.scope, scope);
+  assert.equal(draft.wording, wording);
+  assert.deepEqual(draft.missing, ['Missing']);
+  assert.equal(draft.eligible, false);
+  assert.equal(localRecipientReview(work, 'T-A', wording)?.eligible, false);
+  assert.equal(localRecipientReview(work, ' ', wording), null);
+  assert.equal(localRecipientReview(work, scope, '\n'), null);
+  for (const changed of [localRecipientReview(work, scope.trim(), wording), localRecipientReview(work, scope, wording.trim()),
+    localRecipientReview([...work, chat('T-B')], scope, wording), localRecipientReview([chat('T-A', 'parent')], scope, wording)]) {
+    assert.notEqual(JSON.stringify(changed), JSON.stringify(draft));
+  }
 });

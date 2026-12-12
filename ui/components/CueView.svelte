@@ -19,6 +19,8 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, INSTALL_COMMAND } from '../lib/api.ts';
+  import { readDraft, saveDraft, type Draft } from '../lib/cue-drafts.ts';
+  import { readDiscussionStream, type DiscussionLine as Line } from '../lib/cue-discussion-stream.ts';
   import { call, callStatus, coordinatorReply, dock, endCall, flyFrom, inCall, prewarmVoice, setCoordinatorAsk, startCall, suspendCoordinator, toggleMute } from '../lib/voice.svelte.ts';
   import { resolveDrawerRequest, resolveScreenRequest, type ScreenMove } from '../lib/cue-screen.ts';
   import DecisionEvidence from './DecisionEvidence.svelte';
@@ -63,23 +65,10 @@
   let returnFocus: HTMLElement | null = null;
   let side = $state<HTMLElement>();
   let field = $state<HTMLTextAreaElement>();
-  type Draft = { evidence: string; text: string; previous?: string[] };
   let drafts = $state<Record<string, Draft>>({});
   const context = $derived(pane === 'overview' ? null : selected);
   let dockH = $state(150);
   let colsW = $state(0);
-  const draftKey = (id: string) => `compose:cue:bound:${id}`;
-  function savedDraft(id: string): Draft {
-    const saved = store.get(draftKey(id));
-    if (saved) {
-      try {
-        const value = JSON.parse(saved);
-        if (typeof value?.text === 'string' && typeof value.evidence === 'string' &&
-          (!value.previous || (Array.isArray(value.previous) && value.previous.every((v: unknown) => typeof v === 'string')))) return value;
-      } catch { /* Keep the old scoped draft available if the bound value is unreadable. */ }
-    }
-    return { evidence: '', text: store.get(`compose:cue:${id}`) ?? '' };
-  }
   function draftEvidence(id: string | null) {
     const a = id ? asks.find(a => a.id === id) : null;
     return JSON.stringify([snapshot?.generation, id, a?.sources, a?.question, a?.summary, a?.show, a?.blocking, a?.dueAt]);
@@ -99,15 +88,18 @@
     if (split && split.ask === id && !split.preserveDraft && !sending && split.text !== text) split = null;
     const key = id ?? 'home';
     const next = { evidence: draftEvidence(id), text, previous };
-    drafts[key] = next;
-    store.set(draftKey(key), JSON.stringify(next));
+    drafts[key] = saveDraft(store, key, drafts[key], next);
   }
   loadPuck();
   function continueWithPuck() {
     const text = draft(null).trim();
-    if (!homeFiles.length || composer?.busy()) return;
+    if ((!homeFiles.length && !text) || composer?.busy() || discussing) return;
     const before = store.get('puck:new')?.trim();
-    store.set('puck:new', before ? `${before}\n\n${text}` : text);
+    const combined = [before, text].filter(Boolean).join('\n\n');
+    if (text) {
+      store.set('puck:new', combined);
+      if (store.get('puck:new') !== combined) { say('Could not save in Puck. Copy your draft before leaving Cue.'); return; }
+    }
     // Puck's own composer picks up files left for a new Puck conversation (Composer, voiceDraftFiles).
     if (homeFiles.length) voiceDraftFiles.set('puck:', [...(voiceDraftFiles.get('puck:') ?? []), ...homeFiles]);
     edit(null, '');
@@ -279,7 +271,11 @@
       const next = await api<Snapshot>('cue');
       if (gone || id !== readId) return;
       now = Date.now();
-      if (snapshot && next.generation !== snapshot.generation) throw new Error('This page is out of date. Reload to see the latest; this draft has not been sent.');
+      if (outdated || (snapshot && next.generation !== snapshot.generation)) {
+        outdated = true;
+        turn?.abort();
+        throw new Error('This page is out of date. Reload to see the latest; this draft has not been sent.');
+      }
       if (!snapshot || next.record.revision >= snapshot.record.revision) {
         const before = current?.sources[0];
         const after = next.record.asks.find(a => a.id === selected)?.sources[0];
@@ -294,7 +290,7 @@
         if ((move || drawers.command?.pane === 'evidence') && ((selected && !screenAsk) ||
           (evidence && (staleSource(evidence) || (!shownReport && (!current || reportKey(current.sources[0]) !== reportKey(evidence))))))) clearMove();
       }
-      drafts.home ??= savedDraft('home');
+      drafts.home ??= readDraft(store, 'home', draftEvidence(null));
       if (next.check) sync = next.check;
       error = '';
       await loadDirections();
@@ -503,6 +499,7 @@
   }
   async function correct(id: string) {
     correcting = id;
+    typing = true;
     await tick(); field?.focus({ preventScroll: true });
   }
   // The helper owns periodic checks. Cue asks on Home entry or an explicit Try Now.
@@ -568,7 +565,7 @@
     }
     resetPane();
     selected = a.id; work = null; correcting = null;
-    drafts[a.id] ??= savedDraft(a.id);
+    drafts[a.id] ??= readDraft(store, a.id, draftEvidence(a.id));
     try {
       split = JSON.parse(store.get(`cue:split:${a.id}`) ?? 'null');
       if (split && (split.ask !== a.id || !Array.isArray(split.legs) || snapshot?.record.directions.some(d => d.id === split?.id))) split = null;
@@ -708,30 +705,28 @@
   }
   const isCommand = (text: string) => !!deckRequest(text) || !!receiptQuery(text) || /^(?:show|focus|scroll|highlight|details|open|clear|next)\b/i.test(text) || text === suggestion;
 
-  type Line = { role: 'user' | 'agent'; text: string; at: number; selection?: string };
   let lines = $state<Line[]>([]);
+  let partial = $state('');
+  let outdated = $state(false);
   let discussing = $state(false);
   let discussionError = $state('');
   let turn: AbortController | undefined;
   let session = 0;
-  const binding = $derived(!snapshot || (context && (!current || current.pending || stale(current))) ? null : sessionKey(context ? current : null));
+  const binding = $derived(outdated || !snapshot || (context && (!current || current.pending || stale(current))) ? null : sessionKey(context ? current : null));
   // A reply can depend on an earlier topic from the same call, even on Home.
   const historyAccess = $derived(JSON.stringify([snapshot?.unavailable.asks, snapshot?.staleSources, snapshot?.stalePriorSources,
     asks.filter(a => a.priorSources?.length).map(a => [a.id, a.priorSources])]));
   // Closing the HTTP request also cancels the helper's in-flight discussion.
-  async function discussionRequest(ask: string | null, signal: AbortSignal, body?: object): Promise<Line[]> {
-    const path = 'cue/discussion' + (ask && !body ? `?ask=${encodeURIComponent(ask)}` : '');
-    return api<Line[]>(path, body, undefined, signal);
-  }
   $effect(() => {
     const ask = context;
     void historyAccess;
     const currentSession = ++session;
-    lines = []; discussionError = ''; discussing = false;
+    lines = []; partial = ''; discussionError = ''; discussing = false;
     if (!active || work || !binding) return;
     const load = new AbortController();
     turn = load;
-    void discussionRequest(ask, load.signal).then(history => {
+    const path = 'cue/discussion' + (ask ? `?ask=${encodeURIComponent(ask)}` : '');
+    void api<Line[]>(path, undefined, undefined, load.signal).then(history => {
       if (currentSession === session && !load.signal.aborted) lines = history;
     }, e => { if (!load.signal.aborted) discussionError = failure(e); });
     return () => turn?.abort();
@@ -766,27 +761,34 @@
   }
   async function discuss() {
     const ask = context, text = draft(ask), bound = session;
-    if (!snapshot || !text.trim() || composer?.busy() || sending || busy || discussing) return;
+    if (!snapshot || !binding || !text.trim() || composer?.busy() || sending || busy || discussing) return;
     if (isCommand(text.trim())) return localCommand();
     if (!text.trim().endsWith('?')) return say('Discuss needs a clear question. Your draft is kept.');
     const speak = coordinatorReply(ask, binding);
     turn?.abort();
     const request = turn = new AbortController();
+    const key = binding;
+    const valid = () => bound === session && turn === request && !request.signal.aborted && !gone && active && !work && binding === key && context === ask;
     discussing = true; discussionError = '';
     try {
       const screen = coordinator && call.focus ? 'talk' : pane === 'evidence' ? 'details' : pane ?? (ask ? 'ask' : 'home');
-      const history = await discussionRequest(ask, request.signal, { id: crypto.randomUUID(), ask, text, screen, call: discussionCall,
-        shown: discussionSelection(), generation: snapshot.generation, revision: snapshot.record.revision });
-      if (bound !== session || request.signal.aborted || gone) return;
+      const history = await api<Line[]>('cue/discussion', { id: crypto.randomUUID(), ask, text, screen, call: discussionCall,
+        shown: discussionSelection(), generation: snapshot.generation, revision: snapshot.record.revision }, undefined, request.signal,
+        (response, check) => readDiscussionStream(response, check, value => {
+          if (!valid()) return request.abort();
+          partial = value;
+        }));
+      if (!valid()) return;
+      if (!Array.isArray(history) || history.at(-1)?.role !== 'agent') throw new Error('Discussion interrupted. Cue will not retry it.');
       lines = history;
       if (draft(ask) === text) edit(ask, '');
       const last = history.at(-1);
       if (last?.role === 'agent') speak(last.text);
       await tick();
       if (bound === session) document.querySelector('.cue .discussion:not([hidden])')?.lastElementChild?.scrollIntoView({ block: 'nearest' });
-    } catch (e: any) { if (bound === session && !request.signal.aborted) discussionError = failure(e); }
+    } catch (e: any) { if (valid()) discussionError = failure(e); }
     finally {
-      if (bound === session) discussing = false;
+      if (bound === session) { partial = ''; discussing = false; }
       if (!gone && !request.signal.aborted) await refresh();
     }
   }
@@ -829,7 +831,7 @@
 <!-- No Talk while a call is on; its place stays, so Home does not move (Clayton, 2026-12-09). -->
 {#snippet talk()}{#if homeCall}{@render homeControls()}{:else}<button class="talk-big" style:visibility={inCall() ? 'hidden' : null} onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={e => (composer ? composer.talk(e.currentTarget) : talkNow(false, e.currentTarget))}>{@render wv()}Talk</button>{/if}{/snippet}
 <!-- The minimized call, under Home's Puck: what it is doing, then the same controls as Talk mode. -->
-{#snippet homeControls()}<div class="home-call" aria-label="Call with Puck">
+{#snippet homeControls()}<div class="home-call" role="group" aria-label="Call with Cue">
   <!-- The state sits on its own line above the controls, in a fixed slot, so they stay centred and never move. -->
   <span class="hc-state" role="status">{callStatus()}</span>
   <span class="hc-row">
@@ -875,7 +877,10 @@
         {#if line.selection}<p class="detail">{line.selection}</p>{/if}
         {#if line.role === 'user'}<p class="words">{line.text}</p>{:else}<div class="md">{@html markdown(line.text)}</div>{/if}
       {/each}
-      {#if discussing}<p role="status">Discussing…</p>{/if}
+      {#if discussing}
+        <p role="status">Discussing…</p>
+        {#if partial}<p class="words" aria-live="off">{partial}</p>{/if}
+      {/if}
       {#if discussionError}<p role="alert">{discussionError}</p>{/if}
     </section>
   {/if}
@@ -944,7 +949,7 @@
                 <button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={busy || sending || discussing}
                   aria-describedby="cue-choice-effect" title={`Send “${label}” to ${workName(current.sources[0].thread)}${o === pick ? ' (recommended)' : ''}`}
                   onclick={() => direct(false, label)}>{label}</button>
-              {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
+              {:else}<button class="btn answer" onclick={async () => { typing = true; await tick(); field?.focus(); }}>Answer</button>{/each}
             {/if}
             <!-- The quiet actions and Details wrap as one group, so they never split across lines. An ask whose return time
                  has passed is back, so it offers Decide Later again, not Bring Back Now. -->
@@ -1031,6 +1036,7 @@
         {@const onAsk = id !== null}
         {@const value = draft(id)}
         {@const prior = previousDrafts(id)}
+        {#if drafts[id ?? 'home']?.unsaved && !sampleOn()}<p class="sync" role="alert">Draft change not saved on this device. <button class="text-btn" onclick={() => edit(id, value, prior)}>Retry Save</button></p>{/if}
         {#if binding && prior.length}<p class="sync">A previous draft needs review. <button class="text-btn" onclick={() => edit(id, [value, prior[0]].filter(Boolean).join('\n\n'), prior.slice(1))}>{value ? 'Append Draft' : 'Restore Draft'}</button> <button class="text-btn" onclick={() => edit(id, value, prior.slice(1))}>Discard Previous</button></p>{/if}
         {@const locked = sending || busy || discussing || !value.trim()}
         {@const destination = onAsk && current ? workName(current.sources[0].thread) : ''}
@@ -1045,10 +1051,11 @@
           onkey={(e) => { if (e.key === 'Escape' && onAsk && correcting) { e.preventDefault(); e.stopPropagation(); correcting = null; } }}
           menu={onAsk && current?.state !== 'resolved' ? askMenu : undefined}>
           {#snippet extra()}
-            {#if !onAsk && homeFiles.length}
+            {#if !onAsk && (homeFiles.length || value.trim())}
               <AgentModelPicker kind="puck" />
-              <button type="button" class="text-btn" onclick={continueWithPuck}>Move draft to Puck</button>
-            {:else}
+              <button type="button" class="text-btn" disabled={discussing} onclick={continueWithPuck}>{store.get('puck:new')?.trim() ? 'Append to Puck draft' : 'Move draft to Puck'}</button>
+            {/if}
+            {#if onAsk || !homeFiles.length}
               {#if !onAsk || current?.state !== 'resolved'}<button type="button" class="text-btn" title="Ask Cue a question. Puck may use its own tools." disabled={locked || !binding} onclick={discuss}>{discussing ? 'Discussing…' : 'Discuss with Cue'}</button>{/if}
               {#if onAsk && canDirect && !localOnly(value.trim())}
                 {#if correctingQuestion || (!correcting && value.trim().endsWith('?'))}<button type="button" class="btn send-work" disabled={locked || !value.trim().endsWith('?')} title={`Ask ${destination} a question without answering the ask`} onclick={() => direct(true)}><span>{correctingQuestion ? 'Correct question for' : 'Ask Worker:'} {destination}</span></button>
@@ -1059,7 +1066,7 @@
           {/snippet}
         </Composer>
         {#if value.trim().endsWith('?') && !isCommand(value.trim()) && (onAsk ? current?.state !== 'resolved' : !homeFiles.length)}
-          <p class="discussion-risk">Discuss uses Puck. It can act outside Cue without asking first.</p>
+          <p class="discussion-risk">Discuss may use Puck. It can act outside Cue without asking first.</p>
         {/if}
         {/each}
         {#snippet askMenu(close: () => void)}

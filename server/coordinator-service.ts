@@ -20,7 +20,7 @@ import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
 import { CueLoop, CueUrgency, ranked } from './cue-loop.ts';
 import { cueTransport, history } from './cue-transport.ts';
-import { agentSettings, startReading, discussionStatus, endDiscussion, excludedDiscussion, finishReading } from './cue-discussion-service.ts';
+import { agentSettings, directProvider, startReading, discussionStatus, endDiscussion, excludedDiscussion, finishReading } from './cue-discussion-service.ts';
 import { followups } from './cue-followups.ts';
 import { modelJobs } from './model-jobs.ts';
 import { EventEmitter } from 'node:events';
@@ -251,6 +251,7 @@ function saveState(ownerId: string, name: string, v: unknown) {
 
 const jobs = modelJobs({
   selected: job => agentSettings().models.find(m => m.role === job)?.selected ?? null,
+  direct: job => directProvider()?.job(job),
   reading: (_, prompt) => askPuck(CUE_BACKGROUND, prompt),
 });
 const pins = new Set<string>();

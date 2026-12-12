@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { collectFamilyFacts, familyProgress, familyTurn, mergeFamilyDecisions } from '../server/cue-family.ts';
+import { collectFamilyFacts, familyProgress, familyTurn, mergeFamilyDecisions, type RecipientSnapshot } from '../server/cue-family.ts';
 
 const ownerId = 'me';
 const first = { role: 'user', meta: { fromUserID: ownerId }, content: [{ type: 'text', text: 'Start' }] };
@@ -8,7 +8,8 @@ const work = (id: string) => ({ id, ownerId, first, recent: { id },
   thread: { id, creatorUserID: ownerId, archived: false, agentMode: 'smart' },
   item: { id, ownerId, model: 'smart', kind: 'chat' as const, startedBy: null, archived: false } });
 const audience = { members: [ownerId], slack: [] };
-const worker = (id: string) => ({ ...collectFamilyFacts(work(id)), audience });
+const worker = (id: string) => ({ ...collectFamilyFacts(work(id)), audience, visibility: 'private', responsibleThreadId: id });
+const review = (rows: RecipientSnapshot[]) => ({ rows, scope: ' Cue ', complete: true, missing: [] });
 const a = { id: 'T-a', text: 'Choose A' }, b = { id: 'T-b', text: 'Choose B' };
 const input = work(a.id);
 
@@ -75,40 +76,45 @@ test('same decision keeps first wording and target through replay, revisions and
 test('different calls aggregate before confirmation; repeated recipients and repeated confirmation do not duplicate', () => {
   const turn = familyTurn(ownerId), rows = [worker(a.id), worker(b.id)];
   turn.add(a);
-  assert.deepEqual(turn.confirm(rows), []);
+  assert.deepEqual(turn.confirm(review(rows), [a]), []);
   turn.add(b);
   turn.add(a);
-  assert.equal(turn.finish(rows).eligible, true);
-  assert.deepEqual(turn.confirm([...rows].reverse()), [a, b]);
-  assert.deepEqual(turn.confirm(rows), []);
-  assert.throws(() => turn.finish(rows));
+  assert.equal(turn.finish(review(rows)).eligible, true);
+  assert.deepEqual(turn.confirm(review([...rows].reverse()), [a, b]), [a, b]);
+  assert.deepEqual(turn.confirm(review(rows), [a, b]), []);
+  assert.throws(() => turn.finish(review(rows)));
 });
 
 test('a child and its plain parent, a Space, or unresolved ownership block the entire turn', () => {
   for (const recent of [{ parentThreadID: b.id }, { agentMode: 'project-puck' }, { creatorUserID: 'other' }]) {
-    const rows = [worker(b.id), { ...collectFamilyFacts({ ...input, recent: { id: a.id, ...recent } }), audience }];
+    const rows = [worker(b.id), { ...worker(a.id), ...collectFamilyFacts({ ...input, recent: { id: a.id, ...recent } }) }];
     const turn = familyTurn(ownerId);
     turn.add(b);
     turn.add(a);
-    assert.deepEqual(turn.finish(rows).blocked, [a.id]);
-    assert.deepEqual(turn.confirm(rows), []);
+    const result = turn.finish(review(rows));
+    assert.deepEqual(result.blocked, [a.id]);
+    assert.deepEqual(result.recipients, []);
+    assert.deepEqual(turn.confirm(review(rows), [b, a]), []);
   }
 });
 
 test('unknown audience and changed membership, Slack, account, or evidence invalidate the preview irreversibly', () => {
   const row = worker(a.id);
   for (const fresh of [[], [row, row], [row, worker(b.id)], [collectFamilyFacts(input)], [{ ...row, ownerId: 'other' }],
+    [{ ...row, visibility: undefined }], [{ ...row, visibility: 'shared' }], [{ ...row, responsibleThreadId: undefined }],
+    [{ ...row, responsibleThreadId: b.id }], [{ ...row, audience: undefined }],
+    [{ ...row, audience: { members: [ownerId] } }], [{ ...row, audience: { slack: [] } }],
     [{ ...row, audience: { ...audience, members: [ownerId, 'other'] } }],
     [{ ...row, audience: { ...audience, slack: ['channel'] } }], [{ ...row, related: [b.id] }]]) {
     const turn = familyTurn(ownerId);
     turn.add(a);
-    assert.equal(turn.finish([row]).eligible, true);
-    assert.deepEqual(turn.confirm(fresh), []);
-    assert.deepEqual(turn.confirm([row]), []);
+    assert.equal(turn.finish(review([row])).eligible, true);
+    assert.deepEqual(turn.confirm(review(fresh), [a]), []);
+    assert.deepEqual(turn.confirm(review([row]), [a]), []);
     const blocked = familyTurn(ownerId);
     blocked.add(a);
-    assert.equal(blocked.finish(fresh).eligible, false);
-    assert.deepEqual(blocked.confirm([row]), []);
+    assert.equal(blocked.finish(review(fresh)).eligible, false);
+    assert.deepEqual(blocked.confirm(review([row]), [a]), []);
   }
 });
 
@@ -117,8 +123,30 @@ test('conflicting words and late requests cannot bypass the preview', () => {
     const turn = familyTurn(ownerId), rows = [worker(a.id)];
     turn.add(a);
     if (!late) turn.add({ ...a, text: 'Choose B' });
-    turn.finish(rows);
+    turn.finish(review(rows));
     if (late) turn.add(b);
-    assert.deepEqual(turn.confirm(rows), []);
+    assert.deepEqual(turn.confirm(review(rows), [a]), []);
+  }
+});
+
+test('confirmation requires complete scope, no missing targets and exactly the approved wording and IDs', () => {
+  const original = review([worker(a.id), worker(b.id)]);
+  const exact = { ...a, text: ' Choose A\n' };
+  for (const change of [{ complete: false }, { missing: ['not loaded'] }, { scope: ' ' }]) {
+    const turn = familyTurn(ownerId);
+    turn.add(exact);
+    turn.add(b);
+    assert.equal(turn.finish({ ...original, ...change }).eligible, false);
+  }
+  for (const [change, approved] of [[{ complete: false }, [exact, b]], [{ missing: ['not loaded'] }, [exact, b]],
+    [{ scope: 'Cue' }, [exact, b]], [{}, [a, b]], [{}, [exact]], [{}, [exact, exact]]] as const) {
+    const turn = familyTurn(ownerId);
+    turn.add(exact);
+    turn.add(b);
+    const preview = turn.finish(original);
+    assert.equal(preview.scope, original.scope);
+    assert.deepEqual(preview.recipients, [exact, b]);
+    assert.deepEqual(turn.confirm({ ...original, ...change }, approved), []);
+    assert.deepEqual(turn.confirm(original, [exact, b]), []);
   }
 });

@@ -96,9 +96,17 @@ export function mergeFamilyDecisions(decisions: readonly Decision[]) {
 // A complete audience must come from a trusted adapter, never from the tool,
 // absence of sharing fields, or creatorUserID. No such Amp mapping assumed.
 export type RecipientSnapshot = FamilyFacts & {
-  audience?: { members: readonly string[]; slack: readonly string[] };
+  visibility?: string;
+  responsibleThreadId?: string;
+  audience?: { members?: readonly string[]; slack?: readonly string[] };
 };
 type Request = { id: string; text: string };
+type RecipientReview = {
+  scope: string;
+  complete: boolean;
+  missing: readonly string[];
+  rows: readonly RecipientSnapshot[];
+};
 
 /** One server-owned instance per account/turn, across all tool calls. Seal only
  * at end of turn. Supply the complete matched scope (not the whole sidebar)
@@ -110,23 +118,26 @@ export function familyTurn(ownerId: string) {
   let invalid = !valid(ownerId);
   let preview: string | undefined;
 
-  function inspect(current: readonly RecipientSnapshot[]) {
+  function inspect({ scope, complete, missing, rows }: RecipientReview) {
     const recipients: Request[] = [];
     const blocked: string[] = [];
     const audience = [];
     for (const [id, text] of requests) {
-      const matches = current.filter(row => row.id === id);
+      const matches = rows.filter(row => row.id === id);
       const row = matches[0];
-      const members = unique(row?.audience?.members ?? []);
-      const slack = unique(row?.audience?.slack ?? []);
-      audience.push({ id, members, slack });
-      if (matches.length !== 1 || row.ownerId !== ownerId || !row.independent || row.related.length || row.space ||
-          row.handAdded || !Array.isArray(row.audience?.members) || !Array.isArray(row.audience?.slack) ||
-          members.length !== 1 || members[0] !== ownerId || slack.length) blocked.push(id);
+      const members = row?.audience?.members;
+      const slack = row?.audience?.slack;
+      audience.push({ id, visibility: row?.visibility, members, slack });
+      if (matches.length !== 1 || row.ownerId !== ownerId || row.independent !== true || row.standalone !== true ||
+          row.related.length || row.space !== false || row.handAdded !== false || row.responsibleThreadId !== id ||
+          row.visibility !== 'private' || !Array.isArray(members) || members.length !== 1 || members[0] !== ownerId ||
+          !Array.isArray(slack) || slack.length) blocked.push(id);
       else recipients.push({ id, text });
     }
-    for (const row of current) if (!requests.has(row.id)) blocked.push(row.id);
-    return { recipients, blocked, audience, eligible: !invalid && requests.size > 0 && !blocked.length };
+    for (const row of rows) if (!requests.has(row.id)) blocked.push(row.id);
+    const eligible = !invalid && requests.size > 0 && !blocked.length && complete === true &&
+      typeof scope === 'string' && !!scope.trim() && Array.isArray(missing) && !missing.length;
+    return { scope, missing, recipients: eligible ? recipients : [], blocked, audience, eligible };
   }
 
   return {
@@ -137,17 +148,20 @@ export function familyTurn(ownerId: string) {
       }
       requests.set(id, text);
     },
-    finish(current: readonly RecipientSnapshot[]) {
+    finish(current: RecipientReview) {
       if (sealed) throw new Error('Turn already closed');
       sealed = true;
       const result = inspect(current);
       if (result.eligible) preview = JSON.stringify(result);
       return result;
     },
-    confirm(fresh: readonly RecipientSnapshot[]): Request[] {
+    confirm(fresh: RecipientReview, approved: readonly Request[]): Request[] {
       const expected = preview;
       preview = undefined;
-      if (!expected) return [];
+      if (!expected || !Array.isArray(approved) || approved.length !== requests.size) return [];
+      for (const [id, text] of requests) {
+        if (!approved.some(row => row?.id === id && row.text === text)) return [];
+      }
       const checked = inspect(fresh);
       return JSON.stringify(checked) === expected ? checked.recipients : [];
     },

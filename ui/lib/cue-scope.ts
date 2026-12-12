@@ -41,3 +41,14 @@ export function reviewScope(work: readonly Work[], scope: string) {
   }
   return { groups, missing, count: matched.size, excluded: rows.size - matched.size };
 }
+
+/** Loaded rows only support inspection. Even a unique exact ID and a standalone
+ * hint provide no authoritative audience or responsibility evidence. */
+export function localRecipientReview(work: readonly Work[], scope: string, wording: string) {
+  if (!scope.trim() || !wording.trim()) return null;
+  const { groups, missing } = reviewScope(work, scope);
+  const matches = [...groups].map(([key, group]) => [key, group.map(
+    ({ id, title, projectName, kind, startedBy, standalone }) => ({ id, title, projectName, kind, startedBy, standalone }),
+  )]);
+  return { scope, wording, missing, matches, eligible: false as const };
+}

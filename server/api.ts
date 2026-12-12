@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { once } from 'node:events';
 import type http from 'node:http';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
@@ -17,7 +18,7 @@ import { authFetch, tokenSource } from './token.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
 import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueFirstLook, cueClock, cueEvents, cueInterval, cueDeck, cueUrgency } from './coordinator-service.ts';
-import { agentSettings, cueDiscussion, excludedDiscussion } from './cue-discussion-service.ts';
+import { agentSettings, cueDiscussion, directProvider, excludedDiscussion } from './cue-discussion-service.ts';
 import { speechInstall, launchInstaller, speechCache } from './speech-install.ts';
 import { jobPath } from './supervisor.ts';
 import { PORT, PORTAL_CHECK } from './config.ts';
@@ -192,6 +193,13 @@ if (process.platform === 'darwin' && MODE !== 'preview' && !PORTAL_CHECK && !ACC
 route('GET', '/cue', cueDeck);
 route('GET', '/cue/preferences', () => agentSettings());
 route('POST', '/cue/preferences', async req => agentSettings(await readJSON(req, 32768)));
+route('GET', '/cue/chatgpt', () => ({ connection: directProvider()?.status() ?? null }));
+route('POST', '/cue/chatgpt', async req => {
+  const body = await readJSON(req, 1024);
+  const provider = directProvider();
+  if (!provider) throw Object.assign(Error('Requires the local Mac app.'), { status: 409 });
+  return provider.update(body);
+});
 route('POST', '/cue/gap', async req => {
   const body = await readJSON(req, 1024);
   if (VERIFIED_AUTH && typeof body?.token === 'string') {
@@ -213,7 +221,26 @@ route('POST', '/cue/discussion/end-call', async req => {
 route('POST', '/cue/discussion', async (req, res) => {
   const stop = new AbortController();
   res.once('close', () => stop.abort());
-  return cueDiscussion(cueKnowledge()).submit(await readJSON(req, 32768), stop.signal);
+  // Commit headers only on a verified direct delta. Puck, history and
+  // pre-stream errors still take the ordinary JSON path.
+  const delta = async (text: string) => {
+    stop.signal.throwIfAborted();
+    accountToken();
+    if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+    if (!res.write(JSON.stringify({ text }) + '\n')) await once(res, 'drain', { signal: stop.signal });
+  };
+  try {
+    const lines = await cueDiscussion(cueKnowledge()).submit(await readJSON(req, 32768), stop.signal,
+      req.headers.accept === 'application/x-ndjson' ? delta : undefined);
+    if (!res.headersSent) return lines;
+    stop.signal.throwIfAborted();
+    accountToken();
+    res.end(JSON.stringify({ lines }) + '\n');
+  } catch (error) {
+    if (!res.headersSent) throw error;
+    // EOF without a durable transcript is always an interruption.
+    if (!res.destroyed) res.end();
+  }
 });
 route('POST', '/cue', async req => {
   const result = await cueKnowledge().update(await readJSON(req, 131072));

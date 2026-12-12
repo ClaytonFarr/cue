@@ -21,7 +21,8 @@ export function preload(...paths: string[]) {
   }
 }
 
-export async function api<T = any>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> {
+export async function api<T = any>(path: string, body?: unknown, method?: string, signal?: AbortSignal,
+  readStream?: (response: Response, check: () => void) => Promise<T>): Promise<T> {
   const version = accessVersion();
   if (accessError()) throw Object.assign(new Error(accessError()), { status: 403 });
   // A demo state (developer only) answers here; the helper never sees its writes.
@@ -45,10 +46,20 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
   const r = await fetch(`${BASE}api/${path}`, {
     signal,
     method: method ?? (body === undefined ? 'GET' : 'POST'),
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json', ...(readStream && { Accept: 'application/x-ndjson' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(e => { throw Object.assign(e, { unreachable: true }); });
   const scope = r.headers.get('X-Cue-Recovery-Scope');
+  if (readStream && r.ok && r.headers.get('content-type')?.split(';')[0] === 'application/x-ndjson') {
+    if (scope) acceptScope(scope);
+    const check = () => {
+      signal?.throwIfAborted();
+      if (!scope || version !== accessVersion()) throw Object.assign(new Error(accessError() || 'Unverified discussion.'), { status: 403 });
+    };
+    const result = await readStream(r, check);
+    check();
+    return result;
+  }
   const j = await r.json().catch(() => ({}));
   if (scope && (r.ok || accessScope() !== null)) acceptScope(scope);
   if (j.code === 'ACCOUNT_ACCESS_UNAVAILABLE') refuseAccess('Cue lost its connection to your Amp account.', 'connection');
@@ -76,6 +87,22 @@ function storageKey(key: string) {
 
 /** Authored/private payloads require verified scope. Unscoped legacy values are never imported or deleted. */
 export const store = {
+  scopedKeys(prefix: string): string[] {
+    const scope = accessScope();
+    if (!scope || sampleOn()) return [];
+    const namespace = `cue:${BASE}${EMBED}:scoped:v1:`;
+    const keys: string[] = [];
+    try {
+      for (const raw of Object.keys(localStorage)) {
+        if (!raw.startsWith(namespace)) continue;
+        try {
+          const [owner, key] = JSON.parse(raw.slice(namespace.length));
+          if (owner === scope && typeof key === 'string' && key.startsWith(prefix)) keys.push(key);
+        } catch { /* Ignore malformed keys. */ }
+      }
+    } catch { /* Storage can be denied. */ }
+    return keys;
+  },
   get(key: string): string | null {
     // Sample Data shows none of the person's drafts or saved state.
     if (sampleOn() && protectedKey(key)) return null;

@@ -1,0 +1,19 @@
+# Normal-entry behavior comparison
+
+**Checkpoint 1 remains open.** Compare main `f2e4386` with `cue-integrated` at `dce00a1` and the changes in this commit. [Acceptance](rewrite-coverage.md) records the earlier paired checks. O = observed in code, fixture or browser as named. I = still unverified. Use the normal app entry, never an alternate deck.
+
+| Task and owner | Main to candidate (O) | Still to verify (I) |
+| --- | --- | --- |
+| Find a decision · `CueView`, `cue-loop` | Both showed 20 sample asks. Shared ranking changed which urgent ask led. Opening one cleared New across two isolated sessions. | Same live scope and upgraded visits. |
+| Browse Work and Details · `App`, `ChatView` | Both opened and closed Work and Details. Candidate restores the manual drawer after clearing a highlight. | Nested source anchor, scroll and keyboard focus after reload. |
+| Review work · `CueScope` | Both showed 23 sample rows. Candidate distinguishes partial matches from approved recipients. Edited wording invalidates review. | Authoritative audience and responsibility. Never count loaded matches as reachable. |
+| Pin, filter and prioritize · `CuePriorities`, `cue-ranking` | Existing pins remain. Filters do not save. Exact-name proposals preview order, ID and expiry. Save commits a local priority. | Upgraded pins and legacy priorities. Model-written proposals have no qualified route. |
+| Keep a draft · `cue-drafts` | Main used one value per key. Candidate keeps conflicting revisions and requires review for stale evidence. Two tabs edited Home independently. Reload and Append recovered both texts. | Packaged upgrade, denied storage and account changes on device. |
+| Move a draft · `Composer`, `CueView` | Restored main's text-only Puck handoff and picker. Both texts reached the Puck composer without a worker append. Enter in Cue cannot dispatch. | Mixed files, input methods and native keyboard settings. |
+| Park, bring back and close · `cue-store` | Existing controls retained. Synthetic return and evidence changes checked. | Compare each timed action and stored result after upgrade. |
+| Answer, discuss and recover · `cue-direction`, `cue-transcript` | Separate explicit actions replace implicit dispatch. Journal receipt remains distinct from worker outcome. Interrupted previews cannot enter history. | Real outbound identities, delayed receipts, archive and shared-work effects. |
+| Change settings · `Settings`, `CuePreferences` | Both support themes and check frequency. Candidate imports saved intervals. ChatGPT is optional; simulated sign-in stayed inactive. | All seven themes, OS appearance, real registration and signed-in workspace proof. |
+| Dictate and Talk · `voice`, `TalkMode` | Simulated direct ask start replaces placeholder. Coordinator follows the selected ask. Independent Puck calls stay separate to avoid sharing context. Minimized Cue controls name Cue; Answer reveals the field before focus (code). | All entry points, full and minimized controls, real microphone, devices and sleep. |
+| Restart, lose access and quit · `AppDelegate`, `cue-loop` | Both offered sign-in. Candidate exposes retry earlier in the failure fixture. Helper restart checks are isolated. | Throwaway packaged upgrade, notifications, sign-out during a turn and restored state. |
+
+The latest browser run used the built UI, local helper, two Chromium tabs and intercepted external services. It checked review before Save, persistence after reload, one matched and one missing scope term, invalidation after editing and no horizontal overflow at 390 px. The provider settings screen used a simulated helper response. No live account data, provider calls or physical device were needed. Before release, repeat open cases on both pinned builds with the same isolated profile, recording control state, focus, stored records and outbound IDs.

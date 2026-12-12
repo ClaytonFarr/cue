@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
-import type { Discussion } from '../server/cue-conversation.ts';
+import { cueConversation, type Discussion } from '../server/cue-conversation.ts';
+import { cuePreferences } from '../server/cue-preferences.ts';
 import { CueService } from '../server/cue-service.ts';
 import { CueStore, cueSourceHash, type CueChange } from '../server/cue-store.ts';
 import { CueTranscript } from '../server/cue-transcript.ts';
@@ -31,8 +32,52 @@ function fixture(t: TestContext, show?: string) {
     return transcript;
   };
   t.after(() => { service.close(); rmSync(dir, { recursive: true }); });
-  return { dir, open, input, calls, bodies, store, write, content };
+  return { dir, open, input, calls, bodies, store, write, content, service };
 }
+
+test('only verified direct previews precede the committed pair; abort and changed evidence never enter history or replay', async t => {
+  const f = fixture(t);
+  const preferences = cuePreferences(f.dir, { ask: [], answer: [], evidence: [], speech: [], priority: [], agent: ['chat'] });
+  const previews: string[] = [], prompts: string[] = [];
+  let puck = 0, now = 0;
+  const conversation = cueConversation({ directory: f.dir, check() {}, preferences: preferences.read, now: () => now,
+    agent: { model: 'chat', toolsOff: true, authorized: () => true, async *stream(prompt) {
+      prompts.push(prompt);
+      yield 'First';
+      now += 2000;
+      yield ' second';
+    } },
+    puck: { async create() { puck++; throw Error(); }, async reply() { throw Error(); }, async archive() {} },
+  });
+  const transcript = new CueTranscript(f.dir, f.service, conversation.discuss);
+  t.after(async () => { transcript.close(); await conversation.close(); });
+  for (const reason of ['abort', 'edited']) {
+    const input = f.input(), controller = new AbortController();
+    await assert.rejects(transcript.submit(input, controller.signal, async text => {
+      previews.push(text);
+      if (reason === 'abort') controller.abort();
+      else f.bodies.set('M-test', 'edited');
+    }));
+    f.bodies.set('M-test', '38 public');
+    assert.deepEqual(await transcript.read('a'), []);
+    await assert.rejects(transcript.submit(input), { status: 409 });
+  }
+  assert.deepEqual(previews, ['First', 'First']);
+  const first = f.input();
+  const saved = await transcript.submit(first, undefined, async text => {
+    assert.deepEqual(await transcript.read('a'), []);
+    previews.push(text);
+  });
+  assert.equal(saved.at(-1)?.text, 'First second');
+  assert.deepEqual(await transcript.submit(first, undefined, async text => { previews.push(text); }), saved);
+  assert.deepEqual(previews, ['First', 'First', 'First', ' second']);
+  await assert.rejects(transcript.submit({ ...f.input(null), text: 'Why?' }), { status: 400 });
+  await transcript.submit({ ...f.input(), text: 'Why?' });
+  assert.equal(prompts.length, 4);
+  assert.doesNotMatch(prompts[2], /First/);
+  assert.match(prompts[3], /First second/);
+  assert.equal(puck, 0);
+});
 
 test('opened before discussion, scoped durable pairs, idempotent replay, separate Home and account directory', async t => {
   const f = fixture(t);

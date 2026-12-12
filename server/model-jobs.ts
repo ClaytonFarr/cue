@@ -11,7 +11,7 @@ type JobRoute = {
 
 export type JobIO = {
   selected?: (job: ModelJob) => string | null;
-  direct?: JobRoute;
+  direct?: JobRoute | ((job: ModelJob) => JobRoute | undefined);
   amp?: JobRoute;
   // Existing interim readings only, never a substitute for a failed job.
   reading?: (job: 'ask' | 'answer', prompt: string) => Promise<string>;
@@ -23,13 +23,14 @@ export function modelJobs(io: JobIO = {}) {
   let paused = false, stopped = false, usedAmp = false;
   const failed = new Set<ModelJob>();
   const jobs: ModelJob[] = ['ask', 'answer', 'evidence', 'priority', 'speech'];
+  const directFor = (job: ModelJob) => typeof io.direct === 'function' ? io.direct(job) : io.direct;
   function eligible(route: JobRoute | undefined, job: ModelJob): route is JobRoute {
     return !stopped && !io.signal?.aborted && route?.toolsOff === true && !!route.model && io.selected?.(job) === route.model && route.authorized(job) === true;
   }
   function notice() {
     if (stopped) return 'Model jobs stopped: Cue could not verify tools stayed off.';
     if (paused) return usedAmp ? 'Direct usage limit reached. Cue used Amp instead.' : 'Direct usage limit reached.';
-    if (failed.size || (!io.reading && !jobs.some(job => eligible(io.direct, job) || eligible(io.amp, job))))
+    if (failed.size || (!io.reading && !jobs.some(job => eligible(directFor(job), job) || eligible(io.amp, job))))
       return 'Model help is unavailable. You can still see waiting threads and send answers.';
     return null;
   }
@@ -38,17 +39,18 @@ export function modelJobs(io: JobIO = {}) {
     const fallback = job === 'speech' ? prompt : null;
     try {
       // Sign in with ChatGPT terms §3.1: consent cannot authorize another user's activity.
-      for (const route of [paused || trigger !== 'owner' ? undefined : io.direct, io.amp]) {
+      const direct = paused || trigger !== 'owner' ? undefined : directFor(job);
+      for (const route of [direct, io.amp]) {
         if (!eligible(route, job)) continue;
         const result = await route.call(job, prompt, [], io.signal);
         if (!Array.isArray(result?.toolCalls) || result.toolCalls.length) stopped = true;
-        if (!eligible(route, job)) return fallback;
         if ('limited' in result) {
-          if (route !== io.direct || result.limited !== true) return fallback;
+          if (stopped || io.signal?.aborted || route !== direct || result.limited !== true) return fallback;
           paused = true;
           if (result.outputStarted !== false) return fallback;
           continue;
         }
+        if (!eligible(route, job)) return fallback;
         if (!result.text.trim()) { failed.add(job); return fallback; }
         failed.delete(job);
         if (paused && route === io.amp) usedAmp = true;

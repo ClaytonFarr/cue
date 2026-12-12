@@ -37,6 +37,7 @@ test('helper binds and retires chats by evidence, recovers exclusions before fir
     external: ['better-sqlite3'], plugins: [{ name: 'offline', setup(b) {
       b.onLoad({ filter: /\/server\/(account-auth|config|amp\/\w+)\.ts$/ }, () => ({ contents: `
         export const PATHS = {state: ${JSON.stringify(state)}}, BASE = '/', VERIFIED_AUTH = true;
+        export const MODE = 'dev', PORTAL_CHECK = false, LOCAL_AUTH = true, ACCOUNT_AUTH = false;
         export const accountUserId = () => { if (!fixture.owner) throw Error('stopped'); return fixture.owner; };
         export const onAccountAuthStop = fn => fixture.stop = fn;
         export const startPuck = async () => 'T-' + ++fixture.created;
