@@ -1,6 +1,6 @@
 # Design system
 
-Status 2026-11-30 (after UI pass 4, the type and icon pass, the Amp palette pass, and the theme accent and lighter steps). The client's look: design tokens in Amp's seven color themes, each following the system's light and dark mode. Code: [`ui/app.css`](../ui/app.css) (tokens, base controls, shared row), [`ui/lib/theme.svelte.ts`](../ui/lib/theme.svelte.ts) (which theme shows), [`ui/components/Icon.svelte`](../ui/components/Icon.svelte) (icons).
+Cue's [seven themes](../ui/lib/cue-themes.ts) override Amp's colors. Choose a theme in Settings > Appearance or open Preview Themes to switch from the theme bar. [Cue's theme settings](../ui/lib/cue-theme.svelte.ts) control the theme and light or dark mode. The Amp themes below describe the underlying tokens as of 2026-11-30. See also [base controls and tokens](../ui/app.css) and [icons](../ui/components/Icon.svelte).
 
 ## Direction (decided)
 
