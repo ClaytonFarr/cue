@@ -23,6 +23,14 @@ pnpm exec tsx --test --test-concurrency=2 scripts/test-{cue*,coordinator*,chatgp
 
 O: A focused rerun of 125 of these checks covered provider refusal, consent, identity, interruption and recovery. On Linux, 46 Python checks passed across `test_calls`, `test_speech_models` and `test_dictation`. The macOS task memory counter skipped. Dictation used the locked Parakeet alignment code with simulated inference. Mac installer and build scripts passed shell syntax checks only. No device, account, provider or model ran during these checks.
 
+## What a connected subscription proves
+
+O (December 13, `946e744`): Amp listed active ChatGPT and Claude subscriptions. The workspace allowed personal connections and did not block Amp-billed inference. Its Puck setting named GPT-6.3 Astra. These settings do not identify which model or connection served a reply. D: [Model Selector](https://ampcode.com/docs/model-selector) also describes Opus 5.5 for linked Claude subscriptions. [Model Routing](https://ampcode.com/docs/customize/model-routing) allows fallback to Amp credits when a subscription runs out.
+
+O: Discuss with Puck opens a virtual Amp conversation. Cue does not pin its provider, disable tools or cap its cost. The direct Mac route refuses unverified personal scope and `cue-preferences` lists no qualified models. No live turn ran in this check.
+
+I: With explicit acceptance of possible charges and independent Puck actions, test one synthetic Home question, match the reply to that submission, then verify transcript recovery and archive. This would test the conversation only. It would not qualify automated jobs or prove isolation.
+
 ## What access would prove
 
 - **Message identity (D/I):** the existing private test is approved for a [read-only authorship check](amp-routes.md#read-only-authorship-check). It needs `amp.api:threads.contents:read`. Match `messageID` first, then compare `authorUserID` with the verified owner ID. A match cannot establish responsibility, waiting status or send authority.
