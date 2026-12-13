@@ -62,6 +62,7 @@ globalThis.fetch = async (url, init) => {
   if (url !== `https://ampcode.com/api/internal?${method}`) fail('unknown endpoint');
   const ok = (result: unknown) => Response.json({ ok: true, result });
   const updatedAt = iso(messages.at(-1)!.meta.sentAt);
+  const override = path.join(home, 'sidebar.json');
   const thread = { id: work, title: 'Comments export', creatorUserID: owner, agentMode: 'smart', archived: false,
     visibility: 'private', multiplayerExpiresAt: null,
     created: at - 120000, updatedAt, v: messages.length, messageCount: messages.length };
@@ -78,6 +79,7 @@ globalThis.fetch = async (url, init) => {
       statusMessage: { waitingOnInput: true, updatedAt, text: submitted ? next : question },
       meta: { lastUserMessageAt: iso(messages.at(-2)!.meta.sentAt), lastUserMessageBy: owner,
         lastKnownAgentState: { state: 'idle', messageID: messages.at(-1)!.protocolMessageID, updatedAt } },
+      ...(fs.existsSync(override) && JSON.parse(fs.readFileSync(override, 'utf8'))),
     }], recentThreadsHasMore: false });
     case 'getThreadMessagesPage': {
       const history = histories.get(params.thread) ?? fail('unknown history');

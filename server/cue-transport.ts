@@ -9,7 +9,7 @@ import { cueSourceHash } from './cue-store.ts';
 type Checks = Required<Pick<CueDirectionPorts, 'ready'> & Pick<OperationTransport, 'receipt' | 'absence'>> & {
   checkAppend(socket: ThreadSocket, messageId: string): void;
 };
-const incomplete = () => Object.assign(new Error('Cue could not verify this work. Nothing was sent again.'), { status: 503 });
+const incomplete = () => Object.assign(new Error('Cue could not verify this work. Nothing was sent again.'), { status: 503, code: 'CUE_INCOMPLETE_WORK' });
 const idOf = (m: any) => m?.protocolMessageID ?? m?.messageId;
 const id = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
 

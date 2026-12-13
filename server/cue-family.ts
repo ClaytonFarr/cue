@@ -3,13 +3,17 @@ import { cueSourceKey, type CueSource } from './cue-store.ts';
 
 // O: sidebar.ts and amp/history.ts read these fields. I: none establishes who
 // should receive a child's answer, or who can see a post. Keep links as evidence.
-type Thread = {
+type Sharing = { multiplayerExpiresAt?: unknown; visibility?: string; sharedUserIDs?: unknown };
+type Thread = Sharing & {
   id: string; creatorUserID?: string; archived?: boolean; agentMode?: string;
   createdByThreadID?: string; startedBy?: string;
   parentThreadID?: string | null; parentSetByUser?: boolean; joinedSpaceThreadID?: string | null;
-  origin?: { sourceThreadID?: string; sourceToolUseID?: string }; meta?: { agentMode?: string; deleted?: boolean; visibility?: string };
-  multiplayerExpiresAt?: unknown; visibility?: string;
+  origin?: { sourceThreadID?: string; sourceToolUseID?: string }; meta?: Sharing & { agentMode?: string; deleted?: boolean };
 };
+export function sharingConflict(row: Sharing & { meta?: Sharing }) {
+  return [row, row.meta].some(m => m && ((m.visibility !== undefined && m.visibility !== 'private') ||
+    m.multiplayerExpiresAt != null || (m.sharedUserIDs !== undefined && (!Array.isArray(m.sharedUserIDs) || m.sharedUserIDs.length > 0))));
+}
 type Message = {
   role: string; protocolMessageID?: string; messageId?: string;
   content?: { type: string; text?: string; hidden?: boolean }[];
@@ -54,8 +58,7 @@ export function collectFamilyFacts(input: {
     item.kind === 'chat' && item.ownerId === ownerId && item.model === thread.agentMode && valid(thread.agentMode) && modes.every(m => m === thread.agentMode) &&
     !['puck', 'project-puck', 'subagent'].includes(thread.agentMode) && !handAdded &&
     item.startedBy === null && links.every(link => link == null) &&
-    rows.every(t => t?.origin?.sourceToolUseID == null && t?.multiplayerExpiresAt == null &&
-      (t?.visibility === undefined || t.visibility === 'private') && (t?.meta?.visibility === undefined || t.meta.visibility === 'private'));
+    rows.every(t => t && t.origin?.sourceToolUseID == null && !sharingConflict(t));
   return { id, ownerId, related, handAdded, space, standalone, independent: standalone && promptOrigin(ownerId, first) === 'owner' };
 }
 export type FamilyFacts = ReturnType<typeof collectFamilyFacts>;

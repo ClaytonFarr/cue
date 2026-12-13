@@ -134,6 +134,37 @@ test('verified helper: opening an ask invalidates both window views without disc
   });
 });
 
+test('verified helper: only a current flag on the matching finished turn raises an immediate ask', async t => {
+  const home = fixture(t);
+  const at = Number(start) - 120000;
+  const updatedAt = new Date(at + 30000).toISOString();
+  const statusMessage = { waitingOnInput: true, updatedAt, text: 'Waiting for input' };
+  const meta = { lastUserMessageBy: 'user_fixture', lastUserMessageAt: new Date(at).toISOString(),
+    lastKnownAgentState: { state: 'idle', messageID: 'M-counts', updatedAt } };
+  const sidebar = (row: object) => fs.writeFileSync(path.join(home, 'sidebar.json'), JSON.stringify(row));
+  sidebar({ statusMessage: null });
+  await run(home, async api => {
+    for (const row of [
+      { statusMessage: null },
+      { statusMessage: { ...statusMessage, waitingOnInput: false } },
+      { statusMessage: { ...statusMessage, updatedAt: meta.lastUserMessageAt } },
+      { statusMessage, meta: { ...meta, lastUserMessageAt: 'invalid' } },
+      { statusMessage, meta: { ...meta, lastKnownAgentState: { ...meta.lastKnownAgentState, messageID: 'M-not-loaded' } } },
+    ]) {
+      sidebar(row);
+      await api('/catch-up', {});
+      assert.equal((await api()).record.asks.length, 0, JSON.stringify(row));
+    }
+    sidebar({ statusMessage: { ...statusMessage, text: '' } });
+    await api('/catch-up', {});
+    const { record } = await api();
+    assert.deepEqual(record.asks.map((a: any) => a.question), ['Which comments should I export?']);
+    assert.equal(record.reports.length, 1);
+    assert(!fs.existsSync(path.join(home, 'puck.log')));
+    assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
+  });
+});
+
 test('verified helper: a teammate or unknown prompt overrides the owner sidebar flag, including on deferred restart', async t => {
   for (const trigger of [{ fromUserID: 'someone-else' }, {}]) for (const deferred of [false, true]) {
     const home = fixture(t);
@@ -150,6 +181,23 @@ test('verified helper: a teammate or unknown prompt overrides the owner sidebar 
       const { record } = await api();
       assert.equal(record.reports[0].message, 'M-counts');
       assert.equal(record.asks.length, deferred ? 1 : 0, 'no new ask or destructive rewrite of saved decisions');
+      assert(!fs.existsSync(path.join(home, 'puck.log')));
+      assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
+    });
+  }
+});
+
+test('verified helper: a queued report cannot reach the model after the work acquires a parent or audience', async t => {
+  for (const row of [{ parentThreadID: 'T-new-parent' }, { sharedUserIDs: ['user_other'] }]) {
+    const home = fixture(t);
+    await run(home, async api => {
+      assert.equal((await api('/catch-up', {})).waiting, 1);
+    });
+    fs.writeFileSync(path.join(home, 'sidebar.json'), JSON.stringify(row));
+    await run(home, async api => {
+      const result = await api('/catch-up', { now: true });
+      assert.equal(result.checked, 0);
+      assert.equal(result.read, 0);
       assert(!fs.existsSync(path.join(home, 'puck.log')));
       assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
     });

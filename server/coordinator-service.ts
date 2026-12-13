@@ -294,6 +294,10 @@ async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
         const socket = existingThreadSocket(source.thread);
         return !!socket?.resumed && socket.threadId === source.thread && ownerDialog(ownerId, socket.log, source.dialog);
       }
+      if (latest && !statusOnly) {
+        const item = (await items()).work.find(w => w.id === source.thread);
+        if (!item?.standalone || item.ownerId !== ownerId || (item.finished && item.finished !== source.message)) return false;
+      }
       const messages = await turns(source.thread);
       const m = messages.find(m => (m.protocolMessageID ?? m.messageId) === source.message);
       return ownerPrompted(ownerId, messages, source.message, !!source.stop, latest) &&
@@ -350,6 +354,10 @@ async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
     },
     report: async (thread, stopped) => {
       const reply = cueReply(await turns(thread), stopped);
+      // The sidebar and history can arrive on opposite sides of a new turn.
+      // Leave the signal unread rather than applying its flag to another reply.
+      const finished = (await items()).work.find(w => w.id === thread)?.finished;
+      if (finished && finished !== reply?.message) return;
       if (reply) await cueDirections().recover(thread).catch(() => console.error('Cue could not check the reply’s delivery record.'));
       return reply;
     },

@@ -4,8 +4,8 @@ import { amp as cli, currentUserId } from './amp/cli.ts';
 import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { generatedCuePrompt, noteThreads } from './amp/history.ts';
-import { collectFamilyFacts } from './cue-family.ts';
-import { explicitStart, sharingConflict } from './cue-start.ts';
+import { collectFamilyFacts, sharingConflict } from './cue-family.ts';
+import { explicitStart } from './cue-start.ts';
 import type { ThreadSocket } from './amp/threadSocket.ts';
 import type { CueReport } from './cue-producer.ts';
 import type { CueSource } from './cue-store.ts';
@@ -119,9 +119,10 @@ const repoName = (url: string | undefined) => (url ? url.replace(/^https?:\/\/[^
 /** Amp's app counts a thread as waiting on the person when its waiting flag was set after their last message (O 2026-11-30). */
 function asking(side: any): string | null {
   const s = side?.statusMessage;
-  if (s?.waitingOnInput !== true || typeof s.text !== 'string' || !s.text.trim()) return null;
-  const set = Date.parse(s.updatedAt), user = Date.parse(side.meta?.lastUserMessageAt);
-  return Number.isNaN(user) || (!Number.isNaN(set) && set > user) ? s.text.trim() : null;
+  const last = side?.meta?.lastUserMessageAt;
+  if (s?.waitingOnInput !== true || typeof s.updatedAt !== 'string' || typeof last !== 'string' ||
+      !(Date.parse(s.updatedAt) > Date.parse(last))) return null;
+  return (typeof s.text === 'string' && s.text.trim()) || 'Waiting for input';
 }
 
 /**

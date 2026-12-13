@@ -6,16 +6,12 @@ import { accountUserId, LOCAL_AUTH } from './account-auth.ts';
 import { privateOrbStart } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
 import { PATHS } from './config.ts';
+import { sharingConflict } from './cue-family.ts';
 
 type Start = { owner: string; thread: string; message: string; text: string };
 // Only the continuation of a verified creation can use this evidence. A saved
 // record, caller-provided thread ID or later discovery never grants authority.
 const current = new AsyncLocalStorage<Start>();
-
-export function sharingConflict(row: any) {
-  return [row, row?.meta].some(m => m && ((m.visibility !== undefined && m.visibility !== 'private') ||
-    m.multiplayerExpiresAt != null || (m.sharedUserIDs !== undefined && (!Array.isArray(m.sharedUserIDs) || m.sharedUserIDs.length))));
-}
 
 export function explicitStart(owner: string, thread: string) {
   const start = current.getStore();

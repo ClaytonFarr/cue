@@ -994,6 +994,23 @@ test('saved revisions survive restart, require access and stay unseen until that
   service.close();
 });
 
+test('an incomplete history cannot starve another waiting thread or consume its own signal', async () => {
+  const w = watcher(['T-gap', 'T-ready'].map(id => ({ id, daysAgo: 1, text: `${id} ready?` })));
+  for (const id of ['T-gap', 'T-ready']) w.flag(id, 'Waiting');
+  const status = { ...w.ports, statusOnly: true };
+  const first = await cueCatchUp(w.service, { ...status, report: async id => {
+    if (id === 'T-gap') throw Object.assign(Error('gap'), { status: 503, code: 'CUE_INCOMPLETE_WORK' });
+    return w.ports.report(id);
+  } });
+  assert.deepEqual(first.skipped, [{ thread: 'T-gap', reason: 'Reply unavailable' }]);
+  assert.deepEqual((await w.service.read()).record.asks.map(a => a.sources[0].thread), ['T-ready']);
+  await cueCatchUp(w.service, status);
+  assert.deepEqual((await w.service.read()).record.asks.map(a => a.sources[0].thread), ['T-ready', 'T-gap']);
+  assert.equal(w.reports(), 2);
+  assert.equal(w.puck(), 0);
+  w.service.close();
+});
+
 test('a failed first status read preserves the seven-day cutoff and a later flag needs no second reading', async () => {
   const w = watcher([{ id: 'T-old', daysAgo: 12, text: 'Old work' }, { id: 'T-new', daysAgo: 1, text: 'Approve?' }]);
   await assert.rejects(cueCatchUp(w.service, { ...w.ports, statusOnly: true, report: async () => { throw Error('offline'); } }), /offline/);
@@ -1004,6 +1021,23 @@ test('a failed first status read preserves the seven-day cutoff and a later flag
   assert.equal(result.asks.length, 1);
   assert.equal(result.waiting, 0);
   assert.equal(w.puck(), 1);
+});
+
+test('a flag arriving before the reading clarifies one provisional decision without resetting the batch clock', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Ready. Publish now?' }]);
+  const status = { ...w.ports, statusOnly: true };
+  await cueCatchUp(w.service, status);
+  w.later(29000);
+  w.flag('T-a', 'Waiting for release approval');
+  await cueCatchUp(w.service, status);
+  const id = (await w.service.read()).record.asks[0].id;
+  w.later(1000);
+  w.answer({ asks: [ask(1, { question: 'Publish the draft now?' })] });
+  const result = await cueCatchUp(w.service, { ...w.ports, statusOnly: false });
+  assert.equal(result.read, 1);
+  assert.match(w.prompts[0], /waiting-on-me="Waiting for release approval"/);
+  assert.deepEqual((await w.service.read()).record.asks.map(a => [a.id, a.question]), [[id, 'Publish the draft now?']]);
+  w.service.close();
 });
 
 test('split clocks: interruption, restart and a slow writer never consume a newly flagged report', async () => {

@@ -588,7 +588,13 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
         return;
       }
       if (r.replyTo) (state.links ??= {})[cueSourceKey(r)] = r.replyTo;
-      if (!alreadySaved && !r.stopped && !r.dialog && r.text.trim() && state.cursor[r.thread] !== cursorFor(r) && state.cursor[r.thread] !== r.message && !state.pending?.some(s => same(s, r))) {
+      const queued = state.pending?.find(s => same(s, r));
+      if (queued) {
+        if (r.replyTo) queued.replyTo = r.replyTo;
+        else queued.asking = r.asking;
+        return;
+      }
+      if (!alreadySaved && !r.stopped && !r.dialog && r.text.trim() && state.cursor[r.thread] !== cursorFor(r) && state.cursor[r.thread] !== r.message) {
         const { text, ...ref } = r;
         // Superseded revisions remain available in SQLite; only current evidence is eligible for a new ask.
         state.pending = (state.pending ?? []).filter(s => s.thread !== r.thread || s.message !== r.message);
@@ -622,7 +628,10 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       const at = Date.parse(w.finishedAt ?? w.updatedAt);
       const answered = !w.dialog && w.answeredAt && w.finishedAt && Date.parse(w.answeredAt) > at;
       if (!answered && (!(first || w.stopped) || at >= since)) {
-        const reply = await ports.report(w.thread, w.stopped);
+        const reply = await ports.report(w.thread, w.stopped).catch(error => {
+          if (error?.code !== 'CUE_INCOMPLETE_WORK' && error?.status !== 404) throw error;
+          return undefined;
+        });
         if (!reply) { total.skipped.push({ thread: w.thread, reason: 'Reply unavailable' }); continue; }
         const item = prepare({ thread: w.thread, title: w.title, project: w.project, at, asking: w.asking, dialog: w.dialog, related: w.related,
           ...(w.stopped ? { stopped: true, stoppedAt: w.finishedAt ?? w.signal } : {}), ...reply });
@@ -701,7 +710,7 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       ports.state.write(state);
       // A saved watch is not proof, including after restart or an upgrade.
       const allowed: Reading[] = [];
-      for (const r of batch) if (await personal(r)) allowed.push(r);
+      for (const r of batch) if (await personal(r, !r.replyTo)) allowed.push(r);
       await interpret(service, ports, allowed, total);
       reload();
       for (const r of allowed) state.cursor[r.thread] = cursorFor(r);
