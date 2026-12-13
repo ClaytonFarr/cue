@@ -196,13 +196,14 @@ export async function privateWorker(id: string, ownerId: string, stage?: (code: 
   if (visibility !== 'private') return reject(visibility == null ? 'visibility-missing' : 'visibility-not-private');
   if (thread.meta?.visibility !== undefined && thread.meta.visibility !== visibility) return reject('visibility-conflict');
   if (thread.multiplayerExpiresAt != null || thread.meta?.multiplayerExpiresAt != null) return reject('multiplayer-set');
+  if (sharingConflict(thread)) return reject('privacy-conflict');
   const bound = explicitStart(ownerId, id);
   if (bound) {
     // Amp only permits multiplayer on non-private work. Require independent
     // current confirmation, not the visibility requested at creation.
     stage?.('privacy-read');
     const meta = await amp.metadata(id);
-    if (meta?.visibility !== 'private' || sharingConflict(thread) || sharingConflict(meta) || meta.archived ||
+    if (meta?.visibility !== 'private' || sharingConflict(meta) || meta.archived ||
         (meta.id != null && meta.id !== id) || (meta.creatorUserID != null && meta.creatorUserID !== ownerId) ||
         meta.parentThreadID != null || meta.joinedSpaceThreadID != null || meta.createdByThreadID != null ||
         meta.origin?.sourceThreadID != null || meta.origin?.sourceToolUseID != null || meta.parentSetByUser ||
@@ -231,7 +232,7 @@ export async function privateWorker(id: string, ownerId: string, stage?: (code: 
     return { recent: side.recentThreads.filter(t => t.id === id), ancestors: side.sourceThreadAncestors?.[id], spaces };
   });
   if (recent.length !== 1) return reject(recent.length ? 'sidebar-duplicate' : 'sidebar-absent');
-  if (bound && sharingConflict(recent[0])) return reject('privacy-conflict');
+  if (sharingConflict(recent[0])) return reject('privacy-conflict');
   stage?.('target-metadata');
   const item = toItem(thread, recent[0]);
   const facts = collectFamilyFacts({ ownerId, id, item, thread, recent: recent[0], ancestors });

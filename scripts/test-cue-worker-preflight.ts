@@ -26,6 +26,9 @@ test('worker preflight reads identity first, then only the selected owner start,
       if (scenario==='observed') delete row.multiplayerExpiresAt;
       if (scenario==='mixed') row.meta={visibility:'workspace'};
       if (scenario==='sidebarShared' && method==='listSidebarRecentThreads') row.meta={visibility:'workspace'};
+      if (scenario==='sharedUsers' && method==='listThreads') row.sharedUserIDs=['other'];
+      if (scenario==='nestedUsers' && method==='listSidebarRecentThreads') row.meta={sharedUserIDs:['other']};
+      if (scenario==='nestedExpiry' && method==='listSidebarRecentThreads') row.meta={multiplayerExpiresAt:1};
       if (scenario==='noSharingState') delete row.multiplayerExpiresAt;
       if (scenario==='noArchiveState') delete row.archived;
       if (scenario==='workspace') row.visibility='workspace';
@@ -46,18 +49,19 @@ test('worker preflight reads identity first, then only the selected owner start,
   const metadata = ['listThreads', { offset: 0, includeArchived: false, threadIDs: [id], limit: 1 }];
   const history = ['getThreadMessagesPage', { thread: id, fromIndex: 0, limit: 1 }];
   const reasons: Record<string, string> = { shared: 'multiplayer-set', audience: 'visibility-missing', workspace: 'visibility-not-private',
-    observed: 'multiplayer-missing', mixed: 'visibility-conflict', sidebarShared: 'target-metadata-conflict', noAuthor: 'owner start',
+    observed: 'multiplayer-missing', mixed: 'visibility-conflict', sidebarShared: 'privacy-conflict', noAuthor: 'owner start',
+    sharedUsers: 'privacy-conflict', nestedUsers: 'privacy-conflict', nestedExpiry: 'privacy-conflict',
     noSharingState: 'multiplayer-missing', noArchiveState: 'archive-state-unknown', child: 'related-thread', partial: 'sidebar-partial',
     conflict: 'sidebar-mode-conflict', noMode: 'sidebar-mode-missing', member: 'space-member', missing: 'space-membership-read' };
   const callsByCase = { identity: 1, wrong: 1, expired: 1, shared: 2, audience: 2, workspace: 2, noSharingState: 2, noArchiveState: 2, child: 3, mode: 3, partial: 3,
-    nested: 5, observed: 2, mixed: 2, sidebarShared: 3, noAuthor: 5,
+    nested: 5, observed: 2, mixed: 2, sharedUsers: 2, nestedUsers: 3, nestedExpiry: 3, sidebarShared: 3, noAuthor: 5,
     conflict: 3, noMode: 3, malformed: 4, missing: 4, member: 4, relay: 5, owner: 5 };
   for (const [scenario, count] of Object.entries(callsByCase)) {
     fs.writeFileSync(path.join(dir, 'log'), '');
     const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', path.join(dir, 'fixture.mjs'),
       'scripts/cue-worker-preflight.ts', scenario === 'wrong' ? 'user_other' : 'user_owner', ...(scenario === 'identity' ? [] : [id])],
     { encoding: 'utf8', env: { HOME: dir, TMPDIR: dir, PATH: dir, CUE_CLI_SECRETS: path.join(dir, 'login'), CASE: scenario } });
-    assert.equal(result.status, ['identity', 'owner', 'nested'].includes(scenario) ? 0 : 1, result.stderr);
+    assert.equal(result.status, ['identity', 'owner', 'nested'].includes(scenario) ? 0 : 1, `${scenario}: ${result.stderr}`);
     assert.doesNotMatch(result.stdout + result.stderr, /fake-only|confidential|T-space|T-parent|user_owner|T-00000000/);
     if (reasons[scenario]) assert.equal(result.stderr.trim(), `Preflight stopped: ${reasons[scenario]}. Nothing sent.`);
     const calls = fs.readFileSync(path.join(dir, 'log'), 'utf8').trim().split('\n').map(line => JSON.parse(line));

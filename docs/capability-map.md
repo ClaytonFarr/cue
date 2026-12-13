@@ -447,7 +447,9 @@ Sources for Amp's app: the parity read-in's live look (tabs); an Accessibility r
 
 **O, local checks:** Two visible clients received the same opened-state change. Interactive Mac setup offers local models before launch. The shell consent and progress paths passed with stand-in packages. Long coordinator replies retain their final words across native playback windows and in browser dispatch. I: packaged setup and physical audio.
 
-**O, isolated checks:** The same discovery path retained a teammate-triggered report without asking the model to read it, including after restart. SQLite stores report revisions and their block indexes separately from mutable decisions. In sample data, project filtering and session ordering made no POSTs. With simulated Talk, cancelling a short answer kept the draft; confirming it once produced one direction and a fixture receipt. These checks do not establish live Amp behavior.
+**O, isolated checks:** Discovery retained reports from teammate and unidentified prompts without model reads or new asks, including on deferred restart. Worker preflight rejected contradictory sharing evidence before history. SQLite stores report revisions and their block indexes separately from mutable decisions. In sample data, project filtering and session ordering made no POSTs. With simulated Talk, cancelling a short answer kept the draft; confirming it once produced one direction and a fixture receipt. These checks do not establish live Amp behavior.
+
+**O, bounded live discovery (`c3774dc`):** Two complete private test histories, one closing question, no identified prompt authors, two unknown waiting flags and zero derived asks. All eight listed Spaces were checked. I: positive personal discovery remains unverified. No new route or change to verification counts.
 
 **O, scope check (`c3774dc`):** The CLI can locate a conversation by a distinctive phrase, but the returned fields cannot establish who should act. Blocking either broad metadata request in the offline helper stopped discovery before any history read. The [route limits](amp-routes.md) apply even with sending disabled. No new call or verified live capability.
 

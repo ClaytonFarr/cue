@@ -32,7 +32,7 @@ const message = (role: string, protocolMessageID: string, text: string, sentAt: 
 const messages = [message('user', 'M-start', 'Prepare an export.', at - 120000),
   message('assistant', 'M-counts', `${summary}\n\n${question}`, at - 90000)];
 const trigger = path.join(home, 'trigger.json');
-if (fs.existsSync(trigger)) Object.assign(messages[0].meta, JSON.parse(fs.readFileSync(trigger, 'utf8')));
+if (fs.existsSync(trigger)) messages[0].meta = { sentAt: messages[0].meta.sentAt, ...JSON.parse(fs.readFileSync(trigger, 'utf8')) };
 if (submitted) {
   const { messageId, content, sentAt } = JSON.parse(fs.readFileSync(log, 'utf8'));
   messages.push(message('user', messageId, content[0].text, sentAt),

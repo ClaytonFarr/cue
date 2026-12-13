@@ -134,15 +134,15 @@ test('verified helper: opening an ask invalidates both window views without disc
   });
 });
 
-test('verified helper: a teammate prompt overrides the owner sidebar flag, including on deferred restart', async t => {
-  for (const deferred of [false, true]) {
+test('verified helper: a teammate or unknown prompt overrides the owner sidebar flag, including on deferred restart', async t => {
+  for (const trigger of [{ fromUserID: 'someone-else' }, {}]) for (const deferred of [false, true]) {
     const home = fixture(t);
     if (deferred) await run(home, async api => {
       await api('/catch-up', {});
       assert.equal((await api()).record.asks.length, 1);
       assert(!fs.existsSync(path.join(home, 'puck.log')));
     });
-    fs.writeFileSync(path.join(home, 'trigger.json'), JSON.stringify({ fromUserID: 'someone-else' }));
+    fs.writeFileSync(path.join(home, 'trigger.json'), JSON.stringify(trigger));
     await run(home, async api => {
       const result = await api('/catch-up', { now: true });
       assert.equal(result.read, 0);
