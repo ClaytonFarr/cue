@@ -1,10 +1,12 @@
 # Cue rewrite acceptance
 
-**Not ready to release.** `cue-integrated` at `4719da1` builds on `origin/main` at `f2e4386`. On December 13, 2026 the Linux build, TypeScript and Svelte checks passed, with 373 automated checks passing and none skipped. External services were intercepted. Earlier checks below overlap and must not be added to that total. The Mac package and bounded discovery checks used `c3774dc`; the separate journal reopening used `ca424f7`. Neither verifies the current Mac package. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
+**Not ready to release.** `cue-integrated` at `4719da1` builds on `origin/main` at `f2e4386`. On December 13, 2026 the Linux build, TypeScript and Svelte checks passed, with 373 automated checks passing and none skipped. External services were intercepted. Earlier checks below overlap and must not be added to that total. Hidden Mac WebKit checks used `946e744` (same app code). Bounded discovery used `c3774dc`; journal reopening used `ca424f7`. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
 
 O = observed in code or an isolated check. I = untested on Amp or a device. **Passed** applies only to the case named. **Open** means more software or verification is needed. **Blocked** names a missing fact or grant. Synthetic passing results never qualify a provider or a live route. Test names below omit `scripts/test-` and `.ts`.
 
 ## Offline checks
+
+O: Mac verification matched the bundle checksum and branch head at `946e744`. Both original-source and instrumented packages passed strict ad hoc signature checks. All three lifecycle guards passed. Hidden WebKit restored the draft and focus as described in [the comparison](rewrite-parity.md). Sandbox restrictions required optimized `swiftc` and substitute icon tooling. The standard SwiftPM and icon steps, visible activation and helper lifecycle remain open. The run used no accounts, sends, grants or microphone and left no installed changes, test listener or disposable profile.
 
 O: the [paired UI comparison](rewrite-parity.md) used isolated profiles. These checks use normal app entry points with intercepted external services. Talk uses simulated media. The fixture's answer and worker outcome prove the wiring only.
 
