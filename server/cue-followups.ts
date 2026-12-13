@@ -68,7 +68,7 @@ async function replies(owner: string, work: Work, parents: Parent[], found: Set<
 
 // Keep matches, never entire histories. Replay them until the producer has durably linked each
 // message + content hash: a failed write must not turn a cache hit into a missed report.
-const cache = new Map<string, { signal: string; reports: CueReport[]; found: Set<string> }>();
+const cache = new Map<string, { signal: string; reports: CueReport[]; found: Set<string>; awaiting: string[] }>();
 
 export async function followups(ownerId: string, directions: CueDirection[], operations: Operation[], work: Work[],
   onGap?: (thread: string) => void, recover?: (thread: string) => Promise<void>): Promise<CueReport[]> {
@@ -93,9 +93,12 @@ export async function followups(ownerId: string, directions: CueDirection[], ope
       // A correction can change updatedAt without changing the newest completed message ID.
       const signal = JSON.stringify([item.updatedAt, item.finished, parents]);
       let hit = cache.get(key);
-      if (!item.updatedAt || hit?.signal !== signal) {
+      if (!item.updatedAt || hit?.signal !== signal || hit.awaiting.some(id => byId.get(id)?.state === 'received')) {
         const found = new Set<string>();
-        hit = { signal, found, reports: await replies(ownerId, item, parents, found) };
+        const reports = await replies(ownerId, item, parents, found);
+        // A late receipt can supply missing author evidence without a new sidebar signal.
+        const awaiting = parents.map(p => p.operation).filter(id => byId.get(id)?.state !== 'received' && !reports.some(r => r.replyTo === id));
+        hit = { signal, found, reports, awaiting };
         if (item.updatedAt) cache.set(key, hit);
       }
       out.push(...hit.reports);

@@ -345,6 +345,7 @@ async function readSidebar() {
   return {
     // Includes loaded Space children which navigation deliberately nests elsewhere.
     work: items,
+    relationshipsComplete: complete,
     coverage: { loaded: items.length, limit: 200, complete: false },
     pinned: items.filter((i) => i.pinned).map((i) => (spaceOf.has(i.id) ? { ...i, spaceName: spaceOf.get(i.id) } : i)).sort(byTime),
     projects: out,

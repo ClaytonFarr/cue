@@ -190,8 +190,10 @@ test('verified helper: only a current flag on the matching finished turn raises 
   });
 });
 
-test('verified helper: a teammate or unknown prompt overrides the owner sidebar flag, including on deferred restart', async t => {
-  for (const trigger of [{ fromUserID: 'someone-else' }, {}]) for (const deferred of [false, true]) {
+test('verified helper: the sidebar author cannot override a missing, foreign, relayed or scheduled prompt', async t => {
+  const triggers = [{ fromUserID: 'someone-else' }, {}, { fromUserID: 'user_fixture', fromExecutorThreadID: 'T-parent' },
+    { fromUserID: 'user_fixture', fromAutomation: true, automationType: 'schedule' }];
+  for (const trigger of triggers) for (const deferred of [false, true]) {
     const home = fixture(t);
     if (deferred) await run(home, async api => {
       await api('/catch-up', {});
@@ -227,6 +229,26 @@ test('verified helper: a queued report cannot reach the model after the work acq
       assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
     });
   }
+});
+
+test('verified helper: temporary Space membership failure retains the unflagged batch across restart', async t => {
+  const home = fixture(t);
+  fs.writeFileSync(path.join(home, 'sidebar.json'), JSON.stringify({ statusMessage: null }));
+  await run(home, async api => {
+    assert.equal((await api('/catch-up', {})).waiting, 1);
+    assert.equal((await api()).record.asks.length, 0);
+  });
+  fs.writeFileSync(path.join(home, 'space'), '');
+  fs.writeFileSync(path.join(home, 'missing-members'), '');
+  await run(home, async api => {
+    await api('/catch-up', { now: true }, 503);
+    assert.equal((await api()).check.ok, false);
+    assert(!fs.existsSync(path.join(home, 'puck.log')));
+    fs.unlinkSync(path.join(home, 'missing-members'));
+    assert.equal((await api('/catch-up', { now: true })).read, 1);
+    assert.equal((await api('/catch-up', { now: true })).read, 0);
+    assert.equal(fs.readFileSync(path.join(home, 'puck.log'), 'utf8'), 'reading\n');
+  });
 });
 
 test('verified helper: unavailable readings retain a provisional ask, evidence and the warning across restart', async t => {

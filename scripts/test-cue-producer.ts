@@ -1105,6 +1105,56 @@ test('a cancelled or Not Sent correction no longer blocks a received decision wi
   assert.equal(w.puck(), 1);
 });
 
+test('linking an already read report after a newer turn does not read it again', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Which comments?' }]);
+  w.answer({ asks: [ask(1, { question: 'Which comments?' })] });
+  await w.run();
+  const first = await w.service.read(), a = first.record.asks[0];
+  const sent = await w.service.change(first.generation, first.record.revision, { kind: 'direction', direction: {
+    id: 'send', ask: a.id, question: a.question, corrects: null, text: 'Public', legs: [{ operation: 'op', destination: 'T-a', text: 'Public' }] } });
+  w.answer({ asks: [] });
+  w.finish('T-a', '2', 'Exported 38 comments.');
+  w.later(DAY);
+  await w.run();
+  w.finish('T-a', '3', 'Unrelated report.');
+  w.later(DAY);
+  await w.run();
+  const reply = { ...report('T-a', 'M-T-a-2', 'Exported 38 comments.'), at: sent.record.directions[0].createdAt + 1, replyTo: 'op' };
+  w.later(DAY);
+  await cueCatchUp(w.service, { ...w.ports, followups: async () => [reply] });
+  assert.equal((await w.service.read()).record.reports?.find(r => r.message === reply.message)?.ask, a.id);
+  assert.equal(w.puck(), 3);
+});
+
+test('a saved report first attributed after a late receipt gets one reading and one new ask', async () => {
+  const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Which comments?' }]);
+  w.answer({ asks: [ask(1, { question: 'Which comments?' })] });
+  await w.run();
+  const first = await w.service.read(), a = first.record.asks[0];
+  const sent = await w.service.change(first.generation, first.record.revision, { kind: 'direction', direction: {
+    id: 'send', ask: a.id, question: a.question, corrects: null, text: 'Public', legs: [{ operation: 'op', destination: 'T-a', text: 'Public' }] } });
+  const reply = { ...report('T-a', 'M-file', 'Exported 38 comments. Send the file?'), at: sent.record.directions[0].createdAt + 1 };
+  w.live.set('T-a/M-file', JSON.stringify(reply.content));
+  let verified = false;
+  const ports = { ...w.ports, personal: async () => verified, followups: async () => [verified ? { ...reply, replyTo: 'op' } : reply],
+    delivered: async () => new Set(verified ? ['op'] : []) };
+  w.later(DAY);
+  await cueCatchUp(w.service, ports);
+  const before = (await w.service.read()).record;
+  assert.equal(before.reports?.find(r => r.message === 'M-file')?.ask, undefined);
+  assert.equal(before.asks[0].state, 'open');
+  assert.equal(w.puck(), 1);
+  verified = true;
+  w.answer({ asks: [ask(1, { question: 'Send the file?' })] });
+  await cueCatchUp(w.service, ports);
+  w.later(DAY);
+  await cueCatchUp(w.service, ports);
+  const after = (await w.service.read()).record;
+  assert.deepEqual(after.reports?.filter(r => r.message === 'M-file').map(r => r.ask), [a.id]);
+  assert.deepEqual(after.asks.map(a => [a.question, a.state]), [['Which comments?', 'resolved'], ['Send the file?', 'open']]);
+  assert.equal(w.puck(), 2);
+});
+
 for (const questionOnly of [false, true]) test(`displaced follow-up survives eight days and late receipt (questionOnly=${questionOnly})`, async () => {
   const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Which comments?' }]);
   w.answer({ asks: [ask(1, { question: 'Which comments?' })] });

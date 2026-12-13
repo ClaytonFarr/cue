@@ -103,7 +103,7 @@ test('an observed answer explains uncertainty across restart without releasing a
     assert.equal((await t.settle()).directions[1].legs[0].held, true);
     t.failLooks(true);
     await t.directions.recover('T-price');
-    assert.equal(await summary(), 'Checkout · Uncertain');
+    assert.equal(await summary(), 'Checkout · Uncertain. Cue can’t confirm delivery. Check the thread before sending again');
     t.failLooks(false);
     await t.directions.recover('T-price');
     assert.equal(await summary(), observed);
@@ -602,7 +602,7 @@ test('two decisions share a recipient: an uncertain leg holds only its own corre
 
 test('an unsafe dialog or queue never crosses the claim; resume revalidates and supersession cancels held work', async () => {
   let safe = false;
-  const seen: [string | null, string][] = [];
+  const seen: [Parameters<NonNullable<CueDirectionPorts['ready']>>[2], string][] = [];
   const t = await setup(async (thread, ask, previous, messageId) => {
     assert.equal(thread, 'T-price'); assert.equal(ask.id, 'ask-pricing');
     seen.push([previous, messageId]);
@@ -624,7 +624,7 @@ test('an unsafe dialog or queue never crosses the claim; resume revalidates and 
     await send(fix, 'Change it.', D1);
     assert.equal(look(await t.settle(), fix, 'T-price').held, true);
     assert.deepEqual(seen[0], [null, original.messageId]);
-    assert.deepEqual(seen.at(-1), [original.messageId, look(await t.directions.view(), fix, 'T-price').messageId]);
+    assert.deepEqual(seen.at(-1), [{ messageId: original.messageId, text: 'Keep it.' }, look(await t.directions.view(), fix, 'T-price').messageId]);
     const r = await t.service.read();
     await t.service.change(r.generation, r.record.revision, { kind: 'resolve', id: 'ask-pricing', outcome: 'Handled' });
     safe = true;

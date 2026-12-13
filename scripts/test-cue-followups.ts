@@ -21,6 +21,20 @@ test('only personal messages can answer a decision in another thread', async t =
   assert.deepEqual(await ownWords('T-personal', 'owner', 0, 51), [{ message: 'M-0', at: 50, text: 'Public only' }]);
 });
 
+test('a shared thread cannot reuse another account’s answer or a replaced prompt', async t => {
+  const messages = [{ ...parent, meta: { ...parent.meta, sentAt: 50 } }];
+  const page = t.mock.method(amp, 'messagesPage', async (_id: string, from: number) => ({ messages: messages.slice(from), nextMessageIndex: null }));
+  const read = (owner: string, activity = 51) => ownWords('T-replaced', owner, 0, activity);
+  assert.equal((await read('owner')).length, 1);
+  const count = page.mock.callCount();
+  assert.equal((await read('owner')).length, 1);
+  assert.equal(page.mock.callCount(), count);
+  assert.deepEqual(await read('teammate'), []);
+  messages[0].meta.fromUserID = 'teammate';
+  assert.deepEqual(await read('owner', 52), []);
+  assert.equal((await read('teammate', 52)).length, 1);
+});
+
 test('late evidence after Not Sent triggers recovery even when a newer prompt displaced the reply', async t => {
   const messages = [parent, reply, { ...parent, protocolMessageID: 'newer' }];
   const page = t.mock.method(amp, 'messagesPage', async () => ({ messages, nextMessageIndex: null }));
@@ -69,6 +83,17 @@ test('recover a displaced report under its source only when the exact answer has
   assert.deepEqual(recovered, [work.id]);
   messages.splice(1, 0, messages.pop()!);
   assert.deepEqual(await run(), []);
+});
+
+test('a late receipt rechecks an unattributed reply without a sidebar change', async t => {
+  const rows = [{ ...parent, meta: {} }, reply];
+  const page = t.mock.method(amp, 'messagesPage', async () => ({ messages: rows, nextMessageIndex: null }));
+  const run = (state: Operation['state']) => followups('owner', [direction], [{ ...op, state }], [{ ...work, updatedAt: 'unchanged' }]);
+  assert.equal((await run('unconfirmed'))[0].replyTo, undefined);
+  rows[0] = parent;
+  assert.equal((await run('received'))[0].replyTo, op.id);
+  assert.equal((await run('received'))[0].replyTo, op.id);
+  assert.equal(page.mock.callCount(), 2);
 });
 
 test('a later time is not proof: require owner, exact leg and destination, no intervening prompt, relay or automation', async t => {

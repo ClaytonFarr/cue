@@ -275,7 +275,11 @@ async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
   const service = cueKnowledge();
   const ownerId = accountUserId();
   let listed: ReturnType<typeof sidebar> | undefined;
-  const items = () => (listed ??= sidebar());
+  const items = () => (listed ??= sidebar().then(list => {
+    // Navigation can show partial work, but dropping an unverified queued reading loses it permanently.
+    if (!list.relationshipsComplete) throw Object.assign(new Error('Cue could not check Space membership.'), { status: 503 });
+    return list;
+  }));
   // Share the strict history with the following evidence write, never take
   // authorization from the display cache or a previous discovery phase.
   let current: { thread: string; messages: Promise<any[]> } | undefined;

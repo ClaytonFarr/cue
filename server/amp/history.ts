@@ -132,40 +132,32 @@ export async function findHistoryMessage(id: string, messageId: string) {
 /**
  * What the owner wrote themselves in a thread after `since` (ms): user messages with their `meta.fromUserID` and no
  * `fromToolUseID` or `fromExecutorThreadID`, which mark a message another thread sent (O 2026-12-09). Read back from the
- * end only as far as `since`, at most WORDS_BACK messages, then forward from where the last read ended: each thread
- * costs a few pages once, then one page per change (`activity`, the caller's change time for it).
+ * end only as far as `since`, at most WORDS_BACK messages. A changed thread can replace an earlier answer,
+ * so reuse only an unchanged snapshot for the same account.
  */
 export type OwnWords = { message: string; at: number; text: string };
 const WORDS_BACK = 1_000;
-const words = new Map<string, { activity: number; next: number; since: number; out: OwnWords[] }>();
+const words = new Map<string, { owner: string; activity: number; version?: number; since: number; out: OwnWords[] }>();
 export async function ownWords(id: string, owner: string, since: number, activity: number): Promise<OwnWords[]> {
   const c = words.get(id);
-  if (c && c.since <= since && c.activity >= activity) return c.out.filter((w) => w.at > since);
-  let from: number;
-  if (c && c.since <= since) from = c.next;
-  else {
-    // Most Puck chats and short threads end before message 200: one probe, then one page from the start.
-    const end = hints.get(id)?.count ?? ((await exists(id, 200)) ? await countAbout(id) : 0);
-    from = end;
-    // Pages of 100 back from the end until one starts before `since`; the count can be 50 short, so the read forward still reaches the end.
-    while (from > 0 && end - from < WORDS_BACK) {
-      from = Math.max(0, from - 100);
-      const first = (await amp.messagesPage(id, from, 1)).messages[0];
-      if (first && Date.parse(first.createdAt) <= since) break;
-    }
+  const hint = hints.get(id);
+  if (c && c.owner === owner && c.since <= since && c.activity === activity && c.version === hint?.version) return c.out.filter(w => w.at > since);
+  const end = hint?.count ?? ((await exists(id, 200)) ? await countAbout(id) : 0);
+  let from = end;
+  while (from > 0 && end - from < WORDS_BACK) {
+    from = Math.max(0, from - 100);
+    if (!from) break;
+    const first = (await amp.messagesPage(id, from, 1)).messages[0];
+    if (first && Date.parse(first.createdAt) <= since) break;
   }
   const read = await rest(id, from);
-  const fresh = read
-    .filter((m) => m.role === 'user' && m.meta?.fromUserID === owner && typeof m.meta.sentAt === 'number' &&
-      !m.meta.fromToolUseID && !m.meta.fromExecutorThreadID && !m.meta.fromSubagentToolUseID &&
-      !m.meta.fromAutomation && !m.meta.generatedByPlugin && !m.meta.fromPuck)
+  const out = read
+    .filter(m => promptOrigin(owner, m) === 'owner' && typeof m.meta.sentAt === 'number')
     .map((m) => ({ message: (m.protocolMessageID ?? m.messageId) as string, at: m.meta.sentAt as number,
       text: (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim() }))
     // Cue's own prompts go out under the person's name; a reading whose title change failed must not count as their words.
     .filter((w) => w.text && !generatedCuePrompt(w.text));
-  const kept = c && c.since <= since ? c.out : [];
-  const out = [...kept, ...fresh.filter((w) => !kept.some((k) => k.message === w.message))];
-  words.set(id, { activity, next: from + read.length, since: c && c.since <= since ? c.since : since, out });
+  words.set(id, { owner, activity, version: hint?.version, since, out });
   return out.filter((w) => w.at > since);
 }
 

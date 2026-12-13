@@ -18,7 +18,7 @@ export type CueDirectionPorts = {
   open?: (thread: string, fresh?: boolean) => Promise<boolean>;
   /** Fresh per-work check immediately before claim: later replies, queue order and live dialogs.
    * False or an incomplete read leaves the original reservation cancellable. Never steer. */
-  ready?: (thread: string, ask: CueAsk, predecessorMessageId: string | null, operationMessageId: string) => Promise<boolean>;
+  ready?: (thread: string, ask: CueAsk, predecessor: { messageId: string; text: string } | null, operationMessageId: string) => Promise<boolean>;
 };
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 const disabled = () => fail(501, 'Sending direction is not enabled here yet. Your draft is kept.');
@@ -139,7 +139,11 @@ export class CueDirections {
       const d = read.record.directions.find(d => d.legs.some(l => l.operation === id));
       if (!d || !this.valid(read, d, op)) return false;
       const ask = read.record.asks.find(a => a.id === d.ask)!;
-      if (this.ports.ready && !await this.ports.ready(op.recipient, ask, previous?.messageId ?? null, op.messageId)) {
+      const prior = read.record.directions.find(p => p.id === d.corrects && p.ask === d.ask)?.legs
+        .find(l => l.operation === binding.predecessor && l.destination === op.recipient);
+      if (d.corrects ? !prior || !previous : binding.predecessor != null) return false;
+      const predecessor = previous && prior ? { messageId: previous.messageId, text: prior.text } : null;
+      if (this.ports.ready && !await this.ports.ready(op.recipient, ask, predecessor, op.messageId)) {
         this.blocked.add(id);
         return false;
       }

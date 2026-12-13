@@ -164,11 +164,9 @@ export function cueTransport(ownerId: string): Checks {
         // Neither HTTP nor replay may hide a later answer. Only the journal's
         // explicitly Received predecessor can intervene, never another user turn.
         const later = order.slice(order.indexOf(last) + 1).filter(m => m.role === 'user');
-        if (later.length > 1 || after.length > 1 || [...later, ...after].some(m => idOf(m) !== predecessor)) return false;
-        if (predecessor !== null) {
-          const words = later[0]?.content?.[0]?.text;
-          if (!id(words) || [...later, ...after].some(m => cueMessageMatch(m, ownerId, predecessor, words) !== 'present')) return false;
-        }
+        if (later.length !== (predecessor ? 1 : 0) || after.length !== later.length) return false;
+        if (predecessor && [...later, ...after].some(m =>
+          cueMessageMatch(m, ownerId, predecessor.messageId, predecessor.text) !== 'present')) return false;
         if (messages.has(operationMessageId) || socket.queueState(operationMessageId) !== 'none' || approvals.get(operationMessageId) !== attempt) return false;
         attempt.grant = { socket, log, length: log.length, mode };
         return true;

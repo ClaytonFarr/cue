@@ -25,7 +25,8 @@ export function receiptFor(query: { name: string | null }, ask: string | null, d
 }
 
 export function receiptExplanation(leg: CueLegView, questionOnly = false) {
-  if (leg.state !== 'unconfirmed' || !leg.unattributed || leg.queued || leg.notSent) return '';
+  if (leg.state !== 'unconfirmed' || leg.queued || leg.notSent) return '';
+  if (!leg.unattributed) return 'Cue can’t confirm delivery. Check the thread before sending again';
   return `The ${questionOnly ? 'question' : 'answer'} appeared in the thread, but Cue couldn’t verify who sent it`;
 }
 

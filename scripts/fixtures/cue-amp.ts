@@ -84,7 +84,11 @@ globalThis.fetch = async (url, init) => {
     case 'getUserInfo': return ok({ id: owner });
     case 'getAgentSettings': return ok({ settings: [] });
     case 'listAutomations': return ok({ automations: [] });
-    case 'listThreads': return ok({ threads: (params.threadIDs ?? candidates).map((id: string) => {
+    case 'getThreadMetadata':
+      if (params.thread !== 'T-space' || !params.includeStartedThreads) return fail('unexpected Space check');
+      return ok(fs.existsSync(path.join(home, 'missing-members')) ? {} : { startedThreads: [] });
+    case 'listThreads': return ok({ threads: (params.threadIDs ?? (fs.existsSync(path.join(home, 'space')) ? [...candidates, 'T-space'] : candidates)).map((id: string) => {
+      if (id === 'T-space') return { ...thread, id, agentMode: 'project-puck' };
       if (!histories.has(id)) fail('unknown thread');
       return candidates.includes(id) ? { ...thread, id } : { id, creatorUserID: owner, agentMode: 'puck', archived: false, v: 0 };
     }) });

@@ -20,7 +20,7 @@ const dialogs = plugin('snapshot', { requests: [] });
 const request = { requestId: 'r', status: 'pending' };
 const transport = cueTransport(owner);
 const operation = 'M-operation';
-const ready = (prior: string | null = null) => transport.ready(thread, ask, prior, operation);
+const ready = (prior: string | null = null) => transport.ready(thread, ask, prior ? { messageId: prior, text } : null, operation);
 const receipt = () => transport.receipt(thread, mid, text);
 const absence = () => transport.absence(thread, mid, text);
 
@@ -203,6 +203,10 @@ test('dependent delivery requires the owner predecessor, in order and out of the
   assert.equal(await ready(mid), false);
   socket.log.push(event('message_added', { message: answer }));
   assert.equal(await ready(mid), true);
+  const edited = { ...answer, content: [{ type: 'text', text: 'Do not publish.' }] };
+  rows[2] = edited;
+  socket.log[socket.log.length - 1] = event('message_added', { message: edited });
+  assert.equal(await ready(mid), false, 'agreement between feeds is not agreement with the saved answer');
 });
 
 test('an intervening human answer in either read holds delivery, even alongside a validated predecessor', async t => {
@@ -210,9 +214,11 @@ test('an intervening human answer in either read holds delivery, even alongside 
   rows.push(answer);
   assert.deepEqual([...(await history(thread)).keys()], [prompt.protocolMessageID, report.messageId, mid]);
   assert.equal(await ready(), false);
+  assert.equal(await ready(mid), false, 'HTTP alone cannot authorize a correction');
   rows.pop();
   socket.log.push(event('message_added', { message: answer }));
   assert.equal(await ready(), false);
+  assert.equal(await ready(mid), false, 'replay alone cannot authorize a correction');
   rows.push(answer);
   assert.equal(await ready(mid), true);
   const extra = { ...answer, protocolMessageID: 'M-other' };

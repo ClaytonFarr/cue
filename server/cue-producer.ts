@@ -529,6 +529,8 @@ export type CueWork = { thread: string; title: string; project: { id: string | n
   stopped?: boolean };
 export type CueWatch = { seen: Record<string, string>; cursor: Record<string, string>; lastReadAt: number | null; failures: number;
   pending?: Omit<Reading, 'text'>[]; pendingAt?: number; links?: Record<string, string>; signals?: Record<string, string>;
+  /** A newer turn can replace the cursor before a direction's report is linked. */
+  readBeforeLink?: Record<string, true>;
   /** The last answer check (cueHeard); absent before the first. */
   heard?: CueHeardState };
 export type CueCatchUpPorts = {
@@ -579,7 +581,7 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
     const work = (await ports.work()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 200);
     total.checked = work.length;
     // Re-read after every await. The writer can finish a batch while a status read is in flight (and vice versa).
-    const stage = async (r: Reading, alreadySaved = false) => {
+    const stage = async (r: Reading) => {
       const allowed = await personal(r, !r.replyTo);
       await discover(service, r, total, allowed);
       reload();
@@ -587,14 +589,21 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
         state.pending = state.pending?.filter(s => s.thread !== r.thread || s.message !== r.message);
         return;
       }
-      if (r.replyTo) (state.links ??= {})[cueSourceKey(r)] = r.replyTo;
+      const key = cueSourceKey(r);
+      if (r.replyTo) {
+        (state.links ??= {})[key] = r.replyTo;
+        if (state.readBeforeLink?.[key]) {
+          delete state.readBeforeLink[key];
+          return;
+        }
+      }
       const queued = state.pending?.find(s => same(s, r));
       if (queued) {
         if (r.replyTo) queued.replyTo = r.replyTo;
         else queued.asking = r.asking;
         return;
       }
-      if (!alreadySaved && !r.stopped && !r.dialog && r.text.trim() && state.cursor[r.thread] !== cursorFor(r) && state.cursor[r.thread] !== r.message) {
+      if (!r.stopped && !r.dialog && r.text.trim() && state.cursor[r.thread] !== cursorFor(r) && state.cursor[r.thread] !== r.message) {
         const { text, ...ref } = r;
         // Superseded revisions remain available in SQLite; only current evidence is eligible for a new ask.
         state.pending = (state.pending ?? []).filter(s => s.thread !== r.thread || s.message !== r.message);
@@ -646,7 +655,8 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       for (const r of await ports.followups(record.directions)) {
         const item = prepare(r);
         if (state.links?.[cueSourceKey(item)]) continue;
-        await stage(item, Boolean(record.reports?.some(s => same(s, item))));
+        if (!item.replyTo && record.reports?.some(s => same(s, item))) continue;
+        await stage(item);
         ports.state.write(state);
       }
     }
@@ -713,7 +723,12 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       for (const r of batch) if (await personal(r, !r.replyTo)) allowed.push(r);
       await interpret(service, ports, allowed, total);
       reload();
-      for (const r of allowed) state.cursor[r.thread] = cursorFor(r);
+      for (const r of allowed) {
+        state.cursor[r.thread] = cursorFor(r);
+        if (!state.links?.[cueSourceKey(r)] && record.directions.some(d => d.legs.some(l => l.destination === r.thread))) {
+          (state.readBeforeLink ??= {})[cueSourceKey(r)] = true;
+        }
+      }
       state.pending = state.pending?.filter(s => !batch.some(r => same(s, r)));
       state.failures = total.failures = 0;
       ports.state.write(state);

@@ -208,7 +208,7 @@
   const earlier = $derived(new Set(snapshot?.earlierReports?.map(reportKey)));
   const reportStamp = (r: CueSavedReport) => (earlier.has(reportKey(r)) ? 'Earlier version · ' : '') + stamp(r.at);
   const finished = $derived(reports.filter(r => !r.seen).sort((a,b) => b.at - a.at));
-  const openThread = (id: string) => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id } }));
+  const openThread = (id: string, space = false) => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id, space } }));
   // Home offers its first ask as the reply (prototype): Tab fills it, Enter opens it.
   const suggestion = $derived(!selected && ordered[0] && subject(ordered[0].subject) ? `Start with ${subject(ordered[0].subject)!.title}` : '');
   const extra = $derived(rows.filter(top));
@@ -786,8 +786,12 @@
       workError = e.message;
     }
   }
+  function matchingAsks(row: CoordinatorRead['work'][number]) {
+    if (!row.standalone || !row.finished || row.ownerId !== workRead?.scope.ownerId) return [];
+    return asks.filter(a => a.sources.some(s => s.thread === row.id && s.message === row.finished && !staleSource(s)));
+  }
   const waitingWork = $derived(workRead?.work.some(row => row.standalone && row.ownerId === workRead?.scope.ownerId &&
-    row.state === 'idle' && row.asking && !asks.some(a => a.sources.some(s => s.thread === row.id && s.message === row.finished))));
+    row.state === 'idle' && row.asking && !matchingAsks(row).length));
   function staleSource(s: CueSource) {
     return snapshot?.staleSources.some(t => reportKey(t) === reportKey(s) && t.dialog === s.dialog && t.stop === s.stop);
   }
@@ -862,6 +866,7 @@
       {#if workError}<p class="quiet-h">Work status is unavailable</p>
       {:else if !workRead}<p class="quiet-h">Checking work status…</p>
       {:else if waitingWork}<p class="quiet-h">Work is waiting for input</p><p class="quiet-sub">Cue couldn’t confirm who should answer.</p>
+      {:else if finished.length}<p class="quiet-h">No open decisions for you</p><p class="quiet-sub">{finished.length} new {finished.length === 1 ? 'report' : 'reports'} to review</p>
       {:else}<p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here.</p>{/if}
       <button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button>
     </div>{/if}{/snippet}
@@ -1120,7 +1125,18 @@
         {#if open.length}<h4 class="band">Needs You</h4>{#each columns as c (c.key)}<div class="cell" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each open.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
         {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}
           {@const status = workStatus(row)}
-          <div class="orow work-row" style={cueProjectStyle(c.id)}><em class:failed={row.state === 'error'}>{status.label}</em><b>{row.title}</b>{#if status.detail}<small>{status.detail}</small>{/if}</div>
+          <div class="orow work-row" style={cueProjectStyle(c.id)}>
+            <em class:failed={row.state === 'error'}>{status.label}</em><b>{row.title}</b>{#if status.detail}<small>{status.detail}</small>{/if}
+            {#if row.asking && row.state !== 'error'}
+              {@const matches = matchingAsks(row)}
+              {#if !matches.length}<small>Cue couldn’t confirm who should answer.</small>{/if}
+              {#if matches.length === 1 && matches[0].state === 'open'}
+                <button class="text-btn" onclick={() => choose(matches[0])}>Open Ask</button>
+              {:else}
+                <button class="text-btn" onclick={() => openThread(row.id, row.kind === 'space')}>Open in Work</button>
+              {/if}
+            {/if}
+          </div>
         {/each}</div>{/each}{/if}
         {#if done.length}<h4 class="band">Completed</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
         {#if dirView?.directions.length}<h4 class="band">Earlier Directions</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each [...dirView.directions].reverse().filter(d => { const a = asks.find(a => a.id === d.ask); return a && column(a) === c.key; }) as d (d.id)}{@const a = asks.find(a => a.id === d.ask)!}<button class="orow direction-row" style={cueProjectStyle(subject(a.subject)?.project?.id)} onclick={() => choose(a)}><b>{subject(a.subject)?.title ?? 'Unavailable Subject'}</b><small class="detail">“{d.text}” · {legSummary(d)}</small></button>{/each}</div>{/each}{/if}
