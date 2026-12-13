@@ -9,7 +9,7 @@ export type CueLegState = Operation['state'] | 'missing';
 export type CueLegLook = 'queued' | 'absent' | 'too-soon';
 export type CueLegView = CueLeg & {
   state: CueLegState; held: boolean; review: boolean; archived: boolean; look: CueLegLook | null; updated: number | null;
-  messageId: string | null; sentAt: number | null; notice: boolean; notSent: boolean; queued: boolean;
+  messageId: string | null; sentAt: number | null; notice: boolean; notSent: boolean; queued: boolean; unattributed: boolean;
 };
 export type CueDirectionView = Omit<CueDirection, 'legs'> & { legs: CueLegView[] };
 export type CueDirectionPorts = {
@@ -201,6 +201,7 @@ export class CueDirections {
       const archived = reserved && (!!op.unavailable || closed.has(l.destination));
       const notice = op?.notice === 'pending' && !read.record.asks.some(a => a.id === d.ask && a.state === 'resolved');
       return { ...l, state: op?.state ?? 'missing' as CueLegState, held, review, archived, notice, notSent: !!op?.notSent, queued: !!op?.queued,
+        unattributed: op?.state === 'unconfirmed' && op.unattributed === 1,
         messageId: op?.messageId ?? null, sentAt: op?.sentAt ?? null, updated: op?.updated ?? null,
         look: op?.state === 'unconfirmed' ? this.looks.get(l.operation) ?? null : null };
     }) }));

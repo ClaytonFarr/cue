@@ -36,7 +36,7 @@ function hashes(dir: string) {
   return Object.fromEntries(files.map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(dir, file))).digest('hex')]));
 }
 
-// Read the shared v1/v2 columns without opening (and migrating) the snapshot.
+// Read the shared columns without opening (and migrating) the snapshot.
 function effects(dir: string) {
   return sqlite(dir, db => db.prepare(`SELECT scope, id, topic, recipient, messageId, state, payload, hash, created, updated
     FROM operations ORDER BY scope, id`).all());
@@ -66,7 +66,7 @@ test('closed scoped snapshot survives interrupted migration; restore only before
 
     // Reconstruct the previous journal format on the disposable fixture before the rehearsal.
     sqlite(source, db => {
-      for (const column of ['sentAt', 'nextCheck', 'absentAt', 'notice', 'notSent', 'queued']) db.exec(`ALTER TABLE operations DROP COLUMN ${column}`);
+      for (const column of ['sentAt', 'nextCheck', 'absentAt', 'notice', 'notSent', 'queued', 'unattributed']) db.exec(`ALTER TABLE operations DROP COLUMN ${column}`);
       db.exec('UPDATE identity SET schema = 1');
     });
     const digest = hashes(source);
@@ -79,7 +79,7 @@ test('closed scoped snapshot survives interrupted migration; restore only before
 
     // Abort the real transaction at its last write, after all ALTERs.
     sqlite(working, db => db.exec(`CREATE TRIGGER interrupt BEFORE UPDATE ON identity
-      WHEN NEW.schema = 2 BEGIN SELECT RAISE(ABORT, 'interrupt upgrade'); END`));
+      WHEN NEW.schema = 3 BEGIN SELECT RAISE(ABORT, 'interrupt upgrade'); END`));
     assert.throws(() => new CoordinatorJournal(path.join(working, 'cue-directions'), scope), /storage is unavailable/);
     sqlite(working, db => {
       assert.equal(db.prepare('SELECT schema FROM identity').pluck().get(), 1);
@@ -88,7 +88,7 @@ test('closed scoped snapshot survives interrupted migration; restore only before
     });
     assert.deepEqual(effects(working), before);
     checkScopes(working);
-    assert.equal(sqlite(working, db => db.prepare('SELECT schema FROM identity').pluck().get()), 2);
+    assert.equal(sqlite(working, db => db.prepare('SELECT schema FROM identity').pluck().get()), 3);
 
     function restore(current: string, from: string, destination: string) {
       assert.equal(preflight(from, current, trusted), scopes.length);
@@ -106,7 +106,7 @@ test('closed scoped snapshot survives interrupted migration; restore only before
     checkScopes(restored);
 
     // The current helper must refuse a newer journal even when its generation matches.
-    sqlite(restored, db => db.exec('UPDATE identity SET schema = 3'));
+    sqlite(restored, db => db.exec('UPDATE identity SET schema = 4'));
     const newer = hashes(restored);
     assert.throws(() => preflight(snapshot, restored, trusted), /incompatible schema/);
     assert.throws(() => new CoordinatorJournal(path.join(restored, 'cue-directions'), scope), /storage is unavailable/);
@@ -235,7 +235,7 @@ test('offline CLI accepts settled receipts; gate rejects incomplete, changed or 
     assert.throws(() => preflight(snapshot, current, digest), reason);
     assert.deepEqual(hashes(current), before);
   });
-  for (const change of ["state='dispatching'", "state='unconfirmed'", "state='cancelled', notSent=1", 'queued=1']) {
+  for (const change of ["state='dispatching'", "state='unconfirmed'", "state='cancelled', notSent=1", 'queued=1', 'unattributed=1']) {
     await t.test(`even identical copies refuse ${change}`, () => {
       const uncertain = copy();
       sqlite(uncertain, db => db.exec(`UPDATE operations SET ${change} WHERE rowid=1`));

@@ -13,7 +13,7 @@ import { receiptFor, receiptQuery, receiptSummary } from '../ui/lib/coordinator.
 
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
-type Mode = 'ok' | 'late' | 'stall' | 'drop';
+type Mode = 'ok' | 'late' | 'stall' | 'drop' | 'unattributed';
 
 /** Most delivery cases use a fresh display. Snapshot race tests below keep the original
  * window's request and call the same routes directly, without taking another snapshot. */
@@ -58,11 +58,13 @@ async function setup(ready?: CueDirectionPorts['ready']) {
       if (modes[recipient] === 'late') hidden.add(`${recipient}/${messageId}`);
       if (modes[recipient] === 'stall') await new Promise(() => {});
     },
-    receipt: async (recipient: string, messageId: string) => arrived.has(`${recipient}/${messageId}`) && !hidden.has(`${recipient}/${messageId}`),
+    receipt: async (recipient: string, messageId: string) => modes[recipient] === 'unattributed' ? 'unattributed' as const :
+      arrived.has(`${recipient}/${messageId}`) && !hidden.has(`${recipient}/${messageId}`),
     // A hidden (late) message arrived but is not listed: it reads as waiting, never as absent.
     absence: async (recipient: string, messageId: string, text: string) => {
       checks.push([recipient, messageId, text]);
       if (lookFails) throw new Error('getThreadMessagesPage: 200 request rejected');
+      if (modes[recipient] === 'unattributed') return 'unattributed' as const;
       const k = `${recipient}/${messageId}`;
       return !arrived.has(k) ? 'absent' as const : hidden.has(k) ? 'queued' as const : 'present' as const;
     },
@@ -85,6 +87,29 @@ async function setup(ready?: CueDirectionPorts['ready']) {
 }
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
 const D1 = 'd-pricing-0000000000001';
+
+test('an observed answer explains uncertainty across restart without releasing a correction', async () => {
+  const t = await setup();
+  try {
+    const answer = { ask: 'ask-pricing', text: 'Keep $249.', id: D1, corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] };
+    t.modes['T-price'] = 'unattributed';
+    await t.directions.send(answer);
+    const summary = async () => receiptSummary((await t.settle()).directions[0], () => 'Checkout');
+    const observed = 'Checkout · Uncertain. The answer appeared in the thread, but Cue couldn’t verify who sent it';
+    assert.equal(await summary(), observed);
+    t.restart();
+    assert.equal(await summary(), observed);
+    await t.directions.send({ ...answer, id: 'd-pricing-0000000000002', corrects: D1, text: 'Use $199.', legs: [{ destination: 'T-price', text: 'Use $199.' }] });
+    assert.equal((await t.settle()).directions[1].legs[0].held, true);
+    t.failLooks(true);
+    await t.directions.recover('T-price');
+    assert.equal(await summary(), 'Checkout · Uncertain');
+    t.failLooks(false);
+    await t.directions.recover('T-price');
+    assert.equal(await summary(), observed);
+    assert.deepEqual(t.sends, ['T-price']);
+  } finally { t.close(); }
+});
 
 test('a historical split never borrows another recipient’s status, words or cancel control', async () => {
   const t = await setup();

@@ -71,7 +71,7 @@ function validate(copy: ReturnType<typeof readCopy>) {
     const { generation, schema } = rows[0] ?? {};
     const manifest = JSON.parse(bytes[`${name}.json`].toString());
     requireSafe(rows.length === 1 && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(generation) &&
-      (name === store ? schema === undefined : schema === 1 || schema === 2) &&
+      (name === store ? schema === undefined : schema === 1 || schema === 2 || schema === 3) &&
       isDeepStrictEqual(manifest, name === store ? { generation } : { schema: 1, generation }), 'incompatible schema or generation');
     return schema;
   }
@@ -100,7 +100,8 @@ function validate(copy: ReturnType<typeof readCopy>) {
     const topics = db.prepare('SELECT * FROM topics ORDER BY scope, topic').all() as { scope: string; topic: string; recipient: string | null }[];
     requireSafe(boundaries.every(s => scopes.has(s)) && topics.every(t => scopes.has(t.scope)), 'journal scope mismatch');
     const recipients = new Map(topics.map(t => [JSON.stringify([t.scope, t.topic]), t.recipient]));
-    const columns = 'scope id topic recipient messageId state payload hash created updated' + (schema === 2 ? ' sentAt nextCheck absentAt notice notSent queued' : '');
+    const columns = 'scope id topic recipient messageId state payload hash created updated' +
+      (schema >= 2 ? ' sentAt nextCheck absentAt notice notSent queued' : '') + (schema === 3 ? ' unattributed' : '');
     requireSafe(isDeepStrictEqual(db.prepare("SELECT name FROM pragma_table_info('operations')").pluck().all(), columns.split(' ')), 'incompatible operation schema');
     const rows = db.prepare('SELECT * FROM operations ORDER BY scope, id').all() as (Operation & { scope: string })[];
     const operations = new Map<string, Operation>();
@@ -110,8 +111,8 @@ function validate(copy: ReturnType<typeof readCopy>) {
       requireSafe(!operations.has(key) && recipient !== undefined && (row.recipient === null || recipient === row.recipient), 'missing topic or operation scope mismatch');
       requireSafe(/^[\w-]{16,100}$/.test(row.id) && /^M-[\w-]+$/.test(row.messageId) && /^[0-9a-f]{64}$/.test(row.hash) &&
         (row.payload === null || hash(row.payload) === row.hash), 'operation identity or payload mismatch');
-      // Only the v1 -> v2 migration defaults for settled operations may differ.
-      operations.set(key, { sentAt: null, nextCheck: null, absentAt: null, notice: null, notSent: 0, queued: 0, ...row });
+      // Only migration defaults for settled operations may differ.
+      operations.set(key, { sentAt: null, nextCheck: null, absentAt: null, notice: null, notSent: 0, queued: 0, unattributed: 0, ...row });
     }
     for (const link of links) requireSafe(operations.get(JSON.stringify([link.scope, link.operation]))?.recipient === link.destination,
       'missing or mismatched direction operation');
@@ -131,7 +132,7 @@ export function preflight(snapshot: string, current: string, digest: string) {
   requireSafe(isDeepStrictEqual(old.topics, now.topics) && isDeepStrictEqual(old.boundaries, now.boundaries), 'journal metadata changed');
   for (const op of now.operations.values()) {
     requireSafe((op.state === 'received' && op.recipient && /^T-[\w-]+$/.test(op.recipient) || op.state === 'cancelled' && op.sentAt === null) &&
-      op.queued === 0 && op.notSent === 0 && op.notice === null && op.nextCheck === null, 'pending or uncertain operation');
+      op.queued === 0 && op.notSent === 0 && op.unattributed === 0 && op.notice === null && op.nextCheck === null, 'pending or uncertain operation');
   }
   requireSafe(snapshotDigest(snapshot) === digest && snapshotDigest(current) === after.digest, 'copies changed during preflight');
   return now.operations.size;

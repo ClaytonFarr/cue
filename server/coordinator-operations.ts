@@ -23,8 +23,8 @@ type SavedText = string | (() => string | undefined);
 export type OperationTransport = {
   create(): Promise<string>;
   send(recipient: string, messageId: string, text: string): Promise<void>;
-  /** Verified owner, destination, message ID and exact content. No transport-only acknowledgment. */
-  receipt(recipient: string, messageId: string, text: string): Promise<boolean>;
+  /** Only true verifies owner, destination, message ID and exact content. */
+  receipt(recipient: string, messageId: string, text: string): Promise<boolean | 'unattributed'>;
   /**
    * Only 'present' proves ownership. An unattributed match rules out absence.
    * Incomplete reads throw. Only Cue direction provides this check.
@@ -118,7 +118,8 @@ export class CoordinatorOperations {
       const text = this.words(id, savedText);
       const found = await this.transport.receipt(op.recipient, op.messageId, text);
       this.check();
-      if (found) this.journal.recordReceipt(id, op.recipient, op.messageId);
+      if (found === true) this.journal.recordReceipt(id, op.recipient, op.messageId);
+      else if (found === 'unattributed' || op.unattributed) this.journal.observe(id, found || 'incomplete', false);
     }
     // Absence is not permission to retry; unknown creation cannot be reconciled by title/body.
     return this.operation(id);
@@ -168,13 +169,13 @@ export class CoordinatorOperations {
       const text = this.words(id, savedText);
       this.check();
       const found = this.transport.absence ? await this.transport.absence(op.recipient, op.messageId, text) :
-        await this.transport.receipt(op.recipient, op.messageId, text) ? 'present' : 'incomplete';
+        await this.transport.receipt(op.recipient, op.messageId, text);
       this.check();
-      if (found === 'present') {
+      if (found === 'present' || found === true) {
         this.journal.recordReceipt(id, op.recipient, op.messageId);
         return 'received' as const;
       }
-      return observe(found);
+      return observe(found === false ? 'incomplete' : found);
     } catch (error) {
       observe('incomplete');
       throw error;
@@ -217,8 +218,11 @@ export class CoordinatorOperations {
       this.check();
       const found = await this.transport.receipt(recipient, claimed.messageId, payload.text);
       this.check();
-      if (found) this.journal.recordReceipt(id, recipient, claimed.messageId);
-      else this.journal.unconfirmed(id);
+      if (found === true) this.journal.recordReceipt(id, recipient, claimed.messageId);
+      else {
+        this.journal.unconfirmed(id);
+        if (found === 'unattributed') this.journal.observe(id, found, false);
+      }
     } catch {
       // Any failure beyond the claim can conceal an effect. Never put it back into reserved.
       if (!this.closed) this.journal.unconfirmed(id);

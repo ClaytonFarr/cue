@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { CueDirectionView, CueLegView } from '../../server/cue-direction.ts';
+  import { receiptExplanation } from '../lib/coordinator.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
 
   /** One exact reply waiting for confirmation. Keep its ID until sent. */
@@ -33,9 +34,11 @@
   <span class="st st-{l.state}" role="status">{label(l)}{l.queued ? ' · Queued' : ''}</span>
 {/snippet}
 {#snippet resolve(d: CueDirectionView, l: CueLegView)}
+  {@const explanation = receiptExplanation(l, d.questionOnly)}
+  {#if explanation}<p class="leg-res" role="status">{explanation}.</p>{/if}
   {#if l.notice}
     <p class="leg-res" role="status">
-      {l.notSent ? 'Cue couldn’t find this message in the queue or history.' : 'Cue still can’t confirm delivery.'}
+      {#if !explanation}{l.notSent ? 'Cue couldn’t find this message in the queue or history.' : 'Cue still can’t confirm delivery.'}{/if}
       Sending it again could create a duplicate.
       <button class="btn quiet" disabled={busy} onclick={() => onleg(l.operation, 'dismiss')}>Dismiss</button>
     </p>

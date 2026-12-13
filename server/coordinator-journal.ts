@@ -11,8 +11,8 @@ type State = 'reserved' | 'dispatching' | 'received' | 'unconfirmed' | 'cancelle
 /** Internal only. Bind a Cue reservation to the decision the user saw, not just its recipient. */
 export type CueBinding = { ask: string; evidence: string; predecessor: string | null; questionOnly: boolean };
 export type Operation = { id: string; topic: string; recipient: string | null; messageId: string; state: State; payload: string | null; hash: string; created: number; updated: number;
-  sentAt?: number | null; nextCheck?: number | null; absentAt?: number | null; notice?: 'pending' | 'dismissed' | null; notSent?: number; queued?: number };
-const columns = 'id, topic, recipient, messageId, state, payload, hash, created, updated, sentAt, nextCheck, absentAt, notice, notSent, queued';
+  sentAt?: number | null; nextCheck?: number | null; absentAt?: number | null; notice?: 'pending' | 'dismissed' | null; notSent?: number; queued?: number; unattributed?: number };
+const columns = 'id, topic, recipient, messageId, state, payload, hash, created, updated, sentAt, nextCheck, absentAt, notice, notSent, queued, unattributed';
 const retention = 7 * 24 * 60 * 60 * 1000;
 const unavailable = () => new Error('Coordinator recovery storage is unavailable; sending is blocked');
 const conflict = () => Object.assign(new Error('Coordinator operation conflicts with its durable reservation'), {status:409});
@@ -104,19 +104,21 @@ export class CoordinatorJournal {
       }
       const identity = db.prepare('SELECT schema, generation FROM identity').get() as { schema: number; generation: string } | undefined;
       const recorded = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-      if (!identity || ![1, 2].includes(identity.schema) || recorded.schema !== 1 || identity.generation !== recorded.generation || !/^[0-9a-f-]{36}$/.test(identity.generation)) throw unavailable();
-      // The manifest format and generation stay fixed. Upgrade atomically under the lifecycle lock;
-      // older helpers reject schema 2 rather than claiming a leg without its dependency check.
-      if (identity.schema === 1) db.transaction(() => db!.exec(`
-        ALTER TABLE operations ADD COLUMN sentAt INTEGER;
-        ALTER TABLE operations ADD COLUMN nextCheck INTEGER;
-        ALTER TABLE operations ADD COLUMN absentAt INTEGER;
-        ALTER TABLE operations ADD COLUMN notice TEXT;
-        ALTER TABLE operations ADD COLUMN notSent INTEGER NOT NULL DEFAULT 0;
-        ALTER TABLE operations ADD COLUMN queued INTEGER NOT NULL DEFAULT 0;
-        UPDATE operations SET sentAt = updated, nextCheck = updated + 5000 WHERE state IN ('dispatching','unconfirmed');
-        UPDATE identity SET schema = 2;
-      `)).immediate();
+      if (!identity || ![1, 2, 3].includes(identity.schema) || recorded.schema !== 1 || identity.generation !== recorded.generation || !/^[0-9a-f-]{36}$/.test(identity.generation)) throw unavailable();
+      // Keep the generation fixed and upgrade both versions atomically under the lifecycle lock.
+      if (identity.schema < 3) db.transaction(() => {
+        if (identity.schema === 1) db!.exec(`
+          ALTER TABLE operations ADD COLUMN sentAt INTEGER;
+          ALTER TABLE operations ADD COLUMN nextCheck INTEGER;
+          ALTER TABLE operations ADD COLUMN absentAt INTEGER;
+          ALTER TABLE operations ADD COLUMN notice TEXT;
+          ALTER TABLE operations ADD COLUMN notSent INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE operations ADD COLUMN queued INTEGER NOT NULL DEFAULT 0;
+          UPDATE operations SET sentAt = updated, nextCheck = updated + 5000 WHERE state IN ('dispatching','unconfirmed');
+        `);
+        db!.exec(`ALTER TABLE operations ADD COLUMN unattributed INTEGER NOT NULL DEFAULT 0;
+          UPDATE identity SET schema = 3;`);
+      }).immediate();
       this.generation = identity.generation;
       for (const name of [manifest, `${file}-wal`, `${file}-shm`]) if (fs.existsSync(name)) fs.chmodSync(name, 0o600);
       this.db = db;
@@ -210,7 +212,7 @@ export class CoordinatorJournal {
   recordReceipt(id: string, recipient: string, actorMessageId: string, now = Date.now()) {
     const op = this.get(id);
     if (!op || op.recipient !== recipient || op.messageId !== actorMessageId) throw conflict();
-    return this.db.prepare(`UPDATE operations SET state = 'received', updated = ?, nextCheck = NULL, notice = NULL, queued = 0, notSent = 0
+    return this.db.prepare(`UPDATE operations SET state = 'received', updated = ?, nextCheck = NULL, notice = NULL, queued = 0, notSent = 0, unattributed = 0
       WHERE scope = ? AND id = ? AND (state IN ('dispatching','unconfirmed') OR notSent = 1)`).run(now, this.scope, id).changes === 1;
   }
   cancel(id: string, now = Date.now()) {
@@ -250,9 +252,9 @@ export class CoordinatorJournal {
         now < due ? due : first !== null && first + gap > now ? first + gap : now + 120_000;
       const overdue = look === 'unattributed' ? now >= sent + margin : now >= due && !moving;
       const notice = op.notice === 'dismissed' ? 'dismissed' : overdue ? 'pending' : null;
-      this.db.prepare(`UPDATE operations SET state = ?, notSent = ?, updated = ?, absentAt = ?, nextCheck = ?, notice = ?, queued = ?
+      this.db.prepare(`UPDATE operations SET state = ?, notSent = ?, updated = ?, absentAt = ?, nextCheck = ?, notice = ?, queued = ?, unattributed = ?
         WHERE scope = ? AND id = ?`).run(done ? 'cancelled' : 'unconfirmed', Number(done), updated, first, done ? null : next,
-          notice, look === 'incomplete' ? op.queued : Number(moving), this.scope, id);
+          notice, look === 'incomplete' ? op.queued : Number(moving), Number(look === 'unattributed'), this.scope, id);
       return moving ? 'queued' as const : absent ? 'absent' as const : 'too-soon' as const;
     }).immediate();
   }

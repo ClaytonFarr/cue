@@ -96,7 +96,7 @@ if (process.argv[2] === '--crash-journal') {
     } finally { j.close(); }
   });
 
-  test('upgrade a populated v1 journal atomically, preserving generation, claim identity and proof', () => {
+  for (const version of [1, 2]) test(`upgrade a populated v${version} journal atomically, preserving generation, claim identity and proof`, () => {
     const dir = directory(), dbPath = path.join(dir, 'coordinator-operations-v1.sqlite');
     const initial = new CoordinatorJournal(dir, scope);
     initial.acknowledgeBoundary();
@@ -106,13 +106,14 @@ if (process.argv[2] === '--crash-journal') {
     initial.close();
     // Reconstruct the previous on-disk schema on this throwaway copy, not a live store.
     const db = new Database(dbPath);
-    for (const column of ['sentAt', 'nextCheck', 'absentAt', 'notice', 'notSent', 'queued']) db.exec(`ALTER TABLE operations DROP COLUMN ${column}`);
-    db.exec(`UPDATE identity SET schema=1; CREATE TRIGGER interrupt BEFORE UPDATE ON identity BEGIN SELECT RAISE(ABORT,'interrupt'); END`);
+    const added = version === 1 ? ['sentAt', 'nextCheck', 'absentAt', 'notice', 'notSent', 'queued', 'unattributed'] : ['unattributed'];
+    for (const column of added) db.exec(`ALTER TABLE operations DROP COLUMN ${column}`);
+    db.exec(`UPDATE identity SET schema=${version}; CREATE TRIGGER interrupt BEFORE UPDATE ON identity BEGIN SELECT RAISE(ABORT,'interrupt'); END`);
     db.close();
     assert.throws(() => new CoordinatorJournal(dir, scope), /storage is unavailable/);
     const failed = new Database(dbPath);
-    assert.equal(failed.prepare('SELECT schema FROM identity').pluck().get(), 1);
-    assert.throws(() => failed.prepare('SELECT nextCheck FROM operations'), /no such column/);
+    assert.equal(failed.prepare('SELECT schema FROM identity').pluck().get(), version);
+    for (const column of added) assert.throws(() => failed.prepare(`SELECT ${column} FROM operations`), /no such column/);
     failed.exec('DROP TRIGGER interrupt'); failed.close();
     const upgraded = new CoordinatorJournal(dir, scope);
     try {
@@ -120,6 +121,7 @@ if (process.argv[2] === '--crash-journal') {
       assert.equal(upgraded.get(first.id)?.state, 'received');
       assert.equal(upgraded.get(second.id)?.messageId, second.messageId);
       assert.equal(upgraded.get(second.id)?.state, 'unconfirmed');
+      assert.equal(upgraded.get(second.id)?.unattributed, 0);
       assert.equal(upgraded.claim(second.id), null);
       assert.deepEqual(upgraded.due(undefined, Date.now() + 5000).map(o => o.id), [second.id]);
     } finally { upgraded.close(); }

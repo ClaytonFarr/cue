@@ -1,5 +1,5 @@
 import type { Item, PuckConversation } from '../../server/sidebar.ts';
-import type { CueDirectionView } from '../../server/cue-direction.ts';
+import type { CueDirectionView, CueLegView } from '../../server/cue-direction.ts';
 
 /** Receipt questions stay local even when no record matches. Never ask Puck to infer delivery. */
 export function receiptQuery(text: string) {
@@ -24,12 +24,18 @@ export function receiptFor(query: { name: string | null }, ask: string | null, d
   return match;
 }
 
+export function receiptExplanation(leg: CueLegView, questionOnly = false) {
+  if (leg.state !== 'unconfirmed' || !leg.unattributed || leg.queued || leg.notSent) return '';
+  return `The ${questionOnly ? 'question' : 'answer'} appeared in the thread, but Cue couldn’t verify who sent it`;
+}
+
 export function receiptSummary(direction: CueDirectionView, name: (id: string) => string) {
   return direction.legs.map(leg => {
     const status = leg.notSent ? 'Not Sent' : ({
       received: 'Received', unconfirmed: 'Uncertain', reserved: 'Waiting', dispatching: 'Sending…', cancelled: 'Cancelled', missing: 'Record unavailable',
     })[leg.state];
-    return `${name(leg.destination)} · ${status}${leg.queued ? ' · Queued' : ''}`;
+    const explanation = receiptExplanation(leg, direction.questionOnly);
+    return `${name(leg.destination)} · ${status}${leg.queued ? ' · Queued' : ''}${explanation ? `. ${explanation}` : ''}`;
   }).join('; ');
 }
 

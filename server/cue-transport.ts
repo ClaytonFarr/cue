@@ -185,7 +185,10 @@ export function cueTransport(ownerId: string): Checks {
     },
 
     async receipt(thread, messageId, text) {
-      try { return present(await history(thread, 'delivery'), messageId, text) === 'present'; }
+      try {
+        const match = present(await history(thread, 'delivery'), messageId, text);
+        return match === 'present' ? true : match;
+      }
       catch { return false; }
     },
 

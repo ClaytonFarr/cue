@@ -64,7 +64,7 @@ test('integer row keys cannot replace protocol identity or prove authorship', as
   assert.equal(await absence(), 'present');
   await assert.rejects(history(thread), 'discovery remains strict');
   rows[2] = { ...answer, messageId: 54, meta: {} };
-  assert.equal(await receipt(), false);
+  assert.equal(await receipt(), 'unattributed');
   assert.equal(await absence(), 'unattributed');
   assert.equal(await ready(mid), false);
   for (const patch of [{ messageId: 53 }, { messageId: 1.5 }, { protocolMessageID: undefined }]) {
