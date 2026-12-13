@@ -265,9 +265,13 @@ async function writeChoice(service: CueService, p: Proposal, r: Reading, result:
   if (i < 0) sources.push(source); else sources[i] = source;
   const keep = existing && (target || r.dialog || evidence(existing).some(s => s.dialog) || existing.sources[0].thread !== r.thread);
   const base = keep ? existing.pending ?? existing : p;
+  // Only replace the pending headline for an unambiguous edit of the same named choice.
+  const lead = base.question.match(/^[^:?]+: /)?.[0];
+  const revised = target && i === 0 && lead && p.question.startsWith(lead) && p.question === cueClosingQuestion(r.text) &&
+    open.filter(a => evidence(a).some(s => s.thread === r.thread && s.message === r.message)).length === 1;
   const summary = target ? clip(r.text, 16000) : request ? `The dialog changed: ${p.question} Answer in the original chat.` : base.summary;
   await service.change(read.generation, read.record.revision, { kind: 'ask', id, subject, provisional, content: {
-    question: existing?.touched ? existing.question : base.question, summary, blocking: base.blocking, dueAt: base.dueAt, sources, ...(!target && base.show ? { show: base.show } : {}),
+    question: revised ? p.question : existing?.touched ? existing.question : base.question, summary, blocking: base.blocking, dueAt: base.dueAt, sources, ...(!target && base.show ? { show: base.show } : {}),
   } });
   if (!result.asks.some(a => a.id === id)) result.asks.push({ id, subject, revision: Boolean(existing) });
 }
@@ -282,8 +286,12 @@ async function discover(service: CueService, r: Reading, result: CueProduced, pe
     const saved = read.record.reports?.find(s => same(s, report));
     if (!saved || (direction && !saved.ask)) await service.change(read.generation, read.record.revision, { kind: 'report', report });
     if (!personal) return;
-    // Refresh every reference to an edited message, even when the correction no longer asks a question.
+    // An answer to one part of a report advances the worker's conversation
+    // for the other parts too. Review that reply without crediting it to them.
+    const answered = direction && read.record.asks.find(a => a.id === direction.ask);
     const affected = read.record.asks.filter(a => a.state !== 'resolved' && (direction?.questionOnly && a.id === direction.ask ||
+      (answered && a.id !== answered.id && a.sources[0].thread === thread && same(a.sources[0], answered.sources[0]) &&
+        !evidence(a).some(s => same(s, r))) ||
       evidence(a).some(s => s.thread === thread && s.message === message && !s.dialog && !s.stop && s.hash !== hash)));
     for (const a of affected) await writeChoice(service, cueFlaggedAsk({ ...r, content: null }, r.text), r, result, false, false, a.id);
   }

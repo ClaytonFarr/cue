@@ -152,9 +152,14 @@ export function chatGPT(directory: string, io: IO) {
   const agent = { toolsOff: true as const, get model() { return io.selected('agent') ?? ''; },
     authorized: () => authorized('agent'), stream: (prompt: string, signal: AbortSignal) => stream('agent', prompt, signal) };
   function job(role: ModelJob) {
-    const model = io.selected(role);
-    if (!model) return;
-    return { model, toolsOff: true as const, authorized: (task: ModelJob) => task === role && model === io.selected(role) && authorized(role),
+    // Empty model is never eligible, but a stop applies across all roles.
+    const model = io.selected(role) ?? '';
+    return { model, toolsOff: true as const,
+      get stop() {
+        const { paused } = read().state;
+        return paused === 'limit' || paused === 'unsafe' ? paused : null;
+      },
+      authorized: (task: ModelJob) => task === role && model === io.selected(role) && authorized(role),
       async call(task: ModelJob, prompt: string, _tools: readonly [], signal?: AbortSignal) {
         if (task !== role || io.selected(role) !== model) throw conflict();
         try {

@@ -7,6 +7,7 @@ import { CueStore } from '../server/cue-store.ts';
 import { amp } from '../server/amp/internal.ts';
 import { cueReply, lastReply, ownerDialog, ownerPrompted, puckReply } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
+import { ambiguousAnswer } from '../server/cue-options.ts';
 import { cueDialogReports, cueDialogSource, cueDialogs, type Item } from '../server/sidebar.ts';
 import { cueBlocks, cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
@@ -938,6 +939,29 @@ test('one reply yields two decisions, with parent and dialog evidence only on th
   assert.deepEqual(closure('request-1').map(x => x.id), [a.id]);
 });
 
+test('reviewing changed options keeps one decision and retires its old shortcuts', async () => {
+  const choice = (asking: string) => ({ ...report('T-a', 'M-one', `Export rules\n\n${asking}`), asking });
+  const reports = [choice('Export: public or all?')];
+  const t = setup(reports);
+  await cueProduce(t.service, t.ports);
+  const first = await t.service.read();
+  const { id } = first.record.asks[0];
+  await t.service.change(first.generation, first.record.revision, { kind: 'opened', id });
+  reports[0] = choice('Export: public or anonymized?');
+  t.live.set('T-a/M-one', JSON.stringify(reports[0].content));
+  t.answer({ asks: [ask(1, { question: reports[0].asking })] });
+  await cueProduce(t.service, t.ports);
+  const next = await t.service.read();
+  assert.equal(next.record.asks.length, 1);
+  assert.equal(next.record.asks[0].question, 'Export: public or all?');
+  assert.equal(next.record.asks[0].pending?.question, reports[0].asking);
+  const { record } = await t.service.change(next.generation, next.record.revision, { kind: 'review', id });
+  assert.equal(record.asks[0].question, reports[0].asking);
+  for (const text of ['All.', 'Anonymized', 'Public']) assert.ok(ambiguousAnswer(record.asks[0], record.asks, text, record.reports));
+  assert.ok(!ambiguousAnswer(record.asks[0], record.asks, 'Export public comments only.', record.reports));
+  t.service.close();
+});
+
 test('saved revisions survive restart, require access and stay unseen until that exact revision opens', async () => {
   const reports = [report('T-a', 'M-one', 'Original')];
   const t = setup(reports);
@@ -956,6 +980,7 @@ test('saved revisions survive restart, require access and stay unseen until that
   const service = t.open();
   const read = await service.read();
   assert.deepEqual(read.record.reports?.map(r => [r.text, r.seen]), [['Original', true], ['Correction', false]]);
+  assert.deepEqual(read.earlierReports, [{ thread, message, hash }]);
   assert.equal(read.record.asks[0].pending?.summary, 'Correction');
   const reviewed = await service.change(read.generation, read.record.revision, { kind: 'review', id: first.record.asks[0].id });
   assert.deepEqual(reviewed.staleSources, []);

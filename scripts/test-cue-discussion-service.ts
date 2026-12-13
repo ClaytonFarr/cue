@@ -29,7 +29,7 @@ test('helper binds and retires chats by evidence, recovers exclusions before fir
     return '38 public';
   }, visit: async () => false });
   t.after(() => { service.close(); rmSync(state, { recursive: true }); });
-  const turn = () => ({ id: randomUUID(), generation: store.generation, revision: store.read().revision, ask: 'a', text: 'Why exclude private comments?' });
+  const turn = () => ({ id: randomUUID(), generation: store.generation, revision: store.read().revision, ask: 'a', provider: 'puck', text: 'Why exclude private comments?' });
 
   // Real transcript, lifecycle and Puck adapter. Replace every account/network boundary at bundle time.
   const outfile = join(state, 'fixture.mjs');
@@ -41,6 +41,7 @@ test('helper binds and retires chats by evidence, recovers exclusions before fir
         export const accountUserId = () => { if (!fixture.owner) throw Error('stopped'); return fixture.owner; };
         export const onAccountAuthStop = fn => fixture.stop = fn;
         export const startPuck = async () => 'T-' + ++fixture.created;
+        export const privateOrbStart = () => { throw Error('Discussion cannot start work'); };
         export const threadCommands = {archive: async id => fixture.archives.push(id)};
         export const threadSocket = id => ({call: fn => { fixture.onOpen?.(); return fn({sendBlocks: blocks => {
           fixture.prompts.push(JSON.parse(blocks[0].text.split('\\n')[1])); fixture.sent.push(id);
@@ -62,6 +63,8 @@ test('helper binds and retires chats by evidence, recovers exclusions before fir
   assert.equal(transcript, first.cueDiscussion(service));
   first.bindReading('T-renamed-reading');
   assert.throws(() => first.bindReading('T-renamed-reading'));
+  await assert.rejects(transcript.submit({ ...turn(), provider: undefined }), /Choose Discuss with Puck/);
+  assert.equal(fixture.created, 0);
   await transcript.submit(turn());
   assert.throws(() => first.bindReading('T-1'), 'a reading cannot take over an active discussion');
   const controller = new AbortController();

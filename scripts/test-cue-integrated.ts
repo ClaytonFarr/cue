@@ -193,6 +193,41 @@ test('verified helper: an edit during Puck socket resume prevents append even wi
   });
 });
 
+test('verified helper: review a newer reply before answering the other decision from the same worker', async t => {
+  const home = fixture(t);
+  fs.writeFileSync(path.join(home, 'sibling'), '');
+  const log = path.join(home, 'worker.jsonl');
+  const writes = () => fs.readFileSync(log, 'utf8').trim().split('\n').map(row => JSON.parse(row).content[0].text);
+  for (const [index, text] of ['Export public comments only.', 'Use CSV for the export.'].entries()) {
+    await run(home, async api => {
+      await api('/catch-up', { now: true });
+      const { generation, record } = await api();
+      const ask = record.asks.find((a: { question: string }) => a.question === (index ? 'Format: CSV or JSON?' : 'Which comments should I export?'));
+      const request = { generation, revision: record.revision, ask: ask.id, text };
+      if (!index) {
+        assert.equal(record.asks.length, 2);
+        await api('/direction/plan', { ...request, ask: record.asks.find((a: { id: string }) => a.id !== ask.id).id, text: 'CSV' }, 409);
+      } else {
+        assert.match(ask.pending.summary, /Exported 38/);
+        assert.deepEqual(ask.pending.sources.map((s: { message: string }) => s.message), ['M-counts', 'M-file']);
+        await api('/direction/plan', request, 409);
+        await api('', { generation, revision: record.revision, change: { kind: 'review', id: ask.id } });
+        request.revision = (await api()).record.revision;
+        await api('/direction/plan', { ...request, text: 'CSV' }, 409);
+        assert.deepEqual(writes(), ['Export public comments only.']);
+      }
+      const { legs, evidence } = await api('/direction/plan', request);
+      const id = `d-${randomUUID()}`;
+      await api('/direction', { ...request, id, legs, evidence, corrects: null });
+      for (let i = 0; (await api('/directions')).directions.at(-1).legs[0].state !== 'received'; i++) {
+        assert(i < 40, 'the current worker must accept the reviewed decision');
+        await wait(100);
+      }
+    });
+  }
+  assert.deepEqual(writes(), ['Export public comments only.', 'Use CSV for the export.']);
+});
+
 test('verified helper: discuss without sending, give one answer, recover transcript, receipt and attributed follow-up', async t => {
   const home = fixture(t);
   const log = path.join(home, 'worker.jsonl');

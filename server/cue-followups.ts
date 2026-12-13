@@ -28,7 +28,7 @@ async function outsideSidebar(owner: string, id: string): Promise<Work | undefin
 async function replies(owner: string, work: Work, parents: Parent[], found: Set<string>): Promise<CueReport[]> {
   const out: CueReport[] = [];
   let parent: string | null | undefined;
-  const messages = await history(work.id, 'delivery');
+  const messages = await history(work.id);
   const first = messages.values().next().value;
   if (first?.meta?.fromExecutorThreadID || first?.meta?.fromToolUseID || first?.meta?.fromSubagentToolUseID) return [];
   for (const [message, m] of messages) {

@@ -15,7 +15,7 @@ const id = (value: unknown): value is string => typeof value === 'string' && !!v
 
 // Unlike a display lookup, an absence needs every page through an explicit end,
 // with no gaps, unidentified messages, or duplicate protocol identities.
-export async function history(thread: string, purpose: 'discovery' | 'delivery' = 'discovery') {
+export async function history(thread: string) {
   const messages = new Map<string, any>();
   const rowIds = new Set<number>();
   for (let start = 0; ; ) {
@@ -28,7 +28,7 @@ export async function history(thread: string, purpose: 'discovery' | 'delivery' 
       // HTTP can include an integer row key alongside the M- protocol ID.
       // It never substitutes for a protocol ID or reconciles two strings.
       if (m.messageId != null && m.messageId !== key) {
-        if (purpose !== 'delivery' || !/^M-[\w-]+$/.test(key) || !Number.isSafeInteger(m.messageId) || rowIds.has(m.messageId)) throw incomplete();
+        if (!/^M-[\w-]+$/.test(key) || !Number.isSafeInteger(m.messageId) || rowIds.has(m.messageId)) throw incomplete();
         rowIds.add(m.messageId);
       }
       messages.set(key, m);
@@ -132,7 +132,7 @@ export function cueTransport(ownerId: string): Checks {
       }, 60_000).unref();
       return threadSocket(thread).call(async socket => {
         const log = socket.log, start = log.length;
-        const messages = await history(thread, explicitStart(ownerId, thread) ? 'delivery' : 'discovery');
+        const messages = await history(thread);
         if (socket.threadId !== thread || socket.log !== log || !socket.resumed || socket.spaceChat) return false;
         const mode = socket.mode();
         if (!id(mode) || ['puck', 'project-puck', 'subagent'].includes(mode)) return false;
@@ -186,7 +186,7 @@ export function cueTransport(ownerId: string): Checks {
 
     async receipt(thread, messageId, text) {
       try {
-        const match = present(await history(thread, 'delivery'), messageId, text);
+        const match = present(await history(thread), messageId, text);
         return match === 'present' ? true : match;
       }
       catch { return false; }
@@ -197,7 +197,7 @@ export function cueTransport(ownerId: string): Checks {
       // prove absence, but HTTP can still recover a receipt on archived work.
       let read: Promise<Map<string, any>> | undefined;
       let moving = false;
-      const messages = () => read ??= history(thread, 'delivery');
+      const messages = () => read ??= history(thread);
       try {
         return await threadSocket(thread).call(async socket => {
           const log = socket.log, start = log.length;

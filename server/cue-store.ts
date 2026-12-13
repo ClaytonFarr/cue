@@ -321,8 +321,8 @@ export class CueStore {
             for (const s of old.pending?.sources ?? old.sources) {
               if (s.dialog && !change.content.sources.some(t => t.thread === s.thread && t.dialog === s.dialog)) return fail(409, 'A dialog cannot be replaced by a message');
             }
-            if (old.provisional && !old.touched && !old.pending && change.provisional === false) {
-              retain(old, old.sources, change.content.sources);
+            if (old.provisional && !old.touched && !old.pending && change.provisional === false &&
+                old.sources.length === change.content.sources.length && old.sources.every((s, i) => cueSourceKey(s) === cueSourceKey(change.content.sources[i]))) {
               delete old.show;
               Object.assign(old, change.content, { provisional: false, updatedAt: now });
             } else if (contentKey(old) !== contentKey(change.content)) {

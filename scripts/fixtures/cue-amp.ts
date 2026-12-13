@@ -21,7 +21,8 @@ const submitted = fs.existsSync(log);
 const at = Number(process.env.FIXTURE_START);
 const iso = (time: number) => new Date(time).toISOString();
 const question = 'Which comments should I export?';
-const summary = '38 public comments and 12 private comments.';
+const sibling = fs.existsSync(path.join(home, 'sibling')) ? 'Format: CSV or JSON?' : '';
+const summary = sibling || '38 public comments and 12 private comments.';
 const next = 'Should I send the file?';
 const result = 'Exported 38 public comments.';
 const message = (role: string, protocolMessageID: string, text: string, sentAt: number) => ({
@@ -85,7 +86,9 @@ globalThis.fetch = async (url, init) => {
       if (params.thread === work && !submitted && history[2] && page.includes(history[2])) {
         fs.writeFileSync(path.join(home, 'receipt.json'), JSON.stringify(history[2]));
       }
-      return ok({ messages: page, nextMessageIndex: end < history.length ? end : null });
+      // HTTP row keys coexist with the protocol IDs used by the socket.
+      return ok({ messages: page.map((m, i) => ({ ...m, messageId: 41 + params.fromIndex + i })),
+        nextMessageIndex: end < history.length ? end : null });
     }
     case 'updateThread':
       if (!params.thread.startsWith('T-reading-') || params.title !== 'Cue (background)') fail('unexpected rename');
@@ -132,7 +135,8 @@ export default class Actor extends EventEmitter {
         if (params.agentMode !== 'puck' || !text.includes(submitted ? next : question)) fail('unexpected reading');
         fs.appendFileSync(path.join(home, 'puck.log'), 'reading\n');
         // A reading that misses the question cannot manufacture a passing flag test.
-        history.push(message('assistant', 'M-reading', '{"asks":[]}', sentAt));
+        const asks = sibling && !submitted ? [question, sibling].map(question => ({ report: 1, subject: 'Export', question, summary })) : [];
+        history.push(message('assistant', 'M-reading', JSON.stringify({ asks }), sentAt));
       }
     } else if (method !== 'client_resume') fail(method);
     else if (this.thread !== work && fs.existsSync(path.join(home, 'edit-on-resume'))) {

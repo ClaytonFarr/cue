@@ -71,8 +71,8 @@ echo 'https://ampcode.com/threads/${id}'
         first.meta=bad; assert.equal(await ready(),false); first.meta={};
       }
       first.protocolMessageID='M-edited';assert.equal(await ready(),false);first.protocolMessageID='M-first';
-      await assert.rejects(history(id)); assert.equal((await history(id,'delivery')).size,2);
-      report.messageId=42;await assert.rejects(history(id,'delivery'));report.messageId=43;
+      assert.deepEqual([...(await history(id)).keys()],['M-first','M-report']);
+      report.messageId=42;await assert.rejects(history(id));report.messageId=43;
       delete meta.multiplayerExpiresAt;
       row.sharedUserIDs=['other'];assert.equal(await privateWorker(id,owner),undefined);delete row.sharedUserIDs;
       turns.splice(1,0,{...first,messageId:44,protocolMessageID:'M-other',meta:{fromUserID:owner}});

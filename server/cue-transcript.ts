@@ -1,10 +1,10 @@
 import Database from 'better-sqlite3';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Discussion } from './cue-conversation.ts';
+import { DISCUSSION_CONTEXT_CHARS, type Discussion } from './cue-conversation.ts';
 import type { CueService } from './cue-service.ts';
 import { activePriorities } from './cue-ranking.ts';
-import { cueSourceHash, cueSourceKey } from './cue-store.ts';
+import { cueSourceHash, cueSourceKey, type CueAsk } from './cue-store.ts';
 import { evidenceCopy } from '../ui/lib/cue-evidence.ts';
 import { screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
 
@@ -42,20 +42,50 @@ function selection(view: Snapshot, ask: string | null, shown: ScreenMove) {
   return `Selected ${label}: ${quote.length > 1200 ? quote.slice(0, 1200) + '…' : quote}`;
 }
 
+// Only the exact, freshly authorized primary revision can supplement an ask.
+// Keep a selection narrow; otherwise prefer paragraphs matching this turn when
+// the whole report won't fit. This is a quotation budget, not a second reading.
+function discussionContext(view: Snapshot, ask: CueAsk, text: string, excerpt?: string) {
+  let context = excerpt ?? '';
+  const append = (part: string) => {
+    if (!part || context.includes(part) || context.length >= DISCUSSION_CONTEXT_CHARS) return;
+    context = (context ? `${context}\n${part}` : part).slice(0, DISCUSSION_CONTEXT_CHARS);
+  };
+  append(ask.question);
+  append(ask.summary);
+  if (excerpt) return context;
+  const source = cueSourceKey(ask.sources[0]);
+  const report = view.record.reports?.find(r => cueSourceKey(r) === source);
+  if (ask.show && (!report || context.length + ask.show.length < DISCUSSION_CONTEXT_CHARS / 2)) append(ask.show);
+  if (!report || context.length >= DISCUSSION_CONTEXT_CHARS) return context;
+  const body = report.text.replace(/<suggested-replies>[\s\S]*?(<\/suggested-replies>|$)/g, '');
+  const paragraphs = body.split(/\r?\n[ \t]*\r?\n/).map(p => p.trim()).filter(Boolean);
+  if (context.length + body.length + 1 > DISCUSSION_CONTEXT_CHARS) {
+    const words = (s: string) => new Set(s.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
+    const terms = words(text);
+    const scores = new Map(paragraphs.map(p => [p, [...words(p)].filter(w => terms.has(w)).length]));
+    paragraphs.sort((a, b) => scores.get(b)! - scores.get(a)!);
+  }
+  for (const paragraph of paragraphs) {
+    if (context.length >= DISCUSSION_CONTEXT_CHARS) break;
+    append(paragraph);
+  }
+  return context;
+}
+
 /** The generation and ask identify the durable conversation. The exact evidence
  * and the authorization of earlier sources bind only a single provider session. */
-function bind(view: Snapshot, ask: string | null, submitting: boolean, shown?: ScreenMove) {
+function bind(view: Snapshot, ask: string | null, submitting: boolean) {
   const session = cueSourceHash(JSON.stringify([view.generation, ask]));
-  if (ask === null) return { session, key: session, binding: session, sources: [] as string[], allowed: new Set<string>(), context: undefined, touched: true };
+  if (ask === null) return { session, key: session, binding: session, sources: [] as string[], allowed: new Set<string>(), touched: true };
   const a = view.record.asks.find(a => a.id === ask) ?? fail(404, 'This discussion is unavailable.');
   const sources = a.sources.map(cueSourceKey);
   const stale = new Set(view.staleSources.map(cueSourceKey));
   if (!sources.length || a.pending || (submitting && a.state === 'resolved') || sources.some(s => stale.has(s))) changed();
   const allowed = new Set([...sources, ...(a.priorSources ?? []).map(cueSourceKey).filter(s => !stale.has(s))]);
-  const context = [a.question, a.summary, shown ? undefined : a.show].filter(Boolean).join('\n');
   const key = cueSourceHash(JSON.stringify([view.generation, ask, a.subject, sources, a.question, a.summary, a.show, a.blocking, a.dueAt]));
   const binding = cueSourceHash(JSON.stringify([key, [...allowed].sort()]));
-  return { session, key, binding, sources, allowed, context, touched: a.touched };
+  return { session, key, binding, sources, allowed, touched: a.touched };
 }
 
 /** One private directory per account scope. The provider journal owns temporary chat IDs;
@@ -107,7 +137,7 @@ export class CueTranscript {
     this.calls.delete(id);
   }
 
-  private async inspect(ask: string | null, submitting: boolean, shown?: ScreenMove, call?: string, screen?: Submission['screen']) {
+  private async inspect(ask: string | null, text?: string, shown?: ScreenMove, call?: string, screen?: Submission['screen']) {
     const topics = call && this.calls.get(call)?.topics;
     const related = new Set<string>();
     const initial = await this.service.readDiscussion(ask);
@@ -121,7 +151,7 @@ export class CueTranscript {
     const view = related.size ? await this.service.readDiscussion(ask, related) : initial;
     this.stop.signal.throwIfAborted();
     const current = view.record.asks.find(a => a.id === ask);
-    const bound = bind(view, ask, submitting, shown);
+    const bound = bind(view, ask, text !== undefined);
     const stale = new Set(view.staleSources.map(cueSourceKey));
     for (const a of view.record.asks) for (const s of [...a.sources, ...(a.priorSources ?? [])]) {
       const ref = cueSourceKey(s);
@@ -139,7 +169,7 @@ export class CueTranscript {
     const briefing = { screen, mode: call ? 'voice' : 'text', work: subject && 'title' in subject ? subject.title : undefined,
       source: current?.sources[0]?.thread, priorities, earlier };
     const excerpt = shown && selection(view, ask, shown);
-    const context = excerpt ? `${excerpt}\n${bound.context}` : bound.context;
+    const context = current && text ? discussionContext(view, current, text, excerpt) : undefined;
     const binding = cueSourceHash(JSON.stringify([bound.binding, call, [...bound.allowed].sort(), earlier, priorities, briefing.work]));
     return { ...bound, binding, context, excerpt, briefing, revision: view.record.revision };
   }
@@ -147,7 +177,7 @@ export class CueTranscript {
   async read(ask: string | null): Promise<Line[]> {
     if (!validAsk(ask)) fail(400, 'Invalid discussion');
     this.stop.signal.throwIfAborted();
-    return this.history(await this.inspect(ask, false));
+    return this.history(await this.inspect(ask));
   }
 
   async submit(input: unknown, signal?: AbortSignal, onDelta?: Discussion['onDelta']): Promise<Line[]> {
@@ -165,7 +195,7 @@ export class CueTranscript {
     let committed = false;
     try {
       const inspect = async () => {
-        const view = await this.inspect(ask, true, shown, call, screen);
+        const view = await this.inspect(ask, text, shown, call, screen);
         active.throwIfAborted();
         if (view.session !== cueSourceHash(JSON.stringify([generation, ask]))) changed();
         return view;

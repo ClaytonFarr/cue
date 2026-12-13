@@ -9,7 +9,7 @@ function fixture(t: TestContext) {
   const dir = mkdtempSync('.amp/in/orb-backup/connection-');
   const calls: string[] = [];
   const hosts: string[] = [];
-  const options = { personal: false, selected: 'example', expired: false, revoke: true, limited: false, visible: true };
+  const options = { personal: false, selected: 'example', expired: false, revoke: true, limited: false, unsafe: false, visible: true };
   const open = () => chatGPT(dir, {
     check() {}, open: async () => assert.fail('Unexpected browser'),
     selected: () => options.selected, personal: () => options.personal,
@@ -35,6 +35,7 @@ function fixture(t: TestContext) {
       if (path === '/v1/models') return Response.json({ models: [{ slug: 'example', visibility: options.visible ? 'list' : 'hidden' }] });
       assert.equal(path, '/v1/responses');
       if (options.limited) return Response.json({ error: { code: 'subscription_sharing_usage_limit_exceeded' } }, { status: 429 });
+      if (options.unsafe) return new Response('data: {"type":"response.function_call_arguments.delta"}\n\n');
       const output = [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Yes' }] }];
       return new Response([{ type: 'response.output_text.delta', delta: 'Yes' }, { type: 'response.completed', response: { status: 'completed', output } }].map(e => `data: ${JSON.stringify(e)}\n\n`).join(''));
     },
@@ -109,4 +110,41 @@ test('a limit persists across restart; withdrawing access stops a partial turn',
   f.restart();
   assert.equal(f.provider.status().paused, 'limit');
   assert.equal(f.provider.agent.authorized(), false);
+});
+
+for (const stop of ['limit', 'unsafe'] as const) test(`${stop} blocks interim readings across helper restart until disconnect`, async t => {
+  const f = fixture(t);
+  const router = () => modelJobs({
+    direct: job => f.provider.job(job), selected: () => f.options.selected,
+    async reading(job) { f.calls.push(`puck:${job}`); return 'interim'; },
+  });
+  let jobs = router();
+  f.options.selected = '';
+  assert.equal(await jobs.run('ask', 'unconfigured'), 'interim');
+  f.options.selected = 'example';
+  f.options.personal = true;
+  await f.change('connect'); await f.change('allow');
+  f.options.limited = stop === 'limit';
+  f.options.unsafe = stop === 'unsafe';
+  assert.equal(await jobs.run('ask', 'private', 'owner'), null);
+  assert.equal(f.provider.status().paused, stop);
+  assert.deepEqual(f.calls, ['puck:ask', '/v1/models', '/v1/responses']);
+
+  f.restart();
+  jobs = router();
+  f.options.selected = '';
+  assert.equal(await jobs.run('ask', 'private'), null);
+  assert.match(jobs.notice()!, stop === 'limit' ? /limit/ : /stopped/);
+  f.options.selected = 'example';
+  assert.equal(await jobs.run('answer', 'private', 'owner'), null);
+  assert.equal(await jobs.run('speech', 'original'), 'original');
+  assert.deepEqual(f.calls, ['puck:ask', '/v1/models', '/v1/responses']);
+
+  await f.change('disconnect');
+  assert.equal(jobs.notice(), null);
+  assert.equal(await jobs.run('answer', 'new reading'), 'interim');
+  await f.change('connect'); await f.change('allow');
+  f.options.unsafe = f.options.limited = false;
+  assert.equal(await jobs.run('ask', 'new job', 'owner'), 'Yes');
+  assert.deepEqual(f.calls.slice(3), ['/.well-known/openid-configuration', '/revoke', 'puck:answer', '/v1/models', '/v1/responses']);
 });

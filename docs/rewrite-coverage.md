@@ -1,6 +1,6 @@
 # Cue rewrite acceptance
 
-**Not ready to release.** Local candidate `cue-integrated` through `ca424f7`, based on main `f2e4386`, December 13, 2026. [Implementation contract](rewrite-plan.md) r26 governs the exceptions to Cue architecture r106 (A) and build notes r14 (B). Numbers below refer to source lines. No private links, transcripts or credentials belong in this file.
+**Not ready to release.** Local candidate `cue-integrated` at `d8e5399` plus this change, based on main `f2e4386`, December 13, 2026. [Implementation contract](rewrite-plan.md) r26 governs the exceptions to Cue architecture r106 (A) and build notes r14 (B). Numbers below refer to source lines. No private links, transcripts or credentials belong in this file.
 
 O = observed in code or an isolated check. I = untested on Amp or a device. **Passed** applies only to the case named. **Open** means more software or verification is needed. **Blocked** names a missing fact or grant. Synthetic passing results never qualify a provider or a live route. Test names below omit `scripts/test-` and `.ts`.
 
@@ -60,6 +60,12 @@ O = observed in code or an isolated check. I = untested on Amp or a device. **Pa
 10. Compare actual catch-up misses, truncated evidence and teammate coverage against a bounded authorized sample. Browser artifact sufficiency and map sources are open. Phone and always-on hosting are outside the Mac scope.
 
 ## Remaining gates and next checks
+
+O: independent review prioritized choosing the right work, discussing its evidence and getting back to its result. On Linux, 266 Cue, coordinator and ChatGPT tests passed. The built UI and normal helper used simulated external services. Chromium showed two same-title asks and excluded a relay from Needs You. Discussion made no worker write. One exact answer went to the second worker. After restart Home showed the 38-comment report and next question. After a second restart the seen result reopened from Earlier Reports. The fixture showed a partial catch-up warning. This proves neither complete discovery nor real Puck behavior.
+
+O: changing “public or all” to “public or anonymized” on the same report kept one decision, required review and blocked “All” on desktop. The reviewed layout fit at 390 px. Separate tests kept a second decision actionable after review, included a relevant middle paragraph without unrelated report text, and stopped automatic Puck fallback after a direct provider safety or usage stop across restart.
+
+Next: use an isolated, authorized account with two known independent workers and a relay. Start from Home without seeding an ask. Compare the displayed choices, Puck effects, exact outbound identity, returned report and next question with the known work after restart. Stop on unclear authorship or responsibility. Do not reuse the closed attempt below.
 
 - **1 - installed parity.** O: normal entry and isolated data passed. A production profile, its Keychain, permissions, login items and cross-device state are outside the disposable test boundary. Use a separately authorized upgrade copy. Do not substitute the sample preview. The clause inventory below is a disposition, not a packaged parity pass.
 - **2 - real coverage.** O: the three approved owner-created Cue threads in one Space all had relay starts. None qualified as independent work. No teammate content went to a model. This sample cannot establish the remaining relationship cases above, ranking quality, missed questions or a natural silence interval. Collect targeted examples only with separate scope. Personal tuning remains deferred. The verified helper imported a legacy five-minute setting once, rejected one second and retained an explicit one minute across restart.

@@ -100,8 +100,10 @@ export class CueService {
     const visibleSources = new Set(visible.asks.flatMap(a => [...a.sources, ...(a.pending?.sources ?? [])]).map(cueSourceKey));
     // Invalidate displayed conversations without blocking answers on reviewed evidence.
     const stalePriorSources = visible.asks.flatMap(a => a.priorSources ?? []).map(cueSourceKey).filter(key => stale.has(key));
+    const earlierReports = visible.reports?.filter(r => stale.has(cueSourceKey(r))).map(({ thread, message, hash }) => ({ thread, message, hash }));
     this.access.check();
     return { generation: this.store.generation, record: visible, staleSources: staleSources.filter(s => visibleSources.has(cueSourceKey(s))),
+      ...(earlierReports?.length ? { earlierReports } : {}),
       ...(stalePriorSources.length ? { stalePriorSources } : {}), unavailable };
   }
   async readDiscussion(id: string | null, related?: Set<string>, retry = true): ReturnType<CueService['inspect']> {

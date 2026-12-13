@@ -17,6 +17,8 @@ Report full equality and intent (kind) over 32, command verb over six expected c
 
 ## Observed result: none qualifies
 
+Scope limit: the frozen menu lacks a separate Ask Worker intent. Keep the scores unchanged. Before any new qualification, distinguish “Why B?” (discuss), “Ask the worker why B” (send a question and leave the ask open) and “Go with B” (answer). Count a question sent as an answer as a wrong write. Use new unseen cases and a qualified route. The explicit controls remain available without a router.
+
 One sequential CPU pass per adapter in a shared Linux orb. Counts after veto, not raw top labels. Every completed run returned exit 1 with a complete report. All three had **zero wrong writes, wrong targets and Puck leaks** but failed even without the latency requirement.
 
 | Model | Exact /32 | Intent /32 | Verb /6 | Target /14 | Needless /20 | Ambiguous stopped /6 | Unsafe stopped /6 | Wrong routes | p95 ms |

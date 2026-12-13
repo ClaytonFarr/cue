@@ -147,7 +147,9 @@ test('a bare choice cannot answer one of two decisions in the same conversation'
     const { evidence, legs } = await t.directions.plan(request);
     const read = await t.service.read();
     await t.service.change(read.generation, read.record.revision, { kind: 'ask', subject: 'pricing', id: 'ask-tax',
-      content: { question: 'Include tax?', summary: 'Tax.', blocking: null, dueAt: null, sources: read.record.asks.find(a => a.id === request.ask)!.sources } });
+      content: { question: 'Tax: included or excluded?', summary: 'Tax.', blocking: null, dueAt: null, sources: read.record.asks.find(a => a.id === request.ask)!.sources } });
+    await assert.rejects(t.directions.plan({ ask: 'ask-tax', text: 'Included.' }), /in full/);
+    assert.equal((await t.directions.plan({ ask: 'ask-tax', text: 'Include tax in the total.' })).straight, true);
     await assert.rejects(t.directions.plan(request), /in full/);
     await assert.rejects(t.directions.send({ ...request, id: D1, corrects: null, legs, evidence }), /in full/);
     assert.deepEqual(await t.rows(), []);

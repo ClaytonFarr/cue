@@ -131,6 +131,45 @@ test('opened before discussion, scoped durable pairs, idempotent replay, separat
   assert.deepEqual(await f.open(undefined, f.dir + '/other').read('a'), []);
 });
 
+test('unselected discussion includes the verified middle reason once, not other reports or suggested replies', async t => {
+  const f = fixture(t, 'Public totals');
+  const reason = 'Private comments are excluded because consent covers staff review only.';
+  const text = ['38 public', 'Public totals', 'Opening. '.repeat(600), reason, reason, 'Appendix. '.repeat(600),
+    'Which comments?', '<suggested-replies>Invented answer</suggested-replies>'].join('\n\n');
+  const source = { ...f.content.sources[0], hash: cueSourceHash(text) };
+  f.bodies.set(source.message, text);
+  f.write({ kind: 'ask', id: 'a', subject: 'export', provisional: false, content: { ...f.content, sources: [source] } });
+  f.write({ kind: 'review', id: 'a' });
+  for (const other of [f.content.sources[0], { ...source, thread: 'T-other' }, { ...source, message: 'M-other' }]) {
+    f.write({ kind: 'report', report: { ...other, title: 'Export', at: Date.now(), seen: false, text: 'Other private comments' } });
+  }
+  const read = await f.service.read();
+  await f.service.change(read.generation, read.record.revision, { kind: 'report', report: { ...source, title: 'Export', at: Date.now(), seen: false, text } });
+  const prompts: string[] = [];
+  const conversation = cueConversation({ directory: f.dir, check() {}, puck: {
+    async create() { return `T-stub${prompts.length}`; }, async archive() {},
+    async reply(_, prompt) {
+      prompts.push(prompt);
+      return { message: `M-${prompts.length}`, text: 'Privacy.' };
+    },
+  } });
+  const c = new CueTranscript(f.dir, f.service, conversation.discuss);
+  t.after(async () => { c.close(); await conversation.close(); });
+  await c.submit({ ...f.input(), provider: 'puck' });
+  const context = JSON.parse(prompts[0].split('\n').at(-1)!).context;
+  for (const part of [reason, '38 public', 'Public totals', 'Which comments?']) assert.equal(context.split(part).length, 2, part);
+  assert.ok(context.length <= 4000);
+  assert.doesNotMatch(context, /Other private|Invented answer/);
+  assert.ok(f.store.read().reports!.every(r => !r.seen));
+  await c.submit({ ...f.input(null), provider: 'puck' });
+  assert.equal(JSON.parse(prompts[1].split('\n').at(-1)!).context, undefined);
+  f.bodies.set(source.message, 'Changed reason');
+  await assert.rejects(c.submit({ ...f.input(), provider: 'puck' }), { status: 409 });
+  f.bodies.clear();
+  await assert.rejects(c.submit({ ...f.input(), provider: 'puck' }), { status: 404 });
+  assert.equal(prompts.length, 2);
+});
+
 test('discussion remembers the selected source part, never client text, a different ask or a stale revision', async t => {
   const f = fixture(t, 'Unrelated default visual'), c = f.open();
   const source = f.content.sources[0];
@@ -144,7 +183,7 @@ test('discussion remembers the selected source part, never client text, a differ
   const first = { ...f.input(), shown };
   const lines = await c.submit(first);
   assert.deepEqual(lines[0].shown, shown);
-  assert.match(f.calls[0].context!, /row 2, column 2: 12/);
+  assert.match(f.calls[0].context!, /^Selected row 2, column 2: 12/);
   assert.doesNotMatch(f.calls[0].context!, /Unrelated/);
   assert.equal(f.store.read().reports![0].seen, false);
   c.close();

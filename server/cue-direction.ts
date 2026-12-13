@@ -1,6 +1,7 @@
 import type { CoordinatorOperations } from './coordinator-operations.ts';
 import type { CueBinding, Operation } from './coordinator-journal.ts';
 import type { CueService } from './cue-service.ts';
+import { ambiguousAnswer } from './cue-options.ts';
 import { cueSourceHash, cueSourceKey, type CueAsk, type CueDirection, type CueLeg } from './cue-store.ts';
 
 export type CueDestination = { thread: string; ask: string; subject: string; project: string | null; question: string };
@@ -55,9 +56,8 @@ export class CueDirections {
     if (ask.sources.some(s => s.dialog)) fail(409, 'Answer this dialog in the original work. Your draft is kept.');
     const destinations = cueDestinations(read, id);
     if (!destinations.length) fail(409, 'Review the current ask and evidence before giving direction. Your draft is kept.');
-    const another = read.record.asks.some(a => a.id !== id && a.state !== 'resolved' && a.sources[0].thread === destinations[0].thread);
     if (/^(?:(?:ok(?:ay)?|yes)[, ]+)?(?:do (?:it|that|this)|go ahead|same|that|this|it)[.!]?$/i.test(text.trim()) ||
-        (another && /^(?:yes|no|ok(?:ay)?|sure|[a-z]|option [a-z0-9])[.!]?$/i.test(text.trim())))
+        ambiguousAnswer(ask, read.record.asks, text, read.record.reports))
       fail(409, 'Write the instruction in full so the worker knows which decision you mean.');
     return { read, ask, destinations };
   }
@@ -122,7 +122,7 @@ export class CueDirections {
   /** Old split reservations and expired payloads remain visible for discard, never auto-forwarded. */
   private valid(read: CueRead, d: CueDirection, op: Operation) {
     const a = read.record.asks.find(a => a.id === d.ask);
-    if (!a || a.state === 'resolved' || held(read, a) || !op.payload || d.legs.length !== 1) return false;
+    if (!a || a.state === 'resolved' || held(read, a) || !op.payload || d.legs.length !== 1 || ambiguousAnswer(a, read.record.asks, d.text, read.record.reports)) return false;
     const { binding, text }: { binding?: CueBinding; text: string } = JSON.parse(op.payload);
     return binding?.ask === d.ask && binding.evidence === evidence(a) && binding.questionOnly === !!d.questionOnly &&
       op.recipient === a.sources[0].thread && d.legs[0].destination === op.recipient && text === d.legs[0].text && text === d.text;
