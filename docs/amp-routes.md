@@ -124,6 +124,8 @@ O: `getThreadMessagesPage` returned both an integer `messageId` and a distinct `
 
 O (2026-12-13): The replacement worker's complete history showed one exact socket answer with the journal protocol ID and a completed report confirming blue. The answer lacked `meta.fromUserID`. Two fresh Mac processes reopened a copy of the real journal with dispatch disabled. The receipt stayed unconfirmed with zero transport calls. No raw history remained for a report recovery test.
 
+O (2026-12-13): The Mac had no confirmed owner-bound [v2](#amps-public-http-api-external-api-v2) grant for `amp.api:threads.contents:read` on this worker. The saved CLI login alone does not establish that scope. No v2 request was made. I: whether v2 would identify this author or supply a usable report remains unknown.
+
 O (synthetic tests only): An exact match without the author clears stale Not Sent evidence without proving authorship. Follow-up scans retain the report under the source thread only. No new Amp call or write permission.
 
 O: `scripts/cue-worker-preflight.ts` uses the saved local login without CLI renewal. With only an owner ID it calls `getUserInfo` once. A named target adds the full metadata checks above and, only on success, the first message from that target. It never starts catch-up or authorizes a write.
