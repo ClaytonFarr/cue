@@ -181,29 +181,52 @@ async function children(space: string): Promise<string[]> {
   return ids;
 }
 
-/** Dispatch cannot rely on navigation's cached Space lists or infer independence from a missing row. */
-export async function privateWorker(id: string, ownerId: string) {
+/** Dispatch cannot rely on navigation's cached Space lists or infer independence from a missing row.
+ * The read-only preflight receives fixed stage names only, never account data. */
+export async function privateWorker(id: string, ownerId: string, stage?: (code: string) => void) {
+  const reject = (code: string) => { stage?.(code); return undefined; };
+  stage?.('thread-read');
   const { threads } = await amp.threads({ threadIDs: [id], limit: 1 });
   const [thread] = threads;
-  if (threads.length !== 1 || thread.id !== id || thread.creatorUserID !== ownerId || thread.archived !== false ||
-      thread.visibility !== 'private' || thread.multiplayerExpiresAt !== null) return;
+  if (threads.length !== 1 || thread.id !== id) return reject('thread-not-unique');
+  if (thread.creatorUserID !== ownerId) return reject(thread.creatorUserID == null ? 'owner-missing' : 'owner-mismatch');
+  if (thread.archived !== false) return reject(thread.archived === true ? 'archived' : 'archive-state-unknown');
+  if (thread.visibility !== 'private') return reject(thread.visibility == null ? 'visibility-missing' : 'visibility-not-private');
+  if (thread.multiplayerExpiresAt !== null) return reject(thread.multiplayerExpiresAt === undefined ? 'multiplayer-missing' : 'multiplayer-set');
+  stage?.('sidebar-read');
   const { recent, ancestors, spaces } = await amp.sidebar().then(side => {
-    if (side.recentThreadsHasMore !== false) throw new Error('Incomplete sidebar relationships');
+    if (side.recentThreadsHasMore !== false) {
+      stage?.(side.recentThreadsHasMore === true ? 'sidebar-partial' : 'sidebar-completeness-unknown');
+      throw new Error('Incomplete sidebar relationships');
+    }
     const spaces = new Set<string>();
     for (const row of side.recentThreads) {
       const mode = row.agentMode ?? row.meta?.agentMode;
-      if (typeof mode !== 'string' || !mode.trim() || (row.meta?.agentMode != null && row.meta.agentMode !== mode))
+      if (typeof mode !== 'string' || !mode.trim() || (row.meta?.agentMode != null && row.meta.agentMode !== mode)) {
+        stage?.(typeof mode !== 'string' || !mode.trim() ? 'sidebar-mode-missing' : 'sidebar-mode-conflict');
         throw new Error('Unknown sidebar thread type');
+      }
       if (mode !== 'project-puck') continue;
-      if (typeof row.id !== 'string' || !row.id.startsWith('T-')) throw new Error('Missing Space identity');
+      if (typeof row.id !== 'string' || !row.id.startsWith('T-')) {
+        stage?.('space-id-missing');
+        throw new Error('Missing Space identity');
+      }
       spaces.add(row.id);
     }
     return { recent: side.recentThreads.filter(t => t.id === id), ancestors: side.sourceThreadAncestors?.[id], spaces };
   });
-  if (recent.length !== 1) return;
+  if (recent.length !== 1) return reject(recent.length ? 'sidebar-duplicate' : 'sidebar-absent');
+  stage?.('target-metadata');
   const item = toItem(thread, recent[0]);
-  if (!collectFamilyFacts({ ownerId, id, item, thread, recent: recent[0], ancestors }).standalone) return;
-  for (const space of spaces) if ((await amp.startedThreads(space)).some(child => child.threadID === id)) return;
+  const facts = collectFamilyFacts({ ownerId, id, item, thread, recent: recent[0], ancestors });
+  if (!facts.standalone) {
+    if (facts.handAdded) return reject('parent-set');
+    if (facts.related.length) return reject('related-thread');
+    if (thread.origin?.sourceToolUseID != null || recent[0].origin?.sourceToolUseID != null) return reject('tool-origin');
+    return reject('target-metadata-conflict');
+  }
+  stage?.('space-membership-read');
+  for (const space of spaces) if ((await amp.startedThreads(space)).some(child => child.threadID === id)) return reject('space-member');
   return item;
 }
 

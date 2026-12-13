@@ -26,7 +26,7 @@ try {
       const { promptOrigin } = await import('../server/cue-family.ts');
       const { privateWorker } = await import('../server/sidebar.ts');
       stage = 'private standalone worker metadata';
-      if (!await privateWorker(id, owner)) throw Error();
+      if (!await privateWorker(id, owner, code => { stage = code; })) throw Error();
       stage = 'owner start';
       const { messages } = await amp.messagesPage(id, 0, 1);
       if (messages.length !== 1 || promptOrigin(owner, messages[0]) !== 'owner') throw Error();
