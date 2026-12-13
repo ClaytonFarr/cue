@@ -63,7 +63,11 @@ test('integer row keys cannot replace protocol identity or prove authorship', as
   assert.equal(await receipt(), true);
   assert.equal(await absence(), 'present');
   await assert.rejects(history(thread), 'discovery remains strict');
-  for (const patch of [{ messageId: 53 }, { messageId: 1.5 }, { protocolMessageID: undefined }, { meta: {} }]) {
+  rows[2] = { ...answer, messageId: 54, meta: {} };
+  assert.equal(await receipt(), false);
+  assert.equal(await absence(), 'unattributed');
+  assert.equal(await ready(mid), false);
+  for (const patch of [{ messageId: 53 }, { messageId: 1.5 }, { protocolMessageID: undefined }]) {
     rows[2] = { ...answer, messageId: 54, ...patch };
     assert.equal(await receipt(), false);
     await assert.rejects(absence());
@@ -72,7 +76,7 @@ test('integer row keys cannot replace protocol identity or prove authorship', as
 
 test('ID collisions, missing identity, relays, schedules and altered content are neither proof nor absence', async t => {
   const { rows } = offline(t);
-  for (const patch of [{ role: 'assistant' }, { meta: {} }, { meta: { fromUserID: 'teammate' } },
+  for (const patch of [{ role: 'assistant' }, { meta: { fromUserID: null } }, { meta: { fromUserID: 'teammate' } },
     ...[{ fromExecutorThreadID: 'T-parent' }, { fromToolUseID: 'tool' }, { fromAutomation: true },
       { fromSubagentToolUseID: 'sub' }, { fromPuck: true }, { generatedByPlugin: true }].map(meta => ({ meta: { ...answer.meta, ...meta } })),
     { content: [{ type: 'text', text: text.trim() }] }, { content: [{ type: 'text', text, hidden: true }] },

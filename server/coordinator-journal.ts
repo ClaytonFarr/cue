@@ -227,16 +227,18 @@ export class CoordinatorJournal {
   }
   /** Record only observations, never permission to repeat a write. An incomplete read can advance
    * the clock but never counts as evidence of absence. Movement invalidates even a prior Not Sent. */
-  observe(id: string, look: 'queued' | 'absent' | 'incomplete', finalize: boolean, margin = 600_000, gap = 120_000, now = Date.now()) {
+  observe(id: string, look: 'queued' | 'absent' | 'incomplete' | 'unattributed', finalize: boolean, margin = 600_000, gap = 120_000, now = Date.now()) {
     return this.db.transaction(() => {
       const op = this.get(id);
       if (op?.state === 'received') return 'received' as const;
       if (!op || (!op.notSent && op.state !== 'unconfirmed') || !op.recipient) throw conflict();
-      if (op.notSent && look !== 'queued') return 'absent' as const;
       const moving = look === 'queued';
-      const updated = moving ? now : op.updated;
+      // A matching row without an author breaks silence but cannot prove ownership.
+      const sighting = moving || look === 'unattributed';
+      if (op.notSent && !sighting) return 'absent' as const;
+      const updated = sighting ? now : op.updated;
       const due = updated + margin;
-      let first = moving ? null : op.absentAt ?? null;
+      let first = sighting ? null : op.absentAt ?? null;
       let absent = false;
       if (look === 'absent' && now >= due) {
         if (first === null || now - first > 1_800_000) first = now;
@@ -246,7 +248,8 @@ export class CoordinatorJournal {
       const sent = op.sentAt ?? op.updated;
       const next = now < sent + 5000 ? sent + 5000 : now < sent + 20000 ? sent + 20000 :
         now < due ? due : first !== null && first + gap > now ? first + gap : now + 120_000;
-      const notice = op.notice === 'dismissed' ? 'dismissed' : now >= due && !moving ? 'pending' : null;
+      const overdue = look === 'unattributed' ? now >= sent + margin : now >= due && !moving;
+      const notice = op.notice === 'dismissed' ? 'dismissed' : overdue ? 'pending' : null;
       this.db.prepare(`UPDATE operations SET state = ?, notSent = ?, updated = ?, absentAt = ?, nextCheck = ?, notice = ?, queued = ?
         WHERE scope = ? AND id = ?`).run(done ? 'cancelled' : 'unconfirmed', Number(done), updated, first, done ? null : next,
           notice, look === 'incomplete' ? op.queued : Number(moving), this.scope, id);

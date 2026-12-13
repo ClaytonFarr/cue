@@ -122,6 +122,8 @@ D: [Amp permits multiplayer only on non-private threads](https://ampcode.com/doc
 
 O: `getThreadMessagesPage` returned both an integer `messageId` and a distinct `M-` `protocolMessageID` for user and assistant messages on the original disposable worker. The opening pair matched across page sizes. Delivery reads use the protocol ID and reject duplicate integer keys, missing protocol identity and conflicting string IDs. A receipt still requires the exact owner, message ID and content at the destination.
 
+O (2026-12-13): The replacement worker's complete history showed one exact socket answer with the journal protocol ID and a completed report confirming blue. The answer lacked `meta.fromUserID`. Cue left the receipt unconfirmed. Local recovery treats this match as evidence against absence, never as proof of authorship. Follow-up scans use the same delivery history checks and retain the report under the source thread only. No new Amp call or write permission.
+
 O: `scripts/cue-worker-preflight.ts` uses the saved local login without CLI renewal. With only an owner ID it calls `getUserInfo` once. A named target adds the full metadata checks above and, only on success, the first message from that target. It never starts catch-up or authorizes a write.
 
 **Dialogs (O, code):** Catch-up needs a `plugin.ui.request_added` after an owner prompt on an already resumed, owned chat socket. A snapshot alone does not prove the trigger. Cue does not open a connection or answer the request. Closure is not a receipt. I: discovery before a chat connects remains unverified.

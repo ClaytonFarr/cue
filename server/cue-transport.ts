@@ -1,6 +1,6 @@
 import { amp } from './amp/internal.ts';
 import { threadSocket, type ThreadSocket } from './amp/threadSocket.ts';
-import { exactCueMessage, type OperationTransport } from './coordinator-operations.ts';
+import { cueMessageMatch, type OperationTransport } from './coordinator-operations.ts';
 import type { CueDirectionPorts } from './cue-direction.ts';
 import { promptOrigin } from './cue-family.ts';
 import { explicitStart, matchesOpening } from './cue-start.ts';
@@ -12,7 +12,6 @@ type Checks = Required<Pick<CueDirectionPorts, 'ready'> & Pick<OperationTranspor
 const incomplete = () => Object.assign(new Error('Cue could not verify this work. Nothing was sent again.'), { status: 503 });
 const idOf = (m: any) => m?.protocolMessageID ?? m?.messageId;
 const id = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
-const automatic = (m: any) => m.meta?.fromAutomation || m.meta?.fromSubagentToolUseID || m.meta?.fromPuck || m.meta?.generatedByPlugin;
 
 // Unlike a display lookup, an absence needs every page through an explicit end,
 // with no gaps, unidentified messages, or duplicate protocol identities.
@@ -114,8 +113,9 @@ export function cueTransport(ownerId: string): Checks {
     if (!id(ownerId) || !id(messageId) || !id(text)) throw incomplete();
     const m = messages.get(messageId);
     if (!m) return false;
-    if (automatic(m) || !exactCueMessage(m, ownerId, messageId, text)) throw incomplete();
-    return true;
+    const match = cueMessageMatch(m, ownerId, messageId, text);
+    if (!match) throw incomplete();
+    return match;
   }
 
   return {
@@ -167,7 +167,7 @@ export function cueTransport(ownerId: string): Checks {
         if (later.length > 1 || after.length > 1 || [...later, ...after].some(m => idOf(m) !== predecessor)) return false;
         if (predecessor !== null) {
           const words = later[0]?.content?.[0]?.text;
-          if (!id(words) || [...later, ...after].some(m => automatic(m) || !exactCueMessage(m, ownerId, predecessor, words))) return false;
+          if (!id(words) || [...later, ...after].some(m => cueMessageMatch(m, ownerId, predecessor, words) !== 'present')) return false;
         }
         if (messages.has(operationMessageId) || socket.queueState(operationMessageId) !== 'none' || approvals.get(operationMessageId) !== attempt) return false;
         attempt.grant = { socket, log, length: log.length, mode };
@@ -185,7 +185,7 @@ export function cueTransport(ownerId: string): Checks {
     },
 
     async receipt(thread, messageId, text) {
-      try { return present(await history(thread, 'delivery'), messageId, text); }
+      try { return present(await history(thread, 'delivery'), messageId, text) === 'present'; }
       catch { return false; }
     },
 
@@ -203,7 +203,7 @@ export function cueTransport(ownerId: string): Checks {
           const before = socket.queueState(messageId);
           moving = before === 'moving' || before === 'queued';
           const found = present(await messages(), messageId, text);
-          if (found) return 'present' as const;
+          if (found) return found;
           if (socket.log !== log) throw incomplete();
           snapshot(socket);
           const after = socket.queueState(messageId);
@@ -216,7 +216,8 @@ export function cueTransport(ownerId: string): Checks {
         // A failed page can't erase a positive sighting or let an old absence
         // stand. Only the journal may start a new silence interval.
         if (moving) return 'queued';
-        if (present(await messages(), messageId, text)) return 'present';
+        const found = present(await messages(), messageId, text);
+        if (found) return found;
         throw incomplete();
       }
     },

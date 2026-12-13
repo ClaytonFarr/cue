@@ -2,11 +2,15 @@ import { CoordinatorJournal, reservation, type CueBinding, type Operation, type 
 
 /** Use only on a page read from the exact authorized destination. An ID collision or
  * unidentifiable author is neither a receipt nor proof that the message is absent. */
-export function exactCueMessage(message: any, owner: string, id: string, text: string): boolean {
+export function cueMessageMatch(message: any, owner: string, id: string, text: string) {
   const blocks = message?.content;
-  return message?.role === 'user' && (message.protocolMessageID ?? message.messageId) === id &&
-    message.meta?.fromUserID === owner && !message.meta.fromToolUseID && !message.meta.fromExecutorThreadID &&
-    Array.isArray(blocks) && blocks.length === 1 && blocks[0]?.type === 'text' && !blocks[0].hidden && blocks[0].text === text;
+  const meta = message?.meta;
+  if (message?.role !== 'user' || (message.protocolMessageID ?? message.messageId) !== id ||
+      meta?.fromToolUseID || meta?.fromExecutorThreadID || meta?.fromAutomation || meta?.fromSubagentToolUseID ||
+      meta?.fromPuck || meta?.generatedByPlugin || !Array.isArray(blocks) || blocks.length !== 1 ||
+      blocks[0]?.type !== 'text' || blocks[0].hidden || blocks[0].text !== text) return null;
+  if (meta?.fromUserID === owner) return 'present';
+  return meta?.fromUserID === undefined ? 'unattributed' : null;
 }
 
 /** The helper supplies current authority; neither the payload nor a journal row grants access. */
@@ -22,10 +26,10 @@ export type OperationTransport = {
   /** Verified owner, destination, message ID and exact content. No transport-only acknowledgment. */
   receipt(recipient: string, messageId: string, text: string): Promise<boolean>;
   /**
-   * A strict look for the message: 'present' in the recipient's history, 'queued' in its queue, else 'absent'. Throws
-   * when the look is incomplete; a failed read is never absence. Only Cue direction provides it.
+   * Only 'present' proves ownership. An unattributed match rules out absence.
+   * Incomplete reads throw. Only Cue direction provides this check.
    */
-  absence?(recipient: string, messageId: string, text: string): Promise<'present' | 'queued' | 'absent'>;
+  absence?(recipient: string, messageId: string, text: string): Promise<'present' | 'unattributed' | 'queued' | 'absent'>;
 };
 const unavailable = () => Object.assign(new Error('Coordinator recovery is unavailable; sending is blocked'), {status:409});
 const missing = () => Object.assign(new Error('Coordinator operation or current source is unavailable'), {status:404});
@@ -154,7 +158,7 @@ export class CoordinatorOperations {
     if (!this.cue) throw Object.assign(new Error('Direction recovery unavailable'), {status:501});
     const op = this.journal.get(id);
     if (!op?.recipient || (op.state !== 'unconfirmed' && op.state !== 'dispatching' && !op.notSent)) throw unavailable();
-    const observe = (look: 'queued' | 'absent' | 'incomplete') => {
+    const observe = (look: 'queued' | 'absent' | 'incomplete' | 'unattributed') => {
       this.check();
       this.journal.unconfirmed(id);
       return this.journal.observe(id, look, finalize, this.opts.settleAfterMs, this.opts.confirmAfterMs);

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CoordinatorJournal, reservation, type Reservation } from '../server/coordinator-journal.ts';
-import { CoordinatorOperations, exactCueMessage, type OperationAccess, type OperationTransport } from '../server/coordinator-operations.ts';
+import { CoordinatorOperations, cueMessageMatch, type OperationAccess, type OperationTransport } from '../server/coordinator-operations.ts';
 
 const scope = {ownerId:'user_operationsA', kind:'personal' as const, helperId:'operations-helper', base:'/'};
 const input = (recipient: string | null = 'T-original'): Reservation => ({id:crypto.randomUUID(), topic:crypto.randomUUID(), recipient, text:'Exclude private comments; preserve the 17 selected findings.', source:{thread:'T-source',message:'M-exact-source'}});
@@ -22,11 +22,47 @@ function setup() {
 
 test('history proof requires exact ID, owner and unmodified words, not a relay or lookalike', () => {
   const m = { role: 'user', protocolMessageID: 'M-1', meta: { fromUserID: scope.ownerId }, content: [{ type: 'text', text: ' Yes.' }] };
-  const matches = (message: unknown) => exactCueMessage(message, scope.ownerId, 'M-1', ' Yes.');
+  const matches = (message: unknown) => cueMessageMatch(message, scope.ownerId, 'M-1', ' Yes.') === 'present';
   assert(matches(m));
   for (const patch of [{ protocolMessageID: 'M-2' }, { role: 'assistant' }, { meta: {} }, { meta: { fromUserID: 'user_other' } },
     { meta: { ...m.meta, fromExecutorThreadID: 'T-child' } }, { meta: { ...m.meta, fromToolUseID: 'tool' } },
     { content: [{ type: 'text', text: 'Yes.' }] }, { content: [...m.content, ...m.content] }]) assert(!matches({ ...m, ...patch }));
+});
+
+test('an unattributed sighting reverses Not Sent after restart without authorizing a repeat', async t => {
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const s = setup();
+  const a = input();
+  s.found(false);
+  s.operations.acknowledge(s.journal.generation);
+  const row = await s.operations.reserve(a);
+  await s.operations.dispatch(a.id);
+  s.journal.observe(a.id, 'absent', true, 0, 0);
+  s.journal.observe(a.id, 'absent', true, 0, 0);
+  assert.equal(s.journal.get(a.id)?.notSent, 1);
+  s.operations.close();
+  const journal = new CoordinatorJournal(s.dir, scope);
+  const ops = new CoordinatorOperations(journal, s.access, s.transport, { profile: 'cue-direction' });
+  try {
+    t.mock.timers.setTime(start + 720000);
+    s.transport.absence = async () => 'unattributed';
+    assert.equal(await ops.settle(a.id, a.text, true), 'too-soon');
+    const seen = journal.get(a.id)!;
+    assert.equal(seen.state, 'unconfirmed');
+    assert.equal(seen.notSent, 0);
+    assert.equal(seen.queued, 0);
+    assert.equal(seen.absentAt, null);
+    assert.equal(seen.notice, 'pending');
+    t.mock.timers.setTime(start + 840000);
+    s.transport.absence = async () => 'absent';
+    assert.equal(await ops.settle(a.id, a.text, true), 'too-soon');
+    assert.equal(journal.get(a.id)?.absentAt, null);
+    await ops.dispatch(a.id);
+    assert.deepEqual(s.effects, [['send', a.recipient, row.messageId, a.text]]);
+    s.transport.absence = async () => 'present';
+    assert.equal(await ops.settle(a.id, a.text, true), 'received');
+  } finally { ops.close(); }
 });
 
 test('automatic looks at 5s and 20s, movement, incomplete reads and two recent absences survive restart', async t => {

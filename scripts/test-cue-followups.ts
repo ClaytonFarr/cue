@@ -54,8 +54,25 @@ test('one paged read for two operations, including a displaced reply before rece
   assert.equal(page.mock.callCount(), 3);
 });
 
+test('recover a displaced report under its source only when the exact answer has no author', async t => {
+  const messageId = 'M-direction';
+  const answer = { ...parent, protocolMessageID: messageId, messageId: 41, meta: {} };
+  const later = { ...parent, protocolMessageID: 'M-later' };
+  const messages = [answer, { ...reply, messageId: 42, protocolMessageID: 'M-blue' }, later];
+  t.mock.method(amp, 'messagesPage', async () => ({ messages, nextMessageIndex: null }));
+  const recovered: string[] = [];
+  const run = () => followups('owner', [direction], [{ ...op, messageId, state: 'cancelled', notSent: 1 }],
+    [{ ...work, updatedAt: '' }], undefined, async id => { recovered.push(id); });
+  const reports = await run();
+  assert.deepEqual(reports.map(r => [r.thread, r.message, r.text]), [[work.id, 'M-blue', 'Exported 38.\n\nSend it?']]);
+  assert.equal('replyTo' in reports[0], false);
+  assert.deepEqual(recovered, [work.id]);
+  messages.splice(1, 0, messages.pop()!);
+  assert.deepEqual(await run(), []);
+});
+
 test('a later time is not proof: require owner, exact leg and destination, no intervening prompt, relay or automation', async t => {
-  const invalid = [{ ...parent, protocolMessageID: 'wrong' }, { ...parent, meta: {} },
+  const invalid = [{ ...parent, protocolMessageID: 'wrong' }, { ...parent, meta: { fromUserID: null } },
     { ...parent, content: [{ type: 'text', text: direction.text }] }, { ...parent, meta: { fromUserID: 'someone' } },
     ...[{ fromAutomation: true }, { fromPuck: true }, { generatedByPlugin: true }, { fromToolUseID: 'tool' }, { fromExecutorThreadID: 'thread' }]
       .map(meta => ({ ...parent, meta: { ...parent.meta, ...meta } }))];

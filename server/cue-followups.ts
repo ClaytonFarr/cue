@@ -1,7 +1,7 @@
 import { amp } from './amp/internal.ts';
 import { history } from './cue-transport.ts';
 import type { Operation } from './coordinator-journal.ts';
-import { exactCueMessage } from './coordinator-operations.ts';
+import { cueMessageMatch } from './coordinator-operations.ts';
 import type { CueReport } from './cue-producer.ts';
 import type { CueDirection } from './cue-store.ts';
 
@@ -27,8 +27,8 @@ async function outsideSidebar(owner: string, id: string): Promise<Work | undefin
 // Like lastReply, follow a prompt through tool and subagent results, not through another prompt.
 async function replies(owner: string, work: Work, parents: Parent[], found: Set<string>): Promise<CueReport[]> {
   const out: CueReport[] = [];
-  let parent: Parent | undefined;
-  const messages = await history(work.id);
+  let parent: string | null | undefined;
+  const messages = await history(work.id, 'delivery');
   const first = messages.values().next().value;
   if (first?.meta?.fromExecutorThreadID || first?.meta?.fromToolUseID || first?.meta?.fromSubagentToolUseID) return [];
   for (const [message, m] of messages) {
@@ -40,20 +40,27 @@ async function replies(owner: string, work: Work, parents: Parent[], found: Set<
     }
     if (m.role === 'user') {
       if (meta?.fromSubagentToolUseID || (blocks.length && blocks.every((b: any) => b.type === 'tool_result'))) continue;
-      parent = parents.find(p => exactCueMessage(m, owner, p.messageId, p.text));
-      if (parent) found.add(parent.operation);
+      parent = undefined;
+      for (const p of parents) {
+        const match = cueMessageMatch(m, owner, p.messageId, p.text);
+        if (!match) continue;
+        found.add(p.operation);
+        // Keep the source report without crediting an unidentified author.
+        parent = match === 'present' ? p.operation : null;
+        break;
+      }
       continue;
     }
-    if (!parent || m.role !== 'assistant') continue;
+    if (parent === undefined || m.role !== 'assistant') continue;
     if (m.state?.type === 'complete' && blocks.some((b: any) => b.type === 'tool_use')) continue;
-    const replyTo = parent.operation;
+    const replyTo = parent;
     parent = undefined;
     if (m.state?.type !== 'complete') continue;
     const text = blocks.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim();
     if (!text) continue;
     const at = Date.parse(m.createdAt);
     out.push({ thread: work.id, title: work.title, project: work.projectName ? { id: work.projectId, name: work.projectName } : null,
-      message, content: m.content, text, replyTo, ...(Number.isFinite(at) && { at }) });
+      message, content: m.content, text, ...(replyTo && { replyTo }), ...(Number.isFinite(at) && { at }) });
   }
   return out;
 }
