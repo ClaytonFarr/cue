@@ -184,7 +184,7 @@ test('verified helper: an edit during Puck socket resume prevents append even wi
     assert.deepEqual(await api(`/discussion?ask=${ask}`), []);
     fs.writeFileSync(path.join(home, 'edit-on-resume'), '');
     try {
-      await api('/discussion', { id: randomUUID(), ask, text: 'Why exclude private comments?', generation, revision: record.revision }, 503);
+      await api('/discussion', { id: randomUUID(), provider: 'puck', ask, text: 'Why exclude private comments?', generation, revision: record.revision }, 503);
     } finally {
       assert(fs.existsSync(path.join(home, 'edited')));
       assert.equal(fs.readFileSync(path.join(home, 'puck.log'), 'utf8'), 'reading\n');
@@ -225,7 +225,7 @@ test('verified helper: discuss without sending, give one answer, recover transcr
     const report = record.reports!.find(r => r.message === 'M-counts')!;
     const shown = resolveScreenRequest({ ...report, revision: report.hash }, 'highlight "12 private comments"');
     assert.ok(shown);
-    const lines = await api('/discussion', { id: randomUUID(), ask: ask.id, text: why, shown, generation, revision: record.revision });
+    const lines = await api('/discussion', { id: randomUUID(), provider: 'puck', ask: ask.id, text: why, shown, generation, revision: record.revision });
     assert.deepEqual(lines[0].shown, shown);
     assert.deepEqual(lines.map(({ role, text }: { role: string; text: string }) => ({ role, text })), [
       { role: 'user', text: why },

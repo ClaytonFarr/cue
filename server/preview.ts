@@ -185,7 +185,7 @@ const openOperations = () => fixtureOperations !== undefined ? fixtureOperations
 }, { profile: 'cue-direction', settleAfterMs: 0, confirmAfterMs: 0 }); } catch { return null; } })());
 const directions = new CueDirections(cue, { operations: openOperations, open: async thread => !archivedWork.has(thread) });
 const discussion = new CueTranscript(path.join(process.env.HOME!, 'cue-fixture'), cue, async input => {
-  if (!input.text.trim().endsWith('?')) throw Object.assign(new Error('Ask one clear discussion question.'), { status: 400 });
+  if (input.provider !== 'puck') throw Object.assign(new Error('Choose Discuss with Puck.'), { status: 400 });
   return input.context?.includes('private') ? 'Private comments may contain notes intended only for reviewers. Exporting public comments keeps those notes private.' : 'This preview can discuss the decision without sending anything to the worker.';
 });
 let interval = 30000;

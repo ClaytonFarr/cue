@@ -251,10 +251,10 @@
         <textarea rows="2" aria-label="Talk draft" placeholder="Speak or type a draft" value={c.draft}
           oninput={e => { if (call.controls === c) c.edit(e.currentTarget.value); }}></textarea>
         {#if c.notice}<p class="note" role="status">{c.notice}</p>{/if}
-        {#if c.discuss && c.draft.trim().endsWith('?')}<p class="note">Discuss uses Puck. It can act outside Cue without asking first.</p>{/if}
+        {#if c.discuss && c.draft.trim()}<p class="note">Puck can use tools and act outside Cue without asking first.</p>{/if}
         <div class="actions">
           {#if c.command}<button disabled={locked} onclick={() => { if (call.controls === c) c.command?.(); }}>Run Command · No Send</button>{/if}
-          {#if c.discuss}<button disabled={locked} title="Ask Cue a question. Puck may use its own tools." onclick={() => { if (call.controls === c) c.discuss?.(); }}>Discuss</button>{/if}
+          {#if c.discuss}<button disabled={locked} onclick={() => { if (call.controls === c) c.discuss?.(); }}>Discuss with Puck</button>{/if}
           {#if focus && c.destination}
             {#if c.askWorker}<button disabled={locked} title={`Ask ${c.destination} without answering`} onclick={() => { if (call.controls === c) c.askWorker?.(); }}>{c.correcting ? 'Correct question for' : 'Ask Worker:'} {c.destination}</button>{/if}
             {#if c.send}<button class="primary" disabled={locked} onclick={() => { if (call.controls === c) c.send?.(); }}>{c.correcting ? 'Send correction to' : 'Send answer to'} {c.destination}</button>{/if}

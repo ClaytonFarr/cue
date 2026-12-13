@@ -75,7 +75,7 @@ test('owner-only HTTP, CSRF, WS/HMR and fake-only contracts', { timeout: 30000 }
   const host = 'preview.test';
   const origin = `https://${host}`;
   const headers: Record<string, string> = { Host: host, 'X-Amp-User-ID': 'user_test', 'X-Amp-Authenticated': 'amp-user=yes, workspace-member=no, collaborator=yes' };
-  const child = spawn(process.execPath, ['scripts/preview.mjs'], {
+  const child = spawn(process.execPath, ['scripts/preview.mjs', '--isolated'], {
     env: { PATH: process.env.PATH, PORT: String(port), PUBLIC_URL: origin, CUE_PREVIEW_OWNER_ID: 'user_test', AMP_API_KEY: 'test-must-not-be-inherited' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -135,6 +135,14 @@ test('owner-only HTTP, CSRF, WS/HMR and fake-only contracts', { timeout: 30000 }
     assert.equal((await request(path, { method: 'POST', headers: post, body: '{}' })).status, 501);
   }
   assert.equal((await request('/api/settings', { method: 'POST', headers: post, body: '{"editing":true}' })).status, 501);
+  const { generation, record } = JSON.parse((await request('/api/cue')).body);
+  const turn = { ask: null, generation, revision: record.revision, text: 'I am weighing the tradeoffs.' };
+  const discuss = (provider?: string) => request('/api/cue/discussion', { method: 'POST', headers: post,
+    body: JSON.stringify({ ...turn, id: crypto.randomUUID(), provider }) });
+  assert.equal((await discuss()).status, 400);
+  const reply = await discuss('puck');
+  assert.equal(reply.status, 200);
+  assert.deepEqual(JSON.parse(reply.body).map((line: { role: string }) => line.role), ['user', 'agent']);
   const created = await request('/api/chats', { method: 'POST', headers: post, body: '{"text":"A fixture message","where":"orb"}' });
   assert.equal(created.status, 200);
   const id = JSON.parse(created.body).id;

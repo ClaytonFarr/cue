@@ -4,8 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
-const home = path.join(root, '.amp/in/orb-backup/preview-home');
-fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+const scratch = path.join(root, '.amp/in/orb-backup');
+fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
+const isolated = process.argv.includes('--isolated');
+const home = isolated ? fs.mkdtempSync(path.join(scratch, 'preview-test-')) : path.join(scratch, 'preview-home');
+if (isolated) process.once('exit', () => fs.rmSync(home, { recursive: true, force: true }));
+else fs.mkdirSync(home, { recursive: true, mode: 0o700 });
 const env = { HOME: home, PATH: process.env.PATH ?? '', NODE_ENV: 'development' };
 for (const key of ['PORT', 'PUBLIC_URL', 'CUE_PREVIEW_OWNER_ID']) {
   if (process.env[key]) env[key] = process.env[key];

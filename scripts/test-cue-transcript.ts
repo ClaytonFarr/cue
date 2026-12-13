@@ -35,6 +35,35 @@ function fixture(t: TestContext, show?: string) {
   return { dir, open, input, calls, bodies, store, write, content, service };
 }
 
+test('free-form Puck discussion requires a choice on each turn and stays separate from delivery', async t => {
+  const f = fixture(t);
+  const prompts: string[] = [];
+  const preferences = cuePreferences(f.dir, { ask: [], answer: [], evidence: [], speech: [], priority: [], agent: ['chat'] });
+  const conversation = cueConversation({ directory: f.dir, check() {}, preferences: preferences.read,
+    agent: { model: 'chat', toolsOff: true, authorized: () => true, async *stream() { assert.fail('wrong provider'); } },
+    puck: { async create() { return `T-test${prompts.length}`; }, async archive() {}, async reply(_, prompt) {
+      prompts.push(prompt);
+      return { message: `M-${prompts.length}`, text: 'Consider a smaller export.' };
+    } },
+  });
+  const transcript = new CueTranscript(f.dir, f.service, conversation.discuss);
+  t.after(async () => { transcript.close(); await conversation.close(); });
+  const text = 'I am weighing privacy against a complete record.';
+  const first = { ...f.input(), text, provider: 'puck' };
+  await assert.rejects(transcript.submit({ ...first, provider: 'auto' }), { status: 400 });
+  const result = await transcript.submit(first);
+  assert.deepEqual(await transcript.submit(first), result);
+  await assert.rejects(transcript.submit({ ...first, provider: undefined }), { status: 409 });
+  await assert.rejects(transcript.submit({ ...f.input(), text }), { status: 400 });
+  assert.equal(prompts.length, 1);
+  await conversation.end('a');
+  await transcript.submit({ ...f.input(), provider: 'puck', text: 'Why?' });
+  assert.equal(prompts.length, 2);
+  assert.ok(prompts[1].includes(text));
+  assert.deepEqual(await transcript.read(null), []);
+  assert.deepEqual(f.store.read().directions, []);
+});
+
 test('only verified direct previews precede the committed pair; abort and changed evidence never enter history or replay', async t => {
   const f = fixture(t);
   const preferences = cuePreferences(f.dir, { ask: [], answer: [], evidence: [], speech: [], priority: [], agent: ['chat'] });

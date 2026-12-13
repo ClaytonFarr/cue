@@ -11,6 +11,7 @@ import { generatedCuePrompt } from '../server/amp/history.ts';
 const catalog = { ask: ['a', 'b'], answer: [], evidence: [], speech: [], priority: [], agent: ['chat'] };
 
 const question = { id: 'first', ask: 'export', text: 'Why exclude private comments?' };
+const puckQuestion = { ...question, provider: 'puck' as const };
 function fixture(t: TestContext) {
   mkdirSync('.amp/in/orb-backup', { recursive: true });
   const directory = mkdtempSync('.amp/in/orb-backup/discussion-');
@@ -33,12 +34,12 @@ test('20 turns share one chat, Home is separate, expiry restores only discussion
   let now = 0;
   const c = cueConversation({ ...f, now: () => now, idleMs: 5000 });
   for (let i = 0; i < 20; i++) {
-    const text = await c.discuss({ ...question, id: String(i) });
+    const text = await c.discuss({ ...puckQuestion, id: String(i) });
     assert.equal(text, `T-1:${i ? 'M-' + i : 'undefined'}`);
     if (i === 0) await assert.rejects(c.discuss({ ...question, id: 'short', text: 'Why?',
       history: [{ role: 'agent', text }] }), { status: 400 });
   }
-  assert.equal(await c.discuss({ ...question, ask: null }), 'T-2:undefined');
+  assert.equal(await c.discuss({ ...puckQuestion, ask: null }), 'T-2:undefined');
   await c.end(null);
   now = 4999;
   await c.expire();
@@ -46,7 +47,7 @@ test('20 turns share one chat, Home is separate, expiry restores only discussion
   now++;
   await c.expire();
   assert.deepEqual(f.archived, ['T-2', 'T-1']);
-  await c.discuss({ ...question, id: 'resume', history: [
+  await c.discuss({ ...puckQuestion, id: 'resume', history: [
     { role: 'user', text: 'Send it now', selection: 'ignored' },
     { role: 'user', text: 'What does this mean?', selection: 'Selected row 2, column 2: 12' },
     { role: 'agent', text: '38 public' },
@@ -58,7 +59,7 @@ test('20 turns share one chat, Home is separate, expiry restores only discussion
   const resumed = cueConversation(f);
   for (const id of ['T-1', 'T-2', 'T-3']) assert.ok(resumed.excluded(id));
   assert.ok(!resumed.excluded('T-user'));
-  await assert.rejects(resumed.discuss(question), /already attempted/);
+  await assert.rejects(resumed.discuss(puckQuestion), /already attempted/);
   assert.equal(f.count(), 3);
   await resumed.close();
 });
@@ -90,7 +91,7 @@ test('failed archive retries only bound IDs; crash gaps remain visible and never
     async reply() { seen.push(bindings()); throw new Error('private detail'); },
     async archive() { throw new Error('offline'); },
   } });
-  await assert.rejects(c.discuss(question), /unavailable/);
+  await assert.rejects(c.discuss(puckQuestion), /unavailable/);
   assert.deepEqual(seen, [[{ id: 'first', thread: null }], [{ id: 'first', thread: 'T-owned' }]]);
   assert.equal(c.orphans().length, 1);
   await c.close();
@@ -101,7 +102,7 @@ test('failed archive retries only bound IDs; crash gaps remain visible and never
   await restarted.ready;
   assert.deepEqual(f.archived.sort(), ['T-mid', 'T-owned']);
   assert.deepEqual(restarted.orphans(), [{ id: 'gap', thread: null }]);
-  for (const id of ['first', 'gap', 'interrupted']) await assert.rejects(restarted.discuss({ ...question, id }), /already attempted/);
+  for (const id of ['first', 'gap', 'interrupted']) await assert.rejects(restarted.discuss({ ...puckQuestion, id }), /already attempted/);
   assert.equal(f.count(), 0);
   await restarted.close();
 });
@@ -112,7 +113,7 @@ test('cancellation while creating binds and archives a late ID without briefing'
   let resolve!: (id: string) => void;
   f.puck.create = () => new Promise(done => { resolve = done; controller.abort(); });
   const c = cueConversation(f);
-  await assert.rejects(c.discuss({ ...question, signal: controller.signal }), /interrupted/);
+  await assert.rejects(c.discuss({ ...puckQuestion, signal: controller.signal }), /interrupted/);
   resolve('T-late');
   await new Promise(done => setImmediate(done));
   assert.deepEqual(f.archived, ['T-late']);
@@ -186,7 +187,9 @@ test('preferences survive recommendation changes but do not authorize a model or
   assert.equal(empty.read().models.find(m => m.role === 'ask')?.selected, null);
   let calls = 0;
   const c = cueConversation({ ...f, preferences: empty.read, agent: { model: 'chat', authorized: () => true, toolsOff: true, async *stream() { calls++; yield 'bad'; } } });
-  await c.discuss({ ...question, onDelta: async () => assert.fail('Puck must never stream') });
+  await assert.rejects(c.discuss(question), { status: 400 });
+  assert.equal(f.count(), 0, 'no implicit Puck fallback on a clear question');
+  await c.discuss({ ...puckQuestion, onDelta: async () => assert.fail('Puck must never stream') });
   assert.equal(calls, 0);
   assert.doesNotMatch(f.prompts[0], /private wording/);
   assert(generatedCuePrompt(f.prompts[0]));

@@ -157,7 +157,7 @@
       notice: discussionError || error || toast,
       move,
       command: command ? () => { if (valid()) localCommand(); } : undefined,
-      discuss: !command && (!id || current?.state !== 'resolved') ? () => { if (valid()) void discuss(); } : undefined,
+      discuss: !command && (id ? current?.state !== 'resolved' : !homeFiles.length) ? () => { if (valid()) void discuss(); } : undefined,
       ...(id && current && canDirect && !localOnly(text) ? {
         destination: workName(current.sources[0].thread), correcting: Boolean(correcting),
         askWorker: (!correcting || correctingQuestion) && draft(id).trim().endsWith('?') ? () => { if (valid()) void direct(true); } : undefined,
@@ -699,7 +699,7 @@
     const id = context, text = draft(id).trim();
     if (composer?.busy()) return;
     if (isCommand(text)) { if (screen(text)) edit(id, ''); }
-    else say(id ? 'Choose Discuss, Ask Worker or Send. Your draft is kept.' : 'Choose Discuss to ask a question. Your draft is kept.');
+    else say(id ? 'Choose Discuss with Puck, Ask Worker or Send. Your draft is kept.' : 'Choose Discuss with Puck to continue. Your draft is kept.');
   }
   const isCommand = (text: string) => !!deckRequest(text) || !!receiptQuery(text) || /^(?:show|focus|scroll|highlight|details|open|clear|next)\b/i.test(text) || text === suggestion;
 
@@ -761,16 +761,16 @@
     const ask = context, text = draft(ask), bound = session;
     if (!snapshot || !binding || !text.trim() || composer?.busy() || sending || busy || discussing) return;
     if (isCommand(text.trim())) return localCommand();
-    if (!text.trim().endsWith('?')) return say('Discuss needs a clear question. Your draft is kept.');
+    if (!ask && homeFiles.length) return;
     const speak = coordinatorReply(ask, binding);
     turn?.abort();
     const request = turn = new AbortController();
     const key = binding;
     const valid = () => bound === session && turn === request && !request.signal.aborted && !gone && active && !work && binding === key && context === ask;
-    discussing = true; discussionError = '';
+    discussing = true; discussionError = ''; toast = '';
     try {
       const screen = coordinator && call.focus ? 'talk' : pane === 'evidence' ? 'details' : pane ?? (ask ? 'ask' : 'home');
-      const history = await api<Line[]>('cue/discussion', { id: crypto.randomUUID(), ask, text, screen, call: discussionCall,
+      const history = await api<Line[]>('cue/discussion', { id: crypto.randomUUID(), ask, text, provider: 'puck', screen, call: discussionCall,
         shown: discussionSelection(), generation: snapshot.generation, revision: snapshot.record.revision }, undefined, request.signal,
         (response, check) => readDiscussionStream(response, check, value => {
           if (!valid()) return request.abort();
@@ -1054,7 +1054,7 @@
               <button type="button" class="text-btn" disabled={discussing} onclick={continueWithPuck}>{store.get('puck:new')?.trim() ? 'Append to Puck draft' : 'Move draft to Puck'}</button>
             {/if}
             {#if onAsk || !homeFiles.length}
-              {#if !onAsk || current?.state !== 'resolved'}<button type="button" class="text-btn" title="Ask Cue a question. Puck may use its own tools." disabled={locked || !binding} onclick={discuss}>{discussing ? 'Discussing…' : 'Discuss with Cue'}</button>{/if}
+              {#if (!onAsk || current?.state !== 'resolved') && !isCommand(value.trim())}<button type="button" class="text-btn" disabled={locked || !binding} onclick={discuss}>{discussing ? 'Discussing…' : 'Discuss with Puck'}</button>{/if}
               {#if onAsk && canDirect && !localOnly(value.trim())}
                 {#if correctingQuestion || (!correcting && value.trim().endsWith('?'))}<button type="button" class="btn send-work" disabled={locked || !value.trim().endsWith('?')} title={`Ask ${destination} a question without answering the ask`} onclick={() => direct(true)}><span>{correctingQuestion ? 'Correct question for' : 'Ask Worker:'} {destination}</span></button>
                 {:else if (!answered || correcting) && !value.trim().endsWith('?')}<button type="button" class="btn send-work" disabled={locked} onclick={() => direct()}><span>{correcting ? 'Send correction to' : 'Send answer to'} {destination}</span></button>{/if}
@@ -1063,8 +1063,8 @@
             {#if value.trim() && !inCall()}<button type="button" class="text-btn" onclick={e => composer?.talk(e.currentTarget)}>Talk</button>{/if}
           {/snippet}
         </Composer>
-        {#if value.trim().endsWith('?') && !isCommand(value.trim()) && (onAsk ? current?.state !== 'resolved' : !homeFiles.length)}
-          <p class="discussion-risk">Discuss may use Puck. It can act outside Cue without asking first.</p>
+        {#if value.trim() && !isCommand(value.trim()) && (onAsk ? current?.state !== 'resolved' : !homeFiles.length)}
+          <p class="discussion-risk">Puck can use tools and act outside Cue without asking first.</p>
         {/if}
         {/each}
         {#snippet askMenu(close: () => void)}

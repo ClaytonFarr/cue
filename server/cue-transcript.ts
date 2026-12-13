@@ -9,7 +9,7 @@ import { evidenceCopy } from '../ui/lib/cue-evidence.ts';
 import { screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
 
 type Line = { role: 'user' | 'agent'; text: string; at: number; shown?: ScreenMove; selection?: string };
-type Submission = { id: string; ask: string | null; text: string; generation: string; revision: number; shown?: ScreenMove; call?: string; screen?: 'home' | 'overview' | 'ask' | 'details' | 'talk' };
+type Submission = { id: string; ask: string | null; text: string; provider?: 'puck'; generation: string; revision: number; shown?: ScreenMove; call?: string; screen?: 'home' | 'overview' | 'ask' | 'details' | 'talk' };
 type Snapshot = Awaited<ReturnType<CueService['read']>>;
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 const changed = () => fail(409, 'The discussion changed. Refresh Cue before continuing.');
@@ -17,15 +17,16 @@ const validAsk = (ask: unknown) => ask === null || (typeof ask === 'string' && /
 
 function submission(input: unknown): Submission {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
-      !Object.keys(input).every(k => ['id', 'ask', 'text', 'generation', 'revision', 'shown', 'call', 'screen'].includes(k))) fail(400, 'Invalid discussion');
-  const { id, ask, text, generation, revision, shown, call, screen } = input as Submission;
+      !Object.keys(input).every(k => ['id', 'ask', 'text', 'provider', 'generation', 'revision', 'shown', 'call', 'screen'].includes(k))) fail(400, 'Invalid discussion');
+  const { id, ask, text, provider, generation, revision, shown, call, screen } = input as Submission;
+  if (provider !== undefined && provider !== 'puck') fail(400, 'Invalid discussion provider');
   if (call !== undefined && (typeof call !== 'string' || !/^[a-f0-9-]{36}$/.test(call))) fail(400, 'Invalid call');
   if (screen !== undefined && !['home', 'overview', 'ask', 'details', 'talk'].includes(screen)) fail(400, 'Invalid screen');
   if (typeof id !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id) ||
       !validAsk(ask) || typeof text !== 'string' || !text.trim() || text.length > 4000 ||
       typeof generation !== 'string' || !generation || !Number.isSafeInteger(revision) || revision < 0) fail(400, 'Invalid discussion');
   if (shown !== undefined && (!shown || typeof shown !== 'object' || Array.isArray(shown))) fail(400, 'Invalid selection');
-  return { id, ask, text, generation, revision, shown, call, screen };
+  return { id, ask, text, provider, generation, revision, shown, call, screen };
 }
 
 // The client supplies an address. Only the helper's current primary source can supply the quotation.
@@ -150,7 +151,7 @@ export class CueTranscript {
   }
 
   async submit(input: unknown, signal?: AbortSignal, onDelta?: Discussion['onDelta']): Promise<Line[]> {
-    const { id, ask, text, generation, revision, shown, call, screen } = submission(input);
+    const { id, ask, text, provider, generation, revision, shown, call, screen } = submission(input);
     const sessionCall = call ? this.calls.get(call) ?? { topics: new Map<string, string>(), stop: new AbortController() } : undefined;
     const active = AbortSignal.any([this.stop.signal, ...(signal ? [signal] : []), ...(sessionCall ? [sessionCall.stop.signal] : [])]);
     active.throwIfAborted();
@@ -176,7 +177,7 @@ export class CueTranscript {
         const latest = await inspect();
         if (latest.binding !== binding || latest.context !== context) changed();
       };
-      const request = cueSourceHash(shown ? JSON.stringify([text, shown]) : text);
+      const request = cueSourceHash(provider ? JSON.stringify({ provider, text, shown }) : shown ? JSON.stringify([text, shown]) : text);
       const old = this.db.prepare('SELECT binding,request,completed FROM turns WHERE id=?').get(id) as
         { binding: string; request: string; completed: number | null } | undefined;
       if (old) {
@@ -196,7 +197,7 @@ export class CueTranscript {
         .run(id, key, request, Date.now(), session, JSON.stringify([...dependencies]));
       if (!claimed.changes) changed();
       let checkProvider: (() => void) | undefined;
-      const answer = await Promise.race([this.discuss({ id, ask, text, context, briefing: before.briefing, history, binding, verify,
+      const answer = await Promise.race([this.discuss({ id, ask, text, provider, context, briefing: before.briefing, history, binding, verify,
         signal: turn.signal, onDelta, guardCommit: check => { checkProvider = check; } }), cancelled]);
       active.throwIfAborted();
       if (typeof answer !== 'string' || !answer.trim()) fail(503, 'No discussion reply was available.');
