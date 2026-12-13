@@ -56,6 +56,20 @@ test('the exact authorized history row wins even if the socket says moving or ha
   assert.equal(await receipt(), true);
 });
 
+test('integer row keys cannot replace protocol identity or prove authorship', async t => {
+  const { rows } = offline(t);
+  rows[0] = { ...prompt, messageId: 53 };
+  rows.push({ ...answer, messageId: 54 });
+  assert.equal(await receipt(), true);
+  assert.equal(await absence(), 'present');
+  await assert.rejects(history(thread), 'discovery remains strict');
+  for (const patch of [{ messageId: 53 }, { messageId: 1.5 }, { protocolMessageID: undefined }, { meta: {} }]) {
+    rows[2] = { ...answer, messageId: 54, ...patch };
+    assert.equal(await receipt(), false);
+    await assert.rejects(absence());
+  }
+});
+
 test('ID collisions, missing identity, relays, schedules and altered content are neither proof nor absence', async t => {
   const { rows } = offline(t);
   for (const patch of [{ role: 'assistant' }, { meta: {} }, { meta: { fromUserID: 'teammate' } },

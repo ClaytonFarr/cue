@@ -56,7 +56,7 @@ test('worker preflight reads identity first, then only the selected owner start,
     fs.writeFileSync(path.join(dir, 'log'), '');
     const result = spawnSync(process.execPath, ['--import', 'tsx', '--import', path.join(dir, 'fixture.mjs'),
       'scripts/cue-worker-preflight.ts', scenario === 'wrong' ? 'user_other' : 'user_owner', ...(scenario === 'identity' ? [] : [id])],
-    { encoding: 'utf8', env: { HOME: dir, PATH: dir, CUE_CLI_SECRETS: path.join(dir, 'login'), CASE: scenario } });
+    { encoding: 'utf8', env: { HOME: dir, TMPDIR: dir, PATH: dir, CUE_CLI_SECRETS: path.join(dir, 'login'), CASE: scenario } });
     assert.equal(result.status, ['identity', 'owner', 'nested'].includes(scenario) ? 0 : 1, result.stderr);
     assert.doesNotMatch(result.stdout + result.stderr, /fake-only|confidential|T-space|T-parent|user_owner|T-00000000/);
     if (reasons[scenario]) assert.equal(result.stderr.trim(), `Preflight stopped: ${reasons[scenario]}. Nothing sent.`);

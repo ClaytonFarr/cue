@@ -24,8 +24,8 @@ let localHome: string | undefined;
  */
 let ownLogin = false;
 /** Only for the key `amp login` saved, never an environment or Keychain-only key (server/token.ts). */
-let ownLoginAllowed = false;
-export function allowOwnCliLogin() { if (LOCAL_AUTH) ownLoginAllowed = true; }
+let ownLoginAllowed: false | 'renew' | 'pinned' = false;
+export function allowOwnCliLogin(policy: 'renew' | 'pinned' = 'renew') { if (LOCAL_AUTH) ownLoginAllowed = policy; }
 /** Re-reads the key the CLI saved (server/token.ts); set by the local helper. */
 let reloadSaved: (() => string | null) | undefined;
 export function setSavedKeyReader(read: () => string | null) { reloadSaved = read; }
@@ -68,7 +68,7 @@ let renewing: Promise<boolean | null> | undefined;
  * confirms it names the same person. Never another account, and never an access token's pinned session.
  */
 export function renewLocalSession(): Promise<boolean | null> {
-  if (!LOCAL_AUTH || !ownLogin || stopped || !reloadSaved || !userID || /^sgamp_/.test(credential ?? '')) return Promise.resolve(false);
+  if (!LOCAL_AUTH || !ownLogin || ownLoginAllowed !== 'renew' || stopped || !reloadSaved || !userID || /^sgamp_/.test(credential ?? '')) return Promise.resolve(false);
   renewing ??= (async () => {
     try {
       await runOwnCli(RENEW_ARGS);
@@ -93,6 +93,7 @@ export async function ownLoginCurrent() {
   accountToken();
   const saved = reloadSaved?.() ?? null;
   if (saved === credential) return;
+  if (ownLoginAllowed === 'pinned') { stopAccountAuth(); throw unavailable(); }
   if (!saved) { stopAccountAuth('the Amp CLI is now signed out'); throw unavailable(); }
   // One check per saved token: a check of an older token never vouches for a newer one.
   if (checkingSaved?.saved !== saved) {
@@ -218,7 +219,15 @@ function isolatedEnv(token: string): NodeJS.ProcessEnv {
 }
 
 /** Only the explicitly supplied account key enters helper CLI children. */
-export function accountEnv() { const t = accountToken(); return LOCAL_AUTH && ownLogin ? ownCliEnv() : isolatedEnv(t); }
+export function accountEnv() {
+  const t = accountToken();
+  if (LOCAL_AUTH && ownLogin && ownLoginAllowed === 'pinned') {
+    const env = isolatedEnv(t);
+    delete env.AMP_API_KEY;
+    return env;
+  }
+  return LOCAL_AUTH && ownLogin ? ownCliEnv() : isolatedEnv(t);
+}
 export function accountUserId() { accountToken(); return userID!; }
 export function accountToken() {
   if (!ready || stopped || !credential) throw unavailable();
@@ -277,7 +286,7 @@ export function initializeAccountAuth(localCredential?: string): Promise<void> {
       }
       credential = supplied;
       userID = actual;
-      ownLogin = LOCAL_AUTH && ownLoginAllowed;
+      ownLogin = LOCAL_AUTH && !!ownLoginAllowed;
       ready = true;
     } catch {
       stopAccountAuth();

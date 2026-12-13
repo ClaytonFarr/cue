@@ -3,6 +3,7 @@ import { threadSocket, type ThreadSocket } from './amp/threadSocket.ts';
 import { exactCueMessage, type OperationTransport } from './coordinator-operations.ts';
 import type { CueDirectionPorts } from './cue-direction.ts';
 import { promptOrigin } from './cue-family.ts';
+import { explicitStart, matchesOpening } from './cue-start.ts';
 import { cueSourceHash } from './cue-store.ts';
 
 type Checks = Required<Pick<CueDirectionPorts, 'ready'> & Pick<OperationTransport, 'receipt' | 'absence'>> & {
@@ -15,8 +16,9 @@ const automatic = (m: any) => m.meta?.fromAutomation || m.meta?.fromSubagentTool
 
 // Unlike a display lookup, an absence needs every page through an explicit end,
 // with no gaps, unidentified messages, or duplicate protocol identities.
-export async function history(thread: string) {
+export async function history(thread: string, purpose: 'discovery' | 'delivery' = 'discovery') {
   const messages = new Map<string, any>();
+  const rowIds = new Set<number>();
   for (let start = 0; ; ) {
     const page = await amp.messagesPage(thread, start, 500);
     if (!Array.isArray(page?.messages)) throw incomplete();
@@ -24,7 +26,12 @@ export async function history(thread: string) {
       const key = idOf(m);
       if (m?.role === 'info' && key == null) continue; // Compaction summary, not a turn.
       if (!id(key) || !['user', 'assistant', 'info'].includes(m.role) || messages.has(key)) throw incomplete();
-      if (m.protocolMessageID != null && m.messageId != null && m.messageId !== key) throw incomplete();
+      // HTTP can include an integer row key alongside the M- protocol ID.
+      // It never substitutes for a protocol ID or reconciles two strings.
+      if (m.messageId != null && m.messageId !== key) {
+        if (purpose !== 'delivery' || !/^M-[\w-]+$/.test(key) || !Number.isSafeInteger(m.messageId) || rowIds.has(m.messageId)) throw incomplete();
+        rowIds.add(m.messageId);
+      }
       messages.set(key, m);
     }
     if (page.nextMessageIndex === null) return messages;
@@ -125,7 +132,7 @@ export function cueTransport(ownerId: string): Checks {
       }, 60_000).unref();
       return threadSocket(thread).call(async socket => {
         const log = socket.log, start = log.length;
-        const messages = await history(thread);
+        const messages = await history(thread, explicitStart(ownerId, thread) ? 'delivery' : 'discovery');
         if (socket.threadId !== thread || socket.log !== log || !socket.resumed || socket.spaceChat) return false;
         const mode = socket.mode();
         if (!id(mode) || ['puck', 'project-puck', 'subagent'].includes(mode)) return false;
@@ -140,11 +147,18 @@ export function cueTransport(ownerId: string): Checks {
         // Replay can lead HTTP. Don't claim on an old answer while a newer one is landing.
         if (!latest || !ask.sources.some(s => s.message === latest.key && s.hash === cueSourceHash(JSON.stringify(latest.content)))) return false;
         const order = [...messages.values()];
-        // Thread ownership doesn't identify who prompted this work. Require an
-        // owner start and veto conflicting turns even in a partial socket replay.
-        const conflict = (m: any) => m?.role === 'user' && !['owner', 'result'].includes(promptOrigin(ownerId, m));
-        if (promptOrigin(ownerId, order[0]) !== 'owner' || order.some(conflict) ||
-            log.some(e => e.method === 'message_added' && conflict(e.params?.message))) return false;
+        const bound = explicitStart(ownerId, thread);
+        if (bound) {
+          // Only the first answer to this exact start. Do not attribute the
+          // opening to a human or allow an intervening prompt on either feed.
+          if (!matchesOpening(bound, order[0]) || order.slice(1).some(m => m.role === 'user')) return false;
+          const openers = log.filter(e => e.method === 'message_added' && e.params?.message?.role === 'user');
+          if (openers.length !== 1 || !matchesOpening(bound, openers[0].params.message)) return false;
+        } else {
+          const conflict = (m: any) => m?.role === 'user' && !['owner', 'result'].includes(promptOrigin(ownerId, m));
+          if (promptOrigin(ownerId, order[0]) !== 'owner' || order.some(conflict) ||
+              log.some(e => e.method === 'message_added' && conflict(e.params?.message))) return false;
+        }
         const last = order.filter(m => m.role === 'assistant').at(-1);
         if (idOf(last) !== latest.key) return false;
         // Neither HTTP nor replay may hide a later answer. Only the journal's
@@ -171,7 +185,7 @@ export function cueTransport(ownerId: string): Checks {
     },
 
     async receipt(thread, messageId, text) {
-      try { return present(await history(thread), messageId, text); }
+      try { return present(await history(thread, 'delivery'), messageId, text); }
       catch { return false; }
     },
 
@@ -180,7 +194,7 @@ export function cueTransport(ownerId: string): Checks {
       // prove absence, but HTTP can still recover a receipt on archived work.
       let read: Promise<Map<string, any>> | undefined;
       let moving = false;
-      const messages = () => read ??= history(thread);
+      const messages = () => read ??= history(thread, 'delivery');
       try {
         return await threadSocket(thread).call(async socket => {
           const log = socket.log, start = log.length;

@@ -82,11 +82,16 @@ function load(): { token: string; source: TokenSource; saved?: boolean } {
 /** Whether `amp login` (or the Keychain item, or AMP_API_KEY) now gives a key, without selecting it. */
 export function cliSignedIn() { return Boolean(keychainToken() || process.env.AMP_API_KEY || cliToken()); }
 
-/** Read-only worker preflight. Never migrate Keychain entries or enable CLI renewal (which searches other work). */
-export async function verifySavedLogin() {
+/** Isolated worker checks. Never migrate Keychain entries or enable CLI renewal (which searches other work). */
+export async function verifySavedLogin(usePinnedCli = false) {
   if (!LOCAL_AUTH || ACCOUNT_AUTH || PORTAL_CHECK) throw new Error('Expected local sign-in');
   const saved = savedLogin();
   if (!saved) throw new Error('No saved sign-in');
+  if (usePinnedCli) {
+    if (process.env.CUE_CLI_SECRETS) throw new Error('Expected the CLI’s own login');
+    setSavedKeyReader(savedLogin);
+    allowOwnCliLogin('pinned');
+  }
   await initializeAccountAuth(saved);
 }
 

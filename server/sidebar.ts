@@ -5,6 +5,7 @@ import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { generatedCuePrompt, noteThreads } from './amp/history.ts';
 import { collectFamilyFacts } from './cue-family.ts';
+import { explicitStart, sharingConflict } from './cue-start.ts';
 import type { ThreadSocket } from './amp/threadSocket.ts';
 import type { CueReport } from './cue-producer.ts';
 import type { CueSource } from './cue-store.ts';
@@ -194,7 +195,19 @@ export async function privateWorker(id: string, ownerId: string, stage?: (code: 
   const visibility = thread.visibility === undefined ? thread.meta?.visibility : thread.visibility;
   if (visibility !== 'private') return reject(visibility == null ? 'visibility-missing' : 'visibility-not-private');
   if (thread.meta?.visibility !== undefined && thread.meta.visibility !== visibility) return reject('visibility-conflict');
-  if (thread.multiplayerExpiresAt !== null) return reject(thread.multiplayerExpiresAt === undefined ? 'multiplayer-missing' : 'multiplayer-set');
+  if (thread.multiplayerExpiresAt != null || thread.meta?.multiplayerExpiresAt != null) return reject('multiplayer-set');
+  const bound = explicitStart(ownerId, id);
+  if (bound) {
+    // Amp only permits multiplayer on non-private work. Require independent
+    // current confirmation, not the visibility requested at creation.
+    stage?.('privacy-read');
+    const meta = await amp.metadata(id);
+    if (meta?.visibility !== 'private' || sharingConflict(thread) || sharingConflict(meta) || meta.archived ||
+        (meta.id != null && meta.id !== id) || (meta.creatorUserID != null && meta.creatorUserID !== ownerId) ||
+        meta.parentThreadID != null || meta.joinedSpaceThreadID != null || meta.createdByThreadID != null ||
+        meta.origin?.sourceThreadID != null || meta.origin?.sourceToolUseID != null || meta.parentSetByUser ||
+        meta.startedBy != null || meta.meta?.deleted) return reject('privacy-conflict');
+  } else if (thread.multiplayerExpiresAt !== null) return reject('multiplayer-missing');
   stage?.('sidebar-read');
   const { recent, ancestors, spaces } = await amp.sidebar().then(side => {
     if (side.recentThreadsHasMore !== false) {
@@ -218,6 +231,7 @@ export async function privateWorker(id: string, ownerId: string, stage?: (code: 
     return { recent: side.recentThreads.filter(t => t.id === id), ancestors: side.sourceThreadAncestors?.[id], spaces };
   });
   if (recent.length !== 1) return reject(recent.length ? 'sidebar-duplicate' : 'sidebar-absent');
+  if (bound && sharingConflict(recent[0])) return reject('privacy-conflict');
   stage?.('target-metadata');
   const item = toItem(thread, recent[0]);
   const facts = collectFamilyFacts({ ownerId, id, item, thread, recent: recent[0], ancestors });

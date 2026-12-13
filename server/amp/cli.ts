@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS, RUNNER_ID } from '../config.ts';
 import { freshToken, tokenSource } from '../token.ts';
-import { VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, ownLoginCurrent } from '../account-auth.ts';
+import { LOCAL_AUTH, VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, ownLoginCurrent } from '../account-auth.ts';
 
 /** Supported route: the Amp CLI. */
 export const AMP_BIN = process.env.CUE_AMP_BIN ?? 'amp';
@@ -34,10 +34,9 @@ export async function amp(args: string[], opts: RunOptions = {}): Promise<string
   await ownLoginCurrent();
   return run(args, opts);
 }
-function run(args: string[], opts: RunOptions): Promise<string> {
+function run(args: string[], opts: RunOptions, e = env()): Promise<string> {
   // stdin must be closed: with a pipe, `amp -x` waits to read a prompt from it.
   return new Promise((resolve, reject) => {
-    const e = env();
     const p = spawn(AMP_BIN, args, { cwd: opts.cwd, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
     if (VERIFIED_AUTH) trackAccountChild(p);
     let out = '';
@@ -82,6 +81,22 @@ export const threadCommands = {
 };
 
 const THREAD_RE = /T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+
+/** The CLI refuses session tokens in AMP_API_KEY. Give this one child a
+ * private snapshot, never the mutable login in the user's home. */
+export async function privateOrbStart(text: string, cwd: string) {
+  await ownLoginCurrent();
+  const e = accountEnv();
+  if (!LOCAL_AUTH || !e.HOME || e.HOME === process.env.HOME || e.AMP_API_KEY || !e.XDG_DATA_HOME ||
+      path.dirname(e.HOME) !== PATHS.state || !path.basename(e.HOME).startsWith('verified-cli-')) throw Error('Expected pinned CLI');
+  const dir = path.join(e.XDG_DATA_HOME, 'amp');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, 'secrets.json');
+  fs.writeFileSync(file, JSON.stringify({ 'apiKey@https://ampcode.com/': accountToken() }), { flag: 'wx', mode: 0o600 });
+  try {
+    return await run(['--visibility', 'private', '-ox', text, '--no-archive-after-execute'], { cwd, timeoutMs: 120_000 }, e);
+  } finally { fs.rmSync(file, { force: true }); }
+}
 
 /** A folder with no Git remote, so a new orb chat gets no project (Part A). */
 function emptyDir() {
