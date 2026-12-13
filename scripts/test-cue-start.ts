@@ -25,7 +25,7 @@ echo 'https://ampcode.com/threads/${id}'
     import assert from 'node:assert/strict';
     import fs from 'node:fs';
     import {verifySavedLogin} from './server/token.ts';
-    import {withPrivateWorker, explicitStart} from './server/cue-start.ts';
+    import {withPrivateWorker, continuePrivateWorker, explicitStart} from './server/cue-start.ts';
     import {privateWorker} from './server/sidebar.ts';
     import {cueTransport,history} from './server/cue-transport.ts';
     import {cueSourceHash} from './server/cue-store.ts';
@@ -80,6 +80,17 @@ echo 'https://ampcode.com/threads/${id}'
     });
     assert.equal(await ready(),false);assert.equal(await privateWorker(id,owner),undefined);
     await assert.rejects(withPrivateWorker(owner,operation,text,assert.fail),{code:'EEXIST'});
+    const dir=process.env.HOME+'/state/start-'+operation+'/';
+    const digest=cueSourceHash(['intent','destination','opening'].map(name=>fs.readFileSync(dir+name,'utf8')).join(''));
+    await assert.rejects(continuePrivateWorker(owner,operation,'0'.repeat(64),assert.fail),/Start changed/);
+    first.protocolMessageID='M-other';
+    await assert.rejects(continuePrivateWorker(owner,operation,digest,assert.fail),/Opening changed/);
+    first.protocolMessageID='M-first';
+    await continuePrivateWorker(owner,operation,digest,async target=>{
+      assert.equal(target,id);assert.equal(await ready(),true);
+      fs.writeFileSync(dir+'attempt','one',{flag:'wx'});
+    });
+    await assert.rejects(continuePrivateWorker(owner,operation,digest,assert.fail),/Already attempted/);
     delete first.protocolMessageID;
     await assert.rejects(withPrivateWorker(owner,operation+'-lost',text,assert.fail),/Unverified opening/);
     await assert.rejects(withPrivateWorker(owner,operation+'-lost',text,assert.fail),{code:'EEXIST'});

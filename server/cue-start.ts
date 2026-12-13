@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { accountUserId, LOCAL_AUTH } from './account-auth.ts';
@@ -47,6 +48,12 @@ export async function withPrivateWorker<T>(owner: string, operation: string, tex
   const [thread] = ids;
   if (ids.size !== 1 || accountUserId() !== owner) throw Error('Creation uncertain');
   save('destination', { owner, thread });
+  const start = await verifiedOpening(owner, thread, text);
+  save('opening', start);
+  return current.run(start, run, thread);
+}
+
+async function verifiedOpening(owner: string, thread: string, text: string) {
   const { threads } = await amp.threads({ threadIDs: [thread], limit: 1 });
   const [row] = threads;
   if (threads.length !== 1 || row.id !== thread || row.creatorUserID !== owner || row.archived !== false ||
@@ -56,6 +63,24 @@ export async function withPrivateWorker<T>(owner: string, operation: string, tex
   const start = Object.freeze({ owner, thread, message, text });
   if (messages.length !== 1 || typeof message !== 'string' || !/^M-[\w-]+$/.test(message) ||
       !matchesOpening(start, messages[0]) || accountUserId() !== owner) throw Error('Unverified opening');
-  save('opening', start);
+  return start;
+}
+
+/** Explicit continuation before any attempt. The operator supplies the digest
+ * retained separately from the reviewed creation records. It pins those bytes,
+ * not current authority: recheck the account, destination and live opening. */
+export async function continuePrivateWorker<T>(owner: string, operation: string, digest: string, run: (thread: string) => Promise<T>) {
+  if (!LOCAL_AUTH || accountUserId() !== owner || !/^[\w-]{16,90}$/.test(operation) || !/^[a-f0-9]{64}$/.test(digest)) throw Error('Invalid continuation');
+  const dir = path.join(PATHS.state, `start-${operation}`);
+  if (fs.existsSync(path.join(dir, 'attempt'))) throw Error('Already attempted');
+  const files = ['intent', 'destination', 'opening'].map(name => fs.readFileSync(path.join(dir, name)));
+  if (createHash('sha256').update(Buffer.concat(files)).digest('hex') !== digest) throw Error('Start changed');
+  const [intent, destination, opening] = files.map(bytes => JSON.parse(bytes.toString('utf8')));
+  const { thread, message, text } = opening;
+  if (![intent, destination, opening].every(row => row.owner === owner) || thread !== destination.thread ||
+      typeof thread !== 'string' || !/^T-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(thread) ||
+      typeof message !== 'string' || !/^M-[\w-]+$/.test(message) || typeof text !== 'string' || !text.trim() || text !== intent.text) throw Error('Inconsistent start');
+  const start = await verifiedOpening(owner, thread, text);
+  if (start.message !== message) throw Error('Opening changed');
   return current.run(start, run, thread);
 }
