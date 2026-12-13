@@ -28,10 +28,18 @@ function turnOrigin(owner: string, m: any) {
 }
 
 /** Polling a reused Puck chat must not consume a previous turn or a tool preamble. */
-export function puckReply(messages: readonly any[], promptId: string, owner: string) {
+export function puckReply(messages: readonly any[], promptId: string, owner: string, submittedText?: string) {
   const id = (m: any) => m.protocolMessageID ?? m.messageId;
   const start = messages.findIndex(m => id(m) === promptId && m.role === 'user');
-  if (start < 0 || promptOrigin(owner, messages[start]) !== 'owner') return;
+  if (start < 0) return;
+  const prompt = messages[start];
+  if (promptOrigin(owner, prompt) !== 'owner') {
+    // Amp can echo only sentAt. Correlate this in-flight discussion, never infer authorship.
+    const { meta, content } = prompt;
+    if (!submittedText || prompt.protocolMessageID !== promptId || meta?.sentAt == null ||
+        Object.keys(meta).some(key => key !== 'sentAt') || !Array.isArray(content) || content.length !== 1 ||
+        content[0]?.type !== 'text' || content[0].hidden || content[0].text !== submittedText) return;
+  }
   const turn = messages.slice(start + 1).filter(m => m.role !== 'info');
   const last = turn.at(-1);
   if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.content?.some((b: any) => b.type === 'tool_use')) return;

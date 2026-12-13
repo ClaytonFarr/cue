@@ -24,6 +24,16 @@ test('temporary Puck sessions wait through tool text and bind the final answer t
   assert.equal(read({ ...prompt, messageId: 'M-other' }, answer), undefined);
   assert.equal(puckReply([prompt, answer], 'M-next', scope.ownerId), undefined);
   assert.equal(puckReply([prompt, answer], 'M-prompt', 'user_someone'), undefined);
+  const echoed = { ...prompt, protocolMessageID: 'M-local', messageId: 42, meta: { sentAt: 123 } };
+  const discussion = (message: unknown) => puckReply([message, answer], 'M-local', scope.ownerId, 'Why?');
+  assert.equal(discussion(echoed)?.text, 'Final');
+  assert.equal(puckReply([echoed, answer], 'M-local', scope.ownerId), undefined);
+  assert.equal(ownerPrompted(scope.ownerId, [echoed, answer], 'M-end'), false);
+  assert.equal(discussion({ ...echoed, protocolMessageID: 'M-other' }), undefined);
+  assert.equal(discussion({ ...echoed, content: [{ type: 'text', text: 'Changed' }] }), undefined);
+  assert.equal(discussion({ ...echoed, content: [...echoed.content, ...echoed.content] }), undefined);
+  for (const meta of [{ fromUserID: 'user_other' }, { fromAutomation: true }, { fromToolUseID: 'tool' }])
+    assert.equal(discussion({ ...echoed, meta }), undefined);
 });
 
 const report = (thread: string, message: string, text: string): CueReport =>

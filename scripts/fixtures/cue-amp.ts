@@ -146,6 +146,7 @@ export default class Actor extends EventEmitter {
       if (this.thread === work) {
         fs.appendFileSync(log, JSON.stringify({ thread: this.thread, ...params, sentAt }) + '\n');
       } else if (params.agentMode === 'puck' && text.startsWith('Cue discussion. Answer just the question in text.')) {
+        delete history.at(-1)!.meta.fromUserID;
         const prompt = JSON.parse(text.slice(text.indexOf('\n') + 1));
         if (prompt.question !== 'Why exclude private comments?' || prompt.context !== `Selected text: 12 private comments\n${question}\n${summary}` || prompt.history?.length !== 0)
           fail('unexpected discussion context');

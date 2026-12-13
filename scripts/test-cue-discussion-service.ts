@@ -47,13 +47,17 @@ test('helper binds and retires chats by evidence, recovers exclusions before fir
           fixture.prompts.push(JSON.parse(blocks[0].text.split('\\n')[1])); fixture.sent.push(id);
         }}); }});
         export const messageId = () => 'M-local';
-        export const amp = { messagesPage: async () => ({messages:[],nextMessageIndex:null}) };
+        export const amp = { messagesPage: async () => {
+          if (++fixture.reads === 1) throw Object.assign(Error(), {ampCode:'rate-limit-exceeded'});
+          return {messages:[],nextMessageIndex:null};
+        }};
         export const puckReply = () => ({message:'M-' + ++fixture.replied, text:'Reply ' + fixture.replied});
       ` }));
       b.onResolve({ filter: /^node:timers\/promises$/ }, () => ({ path: 'wait', namespace: 'offline' }));
-      b.onLoad({ filter: /.*/, namespace: 'offline' }, () => ({ contents: 'export async function setTimeout() {}' }));
+      b.onLoad({ filter: /.*/, namespace: 'offline' }, () => ({ contents: 'export async function setTimeout(ms) { fixture.waits.push(ms); }' }));
     } }] });
   const fixture = { owner: 'user_test', created: 0, replied: 0, prompts: [] as { history?: unknown[] }[], archives: [] as string[], sent: [] as string[], stop() {},
+    reads: 0, waits: [] as number[],
     onOpen: undefined as (() => void) | undefined, onInspect: undefined as (() => void) | undefined };
   Object.assign(globalThis, { fixture });
   t.after(() => Reflect.deleteProperty(globalThis, 'fixture'));
@@ -66,6 +70,9 @@ test('helper binds and retires chats by evidence, recovers exclusions before fir
   await assert.rejects(transcript.submit({ ...turn(), provider: undefined }), /Choose Discuss with Puck/);
   assert.equal(fixture.created, 0);
   await transcript.submit(turn());
+  assert.equal(fixture.reads, 2);
+  assert.ok(fixture.waits[1] > fixture.waits[0]);
+  assert.deepEqual(fixture.sent, ['T-1']);
   assert.throws(() => first.bindReading('T-1'), 'a reading cannot take over an active discussion');
   const controller = new AbortController();
   afterReply = { number: 2, run: () => controller.abort() };

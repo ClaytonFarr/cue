@@ -6,7 +6,9 @@ O = observed in code or an isolated check. I = untested on Amp or a device. **Pa
 
 ## Offline checks
 
-O: Mac verification matched the bundle checksum and branch head at `946e744`. Both original-source and instrumented packages passed strict ad hoc signature checks. All three lifecycle guards passed. Hidden WebKit restored the draft and focus as described in [the comparison](rewrite-parity.md). Sandbox restrictions required optimized `swiftc` and substitute icon tooling. The standard SwiftPM and icon steps, visible activation and helper lifecycle remain open. The run used no accounts, sends, grants or microphone and left no installed changes, test listener or disposable profile.
+O: Mac verification matched the bundle checksum and branch head at `946e744`. Both original-source and instrumented packages passed strict ad hoc signature checks. All three lifecycle guards passed. Hidden WebKit restored the draft and focus as described in [the comparison](rewrite-parity.md). Native destination and icon generation passed. Sandbox restrictions required optimized `swiftc` and substitute icon packaging. Standard SwiftPM, icon packaging, visible activation and AppKit/launchd integration remain open.
+
+O: The stock Mac helper built. The signed-out launcher replaced its server, then a fresh launcher reused the port. All three processes passed health and 10 seconds of stability. Two shutdowns removed both processes in 13 and 15 ms, with two refused connections after each. Node spawn events identified the children because the sandbox denied `ps`. No runner, signed-in restart, installed changes or microphone use. The Mac checks left no test listener, profile or bundle.
 
 O: the [paired UI comparison](rewrite-parity.md) used isolated profiles. These checks use normal app entry points with intercepted external services. Talk uses simulated media. The fixture's answer and worker outcome prove the wiring only.
 
@@ -29,9 +31,11 @@ O: A focused rerun of 125 of these checks covered provider refusal, consent, ide
 
 O (December 13, `946e744`): Amp listed active ChatGPT and Claude subscriptions. The workspace allowed personal connections and did not block Amp-billed inference. Its Puck setting named GPT-6.3 Astra. These settings do not identify which model or connection served a reply. D: [Model Selector](https://ampcode.com/docs/model-selector) also describes Opus 5.5 for linked Claude subscriptions. [Model Routing](https://ampcode.com/docs/customize/model-routing) allows fallback to Amp credits when a subscription runs out.
 
-O: Discuss with Puck opens a virtual Amp conversation. Cue does not pin its provider, disable tools or cap its cost. The direct Mac route refuses unverified personal scope and `cue-preferences` lists no qualified models. No live turn ran in this check.
+O: Discuss with Puck opens a virtual Amp conversation. Cue does not pin its provider, disable tools or cap its cost. The direct Mac route refuses unverified personal scope and `cue-preferences` lists no qualified models.
 
-I: With explicit acceptance of possible charges and independent Puck actions, test one synthetic Home question, match the reply to that submission, then verify transcript recovery and archive. This would test the conversation only. It would not qualify automated jobs or prove isolation.
+O (December 13, `6c7d6dc`): One approved live Home question used an empty profile with worker sends off. GPT-6.3 Astra answered “12” correctly. The archived history showed one prompt, one reply and no tool calls. Cue recorded zero orphan chats. The prompt metadata contained only `sentAt`, so the original matcher rejected it. Amp then rate-limited history reads and Cue returned 503 without saving the pair. Billing source unknown.
+
+O: The fix matches the in-flight discussion by protocol ID and exact prompt when only `sentAt` is present. A read-only reconstruction used the ID from archived history and regenerated the exact prompt. Cue accepted “12” and restored both lines after reopening a disposable transcript. A simulated rate limit now delays only the read, never repeats the send. I: A new live turn would be needed to verify the original outgoing ID against the echo and the full corrected path. No second question was sent. This does not establish human authorship, tool isolation or job eligibility.
 
 ## What access would prove
 

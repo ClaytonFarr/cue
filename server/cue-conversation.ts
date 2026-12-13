@@ -57,10 +57,19 @@ export function ampDiscussionPuck(check: () => void, owner: string): DiscussionP
         signal.throwIfAborted();
         return socket.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: submitted });
       });
+      let delay = 3000;
       for (;;) {
-        await wait(3000, undefined, { signal });
+        await wait(delay, undefined, { signal });
         check();
-        const reply = puckReply([...(await history(thread)).values()], submitted, owner);
+        let messages;
+        try { messages = await history(thread); }
+        catch (error: any) {
+          if (error?.ampCode !== 'rate-limit-exceeded') throw error;
+          delay = 60_000;
+          continue;
+        }
+        delay = 3000;
+        const reply = puckReply([...messages.values()], submitted, owner, prompt);
         if (reply?.message && reply.message !== previous && reply.text) return reply;
       }
     },
