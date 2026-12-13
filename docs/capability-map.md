@@ -1,12 +1,12 @@
 # Capability map
 
-Counts checked 2026-12-13 on `origin/main` at `f2e4386` and local `cue-integrated` at `4719da1`. Both have 100 capability rows and 50 distinct [Amp calls](amp-routes.md) across 66 server occurrences: 20 CLI and 30 unpublished call types. Verification applies to each row's named build only. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) and private verification record describe earlier builds. The November 30 record had 93 rows, including 55 built (50 verified and 5 partly). Its proof does not transfer to changed or replaced features.
+Counts checked 2026-12-13 on `origin/main` at `f2e4386` and local `cue-integrated` at `6876f9a`. Both have 100 capability rows and 50 distinct [Amp calls](amp-routes.md) across 66 server occurrences: 20 CLI and 30 unpublished call types. Verification applies to each row's named build only. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) and private verification record describe earlier builds. The November 30 record had 93 rows, including 55 built (50 verified and 5 partly). Its proof does not transfer to changed or replaced features.
 
 **Verification scope (O):** The Linux fixture preview needs no credential. In the owner-only account portal, chat creation, follow-up, streaming, reload, interrupt, attachments, queue edits, steer, questions and Space posts passed on throwaway threads (2026-12-08). Browser voice checks used synthetic speech, plus one Chrome dictation on a real Mac. They do not verify Mac app audio. Rows verified before 2026-12-02 refer to the owner's former Mac install. See [Cue design](intent-and-direction.md#cue-design) for current behavior and planned changes.
 
 O: The local rewrite adds [explicit Puck discussion, priority and recipient review, per-destination receipt recall, draft recovery and optional setup](rewrite-coverage.md). It reuses existing Amp calls. Settings can disconnect an existing ChatGPT registration but offers no new sign-in or consent. Direct model use and group dispatch are disabled. No simulated result qualifies an Amp row.
 
-O (December 13, `6876f9a`): The corrected [live Puck discussion](rewrite-coverage.md#what-a-connected-subscription-proves) matched and saved the answer, restored it in a new process and confirmed archive. Chromium displayed the pair through a test bridge. The combined discovery and discussion row remains unverified.
+O (December 13, `6876f9a`): The corrected [live Puck discussion](rewrite-coverage.md#what-a-connected-subscription-proves) matched and saved the answer, restored it in a new process and confirmed archive. Chromium displayed the live pair through a test bridge. A separate signed-in HTTP check displayed a seeded pair before and after restart without a bridge. The combined discovery and discussion row remains unverified.
 
 ## At a glance
 
