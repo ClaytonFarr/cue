@@ -2,9 +2,9 @@
 
 The [repository skill](../.agents/skills/reporting-cue-decisions/SKILL.md) shows a decision with a timeline and an owner blocker. Ordinary Markdown works without the skill. The [evidence parser](../ui/lib/cue-evidence.ts) reads the saved report, not the contents of linked artifacts.
 
-## Optional guidance preview
+## Optional project setup
 
-This is the proposed text for someone who wants the same convention outside this repo. Review it before choosing whether and where to copy it. Cue does not install it or change personal or account guidance.
+In the local rewrite, open Settings → Setup → Worker Reports → Review Worker Skill. Select Copy Skill and save it as `.agents/skills/reporting-cue-decisions/SKILL.md` in the intended project. Review any existing file first. Cue does not install it or edit personal rules. The short version is:
 
 > When you need my decision, end your report with a facts table, at most one useful visual, your recommendation and why, then one question for me. Keep the key evidence in the report, not just in a link. Use a Cue block for the visual when one fits. If you’re blocked on me, say what can’t proceed and set the waiting flag when available. Don’t flag routine updates or waits on other agents.
 

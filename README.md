@@ -143,7 +143,7 @@ The install line in [Get Started](#get-started) checks what Cue needs and gets w
 
 Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with a summary. Cue is `Cue.app` in `~/Applications` (in your home folder, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal.
 
-**Voice.** On Apple Silicon with `uv`, main downloads about 2.8 GB of local speech models on the first call or dictation. The rewrite moves setup to installation or Settings › Voice › Speech Models. This requires the rewrite in the live checkout. Running `pnpm mac:install` from this branch still installs the public repository's `main` by default. Both versions work with text alone.
+**Voice.** On Apple Silicon with `uv`, main downloads about 2.8 GB of local speech models on the first call or dictation. The rewrite offers installation or **Settings › Setup › Voice › Speech Models**. Setup also lets you review and copy the optional [worker skill](docs/worker-reports.md). Running `pnpm mac:install` from this branch still installs the public repository's `main` by default. Both versions work with text alone.
 
 **Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
@@ -203,7 +203,7 @@ rm -rf ~/Library/WebKit/com.cue.app ~/Library/Caches/com.cue.app ~/Library/HTTPS
 rm -rf ~/.cue/live/voice/.venv
 ```
 
-Then open Cue. On main, press Talk to start setup. In the rewrite, use Settings › Voice › Speech Models first if needed. The `tccutil` line works only while Cue is installed.
+Then open Cue. On main, press Talk to start setup. In the rewrite, use Settings › Setup › Voice › Speech Models first if needed. The `tccutil` line works only while Cue is installed.
 
 ### Sample Data and Demo States
 

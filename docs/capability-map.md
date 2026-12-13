@@ -1,10 +1,10 @@
 # Capability map
 
-Counts checked 2026-12-13 on `origin/main` at `f2e4386` and local `cue-integrated` at `4d8cbe8`. Both have 100 capability rows and 50 distinct [Amp calls](amp-routes.md) across 66 server occurrences: 20 CLI and 30 unpublished call types. Verification applies to each row's named build only. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) and private verification record describe earlier builds. The November 30 record had 93 rows, including 55 built (50 verified and 5 partly). Its proof does not transfer to changed or replaced features.
+Counts checked 2026-12-13 on `origin/main` at `f2e4386` and local `cue-integrated` at `4719da1`. Both have 100 capability rows and 50 distinct [Amp calls](amp-routes.md) across 66 server occurrences: 20 CLI and 30 unpublished call types. Verification applies to each row's named build only. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) and private verification record describe earlier builds. The November 30 record had 93 rows, including 55 built (50 verified and 5 partly). Its proof does not transfer to changed or replaced features.
 
 **Verification scope (O):** The Linux fixture preview needs no credential. In the owner-only account portal, chat creation, follow-up, streaming, reload, interrupt, attachments, queue edits, steer, questions and Space posts passed on throwaway threads (2026-12-08). Browser voice checks used synthetic speech, plus one Chrome dictation on a real Mac. They do not verify Mac app audio. Rows verified before 2026-12-02 refer to the owner's former Mac install. See [Cue design](intent-and-direction.md#cue-design) for current behavior and planned changes.
 
-O: The local rewrite adds [explicit Puck discussion, priority and recipient review, per-destination receipt recall, draft recovery and guarded ChatGPT setup](rewrite-coverage.md). It reuses existing Amp calls. Direct model use and group dispatch are disabled. No simulated result qualifies an Amp row.
+O: The local rewrite adds [explicit Puck discussion, priority and recipient review, per-destination receipt recall, draft recovery and optional setup](rewrite-coverage.md). It reuses existing Amp calls. Settings can disconnect an existing ChatGPT registration but offers no new sign-in or consent. Direct model use and group dispatch are disabled. No simulated result qualifies an Amp row.
 
 ## At a glance
 
@@ -39,6 +39,8 @@ What each column holds:
 **What Amp exposes:** a custom client can do almost everything Amp's app does with one credential, the access token. Supported routes (CLI, SDK) start threads, send your own turns and run management commands. Amp's public HTTP API (External API v2) announced thread routes on 2026-12-02: with a scoped personal access token it starts orb threads, lists and reads your threads and posts follow-ups, but it has no live output, Puck, runner threads or dialogs, and refuses the legacy token (D, O; [Amp routes](amp-routes.md#amps-public-http-api-external-api-v2)). Unpublished calls cover thread lists and metadata, live output, steer and interrupt, dialogs, mark read, Space posts, Puck chats by topic, Files and the Terminal. Agent tools cover sharing with specific people, artifacts and account settings. Only Amp's app does Space settings and members, Huddle, Desktop, billing, the GitHub app install and passkeys. Amp's own Puck voice is app only; the client has its own voice front end over the unpublished Puck route.
 
 Amp CLI `0.0.1796760038` at the last `pnpm smoke --full` (2026-12-09, all passed, on Clayton's laptop), the same version as the saved command list (`docs/amp-cli-commands.txt`).
+
+O (2026-12-13): Orb CLI `0.0.1797177637` adds `amp models` and omits `projects gallery-media` and its subcommands. `amp models --json` returned 38 catalog entries, not an inference grant or a guarantee that tools stay off. Keep the saved list at the last live smoke test.
 
 ## How to read it
 
@@ -307,7 +309,7 @@ Sources for Amp's app: the verification record (Amp's project set and order); (D
 - **Projects (2026-11-28):** `amp projects list/get/create/update/archive/delete` and snapshots; the fallback is `manage_amp`. `amp projects archive` and `unarchive` work from the client's server (launchd, no agent environment); from an agent's shell they are refused "on behalf of an agent". `amp projects list --json` leaves out archived projects; `--include-archived` adds them with `archived: true`. A project's page is `https://ampcode.com/@<namespace>/<name>` and its settings page `.../settings`: signed out, both redirect to sign-in while an unknown path under the project returns 404. Amp's delete in Project Settings lets you choose what happens to the project's threads; `amp projects delete` always keeps them, archived and read-only for good (D, Projects docs).
 - **Order (2026-11-28):** `amp projects list` has id, name, namespace, description, repository and archived only, and `pinned` is a boolean. The sidebar call carries `sortPlacement {activityAt, placedAt}` per thread, Amp's own placement, with no call to set it.
 
-**Not checked yet:** project snapshots, gallery media and the feedback widget (`amp projects snapshots`, `gallery-media`, `feedback-widget`).
+**Not checked yet:** project snapshots and the feedback widget (`amp projects snapshots`, `feedback-widget`). The earlier `gallery-media` command was not present in the December 13 orb CLI.
 
 ## People and activity
 

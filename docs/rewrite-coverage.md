@@ -1,23 +1,31 @@
 # Cue rewrite acceptance
 
-**Not ready to release.** `cue-integrated` builds on `origin/main` at `f2e4386`. On December 13, 2026 the Linux build, TypeScript and Svelte checks passed, with 373 automated checks passing and none skipped. External services were intercepted. Earlier checks below overlap and must not be added to that total. The Mac package and bounded discovery checks used `c3774dc`; the separate journal reopening used `ca424f7`. Neither verifies the current Mac package. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
+**Not ready to release.** `cue-integrated` at `4719da1` builds on `origin/main` at `f2e4386`. On December 13, 2026 the Linux build, TypeScript and Svelte checks passed, with 373 automated checks passing and none skipped. External services were intercepted. Earlier checks below overlap and must not be added to that total. The Mac package and bounded discovery checks used `c3774dc`; the separate journal reopening used `ca424f7`. Neither verifies the current Mac package. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
 
 O = observed in code or an isolated check. I = untested on Amp or a device. **Passed** applies only to the case named. **Open** means more software or verification is needed. **Blocked** names a missing fact or grant. Synthetic passing results never qualify a provider or a live route. Test names below omit `scripts/test-` and `.ts`.
 
-## Four offline tracks after independent code and UX review
+## Offline checks
 
 O: the [paired UI comparison](rewrite-parity.md) used isolated profiles. These checks use normal app entry points with intercepted external services. Talk uses simulated media. The fixture's answer and worker outcome prove the wiring only.
 
 | Track | Observed result |
 | --- | --- |
-| Work and decisions | Nested Details kept the linked message, 2,142 px offset and keyboard focus across reload. Changed scope rejected the saved position. Retry Save recovered a failed draft. Seven narrow themes, reduced motion, timed parking, pin and priority checks passed. |
+| Work and decisions | A same-scope reload restored nested Details, scroll and focus. A changed scope rejected restoration. Retry Save recovered a failed draft. |
 | Talk and evidence | Two questions at one worker stayed distinct. A manual chip superseded a pending move. Hidden targets kept the draft. Interrupting speech dropped late audio. A plan released after End made zero direction requests. Redial did not replay the stage move. The positive control made one intercepted direction request and advanced. |
-| Setup and recovery | A first-use link opened Setup without losing text. Dismissal persisted per scope. Refusal left typing available. An interrupted install required a status check before repair. Copying reviewed guidance made no settings write. No new direct grant. |
+| Setup and recovery | A first-use link opened Setup without losing text. Dismissal persisted per scope. Microphone denial left typing available. An interrupted install required a status check before repair. Copying reviewed guidance made no settings write. New direct sign-in is unavailable. |
 | Helper and conversation | A first-turn failure with no report opened in Work without creating an ask. A command revealed cell 41,2 and Clear returned to the manual transcript. Home restored a saved report, included its text in the simulated discussion and sent nothing to the worker. The helper accepted a linked follow-up on the resolved ask, rejected unrelated evidence and hid history after revocation. |
+
+Reproduce the 373 Node checks from the repository root with Bash:
+
+```sh
+pnpm exec tsx --test --test-concurrency=2 scripts/test-{cue*,coordinator*,chatgpt*,sidebar,account-auth,preview,sample-data,voice-call,worker-reports,thread-queue,turn-taking,speech-install,mouth,setup-microphone}.ts
+```
+
+O: A focused rerun of 125 of these checks covered provider refusal, consent, identity, interruption and recovery. On Linux, 46 Python checks passed across `test_calls`, `test_speech_models` and `test_dictation`. The macOS task memory counter skipped. Dictation used the locked Parakeet alignment code with simulated inference. Mac installer and build scripts passed shell syntax checks only. No device, account, provider or model ran during these checks.
 
 ## What access would prove
 
-- **Message identity (D/I):** obtain a scoped personal token or workspace OAuth grant with `amp.api:threads.contents:read` through Amp's supported authorization flow for an approved test thread. Compare v2 `authorUserID` with the exact message ID. This could establish the author, not who should answer, current waiting status or permission to send. No grant is needed for the work above.
+- **Message identity (D/I):** the existing private test is approved for a [read-only authorship check](amp-routes.md#read-only-authorship-check). It needs `amp.api:threads.contents:read`. Match `messageID` first, then compare `authorUserID` with the verified owner ID. A match cannot establish responsibility, waiting status or send authority.
 - **Shared work and dialogs (I):** request authoritative audience, parent and addressee data and stable post or tool-result IDs from Amp. Verify against approved isolated examples. A contents grant alone cannot establish those relationships. Do not repeat the closed live checks below.
 - **Models (D/I):** obtain an eligible tools-off inference route, for example Amp approval for both app and user plus `amp.inference:run`. Verify isolation before comparing approved unseen examples, cost and timing. Puck needs a separate isolated test account without connected services to assess side effects. Its prompt cannot enforce tool isolation.
 - **Device (I):** use an authorized disposable instance on an Apple Silicon Mac with microphone, speakers, notifications and sleep controls. Test real interruption, output switching, wake and upgrade recovery. Keep the daily app and profile untouched.
@@ -58,7 +66,7 @@ O: the [paired UI comparison](rewrite-parity.md) used isolated profiles. These c
 
 | Source | Owner and evidence | Disposition |
 | --- | --- | --- |
-| A88–103: evidence and worker guidance | `cue-store`, `cue-evidence`, `CueEvidence`, `DecisionEvidence`; `cue`, `cue-evidence`, `worker-reports` | O: persisted revision indexes, deterministic extraction, 14 [worker formats](worker-reports.md) and 61 invalid variants. Charts, maps and diagrams use supplied images or links. Repository skill and opt-in preview only. Blocked on a qualified evidence job for model arrangement. No global guidance changes. |
+| A88–103: evidence and worker guidance | `cue-store`, `cue-evidence`, `CueEvidence`, `DecisionEvidence`; `cue`, `cue-evidence`, `worker-reports` | O: persisted revision indexes, deterministic extraction, 14 [worker formats](worker-reports.md) and 61 invalid variants. Charts, maps and diagrams use supplied images or links. Setup offers review and copy for manual installation. Blocked on a qualified evidence job for model arrangement. No global guidance changes. |
 | A182–208: screen commands | `cue-screen`, `CueView`, `TalkMode`; `cue-screen` | O: drawer and revision checks, exact words, focus, clear and Next. Reject arbitrary targets and duplicates. Reduced-motion Chromium kept keyboard focus on the draft. Full Talk showed one selected block and the same exact highlight. Synchronized explanation moves require a qualified Cue agent. Puck cannot request a move. |
 | A209–217, B50–52: router | [Frozen evaluation](router-qualification.md) | Failed O: none of three local models qualified on 32 held-out turns. No automatic routing or router download. Blocked: eligible hosted comparison, new unseen cases and Mac latency with speech. |
 | A218–235, B53–60: five model jobs | `model-jobs`; `cue-conversation` | O: synthetic grant, tool-call refusal and limit handling only. Interim Puck readings for asks and outside answers. Open: evidence, priorities and shortening comparisons; 20–30 unseen reports per job, blind owner ratings, quality before speed and cost. |
@@ -158,7 +166,7 @@ Permission allows a check. It cannot supply an absent API, establish identity or
 | Groups and related work | Local matches and one-shot preflight only. Historical receipts name each destination and reject mismatched operations. Missing: authoritative preview, group confirmation, dispatch and new per-recipient journal links. No new group receipts. | Platform (I): fresh, complete responsibility, membership, visibility and Slack facts plus stable post IDs. Evidence: relationship cases 1–7 above. Five sidebar reads alone cannot establish these facts. |
 | Dialogs and new work | Original dialog can be opened. Unopened dialog discovery, interrupted evidence, verified answers, tracked starts and arbitrary coordinator messages are missing. | Platform (I): bind a request to its actual tool result, or creation to its returned thread and message IDs. A closed dialog or similar title is insufficient. |
 | Personal decision loop | Amp recorded one exact answer. The worker reported blue. Cue could not verify the author for a receipt. | The bounded check seeds an ask from the new worker's reply. It cannot prove automatic discovery, selection or responsibility for other work. |
-| Mac and parity | Disposable upgrade passed. Physical behavior, installed upgrade and full theme/control parity lack proof. Unified onboarding, custom character and worker guidance installation remain software gaps. | Device: separate authorized hardware session. Product: decide how to offer optional guidance without changing personal rules. No installed changes. |
+| Mac and parity | An earlier disposable upgrade passed. Setup now offers optional voice and worker guidance. Custom character and automatic skill installation remain absent. | Device: verify the current package, upgrade, native controls and physical audio in a separate authorized session. No installed changes. |
 
 ## Clause audit - r106, r14 and r26
 
