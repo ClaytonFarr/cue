@@ -47,7 +47,7 @@ First run the loop with external traffic intercepted. When authorized, verify on
 
 - Preserve Home start from the main button, round button and Space shortcut. With no explicit ask, focus the next ranked ask when available.
 - Preserve an existing call following the selected ask (`CueView.svelte`, `call.onAsk`). Switch A to B and back without opening another call. Verify the correct history in full and minimized Talk.
-- Build direct start from an open ask's reply box. O: `talkNow` currently shows a message. With A ranked first, open B with a draft and start Talk there. Require one call on B, B's evidence and transcript, the unsent draft intact and no worker action. Deny microphone access and check the draft and selection survive. Reuse the same call and session path. A Home start followed by focus cannot pass this check.
+- Build direct start from an open ask's reply box. O: on main `f2e4386`, `talkNow` shows a message. With A ranked first, open B with a draft and start Talk there. Require one call on B, B's evidence and transcript, the unsent draft intact and no worker action. Deny microphone access and check the draft and selection survive. Reuse the same call and session path. A Home start followed by focus cannot pass this check.
 
 ### No route may guess a send
 

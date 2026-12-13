@@ -32,6 +32,8 @@ Done isn't necessarily ready for you, so finished work waits until you're ready 
 
 ## Key Elements
 
+These are design goals. The [capability map](docs/capability-map.md) lists what works today. The local rewrite sends an answer to one verified destination. It cannot send to a group.
+
 <p><a href="docs/images/key-ideas-index.png"><img width="18%" src="docs/images/key-ideas-index.png" alt="Agents work in parallel. You don't. A coordinator keeps track of the work, and what matters most to you: Attention, Familiarity, Trust."></a> <a href="docs/images/key-ideas-attention-1.png"><img width="18%" src="docs/images/key-ideas-attention-1.png" alt="Protect Attention, 1 of 2: One surface for all your work, Structure is secondary, Done can wait."></a> <a href="docs/images/key-ideas-attention-2.png"><img width="18%" src="docs/images/key-ideas-attention-2.png" alt="Protect Attention, 2 of 2: One decision at a time, Always oriented, Just say it."></a> <a href="docs/images/key-ideas-familiar.png"><img width="18%" src="docs/images/key-ideas-familiar.png" alt="Make it Familiar: Real-time voice, Someone you know."></a> <a href="docs/images/key-ideas-trust.png"><img width="18%" src="docs/images/key-ideas-trust.png" alt="Earn Trust: Not now, not never; No false all-clears; Ask why, correct once."></a></p>
 
 ### Attention - what it takes off you
@@ -149,7 +151,9 @@ Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with
 
 **Recovery exception:** If Cue starts without a confirmed Amp sign-in, it can check for and install a fix automatically, even with Check Every set to Never and installation set to Manually.
 
-**If something fails.** The installer says what failed and which log to read, usually `~/.cue/logs/install.log`, whose end it shows. Fix what it names and run the line again; it is safe to run at any time. Once Cue is running, its log is `~/.cue/logs/server.log`.
+**If installation fails on main**, check `~/.cue/logs/install.log`, fix the reported problem and run the installer again. Once Cue is running, its log is `~/.cue/logs/server.log`.
+
+**Do not use the public installer to roll back the rewrite.** Main `f2e4386` cannot open the upgraded delivery journal. Keep separate profiles and follow the [offline rollback checks](docs/rewrite-coverage.md#verification-and-rollback) before considering a restore.
 
 **Uninstall.** Quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. Leave shared models in place. Main uses `~/.cache/huggingface/hub`, which other apps can share. The rewrite uses `~/.cache/cue/speech`. Cue may keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it. The Amp CLI and `uv` stay; remove them as their sites describe.
 
@@ -167,7 +171,7 @@ cd cue
 pnpm mac:install
 ```
 
-`pnpm mac:update` in the clone pulls `main` and installs again. Both ways install the same Cue, from `~/.cue/live`.
+`pnpm mac:update` in the clone pulls `main` and installs again. The installer builds the Mac shell from the invoking checkout and deploys the helper and UI from the live checkout's `origin/main`. Running `pnpm mac:install` on a feature branch can mix versions. Use a disposable instance for development.
 
 To run the client without the Mac app:
 

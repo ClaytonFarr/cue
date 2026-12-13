@@ -1,6 +1,6 @@
 # Normal-entry behavior comparison
 
-**Checkpoint 1 remains open.** Compare main `f2e4386` with `cue-integrated` at `dce00a1` and the changes in this commit. [Acceptance](rewrite-coverage.md) records the earlier paired checks. O = observed in code, fixture or browser as named. I = still unverified. Use the normal app entry, never an alternate deck.
+**Checkpoint 1 remains open.** The initial paired comparison used main `f2e4386` and `dce00a1`. Draft, priority and scope checks followed in `3e11aa8`. Later rows identify separate Mac and browser checks. See [acceptance](rewrite-coverage.md) for the current candidate and remaining work. O = observed in code, fixture or browser as named. I = still unverified.
 
 | Task and owner | Main to candidate (O) | Still to verify (I) |
 | --- | --- | --- |

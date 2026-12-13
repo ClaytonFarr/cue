@@ -7,14 +7,16 @@ The local candidate changes setup, shortening and Cue call entry. The dated cont
 - **Shortening (O, local candidate 2026-12-12).** Ordinary Mac calls use full replies unless the local `claude-speech` file in Cue's home contains `1`. Only then can the existing Claude Code speech renderer run. The helper, call controls and Python renderer enforce this independently of saved preferences. Coordinator discussions use full replies. No new provider login, credential handling or Claude job is enabled. This supersedes the historical default below.
 
 - **Mac app:** a local voice process (`voice/`, Python with MLX) runs Parakeet for words, Silero and Smart Turn for turn-taking, and Kokoro for speech. It needs an Apple Silicon Mac and `uv`, and starts on demand. This is the intended everyday path.
-- **Voice setup (O, candidate code).** The one-line install offers `uv`. On interactive Apple Silicon installs with `uv`, `scripts/mac.sh` runs `scripts/setup-speech.sh` from the live checkout. The offer requires the rewrite there. The public installer and `pnpm mac:install` against the public origin deploy main `f2e4386`, which lacks that script. In the rewrite, Settings can install or repair shared models. A call checks files without downloading. Text works without setup. I: complete packaged setup on macOS.
+- **Voice setup (O, candidate code).** Interactive Apple Silicon installs with `uv` offer to sync Python packages and install models via `scripts/setup-speech.sh` in the live checkout. Public main `f2e4386` lacks that script. The rewrite's Settings installs or repairs models. A call checks model files without downloading them. `uv run --frozen` can still fetch Python dependencies. Text works without setup. I: complete packaged setup on macOS.
 - **Mac call voice (decided).** Settings › Voice › Call Voice saves a local choice for the next call: Heart (`af_heart`, default) or Michael (`am_michael`), both US English. Work calls include the ID in the offer; coordinator offers stay destination-only and accepted `cue-speak` messages carry the choice. No browser voice or dictation change. On a Heart-only install, use Settings › Speech Models › Repair to add Michael. Verify checks the base install; the menu separately checks Michael and disables him if missing or invalid. Playback rechecks the selected file and uses verified Heart if the extra voice is unavailable. No call downloads voices.
 - **Voice pins (O, 2026-12-12).** [Hugging Face metadata at the pinned Kokoro revision](https://huggingface.co/api/models/mlx-community/Kokoro-82M-bf16/revision/a71e4d38b236d968966a2002c4c895dbd12b1c3c?blobs=true) lists both `voices/*.safetensors` files at 522,320 bytes each. LFS SHA-256: Heart `2c1c733b0e6576c810e268d3e440c21dea4e0f0131a3ba4cfc98d7fe6136d094`, Michael `3940147ded35deba0bb52e8132f89b719298e0520258c34584358aa5a24da2ea`. Offline tests cover missing, linked and corrupt extras, repair and coordinator playback selection. I: actual Mac audio for this choice.
 - **Long coordinator replies (O, dispatch tests).** Without qualified shortening, the browser receives the entire answer. Native playback offers up to 2,000 UTF-16 units per quiet window. Cue advances only after the voice service accepts that frame for the current window and revision. A rejected frame waits for the next window. A confirmed user turn cancels the remaining speech. On speakers the echo guard requires three words. I: physical playback and interruption timing.
 - **Browser (2026-12-09):** `pnpm dev` on a computer that is not a Mac, and Cue in an orb with an account, use Chrome's on-device speech, with opt-in local models (below). Nothing runs on the server: the models download from Hugging Face into the page. On a Mac, both the Mac app and `pnpm dev` use Mac voice (decided 2026-12-09 by the owner: a Mac gets Mac voice; the Mac app's WebKit view also has no on-device recognizer, I). The server picks by `process.platform`; one Mac page does not offer both. The `pnpm dev` checks of Chrome voice ran in the orb's Chromium, not on a real computer.
 - **Developer preview:** no voice. Settings › Voice says so.
 
-## Contract
+<a id="contract"></a>
+
+## Historical contract and current exceptions
 
 The December 1 contract and December 9 Talk notes describe the Mac app before the rewrite. See [browser voice](#browser-voice-chrome-by-default-opt-in-downloads-decided-2026-12-08) for Chrome. The old first-download and cache reset steps do not apply to the candidate. Use a disposable profile and isolated `CUE_SPEECH_MODEL_DIR` for setup tests. Never clear shared model caches.
 
@@ -46,7 +48,9 @@ Measured with `voice/evals/latency_eval.py` on a cloud Mac (Apple M6, virtual), 
 
 Parakeet transcribes 2 to 6 s of speech in 0.4 to 0.5 s; Kokoro's first clause takes 0.15 to 0.27 s. The local chain is about 1.1 s; the rest of a real reply's wait is the agent itself (Amp's turn), which this Mac could not measure. `voice/evals/call_timings.py` reads a real call's log (`~/.cue/logs/voice`) and splits each turn into turn end, sent, the agent's first text, its answer's end, the summary's first words and the first audio. I: the condenser's own time was not measured here, since the cloud Mac is not signed in to Claude.
 
-## Talk mode (leaning, 2026-12-09)
+<a id="talk-mode-leaning-2026-12-09"></a>
+
+## Historical Talk mode design (2026-12-09)
 
 Clayton's first call in the Mac app (2026-12-09, O) showed a small bar in the corner that said "Getting ready" for a long time, captions of every line in the composer, and no clear way to stop. He asked for a mode that takes over when you press Talk: Puck as large as possible, his talking motion, only what the call is about, big titles and colour you can read at a glance, and room for visuals that speech cannot carry. This builds on the brief's guess that a large on-screen presence with talk-and-listen suits the coordinator, and Amp's car mode (the brief's Reference points).
 

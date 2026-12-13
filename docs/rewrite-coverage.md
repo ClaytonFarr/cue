@@ -1,8 +1,26 @@
 # Cue rewrite acceptance
 
-**Not ready to release.** Local candidate `cue-integrated`, based on main `f2e4386`, December 13, 2026. Mac and bounded discovery evidence applies to `c3774dc`, before the additional sharing checks. [Implementation contract](rewrite-plan.md) r26 governs the exceptions to Cue architecture r106 (A) and build notes r14 (B). Numbers below refer to source lines. No private links, transcripts or credentials belong in this file.
+**Not ready to release.** `cue-integrated` at `4d8cbe8` builds on `origin/main` at `f2e4386`. On December 13, 2026 the Linux build and type check passed, with 365 automated checks passing and none skipped. External services were intercepted. Earlier checks below overlap and must not be added to that total. The Mac package and bounded discovery checks used `c3774dc`; the separate journal reopening used `ca424f7`. Neither verifies the current Mac package. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
 
 O = observed in code or an isolated check. I = untested on Amp or a device. **Passed** applies only to the case named. **Open** means more software or verification is needed. **Blocked** names a missing fact or grant. Synthetic passing results never qualify a provider or a live route. Test names below omit `scripts/test-` and `.ts`.
+
+## Work that can proceed without account access
+
+Start with the [paired UI comparison](rewrite-parity.md). Use isolated profiles on both builds. Record focus, stored state and outbound requests. Fix differences that lose work or change the destination, then repeat the failed case and its control. These tracks can run in parallel on separate files:
+
+| Track | Next acceptance check |
+| --- | --- |
+| Work, decisions and settings | Restore a nested source, scroll and keyboard focus after reload. Compare timed parking, pins, priority order and failed draft storage. Exercise all seven themes, narrow layouts and reduced motion. |
+| Talk and evidence | Check full and minimized controls, switching between asks, hidden report sections and interruption during speech. Require the same selection and draft after returning, with no unintended send. Simulated media cannot prove physical audio. |
+| Setup and recovery | Bring optional connections, speech setup and worker guidance into one onboarding path. Verify text-only use after refusal, repair after interruption and no edits to personal rules. Check sign-out during a turn, restart and migration on disposable copies. |
+| Helper and conversation | Bind proposed screen actions to the current session, evidence revision and visible target. Reject stale moves and preserve manual navigation. Keep model execution disabled. Check that a first-turn failure can be shown without inventing a report. |
+
+## What access would prove
+
+- **Message identity (D/I):** obtain a scoped personal token or workspace OAuth grant with `amp.api:threads.contents:read` through Amp's supported authorization flow for an approved test thread. Compare v2 `authorUserID` with the exact message ID. This could establish the author, not who should answer, current waiting status or permission to send. No grant is needed for the work above.
+- **Shared work and dialogs (I):** request authoritative audience, parent and addressee data and stable post or tool-result IDs from Amp. Verify against approved isolated examples. A contents grant alone cannot establish those relationships. Do not repeat the closed live checks below.
+- **Models (D/I):** obtain an eligible tools-off inference route, for example Amp approval for both app and user plus `amp.inference:run`. Verify isolation before comparing approved unseen examples, cost and timing. Puck needs a separate isolated test account without connected services to assess side effects. Its prompt cannot enforce tool isolation.
+- **Device (I):** use an authorized disposable instance on an Apple Silicon Mac with microphone, speakers, notifications and sleep controls. Test real interruption, output switching, wake and upgrade recovery. Keep the daily app and profile untouched.
 
 ## 1. One app and one record of delivery
 
@@ -144,7 +162,7 @@ Permission allows a check. It cannot supply an absent API, establish identity or
 
 ## Clause audit - r106, r14 and r26
 
-O: reviewed the normal entry on `f2e4386` plus the uncommitted candidate. The tables above identify the owners and checks. This index splits the exceptions within those rows. **Local** means the code path exists. **Missing** means writing software is still necessary, even with access. **Gate** means a fact, decision or allowed test is still needed. No release acceptance follows from a source review.
+O: the original audit compared `f2e4386` with the implementation committed as `dce00a1`. Later rows reflect the local changes described above. **Local** means the code path exists. **Missing** requires software even with access. **Gate** requires a fact, decision or permitted test.
 
 | Clause and checkpoint | Local behavior and negative control | Missing or gated |
 | --- | --- | --- |
