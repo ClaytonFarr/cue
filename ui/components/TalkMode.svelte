@@ -181,10 +181,18 @@
   }
   // Focus comes back to where it was when Talk mode closes.
   const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  onDestroy(() => { if (before?.isConnected) before.focus(); });
+  onDestroy(() => {
+    if (before?.isConnected && (document.activeElement === document.body || root?.contains(document.activeElement))) before.focus({ preventScroll: true });
+  });
   onMount(() => {
     root?.focus();
     if (!reduced) frame = requestAnimationFrame(step);
+  });
+  // Next replaces the keyed reply controls, including the focused command button.
+  // Don't leave the next keystroke on the ask page behind the dialog.
+  $effect(() => {
+    void controls;
+    if (call.focus && document.activeElement === document.body) root?.focus({ preventScroll: true });
   });
   onDestroy(() => { cancelAnimationFrame(frame); clearInterval(clock); clearInterval(topicTimer); });
 
@@ -193,6 +201,14 @@
 
 <div class="talk-mode" transition:fade|global={{ duration: reduced ? 0 : 380 }} bind:this={root} role="dialog" aria-modal="true" aria-label="Talk mode" tabindex="-1" style={shownProject ? cueProjectStyle(shownProject.id) : ''} class:has-project={Boolean(shownProject)} class:puck-call={target?.kind === 'puck'} class:setting-up={setup} class:showing={Boolean(shown)}
   onkeydown={(e) => {
+    // Keep Tab on the modal, away from the ask's answer buttons underneath.
+    if (e.key === 'Tab' && root) {
+      const items = [...root.querySelectorAll<HTMLElement>('button:enabled, textarea:enabled, a[href]')].filter(el => el.getClientRects().length);
+      if (items.length && (e.shiftKey ? e.target === root || e.target === items[0] : e.target === items.at(-1))) {
+        e.preventDefault();
+        (e.shiftKey ? items.at(-1) : items[0])?.focus();
+      }
+    }
     // Keys stop here: Home's Space (Talk) and Escape (close a pane) must not act behind Talk mode.
     if (e.key === 'Escape' || e.key === ' ') e.stopPropagation();
     if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('dialog'))) { e.preventDefault(); minimize(); }
@@ -200,6 +216,7 @@
   <header class:hidden={setup}>
     {#if where || orient}<p class="where"><span class="pill" class:neutral={!where}><i aria-hidden="true"></i>{where || "What's Next"}</span></p>{/if}
     {#if heading}<h1>{heading}</h1>{/if}
+    {#if cue && !call.suspended && focus?.question}<p class="question">{focus.question}</p>{/if}
     {#if target?.kind === 'space'}<p class="note">Members of this Space see what you say</p>{/if}
     {#if cue}<p class="note">{call.suspended ? 'Return to Cue and review the current work to resume.' : 'Speech adds to your draft. Nothing is sent automatically.'}</p>{/if}
   </header>
@@ -208,7 +225,13 @@
     {#if shown}
       <figure class="visual" class:md={!cue} aria-label="From the report" transition:fade={{ duration: reduced || cue ? 0 : 300 }}>
         {#if cue}
-          {#if focus?.message}<DecisionEvidence text={shown} message={focus.message} revision={focus.revision} move={controls?.move} stage />{/if}
+          {#if focus?.message && controls}
+            {@const key = controls.binding}
+            {#key key}
+              <DecisionEvidence text={shown} message={focus.message} revision={focus.revision} move={controls.move} stage
+                choice={call.stageChoices.get(key)} onpick={choice => call.stageChoices.set(key, choice)} />
+            {/key}
+          {/if}
         {:else}
           {@html markdown(shown)}
           {#if code !== null}<button class="text-btn copy" onclick={() => copy(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}
@@ -287,9 +310,10 @@
   .talk-mode.has-project { background-color: color-mix(in srgb, var(--project) 14%, var(--bg)); }
   @media (prefers-reduced-motion: reduce) { .talk-mode { transition: none; } }
   .fly { height: 100%; display: flex; align-items: flex-end; justify-content: center; }
-  /* Every row but the stage has a fixed height, so Puck's size and place never change with the title, the state line,
-     the dots or the buttons (Clayton, 2026-12-09: he jumped when the dots or "Working" came and went). */
+  /* Reserve a stable header, but let an ask's question wrap instead of clipping its distinguishing words. */
   header { --title: clamp(26px, 3.2vw, 40px); text-align: center; max-width: 900px; height: calc(24px + 6px + 2.3 * var(--title) + var(--sp-2) + var(--text-s) * 1.5); overflow: hidden; }
+  header:has(.question) { min-height: min-content; overflow-wrap: anywhere; }
+  .question { margin: var(--sp-2) 0 0; font-size: var(--text-l, 18px); text-wrap: balance; }
   header h1 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   /* The theme's own type (ui/lib/cue.css): the project as Home labels it, the title as Home's ask heading, larger. */
   .where { margin: 0; height: 24px; }
@@ -341,7 +365,7 @@
   .detail.error { color: var(--danger); }
   .talk-mode:has(.talk-draft) { grid-template-rows: auto minmax(120px, 1fr) auto auto auto; overflow: auto; }
   .talk-mode:has(.talk-draft) .now { height: auto; }
-  .talk-mode:has(.talk-draft) .stage { overflow: auto; }
+  .talk-mode:has(.talk-draft) .stage { overflow: auto; container-type: size; }
   .talk-draft { width: min(640px, 100%); min-width: 0; }
   .talk-draft textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; padding: var(--sp-3); }
   .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
@@ -370,7 +394,7 @@
   /* The state label answers the pill at the top: the same small tracked capitals, so the two frame Puck. */
   .live-state { font-size: 12px; font-weight: var(--weight-strong); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); line-height: 24px; }
   @keyframes ear { 50% { height: 34px; } }
-  @media (prefers-reduced-motion: reduce) { .ear.hearing span { animation: none; height: 22px; } .ear.thinking span { animation: none; opacity: .6; } }
+  @media (prefers-reduced-motion: reduce) { .ear.hearing:not(.metered) span { animation: none; height: 22px; } .ear.thinking span { animation: none; opacity: .6; } .pill, .ear span { transition: none; } }
   /* A block from the report: Puck steps aside, smaller, and the block takes the stage beside him (stacked when narrow). */
   .stage { gap: var(--sp-6, 32px); }
   .figure { transition: opacity .3s, max-height .6s cubic-bezier(.2, .8, .2, 1); }
@@ -380,6 +404,7 @@
   /* No frame of its own: a table, code or an image brings its own, and a list reads as text. */
   .visual { position: relative; flex: 0 1 auto; width: min(680px, 56vw); max-height: 100%; overflow: auto; margin: 0; text-align: left; font-size: var(--text-m); }
   .visual :global(img) { max-width: 100%; height: auto; display: block; }
+  .visual :global(.gallery img) { max-height: max(120px, 100cqh - 7rem); object-fit: contain; }
   .visual :global(pre) { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .visual :global(:first-child) { margin-top: 0; } .visual :global(:last-child) { margin-bottom: 0; }
   .visual .copy { position: absolute; top: 8px; right: 10px; font-size: 12px; }

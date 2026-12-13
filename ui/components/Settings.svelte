@@ -4,7 +4,7 @@
   import { showThread } from '../lib/optimistic.svelte.ts';
   import Icon from './Icon.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
-  import SpeechModels from './SpeechModels.svelte';
+  import WorkerSetup from './WorkerSetup.svelte';
   import CuePreferences from './CuePreferences.svelte';
   import { CUE_THEMES, cueTheme, setCueTheme } from '../lib/cue-theme.svelte.ts';
   import { CUE_CHECK_EVERY, cueCheckEvery, setCueCheckEvery } from '../lib/cue-check.ts';
@@ -12,12 +12,30 @@
   /** Settings: Cue's own settings. Amp's settings stay on Amp's pages (docs/intent-and-direction.md, Principles). */
   let { tick, onopen, onstatus, onchange, ontrythemes }: { tick: number; onopen: (id: string, kind: 'chat' | 'space') => void; onstatus: (s: any) => void; onchange: () => void; ontrythemes: () => void } = $props();
 
-  /** Preferences and Archived are different jobs, so each has its own tab. */
-  type Tab = 'preferences' | 'archived';
+  const tabs = [['preferences', 'Preferences'], ['setup', 'Setup'], ['archived', 'Archived']] as const;
+  type Tab = typeof tabs[number][0];
   let tab = $state<Tab>('preferences');
+  function switchTab(next: Tab) {
+    tab = next;
+    if (next !== 'setup' && location.hash === '#tab-setup') history.replaceState(history.state, '', location.pathname + location.search);
+    document.getElementById('panel')?.scrollTo(0, 0);
+  }
+  function moveTab(e: KeyboardEvent, index: number) {
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (typeof next !== 'number') return;
+    e.preventDefault();
+    switchTab(tabs[(next + tabs.length) % tabs.length][0]);
+    document.getElementById(`tab-${tab}`)?.focus();
+  }
   /** A link to a Preferences section, such as ?settings=1#voice-heading from the voice setup panel, shows that tab and scrolls there. */
   async function showHash() {
     const id = location.hash.slice(1);
+    if (id === 'tab-setup') {
+      switchTab('setup');
+      await nextTick();
+      document.getElementById(id)?.focus({ preventScroll: true });
+      return;
+    }
     if (!id || !['account-heading', 'appearance-heading', 'cue-heading', 'voice-heading', 'updates-heading'].includes(id)) return;
     tab = 'preferences';
     await nextTick();
@@ -36,7 +54,8 @@
   let error = $state<string | null>(null);
   let account = $state<{ name: string | null; email: string | null; picture: string | null } | null>(null);
   let pictureFailed = $state(false);
-  $effect(() => { api('account').then((a) => (account = a)).catch(() => (account = { name: null, email: null, picture: null })); });
+  let accountFailed = $state(false);
+  $effect(() => { api('account').then((a) => (account = a)).catch(() => (accountFailed = true)); });
 
   /** Updates (server/deploy.ts): only in the Mac app. */
   type Prefs = { updates: 'auto' | 'ask'; checkEverySecs: number; applyAfterSecs: number };
@@ -135,35 +154,39 @@
   <header>
     <h1>Settings</h1>
     <div class="tabs" role="tablist" aria-label="Settings">
-      {#each [['preferences', 'Preferences'], ['archived', 'Archived']] as [v, label]}
+      {#each tabs as [v, label], index}
         <button role="tab" id="tab-{v}" aria-selected={tab === v} aria-controls={tab === v ? 'panel' : undefined} tabindex={tab === v ? 0 : -1}
-          onclick={() => (tab = v as Tab)} onkeydown={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) { e.preventDefault(); tab = e.key === 'Home' ? 'preferences' : e.key === 'End' ? 'archived' : tab === 'preferences' ? 'archived' : 'preferences'; (e.currentTarget.parentElement?.querySelector(`#tab-${tab}`) as HTMLElement | null)?.focus(); } }}>{label}</button>
+          onclick={() => switchTab(v)} onkeydown={e => moveTab(e, index)}>{label}</button>
       {/each}
     </div>
   </header>
   <div class="page" id="panel" role="tabpanel" aria-labelledby="tab-{tab}">
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
 
-    {#if tab === 'preferences'}
+    {#if tab !== 'archived'}
     <section class="group" aria-labelledby="account-heading">
-      <h2 id="account-heading">Account</h2>
+      <h2 id="account-heading">{tab === 'setup' ? 'Set Up Cue' : 'Account'}</h2>
+      {#if tab === 'setup'}
+        <p class="note lead">Only Amp sign-in is required. You can type right away and come back for voice or worker reports anytime.</p>
+      {/if}
       <div class="item">
         <div class="set">
           <span class="who">
             {#if account?.picture && !pictureFailed}<img src={account.picture} alt="" referrerpolicy="no-referrer" onerror={() => (pictureFailed = true)} />
             {:else}<span class="initial" aria-hidden="true">{(account?.name ?? account?.email ?? '?').slice(0, 1).toUpperCase()}</span>{/if}
             <span class="names">
-              <span>{account?.name ?? (account ? 'Signed in' : 'Loading…')}</span>
+              <span>{account?.name ?? (accountFailed ? 'Account details unavailable' : account ? 'Signed in' : 'Loading…')}</span>
               {#if account?.email}<span class="email">{account.email}</span>{/if}
             </span>
           </span>
           <a class="btn" href="https://ampcode.com/settings" target="_blank" rel="noreferrer">Amp Settings<Icon name="external" size={14} /></a>
         </div>
-        <p class="note account-note">Change models, Puck and connections in Amp Settings.</p>
+        <p class="note account-note">{tab === 'setup' ? 'Manage subscriptions in Amp. Cue needs no separate provider sign-in.' : 'Change models, Puck and connections in Amp Settings.'}</p>
       </div>
+      {#if tab === 'setup'}<CuePreferences setup />{/if}
     </section>
 
-    <section class="group" aria-labelledby="appearance-heading">
+    <section class="group" hidden={tab !== 'preferences'} aria-labelledby="appearance-heading">
       <h2 id="appearance-heading">Appearance</h2>
       <div class="item set">
         <label for="theme">Theme</label>
@@ -188,7 +211,8 @@
       </div>
     </section>
 
-    <section class="group" aria-labelledby="cue-heading">
+    <!-- Keep unsaved agent instructions when visiting Setup. -->
+    <section class="group" hidden={tab !== 'preferences'} aria-labelledby="cue-heading">
       <h2 id="cue-heading">Cue</h2>
       <div class="item">
         <div class="set">
@@ -205,11 +229,13 @@
       </div>
       <CuePreferences />
     </section>
+    {#if tab === 'setup'}
+      <WorkerSetup />
+    {/if}
 
     <VoiceSettings />
-    <SpeechModels />
 
-    {#if prefs && upd}
+    {#if tab === 'preferences' && prefs && upd}
       <section class="group" aria-labelledby="updates-heading">
         <h2 id="updates-heading">Updates</h2>
         <div class="item set">
@@ -345,5 +371,6 @@
   li button.ghost:focus-visible { outline-offset: 2px; }
   .empty { color: var(--muted); font-size: var(--text-s); }
   .notice { margin: var(--sp-3) auto 0; color: var(--danger); }
+  @media (max-width: 470px) { header { height: auto; flex-wrap: wrap; gap: 0; padding-top: var(--sp-3); } .tabs { width: 100%; gap: 0; } .tabs button { padding-inline: var(--sp-1); } }
   @media (max-width: 560px) { .meta { display: none; } .page :global(.set.state) { flex-wrap: wrap; } .page :global(.set.state .note) { flex-basis: 100%; } }
 </style>

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { resolveScreenRequest } from '../ui/lib/cue-screen.ts';
 import { CueStore, cueChange, cueSourceHash, cueSourceKey, type CueAsk, type CueRecord, type CueSavedReport, type CueSource } from './cue-store.ts';
 
 /** A discussion inspection must start its own history read for each affected thread,
@@ -53,7 +54,7 @@ export class CueService {
     for (const { thread, message, hash } of record.reports ?? []) {
       const s = { thread, message, hash };
       sources.set(cueSourceKey(s), s);
-      if (fresh === true) now.add(cueSourceKey(s));
+      if (fresh === true || related?.has(cueSourceKey(s))) now.add(cueSourceKey(s));
     }
     for (const a of record.asks) for (const s of [...a.sources, ...(a.pending?.sources ?? []), ...(a.priorSources ?? [])]) {
       sources.set(cueSourceKey(s), s);
@@ -106,9 +107,35 @@ export class CueService {
       ...(earlierReports?.length ? { earlierReports } : {}),
       ...(stalePriorSources.length ? { stalePriorSources } : {}), unavailable };
   }
-  async readDiscussion(id: string | null, related?: Set<string>, retry = true): ReturnType<CueService['inspect']> {
+  /** Resolve an explicit command against saved evidence, never client markup or a model reply. */
+  async screen(input: unknown) {
+    if (!input || typeof input !== 'object' || Object.keys(input).some(k => !['ask', 'source', 'generation', 'revision', 'text'].includes(k)))
+      return refused(400, 'Invalid screen command.');
+    const { ask, source, generation, revision, text } = input as { ask: string | null; source: CueSource; generation: string; revision: number; text: string };
+    if ((ask !== null && typeof ask !== 'string') || !source || typeof source !== 'object' ||
+        Object.keys(source).some(k => !['thread', 'message', 'hash'].includes(k)) ||
+        ![source.thread, source.message, source.hash, generation, text].every(v => typeof v === 'string' && v && v.length <= 4000) || !Number.isSafeInteger(revision))
+      return refused(400, 'Invalid screen command.');
+    const changed = () => refused(409, 'That evidence changed or is unavailable. Review the report again.');
+    const key = cueSourceKey(source);
+    const view = await this.readDiscussion(ask, new Set([key]));
+    const current = view.record.asks.find(a => a.id === ask);
+    const report = view.record.reports?.find(r => cueSourceKey(r) === key);
+    if (generation !== view.generation || revision !== view.record.revision ||
+        (ask !== null && (!current || current.pending || (cueSourceKey(current.sources[0]) !== key && report?.ask !== ask) ||
+          current.sources.some(s => view.staleSources.some(t => cueSourceKey(t) === cueSourceKey(s))))) ||
+        view.earlierReports?.some(r => cueSourceKey(r) === key)) return changed();
+    const body = report?.text ?? current?.show;
+    const move = body && resolveScreenRequest({ message: source.message, revision: source.hash, text: body }, text);
+    if (!move || move.action === 'clear') return refused(409, 'That target is unavailable or ambiguous. Try a block number or an exact quote.');
+    return move;
+  }
+  async readDiscussion(id: string | null, dependencies?: Set<string> | ((generation: string, asks: CueAsk[]) => Set<string>), retry = true): ReturnType<CueService['inspect']> {
     this.access.check();
     const record = this.store.read();
+    // Resolve history references before fetching, so an ask and its follow-up
+    // report in the same thread need only one fresh read per verification.
+    const related = typeof dependencies === 'function' ? dependencies(this.store.generation, record.asks) : dependencies;
     const ask = record.asks.find(a => a.id === id);
     const threads = new Set([...(ask?.sources ?? []), ...(ask?.priorSources ?? [])].map(s => s.thread));
     for (const ref of related ?? []) threads.add(JSON.parse(ref)[0]);
@@ -118,7 +145,7 @@ export class CueService {
     const latest = this.store.read();
     if (latest.revision !== record.revision) {
       if (retry && JSON.stringify(latest.asks.find(a => a.id === id)) === JSON.stringify(ask))
-        return this.readDiscussion(id, related, false);
+        return this.readDiscussion(id, dependencies, false);
       refused(409, 'The discussion changed. Refresh Cue before continuing.');
     }
     return view;

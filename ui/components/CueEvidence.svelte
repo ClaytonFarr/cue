@@ -1,9 +1,9 @@
 <script lang="ts">
   import { arrangeEvidence, evidenceCopy } from '../lib/cue-evidence.ts';
-  import { exactWords, screenIndex, validMove, type ScreenMove } from '../lib/cue-screen.ts';
+  import { exactWords, screenIndex, validMove, type ScreenMove, type StageChoice } from '../lib/cue-screen.ts';
   import { imageSrc, markdown } from '../lib/markdown.ts';
 
-  let { text, messageId, picks, blockId, move, revision, stage = false }: {
+  let { text, messageId, picks, blockId, move, revision, stage = false, choice, onpick, onmanual }: {
     text: string;
     messageId: string;
     picks?: { id: string; text: string }[];
@@ -11,18 +11,36 @@
     move?: ScreenMove;
     revision?: string;
     stage?: boolean;
+    choice?: StageChoice;
+    onpick?: (choice: StageChoice) => void;
+    onmanual?: () => void;
   } = $props();
   const index = $derived(screenIndex({ text, message: messageId, revision }));
   const source = $derived(index.blocks);
   const arranged = $derived(picks && source.every(b => b.kind === 'text') ? arrangeEvidence(source, picks) : []);
   const available = $derived(blockId ? source.filter(b => b.id === blockId) : arranged.length ? arranged : source);
   const checked = $derived(validMove({ ...index, blocks: available }, move));
-  let selected = $state.raw<{ id: string; move?: ScreenMove }>();
-  const active = $derived(checked?.action === 'clear' || (stage && selected?.move === checked) ? undefined : checked);
-  const visual = $derived(available.find(b => b.format || ['table', 'image', 'code', 'diff'].includes(b.kind)));
-  const staged = $derived(active?.blockId ?? selected?.id ?? visual?.id);
+  let local = $state.raw<StageChoice>();
+  const selected = $derived(choice ?? local);
+  const expanded = $derived(selected?.expanded ?? {});
+  // An initial preview can open to a target; an explicit Show Less is a boundary.
+  const requested = $derived(checked?.action === 'clear' || (stage && selected?.move === checked) ? undefined : checked);
+  const active = $derived.by(() => {
+    if (!requested || selected?.hidden?.[requested.blockId]) return;
+    if (expanded[requested.blockId] !== false) return requested;
+    const block = available.find(b => b.id === requested.blockId)!;
+    const visible = block.kind === 'table' ? { ...block, rows: block.rows.slice(0, 8) }
+      : block.kind === 'image' ? { ...block, images: block.images.slice(0, 4) } : block;
+    return validMove({ ...index, blocks: [visible] }, requested);
+  });
+  const visual = $derived(available.find(b => b.kind === 'image'));
+  const staged = $derived(active?.blockId ?? (selected ? selected.id : visual?.id));
   const blocks = $derived(stage ? available.filter(b => b.id === staged) : available);
-  let expanded = $state<Record<string, boolean>>({});
+  function pick(next: StageChoice) {
+    onmanual?.();
+    if (onpick) onpick(next);
+    else local = next;
+  }
   let broken = $state<Record<string, boolean>>({});
   let copied = $state<{ id: string; ok: boolean }>();
   let root: HTMLElement;
@@ -54,13 +72,17 @@
 
 <section bind:this={root} class="proof" aria-label="Evidence" data-message={messageId}>
   {#if !available.length}<div role="status">No report evidence available.</div>{/if}
-  {#if stage && (available.length > 1 || !visual)}
+  {#if stage && available.length}
     <div class="chips">
       {#each available as item, i}
-        <button type="button" class="ghost" aria-pressed={staged === item.id} onclick={() => selected = { id: item.id, move: checked }}>{i + 1} · {item.format ?? item.kind}</button>
+        <button type="button" class="ghost" aria-pressed={staged === item.id} onclick={() => pick({
+          id: staged === item.id ? null : item.id, move: checked, expanded,
+          hidden: { ...selected?.hidden, [item.id]: staged === item.id },
+        })}>{i + 1} · {item.format ?? item.kind}</button>
       {/each}
     </div>
   {/if}
+  {#if requested && !active}<small role="status">That part of the report is hidden.</small>{/if}
   {#if arranged.length}<small>Arranged by Cue</small>{/if}
   {#each blocks as block (block.id)}
     {@const id = block.id}
@@ -71,7 +93,7 @@
     {@const more = block.kind === 'table' && block.rows.length > 8 ? `Show All ${block.rows.length} Rows`
       : block.kind === 'table' && block.text.length > 3000 ? 'Show Full Table'
       : block.kind === 'image' && block.images.length > 4 ? `Show All ${block.images.length} Images` : undefined}
-    {@const full = expanded[id] || !!words || !!part}
+    {@const full = expanded[id] ?? (!!words || !!part)}
     <article data-block={id} data-kind={block.format ?? block.kind} aria-label={block.format ?? block.kind} data-screen={action} data-picked={stage && selected?.id === id && !active || undefined} class:dim={active?.action === 'focus' && !action}>
       {#if block.kind === 'table'}
         {@const count = full ? block.rows.length : Math.min(8, block.rows.length)}
@@ -135,9 +157,11 @@
         <div class="md">{@html markdown(block.text)}</div>
       {/if}
       <footer>
-        {#if more && !words && !part}
-          <button type="button" class="ghost" aria-expanded={!!expanded[id]} onclick={() => expanded[id] = !expanded[id]}>
-            {expanded[id] ? 'Show Less' : more}
+        {#if more}
+          <button type="button" class="ghost" aria-expanded={full} onclick={() => pick({
+            ...selected, id, expanded: { ...expanded, [id]: !full },
+          })}>
+            {full ? 'Show Less' : more}
           </button>
         {/if}
         {#if copied?.id === id}<small role="status">{copied.ok ? 'Copied' : 'Could not copy'}</small>{/if}

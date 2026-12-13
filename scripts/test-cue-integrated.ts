@@ -355,6 +355,15 @@ test('verified helper: discuss without sending, give one answer, recover transcr
     const report = record.reports!.find(r => r.message === 'M-counts')!;
     const shown = resolveScreenRequest({ ...report, revision: report.hash }, 'highlight "12 private comments"');
     assert.ok(shown);
+    const command = { generation, revision: record.revision, ask: ask.id, source: ask.sources[0], text: 'highlight "12 private comments"' };
+    assert.deepEqual(await api('/screen', command), shown);
+    for (const invalid of [{ revision: record.revision - 1 }, { generation: randomUUID() }, { ask: 'other' },
+      { source: { ...command.source, hash: 'old' } }, { text: 'show option 1' }, { text: 'highlight "missing"' }]) {
+      await api('/screen', { ...command, ...invalid }, 409);
+    }
+    await api('/screen', { ...command, selector: 'button' }, 400);
+    assert.equal((await api()).record.revision, record.revision);
+    assert.equal(puck(), 'reading\n');
     const lines = await api('/discussion', { id: randomUUID(), provider: 'puck', ask: ask.id, text: why, shown, generation, revision: record.revision });
     assert.deepEqual(lines[0].shown, shown);
     assert.deepEqual(lines.map(({ role, text }: { role: string; text: string }) => ({ role, text })), [
@@ -456,6 +465,9 @@ test('verified helper: discuss without sending, give one answer, recover transcr
     assert.equal(fresh.length, 1);
     assert.equal(fresh[0].question, 'Should I send the file?');
     assert.deepEqual(fresh[0].sources, [ref]);
+    const followUp = { generation: (await api()).generation, revision: record.revision, ask: saved.ask, source: ref, text: 'show block 1' };
+    assert.deepEqual(await api('/screen', followUp), resolveScreenRequest({ ...report, revision: ref.hash }, followUp.text));
+    await api('/screen', { ...followUp, ask: fresh[0].id, source: original.sources[0] }, 409);
     assert.deepEqual(await api(`/discussion?ask=${encodeURIComponent(fresh[0].id)}`), [], 'do not carry discussion into the new ask');
     const repeated = await api('/catch-up', { now: true });
     assert.equal(repeated.read, 0);

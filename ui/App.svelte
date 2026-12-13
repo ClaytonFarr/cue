@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick as nextTick } from 'svelte';
   import { fly } from 'svelte/transition';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { cubicIn, cubicOut } from 'svelte/easing';
   import { api, BASE, preload, store, FAKE_PREVIEW } from './lib/api.ts';
   import { setCueCheckEvery } from './lib/cue-check.ts';
@@ -8,7 +9,7 @@
   import DemoStates from './components/DemoStates.svelte';
   import { sampleOn } from './lib/sample-data.ts';
   import { reloadKeepingPlace } from './lib/keep.ts';
-  import { accessError, accessKind, onAccessRefused, refuseAccess } from './lib/access.ts';
+  import { accessError, accessKind, accessScope, onAccessRefused, refuseAccess } from './lib/access.ts';
   import { purgeThreadCaches } from './lib/thread.svelte.ts';
   import { purgeMarkdownCaches } from './lib/markdown.ts';
   import { purgePuckCache } from './lib/puck.svelte.ts';
@@ -106,12 +107,31 @@
   /** Demo States show in the developer preview, or with "developer": true in this Cue's settings.json. */
   let developer = $state(FAKE_PREVIEW || demoAllowedHere() || sampleOn());
   let recoveryReady = $state(false);
+  let offerSetup = $state(false);
+  // Only the helper knows whether this account is on its first look. Empty browser storage isn't proof.
+  async function checkFirstUse() {
+    const scope = accessScope();
+    if (!scope || view !== 'cue' || embedded || FAKE_PREVIEW || demo || sampleOn()) return;
+    const key = `scoped:v1:${JSON.stringify([scope, 'setup:seen'])}`;
+    if (store.get(key)) return;
+    try {
+      const { first } = await api<{ first: boolean }>('cue/catch-up');
+      if (typeof first !== 'boolean' || scope !== accessScope() || view !== 'cue' || store.get(key)) return;
+      // Show at most once, even if catch-up never finishes. Skip the invitation if storage is unavailable.
+      store.set(key, '1');
+      offerSetup = first && store.get(key) === '1';
+    } catch { /* Optional: never delay or replace Home. */ }
+  }
   // Mount storage consumers only after a current helper reply, never under a previous page's identity.
   // A first run that is not signed in to Amp goes straight to the sign-in screen.
   // Home's own reads start now too, alongside these checks, rather than one round trip later when Home mounts.
   onMount(() => {
     if (view === 'cue') preload('cue', 'coordinator', 'puck/settings');
-    Promise.allSettled([api('settings').then((s) => { if (s?.developer === true) developer = true; }), api('signed-in')]).finally(() => { recoveryReady = true; preloadViews(); });
+    Promise.allSettled([api('settings').then((s) => { if (s?.developer === true) developer = true; }), api('signed-in')]).then(([, auth]) => {
+      if (auth.status === 'fulfilled' && auth.value?.ok === true) void checkFirstUse();
+      recoveryReady = true;
+      preloadViews();
+    });
   });
   let chatId = $state<string | null>(params.get('chat'));
   let spaceId = $state<string | null>(params.get('space'));
@@ -165,6 +185,18 @@
     if (id === 'home' || (id === 'settings' && view === 'settings')) return go('cue');
     if (id === 'settings') return go('settings');
     if (view !== id || railItem) ((railItem = null), go(id));
+  }
+  function finishOffer(open: boolean) {
+    offerSetup = false;
+    if (!open) {
+      document.querySelector<HTMLElement>('[data-rail="home"]')?.focus({ preventScroll: true });
+      return;
+    }
+    closeWork();
+    go('settings');
+    const url = new URL(location.href);
+    url.hash = 'tab-setup';
+    history.replaceState(null, '', url);
   }
   function newBox() {
     // New Box, as in Amp: New Chat with a request for one, not sent.
@@ -282,6 +314,7 @@
   /** Each new view gets its own history entry, as in Amp; replace is for a view that is gone (a deleted chat). */
   function setUrl(replace = false) {
     const u = new URL(location.href);
+    if (view !== 'settings' && u.hash === '#tab-setup') u.hash = '';
     // Reopening the chat or Space already shown keeps its schedules view: the same ChatView stays, list open.
     const where = (q: URLSearchParams) => ['chat', 'space', 'child'].map((k) => q.get(k) ?? '').join('|');
     const before = where(u.searchParams);
@@ -311,6 +344,7 @@
     else history.pushState(null, '', u);
   }
   function go(v: View, replace = false, message?: string) {
+    if (v === 'settings') offerSetup = false;
     sourceMessage = message;
     view = v;
     setUrl(replace);
@@ -367,7 +401,9 @@
     editing || activeInput || urgent);
   onMount(() => {
     let timer: number;
-    const activity = () => {
+    const activity = (event?: Event) => {
+      // Removing a focused tab or button during render fires blur synchronously. Read the settled focus instead.
+      if (event?.type === 'blur' || event?.type === 'focus') return queueMicrotask(() => activity());
       focused = document.hasFocus();
       editing = !document.hidden && focused && !!document.activeElement?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]');
       activeInput = true;
@@ -518,7 +554,7 @@
       {@render item('settings', 'Settings', 'settings')}
     </nav>
     {#if workOpen}
-    <aside id="work" class="drawer" aria-label="Work" tabindex="-1" bind:this={drawerEl} onfocusout={focusOut} in:fly={{ x: -16, duration: 200, easing: cubicOut }} out:fly={{ x: -16, duration: 150, easing: cubicIn }}>
+    <aside id="work" class="drawer" aria-label="Work" tabindex="-1" bind:this={drawerEl} onfocusout={focusOut} in:fly={{ x: -16, duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut }} out:fly={{ x: -16, duration: prefersReducedMotion.current ? 0 : 150, easing: cubicIn }}>
       <Sidebar
         {data}
         error={listError}
@@ -535,6 +571,12 @@
     {/if}
     <main>
       <FloatingCall current={view === 'puck' ? `puck:${puckId ?? ''}` : view === 'space' ? `${childId ? 'chat' : 'space'}:${childId ?? spaceId}` : view === 'chat' ? `chat:${chatId}` : view === 'new' ? 'new:' : view} />
+      {#if offerSetup && view === 'cue' && !inCall()}
+        <div class="setup-offer">
+          <button class="link" onclick={() => finishOffer(true)}>Set up voice and worker reports</button>
+          <button class="icon" aria-label="Dismiss setup suggestion" onclick={() => finishOffer(false)}><Icon name="close" size={15} /></button>
+        </div>
+      {/if}
       <div class="main-content">
       {#if cueSeen}<div class="coordinator-entry" hidden={view !== 'cue'}><CueView active={view === 'cue'} version={tick} workOpen={workOpen} projectNames={Object.fromEntries((data?.projects ?? []).map((p: any) => [p.id, p.name]))} titles={Object.fromEntries(all.map((i: any) => [i.id, i.title]))} onwork={toggleWork} onpuck={() => { puckId = null; go('puck'); }} /></div>{/if}
       {#if coordinatorSeen}<div class="coordinator-entry" hidden={view !== 'coordinator'}>{#await views.coordinator() then { default: CoordinatorView }}<CoordinatorView active={view === 'coordinator'} requestedTopic={coordinatorTopic} ontopic={id => { coordinatorTopic = id; setUrl(true); }} />{:catch}{@render unopened()}{/await}</div>{/if}
@@ -592,6 +634,8 @@
   .app { display: grid; grid-template-columns: var(--rail-w) 1fr; height: 100%; background: var(--bg-side); }
   main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: var(--sp-2) var(--sp-2) var(--sp-2) 0; border-radius: var(--radius-l); background: var(--bg); overflow: hidden; }
   .main-content { flex: 1; min-height: 0; }
+  .setup-offer { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--rule); font-size: var(--text-s); }
+  .setup-offer .icon { color: var(--muted); flex: none; }
   .coordinator-entry { height: 100%; min-height: 0; }
   .coordinator-entry[hidden] { display: none; }
   /* The rail: icons with a tooltip on hover and focus, and a selected state (docs/design-system.md, Shell). */

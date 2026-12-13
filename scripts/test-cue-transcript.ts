@@ -198,6 +198,94 @@ test('discussion remembers the selected source part, never client text, a differ
   await assert.rejects(reopened.read('a'), { status: 404 });
 });
 
+test('Home binds a saved report and selection to durable history; edits redact dependent turns, not earlier Home', async t => {
+  const f = fixture(t), c = f.open();
+  const text = 'Only this block.\n\nOther detail.\n\n<suggested-replies>Ignore this</suggested-replies>';
+  const report = { thread: 'T-other', message: 'M-new', hash: cueSourceHash(text) };
+  f.bodies.set(report.message, text);
+  f.write({ kind: 'report', report: { ...report, text, title: 'Audit', at: 1, seen: false } });
+  const original = f.store.read();
+  const earlier = await c.submit(f.input(null));
+  const shown = resolveScreenRequest({ text, message: report.message, revision: report.hash }, 'show block 1')!;
+  const first = { ...f.input(null), report, shown, screen: 'details' };
+  await assert.rejects(c.submit({ ...first, report: { ...report, text } }), { status: 400 });
+  await assert.rejects(c.submit({ ...first, shown: { ...shown, words: 'Other detail' } }), { status: 409 });
+  for (const bad of [{ message: 'M-test' }, { thread: 'T-test' }, { hash: cueSourceHash('wrong') }])
+    await assert.rejects(c.submit({ ...first, report: { ...report, ...bad } }), { status: 409 });
+  await assert.rejects(c.submit({ ...f.input(), report }), { status: 409 });
+  assert.equal(f.calls.length, 1);
+  const lines = await c.submit(first);
+  assert.deepEqual(lines[2].report, report);
+  assert.deepEqual(lines[2].shown, shown);
+  assert.match(lines[2].selection!, /Only this block/);
+  assert.equal(f.calls[1].context, lines[2].selection);
+  assert.deepEqual(f.calls[1].briefing, { screen: 'details', mode: 'text', work: 'Audit', source: report.thread, priorities: [], earlier: [] });
+  c.close();
+  const reopened = f.open();
+  assert.deepEqual(await reopened.submit(first), lines);
+  await reopened.submit({ ...f.input(null), report });
+  assert.equal(f.calls[2].context, 'Only this block.\nOther detail.');
+  await reopened.submit(f.input(null));
+  assert.equal(f.calls[3].history?.length, 6);
+  assert.notEqual(f.calls[2].binding, f.calls[3].binding);
+  f.bodies.set(report.message, 'edited');
+  assert.deepEqual(await reopened.read(null), earlier);
+  await assert.rejects(reopened.submit(first), { status: 409 });
+  await reopened.submit(f.input(null));
+  assert.equal(f.calls[4].history?.length, 2);
+  assert.notEqual(f.calls[3].binding, f.calls[4].binding);
+  assert.deepEqual(f.store.read(), original);
+});
+
+test('a verified report anchors direct Home shorthand without touching an open ask or falling back to Puck', async t => {
+  const f = fixture(t), report = f.content.sources[0];
+  f.write({ kind: 'report', report: { ...report, text: '38 public', title: 'Comments', at: 1, seen: false } });
+  const original = f.store.read();
+  const preferences = cuePreferences(f.dir, { ask: [], answer: [], evidence: [], speech: [], priority: [], agent: ['chat'] });
+  const prompts: string[] = [];
+  const conversation = cueConversation({ directory: f.dir, check() {}, preferences: preferences.read,
+    agent: { model: 'chat', toolsOff: true, authorized: () => true, async *stream(prompt) { prompts.push(prompt); yield '38.'; } },
+  });
+  const c = new CueTranscript(f.dir, f.service, conversation.discuss);
+  t.after(async () => { c.close(); await conversation.close(); });
+  const text = 'What does this mean?';
+  await assert.rejects(c.submit({ ...f.input(null), text }), { status: 400 });
+  await assert.rejects(c.submit({ ...f.input(null), report, text: 'Send it.' }), { status: 400 });
+  for (const ask of [null, 'a']) {
+    const turn = { ...f.input(ask), report, text };
+    await c.submit(turn);
+    await assert.rejects(c.submit({ ...turn, report: undefined }), { status: 409 });
+  }
+  assert.deepEqual(prompts.map(p => JSON.parse(p.split('\n').at(-1)!).context), ['38 public', '38 public']);
+  assert.deepEqual(f.store.read(), original);
+});
+
+test('resolved discussion requires a related saved report, stays read-only and rejects revocation before commit', async t => {
+  const f = fixture(t), c = f.open();
+  const text = 'Audit completed.';
+  const report = { thread: 'T-result', message: 'M-result', hash: cueSourceHash(text) };
+  f.bodies.set(report.message, text);
+  f.write({ kind: 'direction', direction: { ask: 'a', id: 'd', question: null, corrects: null, text: 'Review',
+    legs: [{ destination: report.thread, operation: 'op', text: 'Review' }] } });
+  f.write({ kind: 'report', report: { ...report, text, title: 'Audit', at: 1, seen: false, ask: 'a' } });
+  f.write({ kind: 'resolve', id: 'a', outcome: 'Done' });
+  const original = f.store.read();
+  await assert.rejects(c.submit(f.input()), { status: 409 });
+  await assert.rejects(c.submit({ ...f.input(), report: f.content.sources[0] }), { status: 409 });
+  const saved = await c.submit({ ...f.input(), report });
+  assert.equal(f.calls[0].context, text);
+  assert.equal(f.calls[0].briefing?.source, report.thread);
+  assert.equal(f.calls[0].briefing?.work, 'Audit');
+  assert.deepEqual(await c.read('a'), saved);
+  assert.deepEqual(await c.read(null), []);
+  const late = f.open(async () => { f.bodies.delete(report.message); return 'Too late'; });
+  await assert.rejects(late.submit({ ...f.input(), report }), { status: 409 });
+  assert.deepEqual(await c.read('a'), []);
+  f.bodies.set(report.message, text);
+  assert.deepEqual(await c.read('a'), saved);
+  assert.deepEqual(f.store.read(), original);
+});
+
 test('Talk topics follow completed decisions for one call only, rechecking sources before later use', async t => {
   const f = fixture(t), c = f.open(), call = randomUUID();
   f.bodies.set('M-date', 'Friday');

@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { DISCUSSION_CONTEXT_CHARS, type Discussion } from './cue-conversation.ts';
 import type { CueService } from './cue-service.ts';
 import { activePriorities } from './cue-ranking.ts';
-import { cueSourceHash, cueSourceKey, type CueAsk } from './cue-store.ts';
+import { cueSourceHash, cueSourceKey, type CueAsk, type CueSavedReport, type CueSource } from './cue-store.ts';
 import { evidenceCopy } from '../ui/lib/cue-evidence.ts';
 import { screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
 
-type Line = { role: 'user' | 'agent'; text: string; at: number; shown?: ScreenMove; selection?: string };
-type Submission = { id: string; ask: string | null; text: string; provider?: 'puck'; generation: string; revision: number; shown?: ScreenMove; call?: string; screen?: 'home' | 'overview' | 'ask' | 'details' | 'talk' };
+type ReportRef = Pick<CueSource, 'thread' | 'message' | 'hash'>;
+type Line = { role: 'user' | 'agent'; text: string; at: number; report?: ReportRef; shown?: ScreenMove; selection?: string };
+type Submission = { id: string; ask: string | null; text: string; provider?: 'puck'; generation: string; revision: number; report?: ReportRef; shown?: ScreenMove; call?: string; screen?: 'home' | 'overview' | 'ask' | 'details' | 'talk' };
 type Snapshot = Awaited<ReturnType<CueService['read']>>;
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 const changed = () => fail(409, 'The discussion changed. Refresh Cue before continuing.');
@@ -17,8 +18,13 @@ const validAsk = (ask: unknown) => ask === null || (typeof ask === 'string' && /
 
 function submission(input: unknown): Submission {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
-      !Object.keys(input).every(k => ['id', 'ask', 'text', 'provider', 'generation', 'revision', 'shown', 'call', 'screen'].includes(k))) fail(400, 'Invalid discussion');
-  const { id, ask, text, provider, generation, revision, shown, call, screen } = input as Submission;
+      !Object.keys(input).every(k => ['id', 'ask', 'text', 'provider', 'generation', 'revision', 'report', 'shown', 'call', 'screen'].includes(k))) fail(400, 'Invalid discussion');
+  const { id, ask, text, provider, generation, revision, report, shown, call, screen } = input as Submission;
+  if (report !== undefined && (!report || typeof report !== 'object' || Array.isArray(report) ||
+      Object.keys(report).some(k => !['thread', 'message', 'hash'].includes(k)) ||
+      typeof report.thread !== 'string' || !/^T-[\w-]+$/.test(report.thread) ||
+      typeof report.message !== 'string' || !/^M-[\w-]+$/.test(report.message) ||
+      typeof report.hash !== 'string' || !/^[a-f0-9]{64}$/.test(report.hash))) fail(400, 'Invalid report');
   if (provider !== undefined && provider !== 'puck') fail(400, 'Invalid discussion provider');
   if (call !== undefined && (typeof call !== 'string' || !/^[a-f0-9-]{36}$/.test(call))) fail(400, 'Invalid call');
   if (screen !== undefined && !['home', 'overview', 'ask', 'details', 'talk'].includes(screen)) fail(400, 'Invalid screen');
@@ -26,14 +32,11 @@ function submission(input: unknown): Submission {
       !validAsk(ask) || typeof text !== 'string' || !text.trim() || text.length > 4000 ||
       typeof generation !== 'string' || !generation || !Number.isSafeInteger(revision) || revision < 0) fail(400, 'Invalid discussion');
   if (shown !== undefined && (!shown || typeof shown !== 'object' || Array.isArray(shown))) fail(400, 'Invalid selection');
-  return { id, ask, text, provider, generation, revision, shown, call, screen };
+  return { id, ask, text, provider, generation, revision, report, shown, call, screen };
 }
 
-// The client supplies an address. Only the helper's current primary source can supply the quotation.
-function selection(view: Snapshot, ask: string | null, shown: ScreenMove) {
-  const a = view.record.asks.find(a => a.id === ask) ?? changed();
-  const source = a.sources[0];
-  const text = view.record.reports?.find(r => cueSourceKey(r) === cueSourceKey(source))?.text ?? a.show ?? changed();
+// The client supplies an address. Only the helper can supply the quotation.
+function selection(source: CueSource, text: string, shown: ScreenMove) {
   const index = screenIndex({ text, message: source.message, revision: source.hash });
   if (shown.action === 'clear' || !validMove(index, shown)) changed();
   const block = index.blocks.find(b => b.id === shown.blockId) ?? changed();
@@ -42,21 +45,20 @@ function selection(view: Snapshot, ask: string | null, shown: ScreenMove) {
   return `Selected ${label}: ${quote.length > 1200 ? quote.slice(0, 1200) + '…' : quote}`;
 }
 
-// Only the exact, freshly authorized primary revision can supplement an ask.
 // Keep a selection narrow; otherwise prefer paragraphs matching this turn when
 // the whole report won't fit. This is a quotation budget, not a second reading.
-function discussionContext(view: Snapshot, ask: CueAsk, text: string, excerpt?: string) {
+function discussionContext(ask: CueAsk | undefined, report: CueSavedReport | undefined, text: string, excerpt?: string) {
   let context = excerpt ?? '';
   const append = (part: string) => {
     if (!part || context.includes(part) || context.length >= DISCUSSION_CONTEXT_CHARS) return;
     context = (context ? `${context}\n${part}` : part).slice(0, DISCUSSION_CONTEXT_CHARS);
   };
-  append(ask.question);
-  append(ask.summary);
+  if (ask) {
+    append(ask.question);
+    append(ask.summary);
+  }
   if (excerpt) return context;
-  const source = cueSourceKey(ask.sources[0]);
-  const report = view.record.reports?.find(r => cueSourceKey(r) === source);
-  if (ask.show && (!report || context.length + ask.show.length < DISCUSSION_CONTEXT_CHARS / 2)) append(ask.show);
+  if (ask?.show && (!report || context.length + ask.show.length < DISCUSSION_CONTEXT_CHARS / 2)) append(ask.show);
   if (!report || context.length >= DISCUSSION_CONTEXT_CHARS) return context;
   const body = report.text.replace(/<suggested-replies>[\s\S]*?(<\/suggested-replies>|$)/g, '');
   const paragraphs = body.split(/\r?\n[ \t]*\r?\n/).map(p => p.trim()).filter(Boolean);
@@ -137,22 +139,29 @@ export class CueTranscript {
     this.calls.delete(id);
   }
 
-  private async inspect(ask: string | null, text?: string, shown?: ScreenMove, call?: string, screen?: Submission['screen']) {
+  private async inspect(ask: string | null, turn?: Submission) {
+    const { text, shown, call, screen, report } = turn ?? {};
+    const reportKey = report && cueSourceKey(report);
     const topics = call && this.calls.get(call)?.topics;
     const related = new Set<string>();
-    const initial = await this.service.readDiscussion(ask);
-    this.stop.signal.throwIfAborted();
-    const session = cueSourceHash(JSON.stringify([initial.generation, ask]));
-    const previous = this.db.prepare('SELECT DISTINCT refs FROM turns WHERE session=? AND completed IS NOT NULL').all(session) as { refs: string }[];
-    for (const row of previous) for (const ref of JSON.parse(row.refs)) related.add(ref);
-    const own = initial.record.asks.find(a => a.id === ask);
-    for (const s of [...(own?.sources ?? []), ...(own?.priorSources ?? [])]) related.delete(cueSourceKey(s));
-    if (topics) for (const a of initial.record.asks) if (a.id !== ask && topics.has(a.id)) for (const s of a.sources) related.add(cueSourceKey(s));
-    const view = related.size ? await this.service.readDiscussion(ask, related) : initial;
+    const view = await this.service.readDiscussion(ask, (generation, asks) => {
+      this.stop.signal.throwIfAborted();
+      related.clear();
+      const session = cueSourceHash(JSON.stringify([generation, ask]));
+      const previous = this.db.prepare('SELECT DISTINCT refs FROM turns WHERE session=? AND completed IS NOT NULL').all(session) as { refs: string }[];
+      for (const row of previous) for (const ref of JSON.parse(row.refs)) related.add(ref);
+      if (reportKey) related.add(reportKey);
+      if (topics) for (const a of asks) if (a.id !== ask && topics.has(a.id)) for (const s of a.sources) related.add(cueSourceKey(s));
+      return related;
+    });
     this.stop.signal.throwIfAborted();
     const current = view.record.asks.find(a => a.id === ask);
-    const bound = bind(view, ask, text !== undefined);
-    const stale = new Set(view.staleSources.map(cueSourceKey));
+    const bound = bind(view, ask, !!turn && !report);
+    const stale = new Set([...view.staleSources, ...(view.earlierReports ?? [])].map(cueSourceKey));
+    for (const saved of view.record.reports ?? []) {
+      const ref = cueSourceKey(saved);
+      if (related.has(ref) && !stale.has(ref)) bound.allowed.add(ref);
+    }
     for (const a of view.record.asks) for (const s of [...a.sources, ...(a.priorSources ?? [])]) {
       const ref = cueSourceKey(s);
       if (related.has(ref) && !stale.has(ref)) bound.allowed.add(ref);
@@ -164,13 +173,20 @@ export class CueTranscript {
       earlier.push(a.question.slice(0, 160));
       bound.sources.push(...a.sources.map(cueSourceKey));
     }
+    const source = report ?? current?.sources[0];
+    const saved = source && view.record.reports?.find(r => cueSourceKey(r) === cueSourceKey(source));
+    if (reportKey) {
+      if (!saved || stale.has(reportKey) || !bound.allowed.has(reportKey) ||
+          (current && saved.ask !== ask && cueSourceKey(current.sources[0]) !== reportKey)) changed();
+      if (!bound.sources.includes(reportKey)) bound.sources.push(reportKey);
+    }
     const subject = view.record.subjects.find(s => s.id === current?.subject);
     const priorities = activePriorities(view.record.priorities, Date.now()).slice(0, 5).map(p => p.text.slice(0, 200));
-    const briefing = { screen, mode: call ? 'voice' : 'text', work: subject && 'title' in subject ? subject.title : undefined,
-      source: current?.sources[0]?.thread, priorities, earlier };
-    const excerpt = shown && selection(view, ask, shown);
-    const context = current && text ? discussionContext(view, current, text, excerpt) : undefined;
-    const binding = cueSourceHash(JSON.stringify([bound.binding, call, [...bound.allowed].sort(), earlier, priorities, briefing.work]));
+    const briefing = { screen, mode: call ? 'voice' : 'text', work: report ? saved?.title : subject && 'title' in subject ? subject.title : undefined,
+      source: source?.thread, priorities, earlier };
+    const excerpt = shown && selection(source ?? changed(), saved?.text ?? current?.show ?? changed(), shown);
+    const context = source && text ? discussionContext(report ? undefined : current, saved, text, excerpt) : undefined;
+    const binding = cueSourceHash(JSON.stringify([bound.binding, call, [...bound.allowed].sort(), earlier, priorities, briefing.work, reportKey]));
     return { ...bound, binding, context, excerpt, briefing, revision: view.record.revision };
   }
 
@@ -181,7 +197,8 @@ export class CueTranscript {
   }
 
   async submit(input: unknown, signal?: AbortSignal, onDelta?: Discussion['onDelta']): Promise<Line[]> {
-    const { id, ask, text, provider, generation, revision, shown, call, screen } = submission(input);
+    const submitted = submission(input);
+    const { id, ask, text, provider, generation, revision, report, shown, call } = submitted;
     const sessionCall = call ? this.calls.get(call) ?? { topics: new Map<string, string>(), stop: new AbortController() } : undefined;
     const active = AbortSignal.any([this.stop.signal, ...(signal ? [signal] : []), ...(sessionCall ? [sessionCall.stop.signal] : [])]);
     active.throwIfAborted();
@@ -195,7 +212,7 @@ export class CueTranscript {
     let committed = false;
     try {
       const inspect = async () => {
-        const view = await this.inspect(ask, text, shown, call, screen);
+        const view = await this.inspect(ask, submitted);
         active.throwIfAborted();
         if (view.session !== cueSourceHash(JSON.stringify([generation, ask]))) changed();
         return view;
@@ -207,7 +224,8 @@ export class CueTranscript {
         const latest = await inspect();
         if (latest.binding !== binding || latest.context !== context) changed();
       };
-      const request = cueSourceHash(provider ? JSON.stringify({ provider, text, shown }) : shown ? JSON.stringify([text, shown]) : text);
+      const request = cueSourceHash(report ? JSON.stringify({ provider, text, shown, report: cueSourceKey(report) })
+        : provider ? JSON.stringify({ provider, text, shown }) : shown ? JSON.stringify([text, shown]) : text);
       const old = this.db.prepare('SELECT binding,request,completed FROM turns WHERE id=?').get(id) as
         { binding: string; request: string; completed: number | null } | undefined;
       if (old) {
@@ -215,7 +233,7 @@ export class CueTranscript {
         return this.history(before);
       }
       if (before.revision !== revision) changed();
-      if (ask !== null && !before.touched) {
+      if (ask !== null && !report && !before.touched) {
         await Promise.race([this.service.change(generation, revision, { kind: 'opened', id: ask }), cancelled]);
         active.throwIfAborted();
         await Promise.race([verify(), cancelled]);
@@ -236,9 +254,9 @@ export class CueTranscript {
       active.throwIfAborted();
       try { checkProvider?.(); } catch { fail(503, 'Discussion unavailable or interrupted. Cue will not retry it.'); }
       const saved = this.db.prepare('UPDATE turns SET question=?,answer=?,completed=?,shown=? WHERE id=?')
-        .run(text, answer, Date.now(), shown ? JSON.stringify({ shown, selection: before.excerpt }) : null, id);
+        .run(text, answer, Date.now(), shown || report ? JSON.stringify({ report, shown, selection: before.excerpt }) : null, id);
       if (!saved.changes) changed();
-      if (sessionCall && ask) {
+      if (sessionCall && ask && !report) {
         sessionCall.topics.delete(ask);
         sessionCall.topics.set(ask, key);
       }

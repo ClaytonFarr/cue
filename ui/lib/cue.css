@@ -483,7 +483,10 @@ section.cue .st-received:where(:not(.chat *)){color:var(--ink)}
 section.cue .st-unconfirmed:where(:not(.chat *)),section.cue .st-missing:where(:not(.chat *)){color:var(--alert)}
 section.cue .st-dispatching:where(:not(.chat *)){animation:cue-pulse 1.2s ease-in-out infinite}
 @keyframes cue-pulse{50%{opacity:.45}}
-@media (prefers-reduced-motion:reduce){section.cue .st-dispatching{animation:none}}
+@media (prefers-reduced-motion:reduce){
+  section.cue .st-dispatching{animation:none}
+  section.cue .play svg{transition:none}
+}
 section.cue .leg-res:where(:not(.chat *)){display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 0;font-size:14px;color:var(--mute)}
 section.cue .leg-res.quiet:where(:not(.chat *)){font-size:13px}
 section.cue .ho-more:where(:not(.chat *)){margin:8px 0 0}

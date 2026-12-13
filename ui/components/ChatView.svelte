@@ -108,7 +108,7 @@
     const version = edits;
     const n = navigation;
     text = draft.text;
-    place = sourceMessage ? null : draft.place;
+    if (!sourceMessage && draft.place) place = draft.place;
     await tick();
     if (version !== edits || n !== navigation || !recovered || accessError()) return;
     composer?.restore(draft.selection);
@@ -178,6 +178,46 @@
   };
   /** Where this chat stood before a reload after a UI deploy (lib/keep.ts); applied once its history is complete. */
   let place = $state<ReturnType<typeof takeScroll>>(null);
+  // The visible transcript only. A Details reader may share its thread with a hidden, editable chat.
+  const readerKey = 'cue:reload-reader';
+  const reader = () => JSON.stringify([accessScope(), location.href, id, sourceMessage, readOnly, routed]);
+  $effect(() => {
+    if (memoryOnly || recovery || !active || !scroller || !t?.complete || t.error || !accessScope() || showSchedules) return;
+    const el = scroller;
+    const save = () => {
+      if (!accessScope() || !el.clientHeight || missingSource) return;
+      const focus = document.activeElement === el ? 'reader' : document.activeElement === el.closest('.chat')?.querySelector('.composer textarea') ? 'composer' : null;
+      try { sessionStorage.setItem(readerKey, JSON.stringify({ reader: reader(), at: Date.now(), place: spot(el), focus, showAgent })); } catch { /* Optional reload state. */ }
+    };
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
+  });
+  function takeReader(el: HTMLElement) {
+    if (memoryOnly || recovery || !active || !accessScope() || t?.error) return null;
+    try {
+      const raw = sessionStorage.getItem(readerKey);
+      if (!raw) return null;
+      sessionStorage.removeItem(readerKey);
+      if ((performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type !== 'reload') return null;
+      const saved = JSON.parse(raw);
+      if (saved.reader !== reader() || !(Date.now() - saved.at < 120_000)) return null;
+      const position = topicDraft({ text: '', place: saved.place })?.place;
+      if (!position) return null;
+      if (!sourceMessage && isSpace) showAgent = saved.showAgent === true;
+      // During Details restoration the drawer's first control temporarily holds focus while history loads.
+      if (document.activeElement === document.body || (readOnly && document.activeElement === el.closest('.side')?.querySelector('button'))) {
+        if (saved.focus === 'reader') el.focus({ preventScroll: true });
+        if (saved.focus === 'composer') el.closest('.chat')?.querySelector<HTMLElement>('.composer textarea')?.focus({ preventScroll: true });
+      }
+      return position;
+    } catch { return null; }
+  }
+  $effect(() => {
+    if (!sourceMessage && !showSchedules && scroller && t?.complete && !t.error && active) {
+      const saved = takeReader(scroller);
+      if (saved) place = saved;
+    }
+  });
   $effect(() => {
     if (!place || !scroller || !t?.complete) return;
     const s = place;
@@ -194,7 +234,7 @@
     el.addEventListener('pointerdown', stop, { once: true });
     window.addEventListener('keydown', stop, { once: true });
     const again = () => {
-      if (moved) return;
+      if (moved || !el.isConnected) return;
       restoreScroll(el, s, n === 0);
       below = el.scrollHeight - el.scrollTop - el.clientHeight >= 80;
       if (++n < 12) setTimeout(again, 100);
@@ -262,7 +302,7 @@
   $effect(() => {
     // Follow new output when already at the bottom.
     const tail = feed ? `p:${feed.length}:${feed.at(-1)?.messageId}` : `m:${t?.messages.length}:${t?.messages.at(-1)?.content.length}`;
-    if (active && stick && scroller) tick().then(() => active && scroller && (scroller.scrollTop = scroller.scrollHeight));
+    if (active && stick && scroller) tick().then(() => active && stick && scroller && (scroller.scrollTop = scroller.scrollHeight));
     // Not on a first or reloaded history (same tail, or not complete before), nor on a Posts/Agent switch (other prefix).
     else if (wasComplete && tail !== lastTail && tail[0] === lastTail[0]) unseen = true;
     lastTail = tail;
@@ -302,11 +342,13 @@
       }
       // Lazy turns take their real height as they enter view. Stop settling on reader input.
       const sc = scroller;
+      const saved = takeReader(sc);
       let frames = 0;
       const settle = () => {
         if (run !== jumpRun || !target.isConnected) return;
         stick = false;
-        sc.scrollTop += target.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+        if (saved) restoreScroll(sc, saved, frames === 0);
+        else sc.scrollTop += target.getBoundingClientRect().top - sc.getBoundingClientRect().top;
         if (++frames < 30) requestAnimationFrame(settle);
       };
       settle();
@@ -733,8 +775,9 @@
 
     {#if showSchedules}<SchedulesView {id} space={isSpace} onask={sendLocked ? undefined : useReply} />{/if}
     <!-- The person's own scrolling (wheel, touch, keys, the scrollbar) stops an outline jump from re-centering. -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="transcript" class:hide={showSchedules} bind:this={scroller} {onscroll} onwheel={() => jumpRun++} ontouchstart={() => jumpRun++} onkeydown={() => jumpRun++} onpointerdown={() => jumpRun++} data-keep-scroll={`chat:${id}`}>
+    <!-- A scrollable transcript must be keyboard reachable even when it has no links. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div class="transcript" role="region" aria-label="Transcript" tabindex="0" class:hide={showSchedules} bind:this={scroller} {onscroll} onwheel={() => jumpRun++} ontouchstart={() => jumpRun++} onkeydown={() => jumpRun++} onpointerdown={() => jumpRun++} data-keep-scroll={`chat:${id}`}>
       <!-- Delegated clicks on thread chips (links, so Enter works too). -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="column" bind:this={column} data-complete={t.complete ? '1' : '0'} onclick={chipClick}>

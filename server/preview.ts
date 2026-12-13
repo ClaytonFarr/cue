@@ -341,6 +341,7 @@ server.on('request', async (req, res) => {
         return json(res, 200, a);
       }
       if (p === '/cue') return json(res, 200, await cue.update(body));
+      if (p === '/cue/screen') return json(res, 200, await (scenario === 'first' ? firstCue : cue).screen(body));
       if (p === '/cue/discussion/end-call') { discussion.endCall(body.call); return json(res, 200, { ok: true }); }
       if (p === '/cue/discussion') return json(res, 200, await discussion.submit(body));
       if (p === '/cue/interval') {

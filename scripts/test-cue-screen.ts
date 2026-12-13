@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'vite';
-import { exactWords, resolveDrawerRequest, resolveScreenRequest, screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
+import { exactWords, resolveDrawerRequest, resolveScreenRequest, screenCommand, screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
+
+test('screen commands keep ambiguous targets local without swallowing discussion questions', () => {
+  for (const text of ['show table', 'highlight "private" in cell 2 3', 'open details', 'clear', 'next']) assert.ok(screenCommand(text));
+  for (const text of ['Show me why private comments are excluded?', 'Next time include them.', 'Open a new file.']) assert.ok(!screenCommand(text));
+});
 
 const text = `Public only.\n\n| Visibility | Count |\n|---|---:|\n${'| Public | 120 |\n'.repeat(202)}| Private | 12 |\n\nNever <script> here.\n\n![First](file:///local)\n![Second](https://example.org/2)\n\n<suggested-replies>Approve</suggested-replies>`;
 const report = { text, message: 'M' };
@@ -111,7 +116,26 @@ test('the component targets one part, reveals 203 rows, escapes source and clear
     assert.equal(draw(resolve('clear')), draw());
     assert.equal(draw().match(/data-part="row-/g)?.length, 8);
     assert.equal(draw(undefined, true).match(/<article/g)?.length, 1);
-    assert.match(draw(undefined, true), /data-kind="table"/);
+    assert.match(draw(undefined, true), /data-kind="image"/);
+    assert.doesNotMatch(draw(undefined, true), /Approve|<table/);
+    const stage = (id: string | null, move?: ScreenMove) => render(Decision, { props: {
+      ...report, stage: true, choice: { id, move }, move,
+    } }).body;
+    assert.doesNotMatch(stage(null), /<article/);
+    assert.doesNotMatch(stage(null, resolve('show table')), /<article/);
+    assert.match(stage(table.id), /data-kind="table"[^>]*data-picked/);
+    const collapsed = (request: string) => render(Decision, { props: { ...report, stage: true,
+      choice: { id: table.id, expanded: { [table.id]: false }, hidden: { [gallery.id]: true } }, move: resolve(request),
+    } }).body;
+    for (const request of ['scroll to row 203', 'highlight "Private"', 'show image']) {
+      assert.match(collapsed(request), /report is hidden/);
+      assert.doesNotMatch(collapsed(request), /data-screen|<figure|data-part="row-9"/);
+    }
+    assert.match(collapsed('scroll to row 2'), /data-screen="scroll"/);
+    assert.doesNotMatch(collapsed('scroll to row 2'), /data-part="row-9"/);
+    const optional = render(Decision, { props: { message: 'M', text: table.text, stage: true } }).body;
+    assert.match(optional, /aria-pressed="false"/);
+    assert.doesNotMatch(optional, /<article/);
     assert.doesNotMatch(draw(undefined, true), /data-picked|data-screen/);
     assert.doesNotMatch(draw(resolve('clear'), true), /data-picked|data-screen/);
     assert.doesNotMatch(draw(resolve('show block 1'), true), /<table|<figure/);

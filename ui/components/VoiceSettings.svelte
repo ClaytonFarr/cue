@@ -7,6 +7,8 @@
   import { PHONON_BYTES, mb } from '../lib/voice-models.ts';
   import { confirmAction } from '../lib/dialog.svelte.ts';
   import { applyShortening, call, endCall, inCall, loadDevices, setMacVoice, setMic, setMode, setSpeaker, type Mode } from '../lib/voice.svelte.ts';
+  import SpeechModels from './SpeechModels.svelte';
+  import { checkMicrophone } from '../lib/setup-microphone.ts';
 
   /**
    * Settings > Voice shows only what works where the page runs (docs/voice-input-design.md):
@@ -16,14 +18,18 @@
   let error = $state('');
   let stopping = $state(false);
   let michaelAvailable = $state<boolean>();
+  let microphone = $state<'idle' | 'checking' | 'allowed' | 'denied' | 'missing'>('idle');
+  async function requestMic() {
+    microphone = 'checking';
+    microphone = await checkMicrophone(navigator.mediaDevices);
+    if (microphone === 'allowed') await loadDevices();
+  }
   let localVoices = $state<SpeechSynthesisVoice[]>([]);
   const previewing = $derived(browserSpeech.speaking && browserSpeech.key === 'voice-preview');
   onDestroy(() => { if (browserSpeech.key === 'voice-preview') stopSpeech(); });
   async function refresh() {
     try { status = await api('voice/status'); error = ''; } catch (e: any) { status = null; error = e.message; }
     applyShortening(status?.shortening === true);
-    try { michaelAvailable = (await api<{ michaelAvailable?: boolean }>('voice/models')).michaelAvailable; }
-    catch { michaelAvailable = undefined; }
   }
   onMount(() => {
     if (FAKE_PREVIEW) return;
@@ -146,6 +152,20 @@
       {#if browserSpeech.key === 'voice-preview' && browserSpeech.error}<p class="note error" role="alert">{browserSpeech.error}</p>{/if}
     </div>
   {:else}
+    <SpeechModels bind:michaelAvailable />
+    <h3>Devices</h3>
+    <div class="item">
+      <div class="set">
+        <span>Microphone Access</span>
+        <button disabled={microphone === 'checking' || inCall()} onclick={requestMic}>{microphone === 'checking' ? 'Checking…' : microphone === 'idle' ? 'Check Microphone' : 'Check Again'}</button>
+      </div>
+      <p role="status" class="note">
+        {#if microphone === 'denied'}Microphone access was denied. Keep typing, or allow Cue in System Settings › Privacy &amp; Security › Microphone and check again.
+        {:else if microphone === 'missing'}Couldn’t open a microphone. Keep typing, or connect a microphone and check again.
+        {:else if microphone === 'allowed'}Access confirmed. The microphone check has stopped.
+        {:else}You can check access while models download. Cue briefly opens the microphone and stops it without recording.{/if}
+      </p>
+    </div>
     <div class="item set">
       <label for="mic">Microphone</label>
       <select id="mic" value={call.mic} onchange={(e) => setMic(e.currentTarget.value)} onfocus={loadDevices}>

@@ -156,6 +156,7 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean, 
     }, {
       onspeech: () => {
         s.hearing = true;
+        cue?.interrupt();
         if (s.speaking && browserSpeech.key === 'call') stopSpeech();
         show(s);
       },

@@ -191,6 +191,7 @@ if (process.platform === 'darwin' && MODE !== 'preview' && !PORTAL_CHECK && !ACC
   process.once('exit', setup.cancel);
 }
 route('GET', '/cue', cueDeck);
+route('POST', '/cue/screen', async req => cueKnowledge().screen(await readJSON(req, 32768)));
 route('GET', '/cue/preferences', () => agentSettings());
 route('POST', '/cue/preferences', async req => agentSettings(await readJSON(req, 32768)));
 route('GET', '/cue/chatgpt', () => ({ connection: directProvider()?.status() ?? null }));

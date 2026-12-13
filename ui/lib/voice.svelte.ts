@@ -1,4 +1,5 @@
 import { untrack } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import type { PipecatClient } from '@pipecat-ai/client-js';
 import { api, BASE, BROWSER_SPEECH, store } from './api.ts';
 import { speechMeter as browserMeter } from './browser-speech.svelte.ts';
@@ -6,6 +7,7 @@ import { confirmAction } from './dialog.svelte.ts';
 import { wire, type Attachment } from './files.ts';
 import { coordinatorCall } from './coordinator-call.ts';
 import type { CoordinatorControls } from './coordinator-controls.ts';
+import type { StageChoice } from './cue-screen.ts';
 
 /**
  * One same-destination call at a time, shared across views (docs/voice-input-design.md).
@@ -16,7 +18,7 @@ import type { CoordinatorControls } from './coordinator-controls.ts';
 export type CallState = 'idle' | 'preparing' | 'connecting' | 'listening' | 'hearing' | 'speaking' | 'working' | 'error';
 export type Line = { who: 'you' | 'puck'; text: string; at: number };
 export type Mode = 'condensed' | 'verbatim';
-/** `show`: the one block of the ask's report it shows (code, a list, a table or an image), as written. */
+/** `show`: the source report. Talk chooses one block from it. */
 export type Ask = { id?: string; project: { id: string | null; name: string } | null; title: string; question?: string; show?: string;
   binding?: string; message?: string; revision?: string };
 export type CallTarget = ({ kind: 'puck' | 'chat' | 'space' | 'new'; thread: string | null } |
@@ -65,6 +67,8 @@ export const call = $state({
    *  the page he is on (an ask, or Home's null); the talk moves it by opening that ask (CueView). Elsewhere the talk
    *  sets it itself. */
   onAsk: null as Ask | null,
+  // Manual chip choices (including hiding the block) outlive the modal, not the call.
+  stageChoices: new SvelteMap<string, StageChoice>(),
   controls: null as CoordinatorControls | null,
   suspended: false,
 });
@@ -249,6 +253,7 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     await endCall();
   }
   const thread = target.thread;
+  call.stageChoices.clear();
   call.suspended = false;
   call.controls = null;
   cuePlayback = false;
@@ -340,6 +345,10 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
           }
           if (cue) {
             const state = cue.message(m);
+            if (state === 'interrupted') {
+              cuePlayback = false;
+              if (audio) audio.muted = true;
+            }
             if (state === 'speaking' || state === 'listening' || state === 'hearing') call.state = state;
           } else if (m?.type === 'voice-state') {
             call.mode = call.shortening && m.mode === 'condensed' ? 'condensed' : 'verbatim';
@@ -422,6 +431,7 @@ export async function endCall() {
   gen++;
   coordinator?.close();
   coordinator = null;
+  call.stageChoices.clear();
   call.controls = null;
   call.suspended = false;
   if (audio) audio.srcObject = null;

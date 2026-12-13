@@ -350,6 +350,34 @@ test('browser playback retains the full long reply without a native frame limit'
   assert.deepEqual(spoken, [answer]);
 });
 
+for (const browser of [false, true]) test(`${browser ? 'browser' : 'native'}: interruption drops queued and late speech but keeps the interrupting draft`, () => {
+  const drafts: string[] = [], spoken: string[] = [];
+  const cue = coordinatorCall('A', 'v1', (_, text) => drafts.push(text));
+  cue.connect(text => spoken.push(text), () => {});
+  function quiet(epoch: number) {
+    if (browser) return cue.browserQuiet(true);
+    cue.message({ type: 'cue-state', state: 'listening', revision: 0, epoch });
+    cue.message({ type: 'cue-quiet', revision: 0, epoch });
+  }
+  quiet(1);
+  cue.reply('A', 'v1')('Opening');
+  const late = cue.reply('A', 'v1');
+  cue.reply('A', 'v1')('Queued');
+  if (browser) {
+    const draft = cue.browserDraft();
+    cue.interrupt();
+    draft('Wait');
+  } else {
+    assert.equal(cue.message({ type: 'cue-start', turn: 1, revision: 0 }), 'interrupted');
+    cue.message({ type: 'cue-transcript', turn: 1, revision: 0, text: 'Wait' });
+  }
+  quiet(2);
+  late('Obsolete');
+  cue.reply('A', 'v1')('New');
+  assert.deepEqual(spoken, ['Opening', 'New']);
+  assert.deepEqual(drafts, ['Wait']);
+});
+
 for (const browser of [false, true]) test(`${browser ? 'browser' : 'native'}: replacement and suspension invalidate drafts and speech even on the same ask`, () => {
   const drafts: unknown[] = [], speech: unknown[] = [], stops: unknown[] = [];
   const cue = coordinatorCall('A', 'v1', (...parts) => drafts.push(parts));

@@ -23,7 +23,7 @@
   import { readDraft, saveDraft, type Draft } from '../lib/cue-drafts.ts';
   import { readDiscussionStream, type DiscussionLine as Line } from '../lib/cue-discussion-stream.ts';
   import { call, callStatus, coordinatorReply, dock, endCall, flyFrom, inCall, prewarmVoice, setCoordinatorAsk, startCall, suspendCoordinator, toggleMute } from '../lib/voice.svelte.ts';
-  import { resolveDrawerRequest, resolveScreenRequest, type ScreenMove } from '../lib/cue-screen.ts';
+  import { resolveDrawerRequest, resolveScreenRequest, screenCommand, type ScreenMove } from '../lib/cue-screen.ts';
   import DecisionEvidence from './DecisionEvidence.svelte';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
@@ -158,7 +158,7 @@
       notice: discussionError || error || toast,
       move,
       command: command ? () => { if (valid()) localCommand(); } : undefined,
-      discuss: !command && (id ? current?.state !== 'resolved' : !homeFiles.length) ? () => { if (valid()) void discuss(); } : undefined,
+      discuss: !command && canDiscuss ? () => { if (valid()) void discuss(); } : undefined,
       ...(id && current && canDirect && !localOnly(text) ? {
         destination: workName(current.sources[0].thread), correcting: Boolean(correcting),
         askWorker: (!correcting || correctingQuestion) && draft(id).trim().endsWith('?') ? () => { if (valid()) void direct(true); } : undefined,
@@ -290,7 +290,9 @@
             drawers.open(after ? { ...manual, source: after } : undefined);
           }
         }
+        const first = !snapshot;
         snapshot = next;
+        if (first) void restoreDetails(next);
         if ((move || drawers.command?.pane === 'evidence') && ((selected && !screenAsk) ||
           (evidence && (staleSource(evidence) || (!shownReport && (!current || reportKey(current.sources[0]) !== reportKey(evidence))))))) clearMove();
       }
@@ -402,7 +404,7 @@
   /** Explicit actions only. An option sends its visible label, never a discussion draft. */
   async function direct(questionOnly = false, option?: string) {
     if (!snapshot || !current || context !== current.id || !canDirect || sending || busy || discussing || (!questionOnly && answered && !correcting)) return;
-    const ask = current.id, corrects = correcting, bound = session;
+    const ask = current.id, corrects = correcting, bound = session, plannedCall = discussionCall;
     const generation = snapshot.generation, revision = snapshot.record.revision;
     const text = option ?? draft(ask);
     if (!text.trim()) return;
@@ -411,6 +413,7 @@
     sending = true;
     try {
       const plan = await api<CuePlan>('cue/direction/plan', { ask, text, generation, revision });
+      if (plannedCall !== discussionCall) return say('The call changed. Nothing was sent.');
       if (gone || bound !== session || !active || context !== ask || work || corrects !== correcting || !canDirect ||
           snapshot?.generation !== generation || snapshot.record.revision !== revision ||
           plan.legs.length !== 1 || plan.legs[0].destination !== current?.sources[0]?.thread || plan.legs[0].text !== text || !plan.evidence ||
@@ -556,11 +559,55 @@
     if (switched) subjectHeading?.closest('.subject-scroll')?.scrollTo({ top: 0, behavior: 'instant' });
     if (visit && !call.focus) subjectHeading?.focus({ preventScroll: true });
   }
-  let move = $state<ScreenMove>();
+  let move = $state.raw<ScreenMove>();
+  let stageMove: ScreenMove | undefined;
   const screenAsk = $derived(current && subject(current.subject) && !current.pending && !stale(current) ? current : null);
   const shownReport = $derived(reportFor(evidence));
   const chat = $derived(evidence && !showReport ? evidence : drawers.manual?.report ? null : drawers.manual?.source);
   let manualScroll = 0;
+  // Restore only a manual inspection, never a command, call or send. The new
+  // helper snapshot must still expose the same decision and primary revision.
+  const detailsKey = 'cue:reload-details';
+  function keepDetails() {
+    try {
+      sessionStorage.removeItem(detailsKey);
+      const drawer = drawers.manual;
+      if (!active || !snapshot || (selected && !screenAsk) || !drawer?.source || drawer.pane !== 'evidence' || work || outdated) return;
+      const { thread, message, hash } = drawer.source;
+      const focused = document.activeElement;
+      sessionStorage.setItem(detailsKey, JSON.stringify({ url: location.href, at: Date.now(), generation: snapshot.generation,
+        ask: selected, primary: screenAsk && reportKey(screenAsk.sources[0]), source: { thread, message, hash }, report: drawer.report,
+        top: drawers.command ? manualScroll : side?.querySelector('.report')?.scrollTop,
+        focus: focused === field ? 'draft' : focused?.closest('.sh-wide') ? 'wide' : side?.contains(focused) ? 'side' : 'details' }));
+    } catch { /* Reload stays available when session storage is disabled. */ }
+  }
+  async function restoreDetails(view: Snapshot) {
+    let saved;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(detailsKey) ?? 'null');
+      sessionStorage.removeItem(detailsKey);
+    } catch { return; }
+    if (!saved || !active || saved.generation !== view.generation || saved.url !== location.href ||
+        Date.now() - saved.at > 120000 || (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type !== 'reload') return;
+    const ask = asks.find(a => a.id === saved.ask);
+    if (saved.ask !== null && (!ask || !subject(ask.subject) || ask.pending || stale(ask) || reportKey(ask.sources[0]) !== saved.primary)) return;
+    const source = saved.source;
+    if (!source || typeof source.thread !== 'string' || typeof source.message !== 'string') return;
+    const nested = source.hash === '' && /^T-[\w-]+$/.test(source.thread) && /^[\w-]*$/.test(source.message);
+    const report = reportFor(source);
+    if (nested ? saved.report || !ask : earlier.has(reportKey(source)) ||
+      !(ask && reportKey(source) === saved.primary || report && (!ask || report.ask === ask.id))) return;
+    if (ask) await choose(ask, false);
+    if (!active || selected !== saved.ask || pane || gone) return;
+    const details = subjectHeading?.closest('article')?.querySelector<HTMLButtonElement>('.rest .aux');
+    await openPane('evidence', nested ? source : report ?? ask!.sources[0], false, saved.report);
+    if (!side || !active || pane !== 'evidence' || selected !== saved.ask) return;
+    returnFocus = details ?? homeHeading ?? null;
+    if (saved.report && Number.isFinite(saved.top)) side.querySelector('.report')?.scrollTo({ top: saved.top, behavior: 'instant' });
+    const focus = narrow || saved.focus === 'side' ? side.querySelector('button') : saved.focus === 'wide' ? side.querySelector('.sh-wide')
+      : saved.focus === 'draft' ? field : details;
+    if (focus instanceof HTMLElement) focus.focus({ preventScroll: true });
+  }
   function viewReport(r: CueSavedReport) {
     void openPane('evidence', r, false, true);
     if (!r.seen) void change({ kind: 'seen', thread: r.thread, message: r.message, hash: r.hash });
@@ -573,7 +620,6 @@
     drawers.open({ pane: next, source: next === 'evidence' ? source : null, report }, automatic);
     await tick();
     if (automatic || pane !== next) return;
-    // The overview covers the page, so focus moves into it; narrow evidence also covers the page.
     // The overview covers the page, so focus moves to the sheet itself (no ring until Tab, as in the Work drawer);
     // narrow evidence also covers the page, so focus moves to its first control.
     if (next === 'overview') side?.focus({ preventScroll: true });
@@ -590,7 +636,7 @@
   async function closePane() {
     resetPane();
     await tick();
-    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+    (returnFocus?.isConnected ? returnFocus : subjectHeading ?? homeHeading)?.focus({ preventScroll: true });
   }
   function matchingProjects(name: string) {
     return columns.filter(c => c.name.toLowerCase() === name.toLowerCase() && fullDeck.some(a => column(a) === c.key));
@@ -598,10 +644,12 @@
   function localOnly(text: string) {
     const request = deckRequest(text);
     // “Do the migration first” can be an instruction to this worker, not a project order.
-    return !!receiptQuery(text) || (!!request && (request.mode === 'reset' || matchingProjects(request.name).length === 1));
+    return screenCommand(text) || !!receiptQuery(text) || (!!request && (request.mode === 'reset' || matchingProjects(request.name).length === 1));
   }
   // Only explicit user commands can move this view. Never interpret an agent's text.
-  function screen(text: string) {
+  let commandId = 0;
+  async function screen(text: string) {
+    const id = ++commandId;
     if (!active || gone || work || !snapshot) return false;
     const request = deckRequest(text);
     if (request) {
@@ -660,30 +708,56 @@
       if (drawer !== pane) void openPane(drawer, screenAsk?.sources[0], true);
       return true;
     }
-    if (!/^(?:show|focus|scroll|highlight|details|open|clear)\b/i.test(text)) return false;
+    if (!screenCommand(text)) return false;
     const onStage = coordinator && call.focus;
     const source = !onStage && pane === 'evidence' ? evidence : current?.sources[0];
     const report = reportFor(source);
     const body = report?.text ?? (current && source && reportKey(current.sources[0]) === reportKey(source) ? current.show : null);
-    const target = source && body && resolveScreenRequest({ text: body, message: source.message, revision: source.hash }, text);
-    if (!source || !target || (!onStage && pane === 'overview') || (selected && !screenAsk) || staleSource(source)) {
+    if (!source || !body || (!onStage && pane === 'overview') || (selected && !screenAsk) || staleSource(source)) {
       say('That target is unavailable or ambiguous. Try a block number or an exact quote.');
       return false;
     }
-    else {
+    const { thread, message, hash } = source;
+    const generation = snapshot.generation, revision = snapshot.record.revision;
+    const bound = session, drawerAtStart = drawers.visible, callAtStart = discussionCall;
+    const stageChoice = () => onStage && binding ? call.stageChoices.get(binding) : undefined;
+    const initialChoice = stageChoice();
+    const valid = () => id === commandId && !gone && active && !work && bound === session && drawerAtStart === drawers.visible &&
+      stageChoice() === initialChoice &&
+      discussionCall === callAtStart && onStage === (coordinator && call.focus) && draft(context).trim() === text &&
+      snapshot?.generation === generation && snapshot.record.revision === revision && !outdated;
+    try {
+      // In-browser samples have no record on the helper. Never send their commands to a real account.
+      const target = sampleOn() || pretending() ? resolveScreenRequest({ text: body, message, revision: hash }, text)
+        : await api<ScreenMove>('cue/screen', { generation, revision, ask: context, source: { thread, message, hash }, text });
+      if (!valid()) return false;
+      if (!target || target.revision !== hash) { say('That target is unavailable or ambiguous.'); return false; }
       move = target;
-      if (onStage) return true;
-      void openPane('evidence', source, true, true);
+      stageMove = onStage ? target : undefined;
+      if (!onStage) await openPane('evidence', source, true, true);
+      else await tick();
+      if (move !== target || id !== commandId) return false;
+      // The reader can veto a valid address, for example after Show Less.
+      const article = onStage ? document.querySelector('.talk-mode .visual article[data-screen]')
+        : side?.querySelector('.report article[data-screen]');
+      if (!article?.getClientRects().length) {
+        move = undefined;
+        say('That part of the report is hidden.');
+        return false;
+      }
+    } catch (e) {
+      if (valid()) say(failure(e));
+      return false;
     }
     return true;
   }
-  function localCommand() {
+  async function localCommand() {
     const id = context, text = draft(id).trim();
     if (composer?.busy()) return;
-    if (isCommand(text)) { if (screen(text)) edit(id, ''); }
+    if (isCommand(text)) { if (await screen(text) && draft(id).trim() === text) edit(id, ''); }
     else say(id ? 'Choose Discuss with Puck, Ask Worker or Send. Your draft is kept.' : 'Choose Discuss with Puck to continue. Your draft is kept.');
   }
-  const isCommand = (text: string) => !!deckRequest(text) || !!receiptQuery(text) || /^(?:show|focus|scroll|highlight|details|open|clear|next)\b/i.test(text) || text === suggestion;
+  const isCommand = (text: string) => !!deckRequest(text) || !!receiptQuery(text) || screenCommand(text) || text === suggestion;
 
   let lines = $state<Line[]>([]);
   let partial = $state('');
@@ -694,7 +768,7 @@
   let session = 0;
   const binding = $derived(outdated || !snapshot || (context && (!current || current.pending || stale(current))) ? null : sessionKey(context ? current : null));
   // A reply can depend on an earlier topic from the same call, even on Home.
-  const historyAccess = $derived(JSON.stringify([snapshot?.unavailable.asks, snapshot?.staleSources, snapshot?.stalePriorSources,
+  const historyAccess = $derived(JSON.stringify([snapshot?.unavailable.asks, snapshot?.staleSources, snapshot?.stalePriorSources, snapshot?.earlierReports, reports.map(reportKey),
     asks.filter(a => a.priorSources?.length).map(a => [a.id, a.priorSources])]));
   // Closing the HTTP request also cancels the helper's in-flight discussion.
   $effect(() => {
@@ -721,15 +795,18 @@
     const id = discussionCall = crypto.randomUUID();
     return () => {
       turn?.abort();
+      if (stageMove && move === stageMove) move = undefined;
+      stageMove = undefined;
       discussionCall = undefined;
       void api('cue/discussion/end-call', { call: id }).catch(() => { /* Never reuse the call ID after disconnect. */ });
     };
   });
+  const visibleReport = $derived(showReport && !(coordinator && call.focus) ? shownReport : undefined);
+  const canDiscuss = $derived((context ? current?.state !== 'resolved' || !!visibleReport : !homeFiles.length) &&
+    (!visibleReport || !earlier.has(reportKey(visibleReport))));
   function discussionSelection() {
-    if (!current || context !== current.id) return;
-    const primary = current.sources[0];
     const stage = coordinator && call.focus;
-    if (!stage && !(pane === 'evidence' && showReport && evidence && reportKey(evidence) === reportKey(primary))) return;
+    if (!stage && !showReport) return;
     // A Talk chip can replace a target without changing the last screen command.
     const article = document.querySelector<HTMLElement>(stage
       ? '.talk-mode .visual article[data-block]'
@@ -737,13 +814,14 @@
     const blockId = article?.dataset.block;
     if (!article || !blockId || !article.getClientRects().length || article.closest('[hidden], [inert], [aria-hidden="true"]')) return;
     if (article.dataset.screen && move?.blockId === blockId) return move;
-    if (stage && article.dataset.picked) return { action: 'show', blockId, revision: primary.hash };
+    if (stage && current && article.dataset.picked) return { action: 'show', blockId, revision: current.sources[0].hash };
   }
   async function discuss() {
     const ask = context, text = draft(ask), bound = session;
     if (!snapshot || !binding || !text.trim() || composer?.busy() || sending || busy || discussing) return;
     if (isCommand(text.trim())) return localCommand();
-    if (!ask && homeFiles.length) return;
+    if (!canDiscuss) return;
+    const report = visibleReport && { thread: visibleReport.thread, message: visibleReport.message, hash: visibleReport.hash };
     const speak = coordinatorReply(ask, binding);
     turn?.abort();
     const request = turn = new AbortController();
@@ -753,7 +831,7 @@
     try {
       const screen = coordinator && call.focus ? 'talk' : pane === 'evidence' ? 'details' : pane ?? (ask ? 'ask' : 'home');
       const history = await api<Line[]>('cue/discussion', { id: crypto.randomUUID(), ask, text, provider: 'puck', screen, call: discussionCall,
-        shown: discussionSelection(), generation: snapshot.generation, revision: snapshot.record.revision }, undefined, request.signal,
+        report, shown: discussionSelection(), generation: snapshot.generation, revision: snapshot.record.revision }, undefined, request.signal,
         (response, check) => readDiscussionStream(response, check, value => {
           if (!valid()) return request.abort();
           partial = value;
@@ -792,6 +870,9 @@
   }
   const waitingWork = $derived(workRead?.work.some(row => row.standalone && row.ownerId === workRead?.scope.ownerId &&
     row.state === 'idle' && row.asking && !matchingAsks(row).length));
+  const stoppedWork = $derived(workRead?.work.some(row => row.standalone && row.ownerId === workRead?.scope.ownerId &&
+    row.state === 'error' && Date.parse(row.finishedAt ?? row.updatedAt) >= now - 7 * 86400000 &&
+    !asks.some(a => a.sources.some(s => s.thread === row.id && s.stop === (row.finishedAt ?? `error:${row.updatedAt}`)))));
   function staleSource(s: CueSource) {
     return snapshot?.staleSources.some(t => reportKey(t) === reportKey(s) && t.dialog === s.dialog && t.stop === s.stop);
   }
@@ -860,6 +941,10 @@
   {#if snapshot?.cleanup}<p class="sync">Cue couldn’t confirm cleanup of {snapshot.cleanup} temporary {snapshot.cleanup === 1 ? 'discussion' : 'discussions'}. Check your Puck chats in Amp.</p>{/if}</div>{/snippet}
 <!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
 {#snippet quiet()}{#if choice?.mode === 'only'}<p class="quiet-h">No open asks for {choice.name}</p>
+  {:else if stoppedWork}
+    <div class="quiet-state"><p class="quiet-h">Work stopped with an error</p><p class="quiet-sub">Open the work to see what happened.</p>
+      <button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button>
+    </div>
   {:else if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
   {:else if sync?.ok && !sync.waiting && !snapshot?.historyGaps && !snapshot?.modelNotice && !snapshot?.cleanup && !reading && !error && !snapshot?.unavailable.asks.length && !notices.length}
     <div class="quiet-state">
@@ -873,7 +958,7 @@
 {#snippet fr(w: CueSavedReport)}
   {@const row = workRead?.work.find(x => x.id === w.thread)}
   <button class="ur finished" disabled={busy} data-thread={w.thread} style={cueProjectStyle(row?.projectId)} onclick={() => viewReport(w)}>
-    <span class="lp">{row?.projectName ?? 'Personal'}</span><span class="t"><b>{w.title}</b> · {w.text.split('<suggested-replies>')[0].slice(0, 120)}</span><span class="when">{reportStamp(w)}</span>
+    <span class="lp">{row?.projectName ?? 'Personal'}</span><span class="t"><b>{workName(w.thread)}</b> · {unbold(w.text.split('<suggested-replies>')[0]).replace(/^#+\s+/, '').slice(0, 120)}</span><span class="when">{reportStamp(w)}</span>
   </button>
 {/snippet}
 {#snippet discussion()}
@@ -894,7 +979,7 @@
 {/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
-<svelte:window onkeydown={e => {
+<svelte:window onpagehide={keepDetails} onkeydown={e => {
   if (!active) return;
   const target = e.target instanceof Element ? e.target : null;
   if (e.key === ' ' && !pane && !selected && !target?.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog')) {
@@ -1065,7 +1150,7 @@
               <button type="button" class="text-btn" disabled={discussing} onclick={continueWithPuck}>{store.get('puck:new')?.trim() ? 'Append to Puck draft' : 'Move draft to Puck'}</button>
             {/if}
             {#if onAsk || !homeFiles.length}
-              {#if (!onAsk || current?.state !== 'resolved') && !isCommand(value.trim())}<button type="button" class="text-btn" disabled={locked || !binding} onclick={discuss}>{discussing ? 'Discussing…' : 'Discuss with Puck'}</button>{/if}
+              {#if canDiscuss && !isCommand(value.trim())}<button type="button" class="text-btn" disabled={locked || !binding} onclick={discuss}>{discussing ? 'Discussing…' : 'Discuss with Puck'}</button>{/if}
               {#if onAsk && canDirect && !localOnly(value.trim())}
                 {#if correctingQuestion || (!correcting && value.trim().endsWith('?'))}<button type="button" class="btn send-work" disabled={locked || !value.trim().endsWith('?')} title={`Ask ${destination} a question without answering the ask`} onclick={() => direct(true)}><span>{correctingQuestion ? 'Correct question for' : 'Ask Worker:'} {destination}</span></button>
                 {:else if (!answered || correcting) && !value.trim().endsWith('?')}<button type="button" class="btn send-work" disabled={locked || !!current && ambiguousAnswer(current, asks, value, reports)} onclick={() => direct()}><span>{correcting ? 'Send correction to' : 'Send answer to'} {destination}</span></button>{/if}
@@ -1074,8 +1159,8 @@
             {#if value.trim() && !inCall()}<button type="button" class="text-btn" onclick={e => composer?.talk(e.currentTarget)}>Talk</button>{/if}
           {/snippet}
         </Composer>
-        {#if value.trim() && !isCommand(value.trim()) && (onAsk ? current?.state !== 'resolved' : !homeFiles.length)}
-          <p class="discussion-risk">Puck can use tools and act outside Cue without asking first.</p>
+        {#if value.trim() && !isCommand(value.trim()) && canDiscuss}
+          <p class="discussion-risk">{#if visibleReport}Discussing the report from {workName(visibleReport.thread)}. {/if}Puck can use tools and act outside Cue without asking first.</p>
         {/if}
         {/each}
         {#snippet askMenu(close: () => void)}
@@ -1127,7 +1212,9 @@
           {@const status = workStatus(row)}
           <div class="orow work-row" style={cueProjectStyle(c.id)}>
             <em class:failed={row.state === 'error'}>{status.label}</em><b>{row.title}</b>{#if status.detail}<small>{status.detail}</small>{/if}
-            {#if row.asking && row.state !== 'error'}
+            {#if row.state === 'error'}
+              <button class="text-btn" onclick={() => openThread(row.id, row.kind === 'space')}>Open in Work</button>
+            {:else if row.asking}
               {@const matches = matchingAsks(row)}
               {#if !matches.length}<small>Cue couldn’t confirm who should answer.</small>{/if}
               {#if matches.length === 1 && matches[0].state === 'open'}
@@ -1168,7 +1255,9 @@
       {@const source = evidence}
       {@const body = shownReport?.text ?? (current && reportKey(current.sources[0]) === reportKey(source) ? current.show : null)}
       {#if body}
+        {@const related = shownReport?.ask && asks.find(a => a.id === shownReport?.ask)}
         <div class="asked-links">
+          {#if related && related.id !== selected}<button class="text-btn" onclick={() => choose(related)}>Open Related Decision</button>{/if}
           {#if showReport}<button class="text-btn" onclick={() => openPane('evidence', source)}>Source conversation</button>
           {:else}<button class="text-btn" disabled={busy} onclick={() => shownReport ? viewReport(shownReport) : openPane('evidence', source, false, true)}>View Report</button>{/if}
         </div>
@@ -1176,7 +1265,7 @@
       {#if showReport && body}
         <div class="evidence-view report">
           {#if shownReport}<p class="detail">{workName(shownReport.thread)} · {reportStamp(shownReport)}</p>{/if}
-          <DecisionEvidence text={body} message={source.message} revision={source.hash} {move} />
+          <DecisionEvidence text={body} message={source.message} revision={source.hash} {move} onmanual={() => commandId++} />
         </div>
       {:else if showReport}
         <p role="status">This report is no longer available.</p>

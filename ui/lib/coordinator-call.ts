@@ -5,6 +5,7 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
   let epoch = 0, quiet = false, pending = '', closed = false;
   let playedEpoch = -1;
   let offered = 0;
+  let interruption = 0;
   let play: ((text: string, epoch: number, revision: number) => void) | undefined;
   let stop: ((revision: number, suspended: boolean) => void) | undefined;
 
@@ -27,15 +28,20 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
     play(text, epoch, revision);
   }
 
+  function interrupt() {
+    interruption++;
+    pending = '';
+    offered = 0;
+    quiet = false;
+  }
+
   function select(next: string | null, key: string) {
     if (closed || (next === ask && key === binding)) return;
     ask = next;
     binding = key;
     revision++;
-    pending = '';
-    offered = 0;
+    interrupt();
     started = undefined;
-    quiet = false;
     stop?.(revision, !binding);
   }
 
@@ -47,6 +53,7 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
       flush();
     },
     select,
+    interrupt,
     suspend() { select(ask, ''); },
     get suspended() { return !binding; },
     // The browser binds the callback when creating a TurnTaker, before any STT.
@@ -61,9 +68,9 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
       flush();
     },
     reply(id: string | null, key: string) {
-      const captured = revision;
+      const captured = interruption;
       return (text: string) => {
-        if (closed || !binding || key !== binding || captured !== revision || id !== ask) return;
+        if (closed || !binding || key !== binding || captured !== interruption || id !== ask) return;
         pending = text.trim();
         offered = 0;
         flush();
@@ -78,9 +85,8 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
       } else if (data.type === 'cue-start' && data.turn && Number.isSafeInteger(data.turn) && data.turn > turn) {
         turn = data.turn;
         started = revision;
-        pending = '';
-        offered = 0;
-        quiet = false;
+        interrupt();
+        return 'interrupted';
       } else if (data.type === 'cue-transcript' && data.turn === turn && started !== undefined) {
         const current = started === revision;
         started = undefined;

@@ -8,6 +8,12 @@ export type ScreenMove = {
   part?: string;
   words?: string;
 };
+export type StageChoice = {
+  id: string | null;
+  move?: ScreenMove;
+  hidden?: Record<string, boolean>;
+  expanded?: Record<string, boolean>;
+};
 
 /** Local only. When there is no saved revision, compare the exact source, not
  * an offset, length or excerpt. Never send this index to an agent. */
@@ -86,6 +92,12 @@ export function resolveDrawerRequest(text: string, available: readonly Drawer[])
   if (available.includes(drawer)) return drawer;
 }
 
+const targetRequest = /^(show|focus|details|highlight|scroll)(?: me| on| to)? (?:the )?(?:"([^"\r\n]+)"(?: in (?=\w)|$))?(?:(row|cell|header|line|image|link)[ -]([1-9]\d*(?:[ -][1-9]\d*)?)(?: in (?=\w)|$))?(?:block ([1-9]\d*)|([a-z]+))?$/i;
+export function screenCommand(text: string) {
+  return !!resolveDrawerRequest(text, ['overview', 'evidence']) || targetRequest.test(text) ||
+    /^(?:next|show (?:me )?(?:the )?next ask|clear(?: highlights?)?|(?:show (?:me )?(?:the )?)?(?:details|source report))$/i.test(text);
+}
+
 /** Explicit user/engine commands only, never a discussion reply. One-based,
  * in source order. Ambiguous targets and compound instructions fail closed. */
 export function resolveScreenRequest(report: ScreenReport, text: string): ScreenMove | undefined {
@@ -94,7 +106,7 @@ export function resolveScreenRequest(report: ScreenReport, text: string): Screen
   const request = text.trim();
   if (/^clear(?: highlights?)?$/i.test(request)) return { action: 'clear', blockId: blocks[0].id, revision };
   if (/^(?:show (?:me )?(?:the )?)?(?:details|source report)$/i.test(request)) return { action: 'details', blockId: blocks[0].id, revision };
-  const command = /^(show|focus|details|highlight|scroll)(?: me| on| to)? (?:the )?(?:"([^"\r\n]+)"(?: in (?=\w)|$))?(?:(row|cell|header|line|image|link)[ -]([1-9]\d*(?:[ -][1-9]\d*)?)(?: in (?=\w)|$))?(?:block ([1-9]\d*)|([a-z]+))?$/i.exec(request);
+  const command = targetRequest.exec(request);
   if (!command) return;
   const [, verb, words, object, position, number, kind] = command;
   const action = verb.toLowerCase() as ScreenMove['action'];

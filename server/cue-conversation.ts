@@ -181,7 +181,7 @@ export function cueConversation(io: ConversationIO) {
     const followUp = followUpQuestion(text) && input.history?.at(-1)?.role === 'agent';
     if (closed || typeof id !== 'string' || !id.trim() || (ask !== null && (typeof ask !== 'string' || !ask.trim())) ||
         typeof text !== 'string' || !text.trim() || text.length > 4000 ||
-        (!explicitPuck && !followUp && (!discussionQuestion(text) || (ask === null && /\b(?:it|that|this|option [a-z])\b|^why [a-z]\?$/i.test(text.trim())))))
+        (!explicitPuck && !followUp && (!discussionQuestion(text) || (ask === null && !input.context && /\b(?:it|that|this|option [a-z])\b|^why [a-z]\?$/i.test(text.trim())))))
       throw Object.assign(new Error('Ask one clear discussion question.'), { status: 400 });
     if (busy.has(ask)) throw Object.assign(new Error('Discussion already in progress.'), { status: 409 });
     const duplicate = Object.assign(new Error('Discussion already attempted.'), { status: 409 });
