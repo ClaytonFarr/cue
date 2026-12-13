@@ -1,10 +1,10 @@
 # Capability map
 
-Counts and call sites checked 2026-12-12 against `e6c6ab2`. Each row compares Amp's app with Cue and records proof for the named build only. [Amp routes](amp-routes.md) lists the calls, including those Amp has not published. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) is historical.
+Counts checked 2026-12-13 on main `f2e4386` and local `cue-integrated` at `ca424f7`. Both have 100 capability rows and 50 distinct [Amp calls](amp-routes.md) across 66 occurrences in the server, including unpublished calls. Each row records proof for the named build only. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) and private verification record (93 rows, 50 verified and 5 partly on November 30) describe earlier builds. Use the counts below for this checkout.
 
 **Verification scope (O):** The Linux fixture preview needs no credential. In the owner-only account portal, chat creation, follow-up, streaming, reload, interrupt, attachments, queue edits, steer, questions and Space posts passed on throwaway threads (2026-12-08). Browser voice checks used synthetic speech, plus one Chrome dictation on a real Mac. They do not verify Mac app audio. Rows verified before 2026-12-02 refer to the owner's former Mac install. See [Cue design](intent-and-direction.md#cue-design) for current behavior and planned changes.
 
-O: The local rewrite adds [explicit free-form Puck discussion, priority and recipient review, per-destination receipt recall, draft recovery and guarded ChatGPT setup](rewrite-coverage.md). These do not add Amp call sites or change the verification counts. Direct model use and group dispatch are disabled. No simulated result qualifies an Amp row.
+O: The local rewrite adds [explicit Puck discussion, priority and recipient review, per-destination receipt recall, draft recovery and guarded ChatGPT setup](rewrite-coverage.md). It reuses existing Amp calls. Direct model use and group dispatch are disabled. No simulated result qualifies an Amp row.
 
 ## At a glance
 

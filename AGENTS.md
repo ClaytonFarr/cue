@@ -12,6 +12,7 @@ Guidance for agents working in this repository. Start with the [README](README.m
 
 ## Working method
 
+- For the rewrite, use the normal app and helper entry points. Check [acceptance](docs/rewrite-coverage.md) against the [plan](docs/rewrite-plan.md). Keep delivery in the account-scoped journal. Recover a claimed operation by reading evidence, never by replaying it. A worker report cannot prove who sent the answer.
 - Before starting, define what success looks like: concrete criteria, and how each one will be checked.
 - Build checks that fail when the work is wrong or incomplete: tests, evaluations or review loops. Keep iterating until they pass.
 - Audit the work before reporting it. Nothing counts as done until it has been checked, and say what could not be verified and why.
@@ -28,6 +29,6 @@ Guidance for agents working in this repository. Start with the [README](README.m
 - The orb's live Cue (service `account-portal`, the owner's real account) runs only committed code from its own checkout. Update it with `scripts/update-live-cue.sh`, never by restarting it from a working checkout.
 - `pnpm dev` runs the client against your own Amp account on `127.0.0.1:4318`. Never expose its port: it acts with your Amp token.
 - The Mac app runs the helper only while it is open (`docs/intent-and-direction.md`, Lifecycle). Test app and helper changes with throwaway copies (`CUE_INSTANCE`, `pnpm test:mac-install`), never by quitting or replacing the copy someone uses every day.
-- On a Mac, don't search, scan or watch from `/` or `~`, and stay out of `~/Library/CloudStorage` and other cloud-synced folders: macOS then asks the user for access. Search known places instead: the repo and its worktrees, `~/.cue*` (live checkout, builds, state, logs), the voice venv (`voice/.venv`), `~/.cache/uv` and the speech models in `~/.cache/huggingface/hub`.
+- On a Mac, don't search, scan or watch from `/` or `~`, and stay out of `~/Library/CloudStorage` and other cloud-synced folders: macOS then asks the user for access. Search known places instead: the repo and its worktrees, `~/.cue*` (live checkout, builds, state, logs), the voice venv (`voice/.venv`), `~/.cache/uv` and the speech models in `~/.cache/cue/speech` (main `f2e4386` uses `~/.cache/huggingface/hub`). Do not delete shared caches to test first use.
 - `shaper/` is unfinished work set aside: the app doesn't import or build it. Don't wire it back in without a decision.
 - When your work is merged, remove your own worktree with `git worktree remove` (never `--force` over uncommitted changes).

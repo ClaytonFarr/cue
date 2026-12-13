@@ -6,6 +6,8 @@
 
 ## Get Started
 
+**Which version?** The installer below follows `main`. The [local rewrite](docs/rewrite-coverage.md) is not released. It adds separate discussion and worker controls, revised delivery recovery and optional speech setup before first use. On main (`f2e4386`), the first Mac call or dictation downloads the models instead.
+
 Cue currently runs on [Amp](https://ampcode.com/), so you need an Amp account (a free account should work). You can use Cue as a Mac app (preferred) or in a browser. The Mac app needs macOS 26.2 or later.
 
 **To install Cue as a Mac app,** paste this line in Terminal. It downloads what Cue needs, builds the app and opens it. Cue keeps its own copy of the code, so you don't clone the repo. See [what it installs](#install-the-mac-app).
@@ -77,7 +79,7 @@ The elements above don't require a particular LLM or harness - but primitives li
 
 ### Cue via Amp
 
-- *Coordinator* = Amp's personal agent, Puck
+- *Coordinator* = Cue, with Puck for discussion and background readings in the local rewrite
 - *Workers* = Amp Threads
 - *Orchestrators* = Amp Spaces
 - *Additional Structure* = Amp Projects
@@ -89,7 +91,7 @@ What Amp offers, as it appears in Cue.
 
 ✅ *In the client*
 
-- **Puck** - your coordinator. You talk in one place and Cue keeps the context by subject. Puck shows the avatar you chose in Amp.
+- **Puck** - Amp's personal agent. You can talk to Puck directly. In the rewrite, Discuss with Puck is separate from sending a worker an answer. Puck still has its own tools.
 - **Chats** - start a chat and follow it live. Steer or interrupt a running turn, queue and edit messages, attach files, answer an agent's questions and use suggested replies. Pin, rename, archive and delete.
 - **Spaces** - open a Space, post to it and follow its threads. Create, pin, archive and delete.
 - **Projects** - Spaces and chats by project. Add, rename and archive.
@@ -139,7 +141,7 @@ The install line in [Get Started](#get-started) checks what Cue needs and gets w
 
 Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with a summary. Cue is `Cue.app` in `~/Applications` (in your home folder, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal.
 
-**Voice.** On an Apple Silicon Mac with `uv`, the interactive installer offers to install the voice packages and check or download about 2.8 GB of speech models. You can skip this and use Cue with text. To set up voice later, install `uv` if needed, then open Settings › Voice › Speech Models. Calls and dictation use local speech models. They do not download missing models automatically.
+**Voice.** On Apple Silicon with `uv`, main downloads about 2.8 GB of local speech models on the first call or dictation. The rewrite moves setup to installation or Settings › Voice › Speech Models. This requires the rewrite in the live checkout. Running `pnpm mac:install` from this branch still installs the public repository's `main` by default. Both versions work with text alone.
 
 **Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
@@ -149,7 +151,7 @@ Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with
 
 **If something fails.** The installer says what failed and which log to read, usually `~/.cue/logs/install.log`, whose end it shows. Fix what it names and run the line again; it is safe to run at any time. Once Cue is running, its log is `~/.cue/logs/server.log`.
 
-**Uninstall.** Quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. Cue copies share models in `~/.cache/cue/speech`. Earlier versions used `~/.cache/huggingface/hub`, which other apps can share. Cue may keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it. The Amp CLI and `uv` stay; remove them as their sites describe.
+**Uninstall.** Quit Cue and remove `~/Applications/Cue.app` and `~/.cue`. Leave shared models in place. Main uses `~/.cache/huggingface/hub`, which other apps can share. The rewrite uses `~/.cache/cue/speech`. Cue may keep your Amp key in the Keychain: `security delete-generic-password -s cue -a access-token` removes it. The Amp CLI and `uv` stay; remove them as their sites describe.
 
 Cue shows your own Amp account. It shows sample data only when you turn on a developer switch ([below](#sample-data-and-demo-states)).
 
@@ -197,7 +199,7 @@ rm -rf ~/Library/WebKit/com.cue.app ~/Library/Caches/com.cue.app ~/Library/HTTPS
 rm -rf ~/.cue/live/voice/.venv
 ```
 
-Then open Cue. If needed, install the models in Settings › Voice › Speech Models before pressing Talk. The `tccutil` line works only while Cue is installed.
+Then open Cue. On main, press Talk to start setup. In the rewrite, use Settings › Voice › Speech Models first if needed. The `tccutil` line works only while Cue is installed.
 
 ### Sample Data and Demo States
 
