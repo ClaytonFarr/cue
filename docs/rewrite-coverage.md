@@ -35,7 +35,11 @@ O: Discuss with Puck opens a virtual Amp conversation. Cue does not pin its prov
 
 O (December 13, `6c7d6dc`): One approved live Home question used an empty profile with worker sends off. GPT-6.3 Astra answered “12” correctly. The archived history showed one prompt, one reply and no tool calls. Cue recorded zero orphan chats. The prompt metadata contained only `sentAt`, so the original matcher rejected it. Amp then rate-limited history reads and Cue returned 503 without saving the pair. Billing source unknown.
 
-O: The fix matches the in-flight discussion by protocol ID and exact prompt when only `sentAt` is present. A read-only reconstruction used the ID from archived history and regenerated the exact prompt. Cue accepted “12” and restored both lines after reopening a disposable transcript. A simulated rate limit now delays only the read, never repeats the send. I: A new live turn would be needed to verify the original outgoing ID against the echo and the full corrected path. No second question was sent. This does not establish human authorship, tool isolation or job eligibility.
+O: The fix matches the in-flight discussion by protocol ID and exact prompt when only `sentAt` is present. A read-only reconstruction restored “12”. A simulated rate limit delayed only the read and never repeated the send.
+
+O (December 13, `6876f9a`): One approved retest asked how many of 42 comments were public if 15 were private. The verified helper matched GPT-6.3 Astra’s “27” live despite the missing author. A new process read the byte-identical question and reply. Amp confirmed archive, one prompt, one reply and no tool calls. Cue reported zero orphan chats. Worker sends were off.
+
+O: The built Chromium UI used a test bridge for Home discussion and fixtures for unrelated services. The bridge passed the UI submission to the live discussion service with its isolated generation and revision, then returned the actual pair. Home displayed “27” once and cleared the draft. Reload displayed the recovered pair after scrolling at 1280 × 720. I: This did not exercise the signed-in HTTP boundary or installed Mac app. Billing, human authorship, tool isolation and automated job eligibility remain unproven.
 
 ## What access would prove
 

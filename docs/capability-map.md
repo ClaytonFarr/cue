@@ -6,7 +6,7 @@ Counts checked 2026-12-13 on `origin/main` at `f2e4386` and local `cue-integrate
 
 O: The local rewrite adds [explicit Puck discussion, priority and recipient review, per-destination receipt recall, draft recovery and optional setup](rewrite-coverage.md). It reuses existing Amp calls. Settings can disconnect an existing ChatGPT registration but offers no new sign-in or consent. Direct model use and group dispatch are disabled. No simulated result qualifies an Amp row.
 
-O (December 13): One [live Puck discussion](rewrite-coverage.md#what-a-connected-subscription-proves) produced the correct answer and archived successfully. Cue failed to save the reply. The corrected matcher passed reconstruction only. The combined discovery and discussion row remains unverified.
+O (December 13, `6876f9a`): The corrected [live Puck discussion](rewrite-coverage.md#what-a-connected-subscription-proves) matched and saved the answer, restored it in a new process and confirmed archive. Chromium displayed the pair through a test bridge. The combined discovery and discussion row remains unverified.
 
 ## At a glance
 
