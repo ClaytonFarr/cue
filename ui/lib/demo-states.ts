@@ -137,6 +137,7 @@ export function enterDemo(id: string | null) {
 /** The demo's answer for one call. Writes never reach the helper while a state is on. */
 export function demoAnswer(path: string, method: string): DemoAnswer | undefined {
   if (!sampleOn()) return undefined;
+  if (path === 'coordinator?workOnly=1') path = 'coordinator';
   const s = selected();
   // Never let a read fixture (notably GET cue) acknowledge a mutation on the same path.
   const simulated = method === 'GET' || (method === 'POST' && ['cue/catch-up', 'sign-in', 'voice/warm'].includes(path));

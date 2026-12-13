@@ -160,6 +160,8 @@ O: `scripts/cue-worker-preflight.ts` uses the saved local login without CLI rene
 
 **Coordinator (the first home, replaced by Cue; reachable with `?coordinator=1`):** `GET /api/coordinator` composes the Work and Puck reads; `GET /api/coordinator/topics/:id` looks up one Puck conversation (`listThreads {threadIDs:[id], includeArchived:true, limit:1}`). The operation journal's routes (`/api/coordinator/operations`, with acknowledge, cancel and reconcile) need `CUE_COORDINATOR_OPERATIONS=1` and a verified helper; there is deliberately no coordinator dispatch route. Both need a verified helper (`CUE_ACCOUNT_AUTH` or `CUE_LOCAL_AUTH`).
 
+O: Home uses `GET /api/coordinator?workOnly=1` to skip Puck conversation search and its history checks. This still runs the normal sidebar reads, including thread lists, projects and Space membership. The one-shot live test used only `listSidebarRecentThreads`, not this full route.
+
 **Account session failures (O, 2026-12-07):** a 401 or 403 from one Amp call, a nonzero CLI exit or a failed socket renewal does not stop the whole account session. The helper first re-reads `getUserInfo` with the same key. Only a 401 or 403 there, or a different or unreadable owner, stops the session; the account helper then exits (code 75) so its supervisor restarts it and verifies the key and owner again. Otherwise that one item fails (404 "Amp refused this item for your account", or 502 for the CLI). Only a stopped session reaches the page as `ACCOUNT_ACCESS_UNAVAILABLE`. The page reloads by itself at most once per outage.
 
 ## Credential

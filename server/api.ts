@@ -257,10 +257,11 @@ route('POST', '/cue/direction/plan', async req => cueDirections().plan(await rea
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));
 route('POST', '/cue/direction/legs/([\\w-]{16,100})/(cancel|dismiss)', (_q, _r, m) => cueDirections().leg(m[1], m[2] as 'cancel' | 'dismiss'));
 /** Incremental coordinator read slice. No new dispatch route is enabled here. */
-route('GET', '/coordinator', async () => {
+route('GET', '/coordinator', async req => {
   if (!VERIFIED_AUTH) throw httpError(503, 'Coordinator scope is not verified on this helper');
   const ownerId = accountUserId();
-  const [work, conversations] = await Promise.all([sidebar(), puckConversations()]);
+  const workOnly = new URL(req.url!, 'http://x').searchParams.get('workOnly') === '1';
+  const [work, conversations] = await Promise.all([sidebar(), workOnly ? [] : puckConversations()]);
   if (accountUserId() !== ownerId) throw httpError(403, 'Coordinator scope changed');
   return { scope: { kind: 'personal', ownerId }, helperId: coordinatorIdentity(PATHS.state), work: work.work, coverage: work.coverage, conversations: conversations.filter(c => !excludedDiscussion(c.id)), observedAt: new Date().toISOString() };
 });

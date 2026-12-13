@@ -139,7 +139,14 @@ test('verified helper: same question and waiting tool loop, only the attributed 
   for (const attributed of ids) {
     const home = fixture(t);
     fs.writeFileSync(path.join(home, 'paired.json'), JSON.stringify({ ids, attributed }));
-    await run(home, async api => {
+    await run(home, async (api, origin) => {
+      // Home needs the waiting rows even when the Puck conversation search is unavailable.
+      const response = await fetch(`${origin}/api/coordinator?workOnly=1`, { headers: { Origin: origin } });
+      assert.equal(response.status, 200);
+      const { work, conversations } = await response.json();
+      assert.deepEqual(work.filter((w: any) => w.standalone && w.asking).map((w: any) => w.id).sort(), [...ids].sort());
+      assert.deepEqual(conversations, []);
+      assert(!fs.existsSync(path.join(home, 'amp.unexpected')));
       const status = await api('/catch-up', {});
       assert.equal(status.checked, 2);
       assert.equal(status.waiting, 1);

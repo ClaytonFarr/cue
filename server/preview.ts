@@ -270,7 +270,7 @@ server.on('request', async (req, res) => {
       }
       if (p === '/cue/discussion') return json(res, 200, scenario === 'first' ? [] : await discussion.read(url.searchParams.get('ask')));
       if (scenario === 'first' && (p === '/coordinator' || p === '/sidebar')) return json(res, 200, p === '/sidebar' ? { pinned: [], projects: [], spaces: [], recent: [] } : { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: [], conversations: [], coverage: { loaded: 0, limit: 200, complete: true }, observedAt: new Date().toISOString() });
-      if (p === '/coordinator') return json(res, 200, { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: coordinatorWork, conversations: [puckConversation, olderPuckConversation], coverage: { loaded: coordinatorWork.length, limit: 200, complete: false }, observedAt: new Date().toISOString() });
+      if (p === '/coordinator') return json(res, 200, { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: coordinatorWork, conversations: url.searchParams.get('workOnly') === '1' ? [] : [puckConversation, olderPuckConversation], coverage: { loaded: coordinatorWork.length, limit: 200, complete: false }, observedAt: new Date().toISOString() });
       if (p === '/cue/directions') return json(res, 200, await directions.view());
       if (p === '/cue/catch-up') return json(res, 200, { first: scenario === 'first' || watch === null });
       if (p === '/coordinator/operations') return json(res, 200, {generation:operationGeneration, boundaryAcknowledged:false, dispatchEnabled:false, operations:[...operationFixtures.values()]});

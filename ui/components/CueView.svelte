@@ -776,7 +776,7 @@
   async function loadWork() {
     const id = ++workRequest;
     try {
-      const next = await api<CoordinatorRead>('coordinator');
+      const next = await api<CoordinatorRead>('coordinator?workOnly=1');
       if (id !== workRequest) return;
       workRead = next;
       workError = '';
