@@ -136,6 +136,7 @@ test('recover only an exact, owned, independent work destination outside the sid
   assert.deepEqual(lookup.mock.calls[0].arguments, [{ limit: 1, threadIDs: [work.id], includeArchived: true }]);
   assert.equal((await run())[0].replyTo, op.id);
   for (fields of [{ creatorUserID: 'someone' }, { creatorUserID: undefined }, { agentMode: null }, { agentMode: 'puck' },
+    { sharedUserIDs: ['other'] }, { meta: { multiplayerExpiresAt: 1 } }, { visibility: 'workspace' }, { origin: { sourceToolUseID: 'tool' } },
     { agentMode: 'project-puck' }, { agentMode: 'subagent' }, { parentThreadID: 'T-a' }, { origin: { sourceThreadID: 'T-a' } },
     { joinedSpaceThreadID: 'T-a' }, { parentSetByUser: true }, { createdByThreadID: 'T-a' }, { id: 'T-other' }]) {
     assert.deepEqual(await run(), []);
@@ -149,6 +150,8 @@ test('do not retry excluded sidebar rows as unlisted or attribute a later direct
   const child = { ...parent, protocolMessageID: 'initial', meta: { fromExecutorThreadID: 'T-parent' } };
   const page = t.mock.method(amp, 'messagesPage', async () => ({ messages: [child, parent, reply], nextMessageIndex: null }));
   const listed = { ...work, ownerId: 'owner', model: 'smart', kind: 'chat', updatedAt: '2026-12-12T14:00:00Z' };
+  assert.deepEqual(await followups('owner', [direction], [op], [{ ...listed, standalone: false }]), []);
+  assert.equal(page.mock.callCount(), 0);
   for (const fields of [{ startedBy: 'T-other' }, { ownerId: 'other' }, { kind: 'space' }, { model: 'puck' }, { model: 'subagent' }, {}]) {
     assert.deepEqual(await followups('owner', [direction], [op], [{ ...listed, ...fields }]), []);
   }

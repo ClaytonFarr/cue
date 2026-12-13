@@ -1,4 +1,5 @@
 import { amp } from './amp/internal.ts';
+import { sharingConflict } from './cue-family.ts';
 import { history } from './cue-transport.ts';
 import type { Operation } from './coordinator-journal.ts';
 import { cueMessageMatch } from './coordinator-operations.ts';
@@ -6,19 +7,19 @@ import type { CueReport } from './cue-producer.ts';
 import type { CueDirection } from './cue-store.ts';
 
 type Work = { id: string; title: string; updatedAt: string; finished?: string | null; projectId: string | null; projectName: string | null;
-  ownerId?: string; kind?: string; model?: string | null; startedBy?: string | null };
+  ownerId?: string; kind?: string; model?: string | null; startedBy?: string | null; standalone?: boolean };
 type Parent = { operation: string; messageId: string; text: string };
 const special = (mode: string) => ['puck', 'project-puck', 'subagent'].includes(mode);
 
 // A journal destination can outlive the bounded sidebar. Recheck authority before
 // each use, even when its last successful history scan is still cached.
-async function outsideSidebar(owner: string, id: string): Promise<Work | undefined> {
+export async function outsideSidebar(owner: string, id: string): Promise<Work | undefined> {
   const { threads } = await amp.threads({ limit: 1, threadIDs: [id], includeArchived: true });
   const [t, duplicate] = threads.filter(t => t.id === id);
   if (!t || duplicate) throw new Error('Cue could not verify the follow-up destination');
   if (t.creatorUserID !== owner || typeof t.agentMode !== 'string' || !t.agentMode.trim() || special(t.agentMode) ||
       (t.meta?.agentMode && t.meta.agentMode !== t.agentMode) || t.meta?.deleted || t.startedBy || t.parentThreadID ||
-      t.parentSetByUser || t.origin?.sourceThreadID || t.joinedSpaceThreadID || t.createdByThreadID) return;
+      t.parentSetByUser || t.origin?.sourceThreadID || t.origin?.sourceToolUseID || t.joinedSpaceThreadID || t.createdByThreadID || sharingConflict(t)) return;
   // User interaction alone is not a change signal for an assistant reply.
   return { id, title: t.title || 'Untitled', projectId: t.project?.id ?? null, projectName: t.project?.name ?? null,
     updatedAt: t.updatedAt || t.v != null ? JSON.stringify([t.updatedAt, t.v]) : '' };
@@ -86,7 +87,7 @@ export async function followups(ownerId: string, directions: CueDirection[], ope
   for (const [thread, parents] of affected) {
     try {
       const item = listed.get(thread) ?? await outsideSidebar(ownerId, thread);
-      if (!item || ('ownerId' in item && item.ownerId !== ownerId) || item.startedBy || (item.kind && item.kind !== 'chat') ||
+      if (!item || item.standalone === false || ('ownerId' in item && item.ownerId !== ownerId) || item.startedBy || (item.kind && item.kind !== 'chat') ||
           ('model' in item && (!item.model || special(item.model)))) continue;
       const key = JSON.stringify([ownerId, thread]);
       // A correction can change updatedAt without changing the newest completed message ID.

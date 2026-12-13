@@ -451,6 +451,8 @@ Sources for Amp's app: the parity read-in's live look (tabs); an Accessibility r
 
 **O, bounded live discovery (`c3774dc`):** Two complete private test histories, one closing question, no identified prompt authors, two unknown waiting flags and zero derived asks. All eight listed Spaces were checked. I: positive personal discovery remains unverified. No new route or change to verification counts.
 
+**O, targeted human-started test (2026-12-13):** A successful waiting tool call appeared in history, but neither targeted metadata route exposed current status. The opening lacked an author ID, so Cue could not attribute it. With intercepted responses, swapping author evidence between otherwise equivalent waiting threads changed which report became an ask. Shared or related destinations could not reuse a cached follow-up. I: independent discovery on this account remains unverified.
+
 **O, intercepted helper:** An attributed prompt plus a newer waiting flag without a caption raised one question from the report. An invalid timestamp or conflicting finished ID did not. Newly shared or parented work produced zero deferred readings after restart. A late flag clarified one decision at the original deadline. A history gap left another thread actionable. D: [public message authorship and waiting status are separate](amp-routes.md). I: no live positive pair on the same turn.
 
 **O, scope check (`c3774dc`):** The CLI can locate a conversation by a distinctive phrase, but the returned fields cannot establish who should act. Blocking either broad metadata request in the offline helper stopped discovery before any history read. The [route limits](amp-routes.md) apply even with sending disabled. No new call or verified live capability.

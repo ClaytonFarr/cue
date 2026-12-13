@@ -38,7 +38,21 @@ if (submitted) {
   messages.push(message('user', messageId, content[0].text, sentAt),
     message('assistant', 'M-file', `${result} ${next}`, sentAt + 1));
 }
-const histories = new Map([[work, messages]]);
+type HistoryRow = Omit<ReturnType<typeof message>, 'content'> & { content: Record<string, unknown>[] };
+const histories = new Map<string, HistoryRow[]>([[work, messages]]);
+const pair = path.join(home, 'paired.json');
+const paired: { ids: string[]; attributed: string } | undefined = fs.existsSync(pair) ? JSON.parse(fs.readFileSync(pair, 'utf8')) : undefined;
+const candidates = paired?.ids ?? [work];
+if (paired) {
+  for (const id of paired.ids) {
+    const opening = message('user', 'M-start', 'Prepare an export.', at - 120000);
+    if (id !== paired.attributed) delete opening.meta.fromUserID;
+    histories.set(id, [opening,
+      { ...message('assistant', 'M-status', '', at - 110000), content: [{ type: 'tool_use', name: 'set_thread_status', id: 'TU-status', input: { waiting_on_input: true, status: question } }] },
+      { ...message('user', 'M-result', '', at - 100000), meta: { sentAt: at - 100000 }, content: [{ type: 'tool_result', toolUseID: 'TU-status', run: { status: 'done' } }] },
+      messages[1]]);
+  }
+}
 let readings = 0;
 
 globalThis.fetch = async (url, init) => {
@@ -65,22 +79,22 @@ globalThis.fetch = async (url, init) => {
   const override = path.join(home, 'sidebar.json');
   const thread = { id: work, title: 'Comments export', creatorUserID: owner, agentMode: 'smart', archived: false,
     visibility: 'private', multiplayerExpiresAt: null,
-    created: at - 120000, updatedAt, v: messages.length, messageCount: messages.length };
+    created: at - 120000, updatedAt, v: paired ? 4 : messages.length, messageCount: paired ? 4 : messages.length };
   switch (method) {
     case 'getUserInfo': return ok({ id: owner });
     case 'getAgentSettings': return ok({ settings: [] });
     case 'listAutomations': return ok({ automations: [] });
-    case 'listThreads': return ok({ threads: (params.threadIDs ?? [work]).map((id: string) => {
+    case 'listThreads': return ok({ threads: (params.threadIDs ?? candidates).map((id: string) => {
       if (!histories.has(id)) fail('unknown thread');
-      return id === work ? thread : { id, creatorUserID: owner, agentMode: 'puck', archived: false, v: 0 };
+      return candidates.includes(id) ? { ...thread, id } : { id, creatorUserID: owner, agentMode: 'puck', archived: false, v: 0 };
     }) });
-    case 'listSidebarRecentThreads': return ok({ recentThreads: [{ ...thread,
+    case 'listSidebarRecentThreads': return ok({ recentThreads: candidates.map(id => ({ ...thread, id,
       ...(fs.existsSync(path.join(home, 'linked')) && { origin: { sourceThreadID: 'T-outside-list' } }),
       statusMessage: { waitingOnInput: true, updatedAt, text: submitted ? next : question },
       meta: { lastUserMessageAt: iso(messages.at(-2)!.meta.sentAt), lastUserMessageBy: owner,
         lastKnownAgentState: { state: 'idle', messageID: messages.at(-1)!.protocolMessageID, updatedAt } },
       ...(fs.existsSync(override) && JSON.parse(fs.readFileSync(override, 'utf8'))),
-    }], recentThreadsHasMore: false });
+    })), recentThreadsHasMore: false });
     case 'getThreadMessagesPage': {
       const history = histories.get(params.thread) ?? fail('unknown history');
       const end = params.fromIndex + params.limit;

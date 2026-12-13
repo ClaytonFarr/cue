@@ -21,7 +21,7 @@ import { puckAsker } from './puck-ask.ts';
 import { CueLoop, CueUrgency, ranked } from './cue-loop.ts';
 import { cueTransport, history } from './cue-transport.ts';
 import { agentSettings, directProvider, startReading, discussionStatus, endDiscussion, excludedDiscussion, finishReading } from './cue-discussion-service.ts';
-import { followups } from './cue-followups.ts';
+import { followups, outsideSidebar } from './cue-followups.ts';
 import { modelJobs } from './model-jobs.ts';
 import { EventEmitter } from 'node:events';
 
@@ -294,9 +294,11 @@ async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
         const socket = existingThreadSocket(source.thread);
         return !!socket?.resumed && socket.threadId === source.thread && ownerDialog(ownerId, socket.log, source.dialog);
       }
-      if (latest && !statusOnly) {
+      if (!statusOnly) {
         const item = (await items()).work.find(w => w.id === source.thread);
-        if (!item?.standalone || item.ownerId !== ownerId || (item.finished && item.finished !== source.message)) return false;
+        if (item) {
+          if (!item.standalone || item.ownerId !== ownerId || (latest && item.finished && item.finished !== source.message)) return false;
+        } else if (latest || !await outsideSidebar(ownerId, source.thread)) return false;
       }
       const messages = await turns(source.thread);
       const m = messages.find(m => (m.protocolMessageID ?? m.messageId) === source.message);

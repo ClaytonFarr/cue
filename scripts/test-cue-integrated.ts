@@ -134,6 +134,24 @@ test('verified helper: opening an ask invalidates both window views without disc
   });
 });
 
+test('verified helper: same question and waiting tool loop, only the attributed prompt becomes a personal ask', async t => {
+  const ids = [`T-${randomUUID()}`, `T-${randomUUID()}`];
+  for (const attributed of ids) {
+    const home = fixture(t);
+    fs.writeFileSync(path.join(home, 'paired.json'), JSON.stringify({ ids, attributed }));
+    await run(home, async api => {
+      const status = await api('/catch-up', {});
+      assert.equal(status.checked, 2);
+      assert.equal(status.waiting, 1);
+      const { record }: { record: CueRecord } = await api();
+      assert.deepEqual(record.reports?.map(r => r.thread).sort(), [...ids].sort());
+      assert.deepEqual(record.asks.map(a => a.sources.map(s => s.thread)), [[attributed]]);
+      assert(!fs.existsSync(path.join(home, 'puck.log')));
+      assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
+    });
+  }
+});
+
 test('verified helper: only a current flag on the matching finished turn raises an immediate ask', async t => {
   const home = fixture(t);
   const at = Number(start) - 120000;
