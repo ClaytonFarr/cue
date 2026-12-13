@@ -191,7 +191,9 @@ export async function privateWorker(id: string, ownerId: string, stage?: (code: 
   if (threads.length !== 1 || thread.id !== id) return reject('thread-not-unique');
   if (thread.creatorUserID !== ownerId) return reject(thread.creatorUserID == null ? 'owner-missing' : 'owner-mismatch');
   if (thread.archived !== false) return reject(thread.archived === true ? 'archived' : 'archive-state-unknown');
-  if (thread.visibility !== 'private') return reject(thread.visibility == null ? 'visibility-missing' : 'visibility-not-private');
+  const visibility = thread.visibility === undefined ? thread.meta?.visibility : thread.visibility;
+  if (visibility !== 'private') return reject(visibility == null ? 'visibility-missing' : 'visibility-not-private');
+  if (thread.meta?.visibility !== undefined && thread.meta.visibility !== visibility) return reject('visibility-conflict');
   if (thread.multiplayerExpiresAt !== null) return reject(thread.multiplayerExpiresAt === undefined ? 'multiplayer-missing' : 'multiplayer-set');
   stage?.('sidebar-read');
   const { recent, ancestors, spaces } = await amp.sidebar().then(side => {

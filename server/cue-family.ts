@@ -7,7 +7,7 @@ type Thread = {
   id: string; creatorUserID?: string; archived?: boolean; agentMode?: string;
   createdByThreadID?: string; startedBy?: string;
   parentThreadID?: string | null; parentSetByUser?: boolean; joinedSpaceThreadID?: string | null;
-  origin?: { sourceThreadID?: string; sourceToolUseID?: string }; meta?: { agentMode?: string; deleted?: boolean };
+  origin?: { sourceThreadID?: string; sourceToolUseID?: string }; meta?: { agentMode?: string; deleted?: boolean; visibility?: string };
   multiplayerExpiresAt?: unknown; visibility?: string;
 };
 type Message = {
@@ -54,7 +54,8 @@ export function collectFamilyFacts(input: {
     item.kind === 'chat' && item.ownerId === ownerId && item.model === thread.agentMode && valid(thread.agentMode) && modes.every(m => m === thread.agentMode) &&
     !['puck', 'project-puck', 'subagent'].includes(thread.agentMode) && !handAdded &&
     item.startedBy === null && links.every(link => link == null) &&
-    rows.every(t => t?.origin?.sourceToolUseID == null && t?.multiplayerExpiresAt == null && (t?.visibility === undefined || t.visibility === 'private'));
+    rows.every(t => t?.origin?.sourceToolUseID == null && t?.multiplayerExpiresAt == null &&
+      (t?.visibility === undefined || t.visibility === 'private') && (t?.meta?.visibility === undefined || t.meta.visibility === 'private'));
   return { id, ownerId, related, handAdded, space, standalone, independent: standalone && promptOrigin(ownerId, first) === 'owner' };
 }
 export type FamilyFacts = ReturnType<typeof collectFamilyFacts>;
