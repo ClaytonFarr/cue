@@ -45,7 +45,7 @@ const coordinatorWork = [
   { id: 'T-preview-client', projectName: 'Cue', title: 'Reading layout evidence', updatedAt: '2026-12-02T16:20:00Z', waitingOnInput: false, state: 'idle', status: null },
   { id: 'T-preview-field', projectName: 'Field Notes', title: 'Comment export boundaries', updatedAt: '2026-12-02T16:18:00Z', waitingOnInput: null, state: 'idle', status: null },
   { id: 'T-preview-studio', projectName: 'Studio', title: 'Buyer research', updatedAt: '2026-12-02T16:16:00Z', waitingOnInput: null, state: 'idle', status: null },
-  { id: 'T-preview-wait', projectName: 'Field Notes', title: 'Older scope question', updatedAt: '2026-11-20T18:30:00Z', waitingOnInput: true, state: 'idle', status: 'Include private reviewer comments?' },
+  { id: 'T-preview-wait', projectName: 'Field Notes', title: 'Older scope question', updatedAt: '2026-11-20T18:30:00Z', waitingOnInput: true, asking: 'Include private reviewer comments?', state: 'idle', status: 'Include private reviewer comments?' },
   { id: 'T-preview-error', projectName: 'Studio', title: 'Research connection error', updatedAt: '2026-11-19T18:30:00Z', waitingOnInput: false, state: 'error', status: 'Source connection unavailable' },
 ].map(row => ({ ...row, kind: 'chat', unread: true, pinned: false, projectId: null, repo: null, model: 'preview', archived: false }));
 for (const row of coordinatorWork) chats.set(row.id, {

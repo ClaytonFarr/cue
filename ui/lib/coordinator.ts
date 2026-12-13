@@ -48,6 +48,14 @@ export type CoordinatorRead = {
   observedAt: string;
 };
 
+/** A raw waiting flag can outlive a reply. The sidebar dates `asking` against the latest user message. */
+export function workStatus(row: Pick<Item, 'state' | 'asking' | 'status' | 'waitingOnInput'>) {
+  if (row.state === 'error') return { label: 'Error', detail: row.status };
+  if (row.asking) return { label: 'Waiting for input', detail: row.status };
+  return { label: row.state === 'idle' ? 'Idle' : row.state ? 'Running' : 'State unknown',
+    detail: row.waitingOnInput ? null : row.status };
+}
+
 /** Recency is a sample, never a priority ranking or a claim that other work is resolved. */
 export function orderedWork<T extends { id: string; updatedAt: string }>(rows: T[]): T[] {
   const time = (s: string) => Number.isFinite(Date.parse(s)) ? Date.parse(s) : -Infinity;

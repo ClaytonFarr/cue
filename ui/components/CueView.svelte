@@ -33,7 +33,7 @@
   import { activePriorities, deckRequest, sessionDeck, type DeckChoice } from '../../server/cue-ranking.ts';
   import CuePriorities from './CuePriorities.svelte';
   import CueScope from './CueScope.svelte';
-  import { receiptFor, receiptQuery, receiptSummary, type CoordinatorRead } from '../lib/coordinator.ts';
+  import { receiptFor, receiptQuery, receiptSummary, workStatus, type CoordinatorRead } from '../lib/coordinator.ts';
   import { views } from '../lib/views.ts';
   import CueDirections, { type CueSplit } from './CueDirections.svelte';
   import type { CueDirectionView, CuePlan } from '../../server/cue-direction.ts';
@@ -772,7 +772,22 @@
       if (!gone && !request.signal.aborted) await refresh();
     }
   }
-  function loadWork() { api<CoordinatorRead>('coordinator').then(next => { workRead = next; workError = ''; }, e => workError = e.message); }
+  let workRequest = 0;
+  async function loadWork() {
+    const id = ++workRequest;
+    try {
+      const next = await api<CoordinatorRead>('coordinator');
+      if (id !== workRequest) return;
+      workRead = next;
+      workError = '';
+    } catch (e: any) {
+      if (id !== workRequest) return;
+      workRead = null;
+      workError = e.message;
+    }
+  }
+  const waitingWork = $derived(workRead?.work.some(row => row.standalone && row.ownerId === workRead?.scope.ownerId &&
+    row.state === 'idle' && row.asking && !asks.some(a => a.sources.some(s => s.thread === row.id && s.message === row.finished))));
   function staleSource(s: CueSource) {
     return snapshot?.staleSources.some(t => reportKey(t) === reportKey(s) && t.dialog === s.dialog && t.stop === s.stop);
   }
@@ -842,7 +857,14 @@
 <!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
 {#snippet quiet()}{#if choice?.mode === 'only'}<p class="quiet-h">No open asks for {choice.name}</p>
   {:else if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
-  {:else if sync?.ok && !sync.waiting && !snapshot?.historyGaps && !snapshot?.modelNotice && !snapshot?.cleanup && !reading && !error && !snapshot?.unavailable.asks.length && !notices.length}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
+  {:else if sync?.ok && !sync.waiting && !snapshot?.historyGaps && !snapshot?.modelNotice && !snapshot?.cleanup && !reading && !error && !snapshot?.unavailable.asks.length && !notices.length}
+    <div class="quiet-state">
+      {#if workError}<p class="quiet-h">Work status is unavailable</p>
+      {:else if !workRead}<p class="quiet-h">Checking work status…</p>
+      {:else if waitingWork}<p class="quiet-h">Work is waiting for input</p><p class="quiet-sub">Cue couldn’t confirm who should answer.</p>
+      {:else}<p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here.</p>{/if}
+      <button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button>
+    </div>{/if}{/snippet}
 {#snippet fr(w: CueSavedReport)}
   {@const row = workRead?.work.find(x => x.id === w.thread)}
   <button class="ur finished" disabled={busy} data-thread={w.thread} style={cueProjectStyle(row?.projectId)} onclick={() => viewReport(w)}>
@@ -1096,7 +1118,10 @@
           </button>
         {/snippet}
         {#if open.length}<h4 class="band">Needs You</h4>{#each columns as c (c.key)}<div class="cell" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each open.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
-        {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}<div class="orow work-row" style={cueProjectStyle(c.id)}><em class:failed={row.state === 'error'}>{row.waitingOnInput ? 'Waiting for input' : row.state === 'idle' ? 'Idle' : row.state === 'error' ? 'Error' : row.state ? 'Running' : 'State unknown'}</em><b>{row.title}</b>{#if row.status}<small>{row.status}</small>{/if}</div>{/each}</div>{/each}{/if}
+        {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}
+          {@const status = workStatus(row)}
+          <div class="orow work-row" style={cueProjectStyle(c.id)}><em class:failed={row.state === 'error'}>{status.label}</em><b>{row.title}</b>{#if status.detail}<small>{status.detail}</small>{/if}</div>
+        {/each}</div>{/each}{/if}
         {#if done.length}<h4 class="band">Completed</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
         {#if dirView?.directions.length}<h4 class="band">Earlier Directions</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each [...dirView.directions].reverse().filter(d => { const a = asks.find(a => a.id === d.ask); return a && column(a) === c.key; }) as d (d.id)}{@const a = asks.find(a => a.id === d.ask)!}<button class="orow direction-row" style={cueProjectStyle(subject(a.subject)?.project?.id)} onclick={() => choose(a)}><b>{subject(a.subject)?.title ?? 'Unavailable Subject'}</b><small class="detail">“{d.text}” · {legSummary(d)}</small></button>{/each}</div>{/each}{/if}
         {#if asks.some(parkedNow)}<h4 class="band">Parked</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each asks.filter(parkedNow).filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}

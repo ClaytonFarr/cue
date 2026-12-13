@@ -179,6 +179,8 @@ O: `scripts/cue-worker-preflight.ts` uses the saved local login without CLI rene
 
 Checked 2026-12-09 against Amp's news post "Threads HTTP API" (2026-12-02) and the OpenAPI spec at `https://ampcode.com/api/v2/openapi.json`, documented at `ampcode.com/api/external` (D unless marked).
 
+D (2026-12-13, [OpenAPI](https://ampcode.com/api/v2/openapi.json)): `GET /threads/{threadID}/messages` requires `amp.api:threads.contents:read` for every credential. The application OAuth grant only covers threads in its workspace. Human messages can identify `authorUserID`; the messages route does not establish a current waiting flag. O: Cue uses `amp login`, not an application OAuth grant. No eligible grant was confirmed, so Cue did not call this route for the private waiting test.
+
 **What it is:** Amp has one public HTTP API, `https://ampcode.com/api/v2`. The "Threads HTTP API" is not a second API: it announced thread routes in v2 for personal access tokens. The spec lists a deprecated personal-token scope name (`amp.api:threads:create`), so some of these routes predate the post (I). The rest of v2 serves workspace admin integrations: an admin-made machine-to-machine (M2M) app reads workspace threads, members, projects, groups, entitlements, model provider keys and usage. The spec's intro still says to use the CLI or SDK "for integrations and automations using the Amp product itself". It does not replace the CLI, the SDK, Puck MCP or the private calls.
 
 | Credential | Who makes it | What it reaches in v2 |

@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { previewAccess } from '../server/preview-access.ts';
-import { orderedWork } from '../ui/lib/coordinator.ts';
+import { orderedWork, workStatus } from '../ui/lib/coordinator.ts';
 import { coordinatorIdentity } from '../server/coordinator-identity.ts';
 import { puckConversation } from '../server/sidebar.ts';
 import { amp } from '../server/amp/internal.ts';
@@ -104,6 +104,9 @@ test('owner-only HTTP, CSRF, WS/HMR and fake-only contracts', { timeout: 30000 }
   const recentIDs = orderedWork(coordinator.work).slice(0, 3).map(row => row.id);
   const oldWait = coordinator.work.find((row: any) => row.id === 'T-preview-wait');
   assert.equal(oldWait.waitingOnInput, true);
+  assert.deepEqual(workStatus(oldWait), { label: 'Waiting for input', detail: 'Include private reviewer comments?' });
+  assert.deepEqual(workStatus({ ...oldWait, asking: null }), { label: 'Idle', detail: null });
+  assert.equal(workStatus({ ...oldWait, state: 'error' }).label, 'Error');
   assert(!recentIDs.includes(oldWait.id), 'the oldest unresolved wait must remain recoverable beyond the sample');
   assert.equal(coordinator.work.find((row: any) => row.id === 'T-preview-field').waitingOnInput, null);
   assert.equal(coordinator.work.find((row: any) => row.id === 'T-preview-error').state, 'error');
