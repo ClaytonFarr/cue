@@ -1,10 +1,18 @@
 # Cue rewrite acceptance
 
-**Not ready to release.** The [two-decision check](#two-decisions-from-one-worker) used `cue-integrated` at `57ce5ef`, based on `origin/main` at `f2e4386`. On December 13, 2026 the Linux build, TypeScript and Svelte checks passed. All 373 automated checks passed with external services intercepted. Earlier counts overlap. The [live reply and signed-in read checks](#what-a-connected-subscription-proves) were separate. Hidden WebKit checks used `946e744`; [visible Mac checks](#signed-out-mac-desktop) used `03c6604`. Bounded discovery used `c3774dc`; journal reopening used `ca424f7`. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
+**Not ready to release.** On December 14, 2026 `cue-integrated` at `e372484` passed the Linux build, TypeScript, Svelte and 375 automated checks with external services intercepted. Earlier counts overlap. The [two-decision check](#two-decisions-from-one-worker) started at `57ce5ef`, based on `origin/main` at `f2e4386`. The [live reply and signed-in read checks](#what-a-connected-subscription-proves) were separate. Hidden WebKit recovery used `c19ded2`; [visible Mac checks](#signed-out-mac-desktop) used `03c6604`. Bounded discovery used `c3774dc`; journal reopening used `ca424f7`. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
 
 **Personal use:** The sample walkthrough is optional. Continue with explicit controls and routing off. Automatic routing, direct providers and group delivery do not gate the single-worker path. Keep visible signed-in activation and relaunch separate from the simulated package check. Do not repeat the completed login or live answer.
 
 O = observed in code or an isolated check. I = untested on Amp or a device. **Passed** applies only to the case named. **Open** means more software or verification is needed. **Blocked** names a missing fact or grant. Synthetic passing results never qualify a provider or a live route. Test names below omit `scripts/test-` and `.ts`.
+
+## Recovering a held answer
+
+O (December 14, `e372484`): At `5ea4231e` Home could label a stale answer Waiting and hide it behind a newer answer. In Chromium at 1280 and 390 px, the normal client and helper showed the held words and decision after restart. Review Delivery focused the reserved reply. Review Update did not release it. Don’t Send restored the decision. The intercepted worker received only the question and the explicitly rewritten answer, once each. No live send or sign-in.
+
+O: Independent review found a stale correction composer and chains blocked by a discarded predecessor. Cancelling from another client now leaves the typed draft intact and exits correction mode. The helper refuses to extend invalid chains and preserves each unsent correction for discard. `cue-direction` tests a three-message chain across restart. `cue-integrated` verifies both windows get content-free updates and late cancellation returns 409 without changing Received. Independent re-review found no remaining blocker for this path.
+
+O (Mac Studio, `c19ded2`): Hidden packaged WebKit used a local bridge to the real helper with external services intercepted. The original evidence survived restart alongside a pending update. Review Delivery opened the exact reply. After Don’t Send and another restart, HTTP and SQLite showed Cancelled with unchanged operation, message ID, recipient and payload hash, and no send time. Only the question reached the fake worker. No event stream, visible activation, credentials or later `e372484` changes in this Mac check.
 
 ## Two decisions from one worker
 
@@ -51,7 +59,7 @@ O: the [paired UI comparison](rewrite-parity.md) used isolated profiles. These c
 | Setup and recovery | A first-use link opened Setup without losing text. Dismissal persisted per scope. Microphone denial left typing available. An interrupted install required a status check before repair. Copying reviewed guidance made no settings write. New direct sign-in is unavailable. |
 | Helper and conversation | A first-turn failure with no report opened in Work without creating an ask. A command revealed cell 41,2 and Clear returned to the manual transcript. Home restored a saved report, included its text in the simulated discussion and sent nothing to the worker. The helper accepted a linked follow-up on the resolved ask, rejected unrelated evidence and hid history after revocation. |
 
-Reproduce the 373 Node checks from the repository root with Bash:
+Reproduce the 375 Node checks from the repository root with Bash:
 
 ```sh
 pnpm exec tsx --test --test-concurrency=2 scripts/test-{cue*,coordinator*,chatgpt*,sidebar,account-auth,preview,sample-data,voice-call,worker-reports,thread-queue,turn-taking,speech-install,mouth,setup-microphone}.ts
