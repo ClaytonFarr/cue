@@ -42,7 +42,7 @@ const first: Chat = {
 chats.set(first.id, first);
 // Isolated multi-project acceptance data for the actual coordinator components.
 const coordinatorWork = [
-  { id: 'T-preview-client', projectName: 'Cue', title: 'Reading layout evidence', updatedAt: '2026-12-02T16:20:00Z', waitingOnInput: false, state: 'idle', status: null },
+  { id: 'T-preview-client', projectName: 'Product', title: 'Launch pricing', updatedAt: '2026-12-02T16:20:00Z', waitingOnInput: false, state: 'idle', status: null },
   { id: 'T-preview-field', projectName: 'Field Notes', title: 'Comment export boundaries', updatedAt: '2026-12-02T16:18:00Z', waitingOnInput: null, state: 'idle', status: null },
   { id: 'T-preview-studio', projectName: 'Studio', title: 'Buyer research', updatedAt: '2026-12-02T16:16:00Z', waitingOnInput: null, state: 'idle', status: null },
   { id: 'T-preview-wait', projectName: 'Field Notes', title: 'Older scope question', updatedAt: '2026-11-20T18:30:00Z', waitingOnInput: true, asking: 'Include private reviewer comments?', state: 'idle', status: 'Include private reviewer comments?' },
@@ -98,8 +98,8 @@ const cueFixtures = [
 ];
 const day = (d: number, h: number) => { const t = new Date(); t.setDate(t.getDate() + d); t.setHours(h, 0, 0, 0); return t.toISOString(); };
 const fixtureSchedules = new Map([
-  { id: '11111111-aaaa-4aaa-8aaa-000000000001', title: 'Morning work digest (fixture)', schedule: 'Weekdays, 8:00 AM', enabled: true, disabledReason: null as string | null, nextRunAt: day(1, 8) as string | null, lastRunAt: day(0, 8), lastRunError: null as string | null, threadId: 'T-preview-client', threadTitle: 'Reading layout evidence', spaceId: null, prompt: 'Summarise what changed in the layout evidence since yesterday. If nothing changed, say so in one line.' },
-  { id: '11111111-aaaa-4aaa-8aaa-000000000002', title: 'Recheck the export (fixture)', schedule: 'Mondays, 9:00 AM', enabled: false, disabledReason: 'user-paused' as string | null, nextRunAt: null, lastRunAt: day(-6, 9), lastRunError: 'Source connection unavailable' as string | null, threadId: 'T-preview-client', threadTitle: 'Reading layout evidence', spaceId: null, prompt: 'Run the comment export again and report any private comments that leak through.' },
+  { id: '11111111-aaaa-4aaa-8aaa-000000000001', title: 'Morning work digest (fixture)', schedule: 'Weekdays, 8:00 AM', enabled: true, disabledReason: null as string | null, nextRunAt: day(1, 8) as string | null, lastRunAt: day(0, 8), lastRunError: null as string | null, threadId: 'T-preview-client', threadTitle: 'Launch pricing', spaceId: null, prompt: 'Summarise what changed in launch pricing since yesterday. If nothing changed, say so in one line.' },
+  { id: '11111111-aaaa-4aaa-8aaa-000000000002', title: 'Recheck the export (fixture)', schedule: 'Mondays, 9:00 AM', enabled: false, disabledReason: 'user-paused' as string | null, nextRunAt: null, lastRunAt: day(-6, 9), lastRunError: 'Source connection unavailable' as string | null, threadId: 'T-preview-client', threadTitle: 'Launch pricing', spaceId: null, prompt: 'Compare the exported price list with checkout and report any differences.' },
   { id: '11111111-aaaa-4aaa-8aaa-000000000003', title: 'Interview recruiting nudge (fixture)', schedule: 'Fridays, 3:00 PM', enabled: true, disabledReason: null, nextRunAt: day(3, 15), lastRunAt: null, lastRunError: null, threadId: 'T-preview-studio', threadTitle: 'Buyer research', spaceId: null, prompt: 'Check whether the next interview group has replied and draft one follow-up if not.' },
 ].map((a) => [a.id, a]));
 const fixtureProjects = ['Product', 'Marketing', 'Studio', 'Field Notes'].map((name, i) => ({ id: `${i + 1}1111111-1111-4111-8111-111111111111`, name, namespace: 'fixture', repo: null }));
@@ -186,6 +186,7 @@ const openOperations = () => fixtureOperations !== undefined ? fixtureOperations
 const directions = new CueDirections(cue, { operations: openOperations, open: async thread => !archivedWork.has(thread) });
 const discussion = new CueTranscript(path.join(process.env.HOME!, 'cue-fixture'), cue, async input => {
   if (input.provider !== 'puck') throw Object.assign(new Error('Choose Discuss with Puck.'), { status: 400 });
+  if (input.context?.includes('$249') && input.context.includes('$290')) return 'The draft is $41 above checkout. Billing has not verified tax yet. Editing the draft would not change what customers pay.';
   return input.context?.includes('private') ? 'Private comments may contain notes intended only for reviewers. Exporting public comments keeps those notes private.' : 'This preview can discuss the decision without sending anything to the worker.';
 });
 let interval = 30000;

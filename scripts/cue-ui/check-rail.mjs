@@ -25,10 +25,10 @@ try{
   ck(JSON.stringify(ev('return [...document.querySelectorAll("#work .group-toggle")].map(b=>b.textContent.trim())'))==='["Pinned","Projects","No Project"]','Work lists Pinned, Projects and No Project, without Recent, Spaces or Scheduled');
   ck(JSON.stringify(rowsIn('Pinned'))==='["Cloud preview"]','Pinned holds the pinned chat');
   const loose=rowsIn('No Project');
-  ck(loose.includes('Research connection error') && !loose.includes('Cloud preview') && !loose.includes('Reading layout evidence') && !loose.includes('Buyer research'),'No Project holds chats outside a project, not pinned or project chats');
-  ck(ev('return [...document.querySelectorAll("#work .phead")].map(b=>b.textContent.trim()).join("|")==="Product|Marketing|Studio|Field Notes" && [...document.querySelectorAll("#work .children .row.item")].some(r=>r.textContent.includes("Reading layout evidence"))'),'Projects nest their chats');
+  ck(loose.includes('Research connection error') && !loose.includes('Cloud preview') && !loose.includes('Launch pricing') && !loose.includes('Buyer research'),'No Project holds chats outside a project, not pinned or project chats');
+  ck(ev('return [...document.querySelectorAll("#work .phead")].map(b=>b.textContent.trim()).join("|")==="Product|Marketing|Studio|Field Notes" && [...document.querySelectorAll("#work .children .row.item")].some(r=>r.textContent.includes("Launch pricing"))'),'Projects nest their chats');
   ck(ev('return !document.querySelector("#work").textContent.match(/\\bPuck\\b|New Chat/)'),'Puck and New Chat are not in Work');
-  ck(ev('const rows=[...document.querySelectorAll("#work .row.item")];const of=t=>rows.filter(r=>r.textContent.includes(t)),has=t=>of(t).length>0&&of(t).every(r=>r.querySelector(".sched[aria-label=Scheduled]"));return has("Reading layout evidence") && has("Buyer research") && of("Cloud preview").length>0 && of("Cloud preview").every(r=>!r.querySelector(".sched"))'),'a chat with a schedule carries a clock in Work, and only that chat');
+  ck(ev('const rows=[...document.querySelectorAll("#work .row.item")];const of=t=>rows.filter(r=>r.textContent.includes(t)),has=t=>of(t).length>0&&of(t).every(r=>r.querySelector(".sched[aria-label=Scheduled]"));return has("Launch pricing") && has("Buyer research") && of("Cloud preview").length>0 && of("Cloud preview").every(r=>!r.querySelector(".sched"))'),'a chat with a schedule carries a clock in Work, and only that chat');
   // f643c91: a card that slides in, 8px from the window's top and bottom, with rounded corners. Wait for the slide to end.
   ev('await new Promise(r=>setTimeout(r,400));');
   ck(ev('const w=document.querySelector("#work"),d=w.getBoundingClientRect(),r=document.querySelector("nav.rail").getBoundingClientRect(),cs=getComputedStyle(w);return cs.position==="fixed" && Math.abs(d.left-r.right)<1 && Math.abs(d.top-8)<1 && Math.abs(innerHeight-d.bottom-8)<1 && parseFloat(cs.borderTopLeftRadius)>0 && cs.transform==="none"'),'the drawer is a card over the page beside the rail, inset top and bottom, at rest');
@@ -53,7 +53,7 @@ try{
 
   // A pick opens the chat and closes the drawer; the chat's header carries its schedules.
   ab('click','.deck .work-toggle');wait('!!document.querySelector("#work.drawer")');
-  ev('[...document.querySelectorAll("#work .children .row.item")].find(r=>r.textContent.includes("Reading layout evidence")).click()');
+  ev('[...document.querySelectorAll("#work .children .row.item")].find(r=>r.textContent.includes("Launch pricing")).click()');
   wait('new URL(location).searchParams.get("chat")==="T-preview-client"');
   ck(!open(),'choosing a chat in Work opens it and closes the drawer');
   wait('!!document.querySelector("header .chip")');
