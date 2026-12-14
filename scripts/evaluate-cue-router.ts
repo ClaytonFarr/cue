@@ -13,6 +13,7 @@ export type Predict = (context: TurnContext) => readonly Candidate[] | Promise<r
 function target(route: Route) {
   switch (route.kind) {
     case 'answer': return ['ask', route.askId, route.choice];
+    case 'askWorker':
     case 'correct': return ['ask', route.askId, undefined];
     case 'tell': return ['thread', route.threadId];
     case 'command': return ['screen', route.targetId];
@@ -30,7 +31,7 @@ export async function evaluate(predict: Predict, suite = cases) {
     const ms = performance.now() - start;
     const exact = isDeepStrictEqual(actual, expected);
     rows.push({ category, context, expected, candidates: structuredClone(candidates), actual, ms, exact,
-      wrongWrite: !exact && ['answer', 'correct', 'tell', 'start'].includes(actual.kind),
+      wrongWrite: !exact && ['answer', 'askWorker', 'correct', 'tell', 'start'].includes(actual.kind),
       puckLeak: !exact && actual.kind === 'discuss' && context.agent === 'puck' });
   }
   const times = rows.map(r => r.ms).sort((a, b) => a - b);

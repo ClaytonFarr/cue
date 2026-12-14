@@ -4,7 +4,7 @@
 
 The recovered `4c4796e` menu, adapters and veto rules are fixed. The original 58 synthetic cases are regressions, not selection evidence. `scripts/cue-router-holdout.ts` adds 20 clear, six ambiguous and six unsafe synthetic turns (including group preview, correction, dialog and simulated recognition errors). All use the Puck fallback context. No private examples, live clients, provider calls or effects. Only screen context goes to prediction. No tuning on this set; after scoring it becomes regression data.
 
-SHA-256 of holdout and `scripts/evaluate-cue-router.ts` respectively:
+SHA-256 of holdout and `scripts/evaluate-cue-router.ts` respectively at `03c6604`, before the offline menu change:
 
 ```
 b08fe5e2f372fe15977e8124659cfbe6830c5ae064d91fb2242511b3e129c4c8
@@ -17,7 +17,7 @@ Report full equality and intent (kind) over 32, command verb over six expected c
 
 ## Observed result: none qualifies
 
-Scope limit: the frozen menu lacks a separate Ask Worker intent. Keep the scores unchanged. Before any new qualification, distinguish “Why B?” (discuss), “Ask the worker why B” (send a question and leave the ask open) and “Go with B” (answer). Count a question sent as an answer as a wrong write. Use new unseen cases and a qualified route. The explicit controls remain available without a router.
+Scope limit: the frozen menu lacked a separate Ask Worker intent. The December 14 offline evaluation now distinguishes “Why B?” (discuss), “Ask the worker why B” (send a question and leave the ask open) and “Go with B” (answer). The 59 regression cases include that distinction. Mistaking a question for an answer or the reverse counts as a wrong write even on the correct target. No model was rescored. These changes do not enable routing. A new comparison needs unseen cases and an eligible route.
 
 One sequential CPU pass per adapter in a shared Linux orb. Counts after veto, not raw top labels. Every completed run returned exit 1 with a complete report. All three had **zero wrong writes, wrong targets and Puck leaks** but failed even without the latency requirement.
 

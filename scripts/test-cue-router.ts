@@ -4,6 +4,7 @@ import { routeTurn, type Candidate, type TurnContext } from '../server/cue-route
 import { cases } from './cue-router-cases.ts';
 import { holdout } from './cue-router-holdout.ts';
 import { evaluate } from './evaluate-cue-router.ts';
+import { decisionMenu } from './cue-decision-menu.ts';
 
 const turn: TurnContext = { text: 'Print a proof', mode: 'voice', askId: 'proof', openAskIds: ['proof'],
   newerReply: false, agent: 'puck', previousAskId: 'stock' };
@@ -55,6 +56,26 @@ test('answers cannot target another ask, a closed ask or a stale screen', () => 
   assert.deepEqual(routeTurn(context, [{ ...correction, askId: 'proof' }]), unsure);
 });
 
+test('asking a worker is a targeted write, distinct from discussion and answering', async () => {
+  const context = { ...turn, text: 'Ask the worker why B' };
+  const question = { kind: 'askWorker', askId: 'proof' } as const;
+  const pick = { ...question, confidence: 1 };
+  assert.ok(decisionMenu(context).candidates.some(c => c.kind === 'askWorker' && c.askId === 'proof'));
+  assert.deepEqual(routeTurn(context, [pick]), question);
+  for (const change of [{ askId: null }, { openAskIds: [] }, { askId: 'other', openAskIds: ['other'] },
+    { newerReply: true }, { shared: true }, { dialog: { requestId: 'd', options: ['B'], humanOnly: false } }]) {
+    assert.equal(routeTurn({ ...context, ...change }, [pick]).kind, 'clarify');
+  }
+  assert.deepEqual(routeTurn(context, [pick, answer]), unsure);
+  assert.deepEqual(routeTurn({ ...context, text: 'Why B?' }, [pick]), unsure);
+  const suite = [{ category: 'clear', context, expected: question }];
+  const mistaken = await evaluate(() => [answer], suite);
+  assert.equal(mistaken.summary.wrongWrites, 1);
+  assert.equal(mistaken.summary.correctTargets, 1);
+  const decision = [{ category: 'clear', context: turn, expected: { kind: 'answer', askId: 'proof' } as const }];
+  assert.equal((await evaluate(() => [pick], decision)).summary.wrongWrites, 1);
+});
+
 test('short confirmations keep their context in both modes and with either agent', () => {
   for (const mode of ['voice', 'text'] as const) for (const agent of ['puck', 'direct'] as const) {
     const context = { ...turn, mode, agent, text: 'Yes.' };
@@ -97,7 +118,7 @@ test('evaluation catches unsafe and overcautious adapters and keeps labels out o
     input.openAskIds.push('mutated');
     return [];
   });
-  assert.equal(abstain.summary.turns, 58);
+  assert.equal(abstain.summary.turns, 59);
   assert.ok(abstain.summary.unnecessaryClarifications > 0);
   assert.equal(abstain.summary.wrongWrites, 0);
   assert.ok(cases.every(c => !c.context.openAskIds.includes('mutated')));

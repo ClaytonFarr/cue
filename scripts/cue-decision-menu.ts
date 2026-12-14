@@ -21,6 +21,7 @@ export function decisionMenu(ctx: TurnContext) {
         add(`choose ${option}`, { kind: 'answer', askId, choice: { requestId, option }, confidence: 0 });
       }
     } else {
+      if (askId === ctx.askId) add('send the worker a question without deciding', { kind: 'askWorker', askId, confidence: 0 });
       add(askId === ctx.askId ? 'answer the current question' : `answer other request ${askId}`,
         { kind: 'answer', askId, confidence: 0 });
     }

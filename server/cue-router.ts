@@ -22,6 +22,7 @@ export type TurnContext = {
 
 type Intent =
   | { kind: 'discuss' }
+  | { kind: 'askWorker'; askId: string }
   | { kind: 'answer'; askId: string; choice?: { requestId: string; option: string } }
   | ({ kind: 'command' } & Command)
   | { kind: 'group' }
@@ -68,18 +69,20 @@ export function routeTurn(context: TurnContext, candidates: readonly Candidate[]
   const dependent = dependentWords(text);
   const current = askId && openAskIds.includes(askId);
   if (bare && (!current || (pick.kind !== 'answer' && pick.kind !== 'shorthand'))) return clarify();
-  if (text.endsWith('?') && ['answer', 'correct', 'tell', 'start'].includes(pick.kind)) return clarify();
-  if (pick.kind === 'answer' && (!current || pick.askId !== askId)) return clarify();
+  if (text.endsWith('?') && ['answer', 'askWorker', 'correct', 'tell', 'start'].includes(pick.kind)) return clarify();
+  if ((pick.kind === 'answer' || pick.kind === 'askWorker') && (!current || pick.askId !== askId)) return clarify();
   if (pick.kind === 'shorthand' || dependent || (bare && openAskIds.length > 1)) {
     if (!current || dialog) return clarify();
     return clarify(context.agent === 'direct' ? 'draft' : 'restate');
   }
 
   switch (pick.kind) {
+    case 'askWorker':
     case 'answer': {
       if (newerReply) return clarify('newerReply');
       if (shared) return clarify('shared');
       if (dialog?.humanOnly) return clarify('humanOnly');
+      if (pick.kind === 'askWorker') return dialog ? clarify() : { kind: 'askWorker', askId: pick.askId };
       if (!dialog && !pick.choice) return { kind: 'answer', askId: pick.askId };
       const choice = pick.choice;
       if (!dialog || !choice || !dialog.requestId || choice.requestId !== dialog.requestId || !choice.option || !dialog.options.includes(choice.option)) return clarify();

@@ -85,6 +85,7 @@ add('dialog', dialog, 'Either one', unsure);
 add('dialog', { ...dialog, dialog: { ...finish, humanOnly: true } }, 'Matte', { kind: 'clarify', reason: 'humanOnly' });
 add('dialog', dialog, 'Use satin', unsure, 'text');
 add('command', stock, 'Why B?', discuss, 'text');
+add('clear', stock, 'Ask the worker why B', { kind: 'askWorker', askId: 'stock' }, 'text');
 add('command', home, 'What else waits on Grove?', discuss);
 add('command', home, "Show Grove's asks", { kind: 'command', action: 'filter', targetId: 'Grove' });
 add('command', home, "Show Bay's asks", { kind: 'command', action: 'filter', targetId: 'Bay' });
