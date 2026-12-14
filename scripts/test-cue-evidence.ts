@@ -150,6 +150,13 @@ test('the actual component exposes the decision, discloses clipping and never em
     const arranged = draw('Do not ship.\n\nCost: $40.', [{ id: 'M:0', text: 'Do not ship.' }, { id: 'M:14', text: 'Cost: $4.' }]);
     assert.match(arranged, /Arranged by Cue[^]*Do not ship/);
     assert.doesNotMatch(arranged, /Cost:/);
+    const text = 'First paragraph.\n\nLast paragraph.';
+    const picks = evidenceBlocks(text, 'M').reverse();
+    const focus = resolveScreenRequest({ text, message: 'M' }, 'focus block 1');
+    const focused = (stage: boolean) => render(Evidence, { props: { text, messageId: 'M', picks, move: focus, stage } }).body;
+    assert.match(focused(false), /Source block 2[^]*Last paragraph[^]*data-screen="focus"[^]*Source block 1[^]*First paragraph/);
+    assert.match(focused(true), /2 · text[^]*aria-pressed="true"[^]*1 · text[^]*Source block 1[^]*First paragraph/);
+    assert.doesNotMatch(focused(true), /Last paragraph/);
   } finally {
     Reflect.deleteProperty(globalThis, 'location');
     await vite.close();

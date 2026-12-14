@@ -46,6 +46,12 @@ export function modelJobs(io: JobIO = {}) {
   function eligible(route: JobRoute | undefined, job: ModelJob): route is JobRoute {
     return !stopped() && !io.signal?.aborted && route?.toolsOff === true && !!route.model && io.selected?.(job) === route.model && route.authorized(job) === true;
   }
+  function available(job: ModelJob) {
+    try {
+      const direct = directFor(job);
+      return (!directStop && eligible(direct, job)) || eligible(io.amp, job);
+    } catch { return false; }
+  }
   function notice() {
     try {
       directFor('ask');
@@ -159,5 +165,5 @@ export function modelJobs(io: JobIO = {}) {
     const spoken = kept.join(' ');
     return spoken.length < text.length ? spoken : text;
   }
-  return { run, notice, arrangeEvidence, draftPriority, shortenSpeech };
+  return { run, notice, available, arrangeEvidence, draftPriority, shortenSpeech };
 }

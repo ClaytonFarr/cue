@@ -35,6 +35,24 @@ if (process.argv[2] === '--crash-journal') {
     parentPort!.postMessage({blocked:false});j.close();
   } catch { parentPort!.postMessage({blocked:true}); }
 } else {
+  test('CLI start binds its destination and returned opening ID in one transaction', () => {
+    const dir = directory(), j = new CoordinatorJournal(dir, scope);
+    const start = { ...input(null), id: `cli-${crypto.randomUUID()}-start` };
+    j.acknowledgeBoundary();
+    j.reserve(start, Date.now(), undefined, true);
+    assert(j.claim(start.id));
+    assert.throws(() => j.bindRecipient(start.id, 'T-new', 'bad'), /conflict/);
+    assert.equal(j.get(start.id)?.recipient, null);
+    assert.equal(j.topicRecipient(start.topic), null);
+    j.bindRecipient(start.id, 'T-new', 'M-first');
+    j.close();
+    const recovered = new CoordinatorJournal(dir, scope);
+    assert.equal(recovered.get(start.id)?.messageId, 'M-first');
+    assert.equal(recovered.get(start.id)?.recipient, 'T-new');
+    assert.equal(recovered.claim(start.id), null);
+    recovered.close();
+  });
+
   test('a CLI sighting without an author holds that destination until a receipt, even after dismissal', () => {
     const j = new CoordinatorJournal(directory(), scope);
     const first = { ...input(), id: `cli-${crypto.randomUUID()}-message` };

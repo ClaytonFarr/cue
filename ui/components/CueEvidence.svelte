@@ -2,8 +2,11 @@
   import { arrangeEvidence, evidenceCopy } from '../lib/cue-evidence.ts';
   import { exactWords, screenIndex, validMove, type ScreenMove, type StageChoice } from '../lib/cue-screen.ts';
   import { imageSrc, markdown } from '../lib/markdown.ts';
+  import { api } from '../lib/api.ts';
+  import { onDestroy } from 'svelte';
 
-  let { text, messageId, picks, blockId, move, revision, stage = false, choice, onpick, onmanual }: {
+  let { text, messageId, picks, blockId, move, revision, stage = false, choice, onpick, onmanual, assistance }: {
+    assistance?: { generation: string; revision: number; source: { thread: string; message: string; hash: string } };
     text: string;
     messageId: string;
     picks?: { id: string; text: string }[];
@@ -17,7 +20,31 @@
   } = $props();
   const index = $derived(screenIndex({ text, message: messageId, revision }));
   const source = $derived(index.blocks);
-  const arranged = $derived(picks && source.every(b => b.kind === 'text') ? arrangeEvidence(source, picks) : []);
+  const numbers = $derived(new Map(source.map((block, i) => [block.id, i + 1])));
+  const context = $derived(JSON.stringify(assistance));
+  let suggestion = $state<{ context: string; picks: NonNullable<typeof picks> }>();
+  const suggested = $derived(suggestion?.context === context ? suggestion?.picks : undefined);
+  let arranging = $state(false), unavailable = $state(false);
+  const stop = new AbortController();
+  onDestroy(() => stop.abort());
+  const canArrange = $derived(assistance && source.length > 1 && source.every(b => !b.worker && b.kind === 'text'));
+  async function arrange() {
+    if (!assistance || !canArrange || arranging) return;
+    onmanual?.();
+    if (suggested) { suggestion = undefined; return; }
+    const started = context;
+    arranging = true; unavailable = false;
+    try {
+      const result = await api<{ source: typeof assistance.source; picks: { id: string; text: string }[] }>('cue/suggest', assistance, undefined, stop.signal);
+      if (stop.signal.aborted || started !== context) return;
+      if (result.source.thread !== assistance.source.thread || result.source.message !== messageId || result.source.hash !== revision ||
+          result.picks.length !== source.length || arrangeEvidence(source, result.picks).length !== source.length) throw Error();
+      suggestion = { context: started, picks: result.picks };
+    } catch { unavailable = started === context; }
+    finally { arranging = false; }
+  }
+  const order = $derived(suggested ?? picks);
+  const arranged = $derived(order && source.every(b => b.kind === 'text') ? arrangeEvidence(source, order) : []);
   const available = $derived(blockId ? source.filter(b => b.id === blockId) : arranged.length ? arranged : source);
   const checked = $derived(validMove({ ...index, blocks: available }, move));
   let local = $state.raw<StageChoice>();
@@ -71,14 +98,19 @@
 {/snippet}
 
 <section bind:this={root} class="proof" aria-label="Evidence" data-message={messageId}>
+  {#if canArrange}
+    {#if !suggested}<small>Arranging sends this report’s paragraphs and block IDs to the model provider.</small>{/if}
+    <button class="ghost" disabled={arranging} onclick={arrange}>{arranging ? 'Arranging…' : suggested ? 'Original Order' : 'Arrange by Relevance'}</button>
+    {#if unavailable}<small role="status">Couldn’t arrange this report. Showing the original.</small>{/if}
+  {/if}
   {#if !available.length}<div role="status">No report evidence available.</div>{/if}
   {#if stage && available.length}
     <div class="chips">
-      {#each available as item, i}
+      {#each available as item}
         <button type="button" class="ghost" aria-pressed={staged === item.id} onclick={() => pick({
           id: staged === item.id ? null : item.id, move: checked, expanded,
           hidden: { ...selected?.hidden, [item.id]: staged === item.id },
-        })}>{i + 1} · {item.format ?? item.kind}</button>
+        })}>{numbers.get(item.id)} · {item.format ?? item.kind}</button>
       {/each}
     </div>
   {/if}
@@ -95,6 +127,7 @@
       : block.kind === 'image' && block.images.length > 4 ? `Show All ${block.images.length} Images` : undefined}
     {@const full = expanded[id] ?? (!!words || !!part)}
     <article data-block={id} data-kind={block.format ?? block.kind} aria-label={block.format ?? block.kind} data-screen={action} data-picked={stage && selected?.id === id && !active || undefined} class:dim={active?.action === 'focus' && !action}>
+      {#if arranged.length}<small>Source block {numbers.get(id)}</small>{/if}
       {#if block.kind === 'table'}
         {@const count = full ? block.rows.length : Math.min(8, block.rows.length)}
         <div class="md">

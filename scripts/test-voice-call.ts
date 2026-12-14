@@ -340,6 +340,44 @@ test('a rejected native grant retains the first words until the next quiet windo
   assert.deepEqual(offered, ['Do not publish.', 'Do not publish.']);
 });
 
+test('coordinator honors only an explicit, still-current Short Summary choice at playback', () => {
+  const spoken: string[] = [];
+  const cue = coordinatorCall(null, 'home', () => {});
+  cue.connect(text => spoken.push(text), () => {});
+  const full = 'Background. Wait.', short = 'Wait.';
+  assert.equal(cue.playback, 'verbatim');
+  cue.reply(null, 'home')(full, short);
+  cue.browserQuiet(true);
+  cue.setPlayback('condensed');
+  assert.equal(cue.playback, 'condensed');
+  cue.reply(null, 'home')(full, short);
+  cue.browserQuiet(true);
+  const pending = cue.reply(null, 'home');
+  cue.setPlayback('verbatim');
+  cue.setPlayback('condensed');
+  pending(full, short);
+  cue.browserQuiet(true);
+  cue.reply(null, 'home')(full, short);
+  cue.setPlayback('verbatim');
+  cue.browserQuiet(true);
+  assert.deepEqual(spoken, [full, short, full, full]);
+});
+
+test('a rejected summary offer keeps the original for a later Full Reply window', () => {
+  const offered: string[] = [];
+  const cue = coordinatorCall('A', 'v1', () => {});
+  cue.connect(text => offered.push(text), () => {});
+  cue.setPlayback('condensed');
+  cue.reply('A', 'v1')('Background. Wait.', 'Wait.');
+  for (const epoch of [1, 2]) {
+    cue.message({ type: 'cue-state', state: 'listening', epoch, revision: 0 });
+    cue.message({ type: 'cue-quiet', epoch, revision: 0 });
+    cue.setPlayback('verbatim');
+    cue.message({ type: 'cue-playback', epoch, revision: 0, accepted: epoch === 2 });
+  }
+  assert.deepEqual(offered, ['Wait.', 'Background. Wait.']);
+});
+
 test('browser playback retains the full long reply without a native frame limit', () => {
   const spoken: string[] = [];
   const cue = coordinatorCall(null, 'home', () => {});

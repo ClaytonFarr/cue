@@ -6,24 +6,29 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
   let playedEpoch = -1;
   let offered = 0;
   let interruption = 0;
+  let playback: 'verbatim' | 'condensed' = 'verbatim', preference = 0;
+  let summary: { text: string; preference: number } | undefined;
   let play: ((text: string, epoch: number, revision: number) => void) | undefined;
   let stop: ((revision: number, suspended: boolean) => void) | undefined;
 
   function flush() {
     if (closed || !binding || !play || !quiet || !pending || offered) return;
+    // Decide only when playback starts, not when a queued reply arrives.
+    if (summary?.preference !== preference) summary = undefined;
+    const reply = summary?.text ?? pending;
     // Native cue-speak accepts one bounded frame per quiet window. Browser
     // synthesis handles a whole reply and has no server epochs.
-    let end = pending.length;
+    let end = reply.length;
     if (epoch > 0) {
       playedEpoch = epoch;
       if (end > 2000) {
-        end = pending.lastIndexOf(' ', 2000);
-        if (end < 1000) end = /[\uD800-\uDBFF]/.test(pending[1999]) ? 1999 : 2000;
+        end = reply.lastIndexOf(' ', 2000);
+        if (end < 1000) end = /[\uD800-\uDBFF]/.test(reply[1999]) ? 1999 : 2000;
       }
     }
-    const text = pending.slice(0, end);
+    const text = reply.slice(0, end);
     if (epoch > 0) offered = end;
-    else pending = '';
+    else { pending = ''; summary = undefined; }
     quiet = false;
     play(text, epoch, revision);
   }
@@ -31,6 +36,7 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
   function interrupt() {
     interruption++;
     pending = '';
+    summary = undefined;
     offered = 0;
     quiet = false;
   }
@@ -67,11 +73,18 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
       quiet = value;
       flush();
     },
+    setPlayback(mode: 'verbatim' | 'condensed') {
+      if (mode !== playback) preference++;
+      playback = mode;
+    },
+    get playback() { return playback; },
     reply(id: string | null, key: string) {
-      const captured = interruption;
-      return (text: string) => {
+      const captured = interruption, requested = preference;
+      return (text: string, spoken?: string) => {
         if (closed || !binding || key !== binding || captured !== interruption || id !== ask) return;
         pending = text.trim();
+        summary = playback === 'condensed' && typeof spoken === 'string' && spoken.trim() && spoken.length < text.length
+          ? { text: spoken.trim(), preference: requested } : undefined;
         offered = 0;
         flush();
       };
@@ -79,7 +92,10 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
     message(data: { type: string; turn?: number; revision?: number; text?: string; epoch?: number; state?: string; accepted?: boolean }) {
       if (closed || !binding || !data || data.revision !== revision) return;
       if (data.type === 'cue-playback' && offered && data.epoch === playedEpoch && typeof data.accepted === 'boolean') {
-        if (data.accepted) pending = pending.slice(offered).trimStart();
+        if (data.accepted) {
+          pending = (summary?.text ?? pending).slice(offered).trimStart();
+          summary = undefined;
+        }
         offered = 0;
         flush();
       } else if (data.type === 'cue-start' && data.turn && Number.isSafeInteger(data.turn) && data.turn > turn) {

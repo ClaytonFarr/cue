@@ -525,6 +525,9 @@ test('verified helper: discuss without sending, give one answer, recover transcr
     const shown = resolveScreenRequest({ ...report, revision: report.hash }, 'highlight "12 private comments"');
     assert.ok(shown);
     const command = { generation, revision: record.revision, ask: ask.id, source: ask.sources[0], text: 'highlight "12 private comments"' };
+    assert.deepEqual((await api()).assistance, { evidence: false, priority: false });
+    await api('/suggest', { generation, revision: record.revision, source: ask.sources[0] }, 409);
+    await api('/suggest', { generation, revision: record.revision, request: 'Atlas first' }, 409);
     assert.deepEqual(await api('/screen', command), shown);
     for (const invalid of [{ revision: record.revision - 1 }, { generation: randomUUID() }, { ask: 'other' },
       { source: { ...command.source, hash: 'old' } }, { text: 'show option 1' }, { text: 'highlight "missing"' }]) {

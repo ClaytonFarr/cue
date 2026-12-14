@@ -54,6 +54,7 @@ export class CoordinatorOperations {
   constructor(private journal: CoordinatorJournal, private access: OperationAccess, private transport: OperationTransport, private opts: { profile?: 'coordinator' | 'cue-direction'; settleAfterMs?: number; confirmAfterMs?: number } = {}) {}
   private checking = new Map<string, Promise<'received' | 'queued' | 'absent' | 'too-soon'>>();
   private get cue() { return this.opts.profile === 'cue-direction'; }
+  belongsTo(ownerId: string) { this.check(); return this.cue && this.journal.ownerId === ownerId; }
   close() { if (this.closed) return; this.closed = true; this.journal.close(); }
   private check() { this.access.check(); if (this.closed) throw unavailable(); }
   private async authorize(input: Pick<Reservation, 'recipient' | 'source'>) {
@@ -115,6 +116,10 @@ export class CoordinatorOperations {
   async reconcile(id: string, savedText?: string) {
     const op = await this.operation(id);
     if ((op.state === 'unconfirmed' || op.notSent) && op.recipient) {
+      if (this.cue && id.startsWith('cli-')) {
+        await this.settle(id, savedText);
+        return this.operation(id);
+      }
       if (this.cue && !await this.access.recipient(op.recipient)) throw missing();
       const text = this.words(id, savedText);
       const found = await this.transport.receipt(op.recipient, op.messageId, text);
@@ -170,15 +175,17 @@ export class CoordinatorOperations {
       return this.journal.observe(id, look, finalize, this.opts.settleAfterMs, this.opts.confirmAfterMs);
     };
     try {
-      if (op.messageId === `pending:${id}`) {
-        // Only a new thread has a uniquely addressable first turn. A continuation
-        // without a returned message ID cannot be recovered by matching words.
-        if (!id.endsWith('-start') || !this.transport.opening) return observe('incomplete');
+      const pending = op.messageId === `pending:${id}`;
+      if (id.startsWith('cli-') && id.endsWith('-start')) {
+        // A returned ID pins the opening; a later identical turn cannot prove it.
+        if (!this.transport.opening) return observe('incomplete');
         const message = await this.transport.opening(op.recipient, this.words(id, savedText));
         this.check();
-        this.journal.bindCliMessage(id, op.recipient, message);
-        op.messageId = message;
-      }
+        if (pending) {
+          this.journal.bindCliMessage(id, op.recipient, message);
+          op.messageId = message;
+        } else if (message !== op.messageId) return observe('incomplete');
+      } else if (pending) return observe('incomplete'); // Never recover a continuation by words.
       if (!await this.access.recipient(op.recipient)) throw missing();
       const text = this.words(id, savedText);
       this.check();

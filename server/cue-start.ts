@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { accountUserId, LOCAL_AUTH } from './account-auth.ts';
-import { privateOrbStart } from './amp/cli.ts';
+import { privateOrbStart, workerSubmission } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
 import { PATHS } from './config.ts';
 import { sharingConflict } from './cue-family.ts';
@@ -39,20 +39,24 @@ export async function withPrivateWorker<T>(owner: string, operation: string, tex
   save('intent', { owner, text });
   const cwd = path.join(dir, 'empty');
   fs.mkdirSync(cwd, { mode: 0o700 });
-  const out = await privateOrbStart(text, cwd);
-  const ids = new Set(out.match(/\bT-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b/gi));
-  const [thread] = ids;
-  if (ids.size !== 1 || accountUserId() !== owner) throw Error('Creation uncertain');
-  save('destination', { owner, thread });
+  const ack = workerSubmission(await privateOrbStart(text, cwd));
+  if (!ack || accountUserId() !== owner) throw Error('Creation uncertain');
+  const { thread } = ack;
+  save('destination', { owner, ...ack });
   const start = await verifiedOpening(owner, thread, text);
+  if (ack.message && ack.message !== start.message) throw Error('Unverified opening');
   save('opening', start);
   return current.run(start, run, thread);
 }
 
-export async function verifiedOpening(owner: string, thread: string, text: string) {
-  const { threads } = await amp.threads({ threadIDs: [thread], limit: 1 });
+// Only a receipt read may inspect archived work. Both paths into current.run
+// require an explicitly active destination, even if Amp returns archived rows.
+export async function verifiedOpening(owner: string, thread: string, text: string, purpose: 'authorize' | 'receipt' = 'authorize') {
+  const includeArchived = purpose === 'receipt';
+  const { threads } = await amp.threads({ threadIDs: [thread], limit: 1, includeArchived });
   const [row] = threads;
-  if (threads.length !== 1 || row.id !== thread || row.creatorUserID !== owner || row.archived !== false ||
+  if (threads.length !== 1 || row.id !== thread || row.creatorUserID !== owner ||
+      !(row.archived === false || (includeArchived && row.archived === true)) ||
       (row.visibility ?? row.meta?.visibility) !== 'private' || sharingConflict(row)) throw Error('Unverified destination');
   const { messages } = await amp.messagesPage(thread, 0, 1);
   const message = messages[0]?.protocolMessageID ?? messages[0]?.messageId;
@@ -74,6 +78,7 @@ export async function continuePrivateWorker<T>(owner: string, operation: string,
   const [intent, destination, opening] = files.map(bytes => JSON.parse(bytes.toString('utf8')));
   const { thread, message, text } = opening;
   if (![intent, destination, opening].every(row => row.owner === owner) || thread !== destination.thread ||
+      (destination.message !== undefined && destination.message !== message) ||
       typeof thread !== 'string' || !/^T-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(thread) ||
       typeof message !== 'string' || !/^M-[\w-]+$/.test(message) || typeof text !== 'string' || !text.trim() || text !== intent.text) throw Error('Inconsistent start');
   const start = await verifiedOpening(owner, thread, text);

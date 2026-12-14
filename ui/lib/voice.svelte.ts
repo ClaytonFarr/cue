@@ -99,7 +99,7 @@ export function setCoordinatorAsk(ask: Ask | null, controls: CoordinatorControls
 
 /** Capture before awaiting Discuss. Not a send, and never forwarded to Work. */
 export function coordinatorReply(askId: string | null, binding: string | null) {
-  return coordinator?.reply(askId, binding ?? '') ?? (() => {});
+  return { playback: coordinator?.playback, speak: coordinator?.reply(askId, binding ?? '') ?? (() => {}) };
 }
 
 /** Where Talk mode's Puck flies in from: the call bar's Puck, measured as it is clicked (the bar is gone by then). */
@@ -463,12 +463,14 @@ export function purgeCall() {
 
 export function applyShortening(enabled: boolean) {
   call.shortening = enabled;
-  call.mode = enabled && store.get('voice:mode') !== 'verbatim' ? 'condensed' : 'verbatim';
+  call.mode = enabled && store.get('voice:mode') === 'condensed' ? 'condensed' : 'verbatim';
+  coordinator?.setPlayback(call.mode);
 }
 
 export function setMode(mode: Mode) {
   if (!call.shortening) return;
   call.mode = mode;
+  coordinator?.setPlayback(mode);
   store.set('voice:mode', mode);
   // Before the call is connected, the mode goes with the offer instead.
   if (client?.connected) client.sendClientMessage('set-mode', { mode });

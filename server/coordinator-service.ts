@@ -22,7 +22,7 @@ import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
 import { CueLoop, CueUrgency, ranked } from './cue-loop.ts';
 import { cueTransport, history } from './cue-transport.ts';
-import { agentSettings, directProvider, startReading, discussionStatus, endDiscussion, excludedDiscussion, finishReading } from './cue-discussion-service.ts';
+import { agentSettings, directProvider, interactiveJobs, startReading, discussionStatus, endDiscussion, excludedDiscussion, finishReading } from './cue-discussion-service.ts';
 import { followups, outsideSidebar } from './cue-followups.ts';
 import { modelJobs } from './model-jobs.ts';
 import { EventEmitter } from 'node:events';
@@ -230,7 +230,7 @@ function cueSending() {
     source: async source => Boolean(await sourceMessage(source.thread, source.message)),
   }, {
     create: async () => { throw new Error('Directions never create conversations'); },
-    opening: async (id, text) => (await verifiedOpening(ownerId, id, text)).message,
+    opening: async (id, text) => (await verifiedOpening(ownerId, id, text, 'receipt')).message,
     // No new lookup here: the recipient was authorized just before the claim, and any failure from now on leaves the
     // leg unconfirmed. The agent mode is the one that lookup found.
     send: async (id, messageId, text) => {
@@ -295,7 +295,9 @@ export async function cueDeck() {
   const cleanup = discussionStatus();
   const modelNotice = jobs.notice() ?? (watch?.failures || watch?.heard?.failed
     ? 'Some readings are unavailable. Cue will check again.' : null);
-  return { ...ranked(read, pins, Date.now(), cancelled), historyGaps: historyGaps.size, check, cleanup, modelNotice };
+  const interactive = interactiveJobs();
+  return { ...ranked(read, pins, Date.now(), cancelled), historyGaps: historyGaps.size, check, cleanup, modelNotice,
+    assistance: { evidence: interactive.available('evidence'), priority: interactive.available('priority') } };
 }
 export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }
 async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {

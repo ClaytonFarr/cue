@@ -10,6 +10,7 @@ import type { CueService } from './cue-service.ts';
 import { cueSourceHash } from './cue-store.ts';
 import { CueTranscript } from './cue-transcript.ts';
 import { cuePreferences } from './cue-preferences.ts';
+import { modelJobs } from './model-jobs.ts';
 
 function openDiscussion(owner: string) {
   const scope = cueSourceHash(JSON.stringify([owner, 'personal', coordinatorIdentity(PATHS.state), BASE]));
@@ -59,7 +60,13 @@ function openDiscussion(owner: string) {
       if (current.service !== service) throw Object.assign(new Error('Cue service changed'), { status: 409 });
       return current.transcript;
     }
-    const result = new CueTranscript(directory, service, conversation.discuss);
+    const result = new CueTranscript(directory, service, conversation.discuss, (text, signal, guard) => {
+      const jobs = interactiveJobs(signal);
+      if (!jobs.available('speech')) return;
+      const { revision } = preferences.read();
+      guard(() => preferences.read().revision === revision && jobs.available('speech'));
+      return jobs.shortenSpeech(text, 'owner');
+    });
     current = { service, transcript: result };
     return result;
   }
@@ -86,6 +93,12 @@ export function agentSettings(patch?: unknown) {
 
 export function directProvider() {
   return discussions().provider;
+}
+
+// Only explicit personal interactions. No interim Puck reading or implicit background trigger.
+export function interactiveJobs(signal?: AbortSignal) {
+  return modelJobs({ signal, direct: job => directProvider()?.job(job),
+    selected: job => agentSettings().models.find(m => m.role === job)?.selected ?? null });
 }
 
 export function endDiscussion(ask: string) {

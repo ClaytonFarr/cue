@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { CueChange, CuePriority } from '../../server/cue-store.ts';
   import { tick } from 'svelte';
-  import { approvedPriority, reviewPriority } from '../lib/cue-priority.ts';
+  import { api } from '../lib/api.ts';
+  import { approvedPriority, priorityContext, reviewPriority } from '../lib/cue-priority.ts';
   let nameInput = $state<HTMLInputElement>(), add = $state<HTMLButtonElement>();
-  let { priorities, columns, change, busy, now, editable }: {
+  let { priorities, columns, change, busy, now, editable, assistance }: {
+    assistance?: { generation: string; revision: number };
     priorities: CuePriority[]; columns: { id: string | null; name: string }[];
     change: (value: CueChange) => Promise<boolean | undefined>; busy: boolean; now: number; editable: boolean;
   } = $props();
@@ -14,14 +16,39 @@
   }
   let editing = $state<string | null>(null);
   let projects = $state<string[]>([]), text = $state(''), until = $state(''), failed = $state(false);
-  let describing = $state(false), order = $state(''), describe = $state<HTMLButtonElement>();
+  let describing = $state(false), request = $state(''), describe = $state<HTMLButtonElement>();
+  let proposal = $state<{ order: string; context: string }>();
+  const context = $derived(JSON.stringify([assistance, request, priorityContext(columns, priorities)]));
   let review = $state<ReturnType<typeof reviewPriority> | null>(null);
-  const input = $derived({ order, until, columns, priorities, now });
+  let pending = $state<AbortController>();
+  $effect(() => {
+    const controller = pending;
+    return () => controller?.abort();
+  });
+  async function suggest() {
+    if (!assistance || busy || pending || !request.trim()) return;
+    const started = context;
+    const controller = pending = new AbortController();
+    review = null;
+    try {
+      const result = await api<{ order: string; projects: string[] }>('cue/suggest', { ...assistance, request }, undefined, controller.signal);
+      if (controller.signal.aborted || pending !== controller) return;
+      const checked = reviewPriority({ ...input, order: result.order, now: Math.max(now, Date.now()) });
+      if (started !== context || !('draft' in checked) || JSON.stringify(result.projects) !== JSON.stringify(checked.draft.projects)) throw Error();
+      proposal = { order: result.order, context: started };
+      review = checked;
+    } catch { if (pending === controller) review = { error: 'No suggestion available. Review the order locally.' }; }
+    finally { if (pending === controller) pending = undefined; }
+  }
+  const input = $derived({ order: proposal?.order ?? request, until, columns, priorities, now });
   const draft = $derived(review && 'draft' in review ? review.draft : null);
   const ready = $derived(draft && approvedPriority(draft, input));
   $effect(() => {
     if (!editable && editing !== null) finish();
-    else if (draft && !ready) review = { error: 'Projects, priorities or expiry changed. Review again.' };
+    else if (proposal && proposal.context !== context) {
+      proposal = undefined;
+      review = { error: 'Work changed. Request a new suggestion or review locally.' };
+    } else if (draft && !ready) review = { error: 'Projects, priorities or expiry changed. Review again.' };
   });
   const expiresAt = $derived(until ? new Date(until).getTime() : null);
   const stale = $derived(!!editing && !priorities.some(p => p.id === editing));
@@ -33,13 +60,14 @@
     void tick().then(() => nameInput?.focus());
   }
   function finish() {
+    pending = undefined;
     const wasDescribing = describing;
-    describing = false; review = null; order = ''; until = '';
+    describing = false; review = null; request = ''; proposal = undefined; until = '';
     editing = null; failed = false;
     void tick().then(() => (wasDescribing ? describe : add)?.focus());
   }
   async function approve() {
-    if (!describing || !editable || busy || !draft) return;
+    if (!describing || !editable || busy || !draft || (proposal && proposal.context !== context)) return;
     const priority = approvedPriority(draft, { ...input, now: Math.max(now, Date.now()) });
     if (!priority) { review = { error: 'The order or expiry changed. Review again.' }; return; }
     review = null;
@@ -67,14 +95,23 @@
   {/each}</ul>
 {/if}
 {#if editable && describing}
-  <form oninput={() => { review = null; failed = false; }} onsubmit={e => {
+  <form oninput={() => { pending = undefined; review = null; failed = false; }} onsubmit={e => {
     e.preventDefault();
+    pending = undefined;
     if (!busy) review = reviewPriority({ ...input, now: Math.max(now, Date.now()) });
   }}>
-    <label>Describe Priority<input bind:this={nameInput} maxlength="300" placeholder="Atlas first, then Beacon" bind:value={order} disabled={busy} /></label>
+    <label>Describe Priority<input bind:this={nameInput} maxlength="300" placeholder="Atlas first, then Beacon" bind:value={request} oninput={() => proposal = undefined} disabled={busy} /></label>
+    {#if proposal}
+      <label>Model proposal (editable)<input maxlength="300" bind:value={proposal.order} disabled={busy} /></label>
+      <button class="text-btn" type="button" disabled={busy} onclick={() => { proposal = undefined; review = null; }}>Discard Proposal</button>
+    {/if}
     <label>Until (optional)<input type="datetime-local" bind:value={until} disabled={busy} /></label>
     <small>Use exact project names, like “Atlas first, then Beacon”. Review is local. Nothing is sent to a worker.</small>
-    <div><button class="text-btn" disabled={busy || !order.trim()}>Review Priority</button><button class="text-btn" type="button" disabled={busy} onclick={finish}>Cancel</button></div>
+    {#if assistance && !proposal}
+      <small>Suggest Order sends your request and project names and IDs to the model provider. Set expiry here.</small>
+      <button class="text-btn" type="button" disabled={busy || !!pending || !request.trim()} onclick={suggest}>{pending ? 'Drafting…' : 'Suggest Order with Model'}</button>
+    {/if}
+    <div><button class="text-btn" disabled={busy || !input.order.trim()}>Review Priority</button><button class="text-btn" type="button" disabled={busy} onclick={finish}>Cancel</button></div>
     <div role="status">
       {#if review && 'error' in review}{review.error}
       {:else if ready}

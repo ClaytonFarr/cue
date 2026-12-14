@@ -18,7 +18,7 @@ import { authFetch, tokenSource } from './token.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
 import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueFirstLook, cueClock, cueEvents, cueInterval, cueDeck, cueUrgency, cueWorker } from './coordinator-service.ts';
-import { agentSettings, cueDiscussion, directProvider, excludedDiscussion } from './cue-discussion-service.ts';
+import { agentSettings, cueDiscussion, directProvider, excludedDiscussion, interactiveJobs } from './cue-discussion-service.ts';
 import { speechInstall, launchInstaller, speechCache } from './speech-install.ts';
 import { jobPath } from './supervisor.ts';
 import { PORT, PORTAL_CHECK } from './config.ts';
@@ -191,6 +191,11 @@ if (process.platform === 'darwin' && MODE !== 'preview' && !PORTAL_CHECK && !ACC
   process.once('exit', setup.cancel);
 }
 route('GET', '/cue', cueDeck);
+route('POST', '/cue/suggest', async (req, res) => {
+  const stop = new AbortController();
+  res.once('close', () => stop.abort());
+  return cueKnowledge().suggest(await readJSON(req, 4096), interactiveJobs(stop.signal), async () => (await sidebar()).work);
+});
 route('POST', '/cue/screen', async req => cueKnowledge().screen(await readJSON(req, 32768)));
 route('GET', '/cue/preferences', () => agentSettings());
 route('POST', '/cue/preferences', async req => agentSettings(await readJSON(req, 32768)));

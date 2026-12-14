@@ -62,7 +62,9 @@ export class CoordinatorJournal {
   private directory: string;
   private closed = false;
   readonly generation: string;
+  readonly ownerId: string;
   constructor(directory: string, scope: JournalScope) {
+    this.ownerId = scope.ownerId;
     if (!/^user_[A-Za-z0-9]+$/.test(scope.ownerId) || scope.kind !== 'personal' || !scope.helperId || !/^\/.*\/$|^\/$/.test(scope.base)) throw unavailable();
     this.scope = JSON.stringify([scope.ownerId, scope.kind, scope.helperId, scope.base]);
     const file = path.join(directory, 'coordinator-operations-v1.sqlite');
@@ -130,6 +132,10 @@ export class CoordinatorJournal {
       // Only the exclusive lifecycle owner's first open of this scope may recover interruption.
       if (!this.lease.recovered.has(this.scope)) {
         db.prepare("UPDATE operations SET state = 'unconfirmed', updated = ? WHERE scope = ? AND state = 'dispatching'").run(Date.now(), this.scope);
+        // Group approval lives only for the reviewing turn. Never resume its
+        // unclaimed legs after restart, even if access has since returned.
+        db.prepare(`UPDATE operations SET state = 'cancelled', updated = ? WHERE scope = ? AND state = 'reserved'
+          AND topic = id AND recipient IS NOT NULL AND id GLOB 'group-????????-????-????-????-????????????-[0-9]*'`).run(Date.now(), this.scope);
         this.lease.recovered.add(this.scope);
       }
     } catch { db?.close(); release(this.directory, this.lease); throw unavailable(); }
@@ -211,7 +217,7 @@ export class CoordinatorJournal {
   }
 
   /** Persist creation identity before the first actor message. An unknown creation stays blocked if this is lost. */
-  bindRecipient(id: string, recipient: string, now = Date.now()) {
+  bindRecipient(id: string, recipient: string, opening?: string) {
     if (!threadId(recipient)) throw conflict();
     this.db.transaction(() => {
       const op = this.get(id);
@@ -219,7 +225,8 @@ export class CoordinatorJournal {
       const topic = this.db.prepare('SELECT recipient, creator FROM topics WHERE scope = ? AND topic = ?').get(this.scope, op.topic) as { recipient: string | null; creator: string | null };
       if (topic.recipient !== null ? topic.recipient !== recipient : topic.creator !== id) throw conflict();
       this.db.prepare('UPDATE topics SET recipient = ?, creator = NULL WHERE scope = ? AND topic = ?').run(recipient, this.scope, op.topic);
-      this.db.prepare('UPDATE operations SET recipient = ?, updated = ? WHERE scope = ? AND id = ?').run(recipient, now, this.scope, id);
+      this.db.prepare('UPDATE operations SET recipient = ?, updated = ? WHERE scope = ? AND id = ?').run(recipient, Date.now(), this.scope, id);
+      if (opening !== undefined) this.bindCliMessage(id, recipient, opening);
     }).immediate();
   }
 

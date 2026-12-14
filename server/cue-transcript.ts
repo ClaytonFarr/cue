@@ -9,8 +9,8 @@ import { evidenceCopy } from '../ui/lib/cue-evidence.ts';
 import { screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
 
 type ReportRef = Pick<CueSource, 'thread' | 'message' | 'hash'>;
-type Line = { role: 'user' | 'agent'; text: string; at: number; report?: ReportRef; shown?: ScreenMove; selection?: string };
-type Submission = { id: string; ask: string | null; text: string; provider?: 'puck'; generation: string; revision: number; report?: ReportRef; shown?: ScreenMove; call?: string; screen?: 'home' | 'overview' | 'ask' | 'details' | 'talk' };
+type Line = { role: 'user' | 'agent'; text: string; at: number; report?: ReportRef; shown?: ScreenMove; selection?: string; spoken?: string };
+type Submission = { id: string; ask: string | null; text: string; provider?: 'puck'; generation: string; revision: number; report?: ReportRef; shown?: ScreenMove; call?: string; playback?: 'verbatim' | 'condensed'; screen?: 'home' | 'overview' | 'ask' | 'details' | 'talk' };
 type Snapshot = Awaited<ReturnType<CueService['read']>>;
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 const changed = () => fail(409, 'The discussion changed. Refresh Cue before continuing.');
@@ -18,8 +18,9 @@ const validAsk = (ask: unknown) => ask === null || (typeof ask === 'string' && /
 
 function submission(input: unknown): Submission {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
-      !Object.keys(input).every(k => ['id', 'ask', 'text', 'provider', 'generation', 'revision', 'report', 'shown', 'call', 'screen'].includes(k))) fail(400, 'Invalid discussion');
-  const { id, ask, text, provider, generation, revision, report, shown, call, screen } = input as Submission;
+      !Object.keys(input).every(k => ['id', 'ask', 'text', 'provider', 'generation', 'revision', 'report', 'shown', 'call', 'playback', 'screen'].includes(k))) fail(400, 'Invalid discussion');
+  const { id, ask, text, provider, generation, revision, report, shown, call, playback, screen } = input as Submission;
+  if (playback !== undefined && (!call || (playback !== 'verbatim' && playback !== 'condensed'))) fail(400, 'Invalid playback');
   if (report !== undefined && (!report || typeof report !== 'object' || Array.isArray(report) ||
       Object.keys(report).some(k => !['thread', 'message', 'hash'].includes(k)) ||
       typeof report.thread !== 'string' || !/^T-[\w-]+$/.test(report.thread) ||
@@ -32,7 +33,7 @@ function submission(input: unknown): Submission {
       !validAsk(ask) || typeof text !== 'string' || !text.trim() || text.length > 4000 ||
       typeof generation !== 'string' || !generation || !Number.isSafeInteger(revision) || revision < 0) fail(400, 'Invalid discussion');
   if (shown !== undefined && (!shown || typeof shown !== 'object' || Array.isArray(shown))) fail(400, 'Invalid selection');
-  return { id, ask, text, provider, generation, revision, report, shown, call, screen };
+  return { id, ask, text, provider, generation, revision, report, shown, call, playback, screen };
 }
 
 // The client supplies an address. Only the helper can supply the quotation.
@@ -99,7 +100,8 @@ export class CueTranscript {
   // Only completed discussions in this helper can contribute a topic. No client-supplied summaries.
   private calls = new Map<string, { topics: Map<string, string>; stop: AbortController }>();
 
-  constructor(directory: string, private service: CueService, private discuss: (input: Discussion) => Promise<string>) {
+  constructor(directory: string, private service: CueService, private discuss: (input: Discussion) => Promise<string>,
+    private playback?: (text: string, signal: AbortSignal, guard: (current: () => boolean) => void) => Promise<string> | undefined) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const file = join(directory, 'cue-transcript.sqlite');
     this.db = new Database(file);
@@ -254,6 +256,29 @@ export class CueTranscript {
       await Promise.race([verify(), cancelled]);
       active.throwIfAborted();
       try { checkProvider?.(); } catch { fail(503, 'Discussion unavailable or interrupted. Cue will not retry it.'); }
+      let spoken = answer;
+      if (sessionCall && submitted.playback === 'condensed' && this.playback) {
+        // Shortening is optional. Its deadline must never abort the discussion.
+        const speech = new AbortController();
+        let current: (() => boolean) | undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const playback = this.playback(answer, AbortSignal.any([active, speech.signal]), check => { current = check; });
+          if (playback) {
+            const timeout = new Promise<string>(resolve => {
+              timer = setTimeout(() => { resolve(answer); speech.abort(); }, 3000);
+            });
+            const result = await Promise.race([playback, timeout, cancelled]);
+            if (typeof result === 'string' && result.trim() && result.length < answer.length) spoken = result;
+          }
+        } catch { /* Keep the full reply. Cancellation is checked separately below. */ }
+        finally { clearTimeout(timer); }
+        active.throwIfAborted();
+        await Promise.race([verify(), cancelled]);
+        active.throwIfAborted();
+        try { checkProvider?.(); } catch { fail(503, 'Discussion unavailable or interrupted. Cue will not retry it.'); }
+        try { if (current && !current()) spoken = answer; } catch { spoken = answer; }
+      }
       const saved = this.db.prepare('UPDATE turns SET question=?,answer=?,completed=?,shown=? WHERE id=?')
         .run(text, answer, Date.now(), shown || report ? JSON.stringify({ report, shown, selection: before.excerpt }) : null, id);
       if (!saved.changes) changed();
@@ -262,7 +287,9 @@ export class CueTranscript {
         sessionCall.topics.set(ask, key);
       }
       committed = true;
-      return this.history(before);
+      const lines = this.history(before);
+      if (spoken !== answer) lines.at(-1)!.spoken = spoken;
+      return lines;
     } finally {
       // A returned reply is still provisional until its pair is durable. Abort
       // before releasing the ask so the next turn cannot inherit a discarded reply.

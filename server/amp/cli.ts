@@ -82,6 +82,34 @@ export const threadCommands = {
 
 const THREAD_RE = /T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
+/** Identity only, never a receipt. Accept a whole destination or a flat ID
+ * acknowledgment, not a stream, diagnostic, or agent response containing IDs. */
+export function workerSubmission(stdout: string): { thread: string; message?: string } | undefined {
+  const out = stdout.trim();
+  const threadID = /^T-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+  const bare = out.replace(/^https:\/\/ampcode\.com\/threads\//, '');
+  if (threadID.test(bare)) return { thread: bare };
+  if (!out.startsWith('{')) return;
+  let ack: Record<string, unknown>;
+  try { ack = JSON.parse(out); } catch { return; }
+  // No accepted value contains a colon. Reject duplicate keys before relying
+  // on JSON.parse's last value, including escaped spellings of the same key.
+  if (out.split(':').length !== Object.keys(ack).length + 1) return;
+  let thread: string | undefined, message: string | undefined;
+  for (const [key, value] of Object.entries(ack)) {
+    if (key === 'threadID' || key === 'threadId') {
+      if (typeof value !== 'string' || !threadID.test(value) || (thread && thread !== value)) return;
+      thread = value;
+    } else if (key === 'messageID' || key === 'messageId' || key === 'protocolMessageID') {
+      // An integer row key is not a submission ID.
+      if (key === 'messageId' && Number.isSafeInteger(value) && typeof ack.protocolMessageID === 'string') continue;
+      if (typeof value !== 'string' || !/^M-[\w-]+$/.test(value) || (message && message !== value)) return;
+      message = value;
+    } else return;
+  }
+  if (thread) return { thread, message };
+}
+
 /** The CLI refuses session tokens in AMP_API_KEY. Give this one child a
  * private snapshot, never the mutable login in the user's home. */
 export async function privateOrbStart(text: string, cwd: string, thread?: string, beforeSpawn?: () => void) {

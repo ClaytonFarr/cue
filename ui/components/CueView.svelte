@@ -50,7 +50,7 @@
   import { pretending } from '../lib/demo-states.ts';
 
   let { active = true, version = 0, workOpen = false, projectNames = {}, titles = {}, onwork, onpuck }: { active?: boolean; version?: number; workOpen?: boolean; projectNames?: Record<string, string>; titles?: Record<string, string>; onwork: (keyboard: boolean) => void; onpuck: () => void } = $props();
-  type Snapshot = Awaited<ReturnType<CueService['read']>> & { deck: { id: string; urgent: boolean }[]; historyGaps?: number; cleanup?: number; modelNotice?: string | null; check?: { ok: boolean; waiting: boolean; at: number } };
+  type Snapshot = Awaited<ReturnType<CueService['read']>> & { deck: { id: string; urgent: boolean }[]; historyGaps?: number; cleanup?: number; modelNotice?: string | null; assistance?: { priority: boolean; evidence: boolean }; check?: { ok: boolean; waiting: boolean; at: number } };
   let snapshot = $state<Snapshot | null>(null);
   let workRead = $state<CoordinatorRead | null>(null);
   let workError = $state('');
@@ -858,7 +858,7 @@
     if (isCommand(text.trim())) return localCommand();
     if (!canDiscuss) return;
     const report = visibleReport && { thread: visibleReport.thread, message: visibleReport.message, hash: visibleReport.hash };
-    const speak = coordinatorReply(ask, binding);
+    const { speak, playback } = coordinatorReply(ask, binding);
     turn?.abort();
     const request = turn = new AbortController();
     const key = binding;
@@ -867,6 +867,7 @@
     try {
       const screen = coordinator && call.focus ? 'talk' : pane === 'evidence' ? 'details' : pane ?? (ask ? 'ask' : 'home');
       const history = await api<Line[]>('cue/discussion', { id: crypto.randomUUID(), ask, text, provider: 'puck', screen, call: discussionCall,
+        playback: discussionCall ? playback : undefined,
         report, shown: discussionSelection(), generation: snapshot.generation, revision: snapshot.record.revision }, undefined, request.signal,
         (response, check) => readDiscussionStream(response, check, value => {
           if (!valid()) return request.abort();
@@ -877,7 +878,7 @@
       lines = history;
       if (draft(ask) === text) edit(ask, '');
       const last = history.at(-1);
-      if (last?.role === 'agent') speak(last.text);
+      if (last?.role === 'agent') speak(last.text, last.spoken);
       await tick();
       if (bound === session) document.querySelector('.cue .discussion:not([hidden])')?.lastElementChild?.scrollIntoView({ block: 'nearest' });
     } catch (e: any) { if (valid()) discussionError = failure(e); }
@@ -1249,7 +1250,8 @@
       <div class="sheet-head"><h2>What's in Play</h2><span class="spacer"></span><button class="sh-x" aria-label="Close" title="Close" onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></div>
       {@render discussion()}
       <section class="matters"><h2 class="band">Current Priorities</h2>
-        <CuePriorities {priorities} {columns} {change} {busy} {now} editable={!!snapshot && !pretending()} />
+        <CuePriorities {priorities} {columns} {change} {busy} {now} editable={!!snapshot && !pretending()}
+          assistance={snapshot?.assistance?.priority && !pretending() ? { generation: snapshot.generation, revision: snapshot.record.revision } : undefined} />
       </section>
       {#if workRead && !workError}{#key workRead.scope.ownerId}<CueScope read={workRead} />{/key}{/if}
       <!-- Stacked, each band wraps its projects in named groups. -->
@@ -1323,7 +1325,9 @@
       {#if showReport && body}
         <div class="evidence-view report">
           {#if shownReport}<p class="detail">{workName(shownReport.thread)} · {reportStamp(shownReport)}</p>{/if}
-          <DecisionEvidence text={body} message={source.message} revision={source.hash} {move} onmanual={() => commandId++} />
+          <DecisionEvidence text={body} message={source.message} revision={source.hash} {move} onmanual={() => commandId++}
+            assistance={snapshot?.assistance?.evidence && shownReport && !earlier.has(reportKey(source)) && !pretending()
+              ? { generation: snapshot.generation, revision: snapshot.record.revision, source: { thread: source.thread, message: source.message, hash: source.hash } } : undefined} />
         </div>
       {:else if showReport}
         <p role="status">This report is no longer available.</p>

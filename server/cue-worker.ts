@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { privateOrbStart } from './amp/cli.ts';
+import { privateOrbStart, workerSubmission } from './amp/cli.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import { PATHS } from './config.ts';
 import type { CoordinatorJournal, Operation } from './coordinator-journal.ts';
@@ -102,21 +102,16 @@ export class CueWorker {
     try {
       const cwd = fs.mkdtempSync(path.join(PATHS.state, 'worker-'));
       try {
-        const out = (await privateOrbStart(text, cwd, thread ?? undefined, () => {
+        const ack = workerSubmission(await privateOrbStart(text, cwd, thread ?? undefined, () => {
           this.check();
           if (thread && this.pendingAsk(thread)) throw blocked();
           if (thread) this.transport.checkAppend(threadSocket(thread), id);
-        })).trim();
+        }));
         this.check();
-        if (!thread) {
-          const created = out.replace(/^https:\/\/ampcode\.com\/threads\//, '');
-          if (threadID.test(created)) this.journal.bindRecipient(id, created);
-        } else {
-          // Do not mine CLI chatter, agent output, or history for a plausible ID.
-          // Versions without an explicit submission identity stay uncertain.
-          const ack = JSON.parse(out);
-          if (ack?.threadID === thread && typeof ack.messageID === 'string' && !target?.previous.includes(ack.messageID))
-            this.journal.bindCliMessage(id, thread, ack.messageID);
+        if (ack && (!thread || ack.thread === thread)) {
+          if (!thread) this.journal.bindRecipient(id, ack.thread, ack.message);
+          else if (ack.message && !target?.previous.includes(ack.message))
+            this.journal.bindCliMessage(id, ack.thread, ack.message);
         }
       } finally { fs.rmdirSync(cwd); }
     } catch { /* After claim even a missing CLI response is ambiguous. */ }

@@ -6,6 +6,11 @@ type Draft = Pick<CuePriority, 'projects' | 'text' | 'expiresAt'> & { context: s
 
 const normalize = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
+// Work can move between reads. Only priority order, not sidebar order, matters.
+export function priorityContext(columns: Column[], priorities: CuePriority[]) {
+  return JSON.stringify([columns.map(c => JSON.stringify([c.id, c.name])).sort(), priorities]);
+}
+
 // This is a local order entry format, not a command router. Never extract a
 // matching substring from a longer request or infer an expiry from prose.
 export function reviewPriority({ order, until, columns, priorities, now }: Input): { draft: Draft } | { error: string } {
@@ -37,7 +42,7 @@ export function reviewPriority({ order, until, columns, priorities, now }: Input
   if (priorities.some(p => p.retiredAt !== null || (p.expiresAt !== null && p.expiresAt <= now))) {
     return { error: 'Wait for the current priorities to refresh.' };
   }
-  const context = JSON.stringify([order, until, columns.map(c => [c.id, c.name]), priorities]);
+  const context = JSON.stringify([order, until, priorityContext(columns, priorities)]);
   return { draft: { projects, text: `${names.join(' → ')} first`, expiresAt, context } };
 }
 

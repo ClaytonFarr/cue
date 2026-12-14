@@ -39,6 +39,7 @@ test('approval rejects changed inputs, changed view, altered draft, and expired 
   assert.ok('draft' in result);
   const { draft } = result;
   assert.equal(approvedPriority(draft, timed)?.expiresAt, input.now + 60000);
+  assert.deepEqual(approvedPriority(draft, { ...timed, columns: [...columns].reverse() }), approvedPriority(draft, timed));
   assert.equal(approvedPriority({ ...draft, projects: ['b'] }, timed), null);
   const existing = { id: 'p', origin: 'user' as const, text: 'Cue', projects: ['c'], expiresAt: null, retiredAt: null };
   for (const change of [{ order: 'Cue first' }, { until: '' }, { now: input.now + 60000 }, { priorities: [existing] },

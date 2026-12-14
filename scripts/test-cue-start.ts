@@ -83,11 +83,20 @@ echo 'https://ampcode.com/threads/${id}'
     delete meta.visibility;assert.equal(await privateWorker(id,owner),undefined);meta.visibility='private';
     await assert.rejects(withPrivateWorker(owner,operation,text,assert.fail),{code:'EEXIST'});
     const dir=process.env.HOME+'/state/start-'+operation+'/';
-    const digest=cueSourceHash(['intent','destination','opening'].map(name=>fs.readFileSync(dir+name,'utf8')).join(''));
+    const hash=()=>cueSourceHash(['intent','destination','opening'].map(name=>fs.readFileSync(dir+name,'utf8')).join(''));
+    const digest=hash();
     await assert.rejects(continuePrivateWorker(owner,operation,'0'.repeat(64),assert.fail),/Start changed/);
+    const destination=fs.readFileSync(dir+'destination','utf8');
+    fs.writeFileSync(dir+'destination',JSON.stringify({...JSON.parse(destination),message:'M-other'}));
+    await assert.rejects(continuePrivateWorker(owner,operation,hash(),assert.fail),/Inconsistent start/);
+    fs.writeFileSync(dir+'destination',destination);
     first.protocolMessageID='M-other';
     await assert.rejects(continuePrivateWorker(owner,operation,digest,assert.fail),/Opening changed/);
     first.protocolMessageID='M-first';
+    row.archived=true;
+    await assert.rejects(continuePrivateWorker(owner,operation,digest,assert.fail),/Unverified destination/);
+    await assert.rejects(withPrivateWorker(owner,operation+'-archived',text,assert.fail),/Unverified destination/);
+    row.archived=false;
     await continuePrivateWorker(owner,operation,digest,async target=>{
       assert.equal(target,id);assert.equal(await ready(),true);
       fs.writeFileSync(dir+'attempt','one',{flag:'wx'});
@@ -100,5 +109,5 @@ echo 'https://ampcode.com/threads/${id}'
     await assert.rejects(withPrivateWorker(owner,operation+'-switch',text,assert.fail));
   `], { encoding:'utf8',env:{HOME:home,PATH:home,TMPDIR:home,CUE_HOME:home,CUE_LOCAL_AUTH:'1',AMP_API_KEY:'decoy'} });
   assert.equal(result.status,0,result.stderr);
-  assert.equal(fs.readFileSync(path.join(home,'log'),'utf8'),'start\nstart\n');
+  assert.equal(fs.readFileSync(path.join(home,'log'),'utf8'),'start\nstart\nstart\n');
 });

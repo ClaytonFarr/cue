@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { modelJobs } from './model-jobs.ts';
 import { resolveScreenRequest } from '../ui/lib/cue-screen.ts';
 import { CueStore, cueChange, cueSourceHash, cueSourceKey, type CueAsk, type CueRecord, type CueSavedReport, type CueSource } from './cue-store.ts';
 
@@ -112,6 +113,47 @@ export class CueService {
     return { generation: this.store.generation, record: visible, staleSources: staleSources.filter(s => visibleSources.has(cueSourceKey(s))),
       ...(earlierReports?.length ? { earlierReports } : {}),
       ...(stalePriorSources.length ? { stalePriorSources } : {}), unavailable };
+  }
+  /** The browser can request a saved report or a priority preview, never supply model context. */
+  async suggest(input: unknown, jobs: ReturnType<typeof modelJobs>, projects: () => Promise<{ projectId: string | null; projectName: string | null }[]>) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return refused(400, 'Invalid request.');
+    const { generation, revision, source, request } = input as { generation: string; revision: number; source?: CueSource; request?: string };
+    if (Object.keys(input).length !== 3 || !generation || !Number.isSafeInteger(revision)) return refused(400, 'Invalid request.');
+    const check = () => {
+      this.access.check();
+      if (this.store.generation !== generation || this.store.read().revision !== revision) refused(409, 'Work changed. Review again.');
+    };
+    check();
+    if (typeof request === 'string' && request.trim() && request.length <= 300 && jobs.available('priority')) {
+      const columns = async () => {
+        const rows = await projects();
+        check();
+        const names = new Map<string, string>();
+        for (const { projectId: id, projectName: name } of rows) {
+          if (!id || !name) continue;
+          if (names.has(id) && names.get(id) !== name) refused(409, 'Conflicting project names. Review again.');
+          names.set(id, name);
+        }
+        return names;
+      };
+      const before = await columns();
+      const draft = await jobs.draftPriority(request, Array.from(before, ([id, name]) => ({ id, name })), 'owner');
+      if (draft) {
+        const after = await columns();
+        if (jobs.available('priority') && before.size === after.size && [...before].every(([id, name]) => after.get(id) === name)) return draft;
+      }
+    } else if (source && [source.thread, source.message, source.hash].every(s => typeof s === 'string' && s) && jobs.available('evidence')) {
+      const key = cueSourceKey(source);
+      const current = async () => {
+        const view = await this.readDiscussion(null, new Set([key]));
+        check();
+        if (!view.earlierReports?.some(r => cueSourceKey(r) === key)) return view.record.reports?.find(r => cueSourceKey(r) === key);
+      };
+      const report = await current();
+      const arranged = report && await jobs.arrangeEvidence(report, 'owner');
+      if (arranged && await current() && jobs.available('evidence')) return arranged;
+    }
+    return refused(409, 'No suggestion available. The original is unchanged.');
   }
   /** Resolve an explicit command against saved evidence, never client markup or a model reply. */
   async screen(input: unknown) {

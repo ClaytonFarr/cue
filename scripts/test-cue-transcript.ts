@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { cueConversation, type Discussion } from '../server/cue-conversation.ts';
 import { cuePreferences } from '../server/cue-preferences.ts';
+import { modelJobs } from '../server/model-jobs.ts';
 import { CueService } from '../server/cue-service.ts';
 import { CueStore, cueSourceHash, type CueChange } from '../server/cue-store.ts';
 import { CueTranscript } from '../server/cue-transcript.ts';
@@ -284,6 +285,125 @@ test('resolved discussion requires a related saved report, stays read-only and r
   f.bodies.set(report.message, text);
   assert.deepEqual(await c.read('a'), saved);
   assert.deepEqual(f.store.read(), original);
+});
+
+test('priority suggestions tolerate reordered work but reject conflicting or stale project identities', async t => {
+  const f = fixture(t);
+  const input = { generation: f.store.generation, revision: f.store.read().revision, request: 'Prefer Atlas' };
+  const atlas = { projectId: 'a', projectName: 'Atlas' }, beacon = { projectId: 'b', projectName: 'Beacon' };
+  const renamed = { ...atlas, projectName: 'Other' };
+  let calls = 0;
+  const stop = new AbortController();
+  const jobs = modelJobs({ signal: stop.signal, selected: () => 'fixture', direct: { model: 'fixture', toolsOff: true, authorized: () => true,
+    async call() { calls++; return { text: '["a"]', toolCalls: [] }; } } });
+  const suggest = (before: typeof atlas[], after: typeof atlas[]) => {
+    let read = false;
+    return f.service.suggest(input, jobs, async () => {
+      if (read) return after;
+      read = true;
+      return before;
+    });
+  };
+  const rows = [atlas, beacon];
+  await assert.rejects(suggest([renamed, ...rows], rows), { status: 409 });
+  assert.equal(calls, 0);
+  assert.deepEqual(await suggest(rows, [beacon, atlas, beacon]), { order: 'Atlas first', projects: ['a'] });
+  for (const after of [[renamed, ...rows], [renamed, beacon], [atlas], [atlas, { ...beacon, projectId: 'c' }]]) {
+    await assert.rejects(suggest(rows, after), { status: 409 });
+  }
+  let reads = 0;
+  await assert.rejects(f.service.suggest(input, jobs, async () => {
+    if (++reads === 2) stop.abort();
+    return rows;
+  }), { status: 409 });
+  assert.equal(reads, 2);
+});
+
+test('interactive jobs use saved evidence, preview priorities and shorten only playback', async t => {
+  const f = fixture(t);
+  const text = 'First paragraph.\n\nLast paragraph.';
+  const source = { thread: 'T-result', message: 'M-result', hash: cueSourceHash(text) };
+  f.bodies.set(source.message, text);
+  f.write({ kind: 'report', report: { ...source, text, title: 'Report', at: 1, seen: false } });
+  const invoked: string[] = [];
+  let revoke = false;
+  const jobs = modelJobs({ selected: () => 'fixture', direct: { model: 'fixture', toolsOff: true, authorized: () => true,
+    async call(job, prompt) {
+      invoked.push(job);
+      const data = JSON.parse(prompt.split('\n').at(-1)!);
+      if (revoke) f.bodies.delete(source.message);
+      return { text: JSON.stringify(job === 'speech' ? [1] : job === 'priority' ? ['p'] : [data[1].id, data[0].id]), toolCalls: [] };
+    } } });
+  const scope = { generation: f.store.generation, revision: f.store.read().revision };
+  const projects = async () => [{ projectId: 'p', projectName: 'Atlas' }];
+  const report = await f.service.suggest({ ...scope, source }, jobs, projects);
+  assert('picks' in report);
+  assert.deepEqual(report.picks.map(p => p.text), ['Last paragraph.', 'First paragraph.']);
+  assert.deepEqual(await f.service.suggest({ ...scope, request: 'Prefer Atlas' }, jobs, projects), { order: 'Atlas first', projects: ['p'] });
+  assert.deepEqual(f.store.read().priorities, []);
+  assert.equal(f.store.read().revision, scope.revision);
+  await assert.rejects(f.service.suggest({ ...scope, source }, modelJobs(), projects), { status: 409 });
+  await assert.rejects(f.service.suggest({ ...scope, generation: 'other', source }, jobs, projects), { status: 409 });
+  revoke = true;
+  await assert.rejects(f.service.suggest({ ...scope, source }, jobs, projects), { status: 409 });
+  const answer = 'Some background. Keep it private.';
+  const c = new CueTranscript(f.dir, f.service, async () => answer, value => jobs.shortenSpeech(value, 'owner'));
+  t.after(() => c.close());
+  const turn = { ...f.input(null), call: randomUUID(), playback: 'condensed' };
+  const reply = (await c.submit(turn)).at(-1)!;
+  assert.equal(reply.spoken, 'Keep it private.');
+  assert.equal(reply.text, answer);
+  assert.equal((await c.submit(turn)).at(-1)?.spoken, undefined);
+  await c.submit(f.input(null));
+  assert.deepEqual((await c.read(null)).filter(l => l.role === 'agent').map(l => [l.text, l.spoken]), [[answer, undefined], [answer, undefined]]);
+  assert.deepEqual(invoked, ['evidence', 'priority', 'evidence', 'speech']);
+});
+
+test('Full Reply and calls without a preference never start a speech job', async t => {
+  const f = fixture(t), call = randomUUID();
+  let jobs = 0;
+  const c = new CueTranscript(f.dir, f.service, async () => 'Background. Wait.', async () => { jobs++; return 'Wait.'; });
+  t.after(() => c.close());
+  for (const playback of [undefined, 'verbatim']) {
+    const reply = (await c.submit({ ...f.input(), call, playback })).at(-1)!;
+    assert.equal(reply.text, 'Background. Wait.');
+    assert.equal(reply.spoken, undefined);
+  }
+  await assert.rejects(c.submit({ ...f.input(), playback: 'condensed' }), { status: 400 });
+  await assert.rejects(c.submit({ ...f.input(), call, playback: true }), { status: 400 });
+  assert.equal(jobs, 0);
+});
+
+for (const outcome of ['reject', 'timeout', 'stale', 'hangup', 'revoked']) test(`optional playback: ${outcome}`, async t => {
+  const f = fixture(t), call = randomUUID(), answer = 'Background. Wait.';
+  const started = Promise.withResolvers<AbortSignal>(), result = Promise.withResolvers<string>();
+  const c = new CueTranscript(f.dir, f.service, async turn => { f.calls.push(turn); return answer; }, (_, signal, guard) => {
+    guard(() => outcome !== 'stale');
+    started.resolve(signal);
+    return result.promise;
+  });
+  t.after(() => c.close());
+  if (outcome === 'timeout') t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = c.submit({ ...f.input(), call, playback: 'condensed' });
+  const signal = await started.promise;
+  if (outcome === 'hangup' || outcome === 'revoked') {
+    if (outcome === 'hangup') c.endCall(call);
+    else { f.bodies.delete('M-test'); result.resolve('Wait.'); }
+    await assert.rejects(pending, outcome === 'hangup' ? { name: 'AbortError' } : { status: 404 });
+    if (outcome === 'hangup') assert.ok(signal.aborted);
+    f.bodies.set('M-test', '38 public');
+    assert.deepEqual(await c.read('a'), []);
+    return;
+  }
+  if (outcome === 'timeout') t.mock.timers.tick(3000);
+  else if (outcome === 'reject') result.reject(Error('unavailable'));
+  else result.resolve('Wait.');
+  const reply = (await pending).at(-1)!;
+  if (outcome === 'timeout') { assert.ok(signal.aborted); result.resolve('Wait.'); }
+  assert.equal(f.calls[0].signal?.aborted, false);
+  assert.equal(reply.text, answer);
+  assert.equal(reply.spoken, undefined);
+  assert.deepEqual((await c.read('a')).at(-1), reply);
 });
 
 test('switching between text and Talk preserves the chat when the evidence is unchanged', async t => {

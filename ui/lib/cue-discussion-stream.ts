@@ -1,4 +1,4 @@
-export type DiscussionLine = { role: 'user' | 'agent'; text: string; at: number; selection?: string };
+export type DiscussionLine = { role: 'user' | 'agent'; text: string; at: number; selection?: string; spoken?: string };
 
 /** Only the terminal transcript can replace history or supply speech. */
 export async function readDiscussionStream(response: Response, check: () => void, preview: (text: string) => void): Promise<DiscussionLine[]> {
