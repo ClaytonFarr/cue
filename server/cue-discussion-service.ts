@@ -62,9 +62,9 @@ function openDiscussion(owner: string) {
     }
     const result = new CueTranscript(directory, service, conversation.discuss, (text, signal, guard) => {
       const jobs = interactiveJobs(signal);
-      if (!jobs.available('speech')) return;
+      if (!jobs.available('speech', 'owner')) return;
       const { revision } = preferences.read();
-      guard(() => preferences.read().revision === revision && jobs.available('speech'));
+      guard(() => preferences.read().revision === revision && jobs.available('speech', 'owner'));
       return jobs.shortenSpeech(text, 'owner');
     });
     current = { service, transcript: result };

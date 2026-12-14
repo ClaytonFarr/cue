@@ -297,7 +297,7 @@ export async function cueDeck() {
     ? 'Some readings are unavailable. Cue will check again.' : null);
   const interactive = interactiveJobs();
   return { ...ranked(read, pins, Date.now(), cancelled), historyGaps: historyGaps.size, check, cleanup, modelNotice,
-    assistance: { evidence: interactive.available('evidence'), priority: interactive.available('priority') } };
+    assistance: { evidence: interactive.available('evidence', 'owner'), priority: interactive.available('priority', 'owner') } };
 }
 export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }
 async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {

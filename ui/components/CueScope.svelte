@@ -43,10 +43,15 @@
       {#if group.length > 1}<strong>Linked work · Review together, responsibility unresolved</strong>{/if}
       <ul>
         {#each group as row (row.id)}
+          {@const links = row.related ?? (row.startedBy ? [row.startedBy] : [])}
           <li data-work-id={row.id}>
             <b>{row.title || 'Untitled'}</b> · {row.projectName || 'No project listed'} · <code>{row.id}</code>
-            <span>{row.kind === 'space' ? 'Space' : row.startedBy || group.length > 1 ? 'Linked chat' : row.standalone ? 'Appears standalone · Independence unverified' : 'Relationship unknown'}</span>
-            {#if row.startedBy} · Linked to <code>{row.startedBy}</code>{/if}
+            <span>{row.kind === 'space' ? 'Space' : row.startedBy || row.related?.length || group.length > 1 ? 'Linked chat' : row.standalone ? 'Appears standalone · Independence unverified' : 'Relationship unknown'}</span>
+            {#if row.handAdded}<span>Manually linked</span>{/if}
+            {#if row.sharing}<span>Sharing detected · Audience unknown</span>{/if}
+            {#each links as id}
+              <span>Linked to <code>{id}</code>{read.work.some(w => w.id === id) ? '' : ' · Outside this view'}</span>
+            {/each}
           </li>
         {/each}
       </ul>

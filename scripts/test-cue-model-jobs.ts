@@ -105,3 +105,55 @@ test('owner-only direct selection still checks revocation and tool isolation', a
   assert.equal(await jobs.shortenSpeech(reply, 'owner'), reply);
   assert.match(jobs.notice()!, /tools/);
 });
+
+test('availability and notices match the trigger used to run a job', async () => {
+  const { route, calls } = fake('ok');
+  const direct = modelJobs({ direct: route, selected: () => 'fake' });
+  assert.equal(direct.available('ask'), false);
+  assert.match(direct.notice()!, /unavailable/);
+  for (const trigger of ['unknown', 'other', 'owner'] as const) {
+    const owner = trigger === 'owner';
+    assert.equal(direct.available('ask', trigger), owner);
+    assert.equal(direct.notice(trigger) === null, owner);
+    assert.equal(await direct.run('ask', 'source', trigger), owner ? 'ok' : null);
+  }
+  assert.equal(calls.length, 1);
+
+  const stop = new AbortController();
+  const interim = modelJobs({ signal: stop.signal, reading: async () => 'reading' });
+  for (const job of ['ask', 'answer'] as const) {
+    assert.equal(interim.available(job, 'other'), true);
+    assert.equal(await interim.run(job, 'source', 'other'), 'reading');
+  }
+  for (const job of ['priority', 'speech', 'evidence'] as const) assert.equal(interim.available(job, 'owner'), false);
+  assert.equal(interim.notice(), null);
+  stop.abort();
+  assert.equal(interim.available('ask'), false);
+  assert.match(interim.notice()!, /unavailable/);
+});
+
+test('invalid selections fail per job; only validated results or explicit abstention clear that failure', async () => {
+  const { route, jobs } = fake('not JSON');
+  assert.equal(await jobs.arrangeEvidence(report), null);
+  assert.match(jobs.notice()!, /unavailable/);
+  const respond = (text: string) => { route.call = async () => ({ text, toolCalls: [] }); };
+  respond(JSON.stringify([quotes[0].id, 'invented']));
+  assert.equal(await jobs.arrangeEvidence(report), null);
+  assert.match(jobs.notice()!, /unavailable/);
+  respond('["missing"]');
+  assert.equal(await jobs.draftPriority(request, columns), null);
+  respond('[]');
+  assert.equal(await jobs.arrangeEvidence(report), null);
+  assert.match(jobs.notice()!, /unavailable/);
+  respond('["a"]');
+  assert.ok(await jobs.draftPriority(request, columns));
+  assert.equal(jobs.notice(), null);
+  for (const invalid of ['[0,0]', '[2,0]', '[3]', '{}']) {
+    respond(invalid);
+    assert.equal(await jobs.shortenSpeech(reply), reply);
+    assert.match(jobs.notice()!, /unavailable/);
+    respond('[]');
+    assert.equal(await jobs.shortenSpeech(reply), reply);
+    assert.equal(jobs.notice(), null);
+  }
+});

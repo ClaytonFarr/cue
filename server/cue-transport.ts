@@ -13,6 +13,7 @@ type Checks = Required<Pick<OperationTransport, 'receipt' | 'absence'>> & {
 };
 const incomplete = () => Object.assign(new Error('Cue could not verify this work. Nothing was sent again.'), { status: 503, code: 'CUE_INCOMPLETE_WORK' });
 const idOf = (m: any) => m?.protocolMessageID ?? m?.messageId;
+const queueId = (m: any) => (m?.queuedMessage ?? m)?.messageId ?? m?.batchId;
 const id = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
 
 // Unlike a display lookup, an absence needs every page through an explicit end,
@@ -49,9 +50,13 @@ function snapshot(socket: ThreadSocket) {
   let latest: { key: string; content: unknown } | undefined;
   const after: any[] = [];
   const add = (m: any) => {
-    const key = (m?.queuedMessage ?? m)?.messageId ?? m?.batchId;
+    const key = queueId(m);
     if (!id(key)) throw incomplete();
     queued.add(key);
+  };
+  const addDialog = (r: any) => {
+    if (!id(r?.requestId) || r.status !== 'pending' || dialogs.has(r.requestId)) dialogsKnown = false;
+    else dialogs.add(r.requestId);
   };
   for (const { method, params: p } of socket.log) {
     if (method === 'cue_resumed' && p?.archived) throw incomplete();
@@ -87,16 +92,12 @@ function snapshot(socket: ThreadSocket) {
       if (event === 'plugin.ui.snapshot') {
         dialogs.clear();
         dialogsKnown = Array.isArray(data?.requests);
-        if (dialogsKnown) for (const r of data.requests) {
-          if (!id(r?.requestId) || r.status !== 'pending') dialogsKnown = false;
-          else dialogs.add(r.requestId);
-        }
+        if (dialogsKnown) data.requests.forEach(addDialog);
       } else if (event === 'plugin.ui.request_added') {
-        if (!id(data?.request?.requestId) || data.request.status !== 'pending') dialogsKnown = false;
-        else dialogs.add(data.request.requestId);
+        addDialog(data?.request);
       } else if (event === 'plugin.ui.request_removed' || event === 'plugin.ui.request_settled') {
         const key = data?.requestId ?? data?.request?.requestId;
-        if (!id(key)) dialogsKnown = false;
+        if (!id(key) || (data?.request?.requestId != null && data.request.requestId !== key)) dialogsKnown = false;
         else dialogs.delete(key);
       }
     }
@@ -222,8 +223,18 @@ export function cueTransport(ownerId: string, direction?: (thread: string, row: 
           snapshot(socket);
           const before = socket.queueState(messageId);
           moving = before === 'moving' || before === 'queued';
-          const found = present(thread, await messages(), messageId, text);
-          if (found) return found;
+          try {
+            const found = present(thread, await messages(), messageId, text);
+            if (found) return found;
+          } finally {
+            // A removal can erase a sighting from queueState even while a page fails.
+            moving ||= log.slice(start).some(({ method, params: p }) => {
+              if (method === 'queued_messages') return Array.isArray(p?.messages) && p.messages.some((m: any) => queueId(m) === messageId);
+              if (method === 'queued_message_added') return queueId(p?.message) === messageId;
+              if (method === 'queued_message_dequeued') return p?.queuedMessageId === messageId;
+              return method === 'message_added' && idOf(p?.message) === messageId;
+            });
+          }
           if (socket.log !== log) throw incomplete();
           snapshot(socket);
           const after = socket.queueState(messageId);

@@ -30,6 +30,19 @@ test('review tracks the linked chain without treating unrelated rows as recipien
   assert.deepEqual(review(child, parent, chat('other')), draft);
 });
 
+test('multiple observed links group matches and invalidate review when the relationship changes', () => {
+  const child = { ...chat('child', 'one'), related: ['one', 'other'], standalone: false, privateVisibility: true };
+  const work = [child, chat('one'), chat('other', 'two'), chat('two')];
+  const scope = 'child\none\ntwo';
+  assert.deepEqual([...reviewScope(work, scope).groups.values()].map(group => group.map(r => r.id)), [['child', 'one', 'two']]);
+  const review = (change: object) => localRecipientReview([{ ...child, ...change }, ...work.slice(1)], scope, 'Wait.');
+  const before = review({});
+  assert.equal(before?.eligible, false);
+  for (const change of [{ related: ['one'] }, { handAdded: true }, { privateVisibility: false }, { sharing: true }]) {
+    assert.notDeepEqual(review(change), before);
+  }
+});
+
 test('local review preserves the draft and detects edits and match changes without qualifying any row', () => {
   const work = [{ ...chat('T-A'), standalone: true, ownerId: 'owner' }];
   const scope = ' Review \nMissing\n', wording = ' Do this\n  exactly. ';

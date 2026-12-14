@@ -54,6 +54,28 @@ async function rehearse(name, files, exercise, expectedWrites = []) {
 }
 
 async function normal() {
+  await rehearse('scope review keeps multiple links without offering a send', { linked: '',
+    'sidebar.json': JSON.stringify({ parentThreadID: 'T-project', parentSetByUser: true, sharedUserIDs: ['user_other'] }) }, () => {
+    wait('.deck .play');
+    go('click', '.deck .play');
+    wait('.cue-scope summary');
+    go('click', '.cue-scope summary');
+    go('fill', '.cue-scope label:first-child textarea', 'Comments export');
+    go('fill', '.cue-scope label:last-child textarea', 'Wait for review.');
+    go('click', '.cue-scope button');
+    wait('.cue-scope section');
+    const review = text('.cue-scope');
+    for (const label of ['Manually linked', 'Sharing detected', 'T-project', 'T-outside-list', 'Outside this view', 'No verified recipients']) assert(review.includes(label));
+    assert.equal(go('eval', `document.querySelectorAll('.cue-scope button').length`), '1');
+    const output = path.resolve('.amp/in/artifacts', session);
+    fs.mkdirSync(output, { recursive: true });
+    go('set', 'viewport', '1060', '960', '2');
+    go('eval', `document.querySelector('.cue-scope').scrollIntoView({block:'start', behavior:'instant'})`);
+    go('eval', 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    go('screenshot', path.join(output, 'scope.png'));
+    console.log(output);
+    narrow('.cue-scope');
+  });
   await rehearse('linked wait opens Work without assigning an ask', { linked: '' }, () => {
     wait('.waits button');
     assert(text('.waits').includes(question));

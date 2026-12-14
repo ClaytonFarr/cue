@@ -48,6 +48,10 @@ export type Item = {
   /** Metadata only. Dispatch also requires an owner start and unchanged history. */
   standalone?: boolean;
   privateVisibility?: boolean;
+  /** Observations for local review, not a recipient list. */
+  related?: string[];
+  handAdded?: boolean;
+  sharing?: boolean;
   /** The Space a pinned child thread belongs to, for Pinned's hover card. */
   spaceName?: string;
   /** In a Space's Chats: 1 when the row belongs under the nearest row above it with depth 0, which started it. */
@@ -129,11 +133,17 @@ export function cueDialogSource(socket: LiveThread | undefined, source: CueSourc
 const dialogWork = (w: Item, owner: string) => owner && w.standalone && w.ownerId === owner && w.kind === 'chat' &&
   w.model && !['puck', 'project-puck', 'subagent'].includes(w.model) && !w.startedBy && !w.archived;
 
+// The helper pins one account. Keep failed and expired probes behind untried work, even if the list reorders.
+let probes: { owner: string; ids: string[] } = { owner: '', ids: [] };
 /** Reuse the chat's read path, not a subscription, mark-read or response. Bound new history loads per check. */
 export async function discoverDialogs(work: Item[], owner: string, peek: (thread: string) => LiveThread | undefined,
   resume: (thread: string) => Promise<void>) {
-  const candidates = work.filter(w => dialogWork(w, owner) && (w.state === 'running_tools' || w.state === 'streaming') && !peek(w.id));
-  await Promise.allSettled(candidates.slice(0, 4).map(w => resume(w.id)));
+  const candidates = new Set(work.filter(w => dialogWork(w, owner) && (w.state === 'running_tools' || w.state === 'streaming') && !peek(w.id)).map(w => w.id));
+  const pending = probes.owner === owner ? probes.ids.filter(id => candidates.delete(id)) : [];
+  pending.push(...candidates);
+  const batch = pending.splice(0, 4);
+  probes = { owner, ids: pending };
+  await Promise.allSettled(batch.map(id => resume(id)));
   return cueDialogReports(work, owner, peek);
 }
 
@@ -353,7 +363,7 @@ export async function readSidebar(inspection = false) {
   const items = mine.map((t) => toItem(t, sideById.get(t.id)));
   const spaces = items.filter((i) => i.kind === 'space');
   let complete = !inspection;
-  const kids = inspection ? [] : await Promise.all(spaces.map(s => children(s.id).catch(() => { complete = false; return []; })));
+  const kids: string[][] = inspection ? [] : await Promise.all(spaces.map(s => children(s.id).catch(() => { complete = false; return []; })));
   const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);
   lastSpaceIds = spaceIds;
   // Work another thread or a Space started reports there, however Amp links it.
@@ -361,8 +371,14 @@ export async function readSidebar(inspection = false) {
     if (item.kind !== 'chat') return;
     const { id } = item;
     item.startedBy ??= fam.parent.get(id) ?? spaceIds.get(id) ?? null;
-    item.standalone = complete && collectFamilyFacts({ ownerId: me ?? '', id, item, thread: mine[index], recent: sideById.get(id),
-      ancestors: side.sourceThreadAncestors?.[id] }).standalone;
+    const facts = collectFamilyFacts({ ownerId: me ?? '', id, item, thread: mine[index], recent: sideById.get(id),
+      ancestors: [...(side.sourceThreadAncestors?.[id] ?? []), ...spaces.filter((_, n) => kids[n]?.includes(id)).map(s => s.id)] });
+    item.standalone = complete && facts.standalone;
+    if (!inspection) {
+      item.related = facts.related;
+      item.handAdded = facts.handAdded;
+      item.sharing = facts.sharing;
+    }
   });
   const spaceOf = new Map([...spaceIds].map(([id, s]) => [id, fam.title(s) || spaces.find((x) => x.id === s)?.title || 'Untitled'] as const));
   const inSpace = new Set(spaceOf.keys());

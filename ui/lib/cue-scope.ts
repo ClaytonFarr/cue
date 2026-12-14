@@ -1,6 +1,7 @@
 import type { CoordinatorRead } from './coordinator.ts';
 
-type Work = Pick<CoordinatorRead['work'][number], 'id' | 'title' | 'ownerId' | 'archived' | 'projectId' | 'projectName' | 'startedBy' | 'kind' | 'standalone'>;
+type Work = Pick<CoordinatorRead['work'][number], 'id' | 'title' | 'ownerId' | 'archived' | 'projectId' | 'projectName' |
+  'startedBy' | 'kind' | 'standalone' | 'related' | 'handAdded' | 'sharing' | 'privateVisibility'>;
 
 /** Group observed links, never choose a destination. Walk through unmatched rows too. */
 export function reviewScope(work: readonly Work[], scope: string) {
@@ -22,22 +23,28 @@ export function reviewScope(work: readonly Work[], scope: string) {
 
   const groups = new Map<string, Work[]>();
   const linked = new Set<Work>();
-  for (const id of matched) {
-    const path = new Set<string>();
-    let key = id;
-    while (!path.has(key)) {
-      path.add(key);
-      const row = rows.get(key);
-      if (!row) break;
-      linked.add(row);
-      const next = row.startedBy;
-      if (!next) break;
-      key = next;
+  const edges = new Map<string, Set<string>>();
+  function connect(a: string, b: string) {
+    if (!edges.has(a)) edges.set(a, new Set());
+    edges.get(a)!.add(b);
+  }
+  for (const row of rows.values()) {
+    for (const id of [row.startedBy, ...row.related ?? []]) if (id) {
+      connect(row.id, id);
+      connect(id, row.id);
     }
-    // A cycle has no root. Give all paths into it the same display key.
-    if (rows.get(key)?.startedBy) {
-      const chain = [...path];
-      key = chain.slice(chain.indexOf(key)).sort()[0];
+  }
+  const component = new Map<string, string>();
+  for (const id of matched) {
+    const key = component.get(id) ?? id;
+    const pending = [id];
+    while (pending.length) {
+      const next = pending.pop()!;
+      if (component.has(next)) continue;
+      component.set(next, key);
+      const row = rows.get(next);
+      if (row) linked.add(row);
+      for (const neighbor of edges.get(next) ?? []) pending.push(neighbor);
     }
     const group = groups.get(key) ?? [];
     group.push(rows.get(id)!);
@@ -52,8 +59,8 @@ export function localRecipientReview(work: readonly Work[], scope: string, wordi
   if (!scope.trim() || !wording.trim()) return null;
   const { linked, missing } = reviewScope(work, scope);
   const observed = [...linked].map(
-    ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone }) =>
-      ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone }),
+    ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility }) =>
+      ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility }),
   );
   return { scope, wording, missing, observed, eligible: false as const };
 }

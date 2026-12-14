@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { amp } from '../server/amp/internal.ts';
 import { ThreadSocket, threadSocket } from '../server/amp/threadSocket.ts';
+import { CoordinatorJournal } from '../server/coordinator-journal.ts';
+import { CoordinatorOperations } from '../server/coordinator-operations.ts';
 import { cueSourceHash, type CueAsk } from '../server/cue-store.ts';
 import { cueTransport, history } from '../server/cue-transport.ts';
 
@@ -120,6 +123,71 @@ test('queue-only, moving and late arrivals prevent absence; unrelated entries do
   assert.equal(await absence(), 'queued');
 });
 
+test('transient target movement during a successful or failed page resets silence, not unrelated churn', async t => {
+  const { socket, read } = offline(t);
+  for (const failed of [false, true]) for (const sighting of [queue(mid),
+    event('queued_message_added', { message: { batchId: mid } }), event('queued_message_dequeued', { queuedMessageId: mid }),
+    event('message_added', { message: answer })]) {
+    read.mock.mockImplementationOnce(async () => {
+      socket.log.push(sighting, event('queued_message_removed', { queuedMessageId: mid }));
+      if (failed) throw Error('page unavailable');
+      return { messages: [report], nextMessageIndex: null };
+    });
+    assert.equal(await absence(), 'queued');
+    assert.equal(await absence(), 'absent', 'old events must not renew the margin forever');
+  }
+  read.mock.mockImplementationOnce(async () => {
+    socket.log.push(queue('M-other'), queue());
+    return { messages: [report], nextMessageIndex: null };
+  });
+  await assert.rejects(absence());
+  read.mock.mockImplementationOnce(async () => {
+    socket.log.push(queue(mid), event('queued_message_removed', { queuedMessageId: mid }));
+    return { messages: [answer], nextMessageIndex: null };
+  });
+  assert.equal(await absence(), 'present');
+});
+
+test('transient movement restarts the real journal margin and two-absence window without replay', async t => {
+  const { socket, read, rows } = offline(t);
+  const start = Date.now(), ownerId = 'user_transport';
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  mkdirSync('.amp/in/orb-backup', { recursive: true });
+  const home = mkdtempSync('.amp/in/orb-backup/transport-');
+  const journal = new CoordinatorJournal(home,
+    { ownerId, kind: 'personal', helperId: 'transport-test', base: '/' });
+  const sent: string[] = [];
+  const ops = new CoordinatorOperations(journal, { check() {}, recipient: async () => true, source: async () => true }, {
+    ...cueTransport(ownerId), create: async () => assert.fail(), send: async (_, id) => { sent.push(id); },
+  }, { profile: 'cue-direction' });
+  t.after(() => { ops.close(); rmSync(home, { recursive: true }); });
+  ops.acknowledge(journal.generation);
+  const { id, messageId } = await ops.reserve({ id: crypto.randomUUID(), topic: crypto.randomUUID(), recipient: thread, text, source: null });
+  await ops.dispatch(id);
+  const settle = async (ms: number) => {
+    t.mock.timers.setTime(start + ms);
+    return ops.settle(id, text, true);
+  };
+  await settle(600000);
+  assert.equal(journal.get(id)?.absentAt, start + 600000);
+  read.mock.mockImplementationOnce(async () => {
+    socket.log.push(queue(messageId), event('queued_message_removed', { queuedMessageId: messageId }));
+    throw Error('page unavailable');
+  });
+  assert.equal(await settle(720000), 'queued');
+  assert.equal(await settle(1319999), 'too-soon');
+  assert.equal(journal.get(id)?.absentAt, null);
+  assert.equal(await settle(1320000), 'too-soon');
+  assert.equal(journal.get(id)?.absentAt, start + 1320000);
+  assert.equal(await settle(1439999), 'too-soon');
+  assert.equal(await settle(1440000), 'absent');
+  assert.equal(journal.get(id)?.notSent, 1);
+  await ops.dispatch(id);
+  rows.push({ ...answer, protocolMessageID: messageId, meta: { fromUserID: ownerId } });
+  assert.equal(await settle(1440001), 'received');
+  assert.deepEqual(sent, [messageId]);
+});
+
 test('no absence on a disconnected, replaced, missing or malformed snapshot or an incomplete page chain', async t => {
   const { socket, read } = offline(t);
   for (const log of [[], [event('queued_messages', {})], [event('queued_messages', { messages: [{}] })],
@@ -196,6 +264,26 @@ test('hold until the live request actually closes and both snapshots exist', asy
   }
   socket.log.push(plugin('request_settled', { request }));
   assert.equal(await ready(), true);
+});
+
+test('contradictory closures and duplicate pending IDs need a fresh dialog snapshot', async t => {
+  const { socket } = offline(t);
+  for (const name of ['request_removed', 'request_settled']) {
+    const pending = plugin('snapshot', { requests: [request] });
+    const closed = plugin(name, { requestId: request.requestId });
+    for (const events of [[pending, plugin(name, { requestId: request.requestId, request: { requestId: 'other' } })],
+      [plugin('snapshot', { requests: [request, request] }), closed], [pending, plugin('request_added', { request }), closed]]) {
+      socket.log = [replay, idle, queue(), ...events];
+      assert.equal(await ready(), false);
+      assert.throws(() => transport.checkAppend(socket, operation));
+      socket.log.push(dialogs);
+      assert.equal(await ready(), true);
+    }
+    for (const data of [{ request }, { requestId: request.requestId }, { requestId: request.requestId, request }]) {
+      socket.log = [replay, idle, queue(), pending, plugin(name, data)];
+      assert.equal(await ready(), true);
+    }
+  }
 });
 
 test('dependent delivery requires the owner predecessor, in order and out of the queue', async t => {

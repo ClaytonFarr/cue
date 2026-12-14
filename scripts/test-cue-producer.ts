@@ -856,6 +856,12 @@ test('dialog probes are bounded, isolated and never resume ineligible or already
   });
   assert.deepEqual(resumed, ['T-0', 'T-1', 'T-2', 'T-3']);
   assert.deepEqual(reports, []);
+  // All previous probes have expired. The first four must not starve the others.
+  await discoverDialogs(work, scope.ownerId, id => id === row.id ? socket : undefined, async id => {
+    resumed.push(id);
+    throw new Error('Disconnected');
+  });
+  assert.deepEqual(resumed.slice(4), ['T-4', 'T-5', 'T-0', 'T-1']);
 });
 
 test('personal dialog discovery needs the live addition after an owner prompt, not a snapshot or a different request', async () => {

@@ -124,7 +124,7 @@ export class CueService {
       if (this.store.generation !== generation || this.store.read().revision !== revision) refused(409, 'Work changed. Review again.');
     };
     check();
-    if (typeof request === 'string' && request.trim() && request.length <= 300 && jobs.available('priority')) {
+    if (typeof request === 'string' && request.trim() && request.length <= 300 && jobs.available('priority', 'owner')) {
       const columns = async () => {
         const rows = await projects();
         check();
@@ -140,9 +140,9 @@ export class CueService {
       const draft = await jobs.draftPriority(request, Array.from(before, ([id, name]) => ({ id, name })), 'owner');
       if (draft) {
         const after = await columns();
-        if (jobs.available('priority') && before.size === after.size && [...before].every(([id, name]) => after.get(id) === name)) return draft;
+        if (jobs.available('priority', 'owner') && before.size === after.size && [...before].every(([id, name]) => after.get(id) === name)) return draft;
       }
-    } else if (source && [source.thread, source.message, source.hash].every(s => typeof s === 'string' && s) && jobs.available('evidence')) {
+    } else if (source && [source.thread, source.message, source.hash].every(s => typeof s === 'string' && s) && jobs.available('evidence', 'owner')) {
       const key = cueSourceKey(source);
       const current = async () => {
         const view = await this.readDiscussion(null, new Set([key]));
@@ -151,7 +151,7 @@ export class CueService {
       };
       const report = await current();
       const arranged = report && await jobs.arrangeEvidence(report, 'owner');
-      if (arranged && await current() && jobs.available('evidence')) return arranged;
+      if (arranged && await current() && jobs.available('evidence', 'owner')) return arranged;
     }
     return refused(409, 'No suggestion available. The original is unchanged.');
   }
