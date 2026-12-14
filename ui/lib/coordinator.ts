@@ -36,6 +36,11 @@ export function deliveryHold(leg: CueLegView) {
   return leg.archived ? 'Waiting: work archived or unavailable' : leg.review ? 'On hold for review' : leg.held ? 'On hold' : '';
 }
 
+export function deliveryLabel(leg: CueLegView, question: boolean | undefined) {
+  if (leg.state !== 'received') return question ? 'Question for' : 'Reply for';
+  return question ? 'Question sent to' : 'Sent to';
+}
+
 export function receiptSummary(direction: CueDirectionView, name: (id: string) => string) {
   return direction.legs.map(leg => {
     const status = leg.notSent ? 'Not Sent' : ({

@@ -9,7 +9,7 @@ import { evidenceCopy } from '../ui/lib/cue-evidence.ts';
 import { citationTarget, exactWords, screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
 
 type ReportRef = Pick<CueSource, 'thread' | 'message' | 'hash'>;
-type Line = { role: 'user' | 'agent'; text: string; at: number; report?: ReportRef; shown?: ScreenMove; selection?: string; spoken?: string; direct?: boolean; citation?: ScreenMove };
+type Line = { role: 'user' | 'agent'; text: string; at: number; report?: ReportRef; shown?: ScreenMove; selection?: string; spoken?: string; direct?: boolean; citation?: ScreenMove; currentEvidence?: boolean };
 type Submission = { id: string; ask: string | null; text: string; provider?: Discussion['provider']; generation: string; revision: number; report?: ReportRef; shown?: ScreenMove; call?: string; playback?: 'verbatim' | 'condensed'; screen?: 'home' | 'overview' | 'ask' | 'details' | 'talk' };
 type Snapshot = Awaited<ReturnType<CueService['read']>>;
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
@@ -122,8 +122,8 @@ export class CueTranscript {
     // Old rows have only a one-way hash. Attach references only on an exact
     // authorized match; never infer the ask from text or a shared thread.
     this.db.prepare('UPDATE turns SET session=?,refs=? WHERE session IS NULL AND binding=?').run(session, JSON.stringify(sources), key);
-    const rows = this.db.prepare('SELECT question,answer,submitted,completed,refs,shown,direct FROM turns WHERE session=? AND completed IS NOT NULL ORDER BY rowid').all(session) as
-      { question: string; answer: string; submitted: number; completed: number; refs: string; shown: string | null; direct: number | null }[];
+    const rows = this.db.prepare('SELECT binding,question,answer,submitted,completed,refs,shown,direct FROM turns WHERE session=? AND completed IS NOT NULL ORDER BY rowid').all(session) as
+      { binding: string; question: string; answer: string; submitted: number; completed: number; refs: string; shown: string | null; direct: number | null }[];
     return rows.flatMap(row => {
       // A legacy row has no verified provider. Display it locally but never rebrief it.
       if (direct !== undefined && row.direct !== Number(direct)) return [];
@@ -132,9 +132,10 @@ export class CueTranscript {
       // A follow-up can quote earlier evidence. Withhold dependent replies too
       // if access to any part of the supplied history is later revoked.
       for (const ref of refs) dependencies?.add(ref);
+      const current = key !== session && row.binding === key ? { currentEvidence: true } : {};
       return [
-        { role: 'user', text: row.question, at: row.submitted, ...(row.shown && JSON.parse(row.shown)) },
-        { role: 'agent', text: row.answer, at: row.completed, ...(row.direct !== null && { direct: !!row.direct }) },
+        { role: 'user', text: row.question, at: row.submitted, ...current, ...(row.shown && JSON.parse(row.shown)) },
+        { role: 'agent', text: row.answer, at: row.completed, ...current, ...(row.direct !== null && { direct: !!row.direct }) },
       ];
     });
   }

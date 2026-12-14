@@ -1,6 +1,6 @@
 import type { ScreenMove } from './cue-screen.ts';
 
-export type DiscussionLine = { role: 'user' | 'agent'; text: string; at: number; selection?: string; spoken?: string; direct?: boolean; citation?: ScreenMove };
+export type DiscussionLine = { role: 'user' | 'agent'; text: string; at: number; selection?: string; spoken?: string; direct?: boolean; citation?: ScreenMove; currentEvidence?: boolean };
 
 /** Only the terminal transcript can replace history or supply speech. */
 export async function readDiscussionStream(response: Response, check: () => void, preview: (text: string) => void): Promise<DiscussionLine[]> {

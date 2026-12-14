@@ -137,6 +137,8 @@ export class CoordinatorJournal {
       // Only the exclusive lifecycle owner's first open of this scope may recover interruption.
       if (!this.lease.recovered.has(this.scope)) {
         db.prepare("UPDATE operations SET state = 'unconfirmed', updated = ? WHERE scope = ? AND state = 'dispatching'").run(Date.now(), this.scope);
+        // Include earlier helpers' unconfirmed starts, even after payload expiry.
+        this.warnUnknownStart();
         // Group approval lives only for the reviewing turn. Never resume its
         // unclaimed legs after restart, even if access has since returned.
         db.prepare(`UPDATE operations SET state = 'cancelled', updated = ? WHERE scope = ? AND state = 'reserved'
@@ -319,8 +321,17 @@ export class CoordinatorJournal {
       return moving ? 'queued' as const : absent ? 'absent' as const : 'too-soon' as const;
     }).immediate();
   }
+  // No returned thread means no history to poll. Warn immediately rather than
+  // waiting for an observation that can't happen. Never rearm a dismissal.
+  private warnUnknownStart() {
+    this.db.prepare(`UPDATE operations SET notice = COALESCE(notice, 'pending'), nextCheck = NULL
+      WHERE scope = ? AND state = 'unconfirmed' AND recipient IS NULL AND id GLOB 'cli-*-start'
+      AND (notice IS NULL OR nextCheck IS NOT NULL)`).run(this.scope);
+  }
   unconfirmed(id: string, now = Date.now()) {
-    return this.db.prepare("UPDATE operations SET state = 'unconfirmed', updated = ? WHERE scope = ? AND id = ? AND state = 'dispatching'").run(now, this.scope, id).changes === 1;
+    const changed = this.db.prepare("UPDATE operations SET state = 'unconfirmed', updated = ? WHERE scope = ? AND id = ? AND state = 'dispatching'").run(now, this.scope, id).changes === 1;
+    if (changed && id.startsWith('cli-') && id.endsWith('-start')) this.warnUnknownStart();
+    return changed;
   }
   expire(now = Date.now()) {
     return this.db.prepare('UPDATE operations SET payload = NULL WHERE scope = ? AND payload IS NOT NULL AND created <= ?').run(this.scope, now - retention).changes;

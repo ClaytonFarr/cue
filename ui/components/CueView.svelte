@@ -37,7 +37,7 @@
   import CuePriorities from './CuePriorities.svelte';
   import { priorityRequest } from '../lib/cue-priority.ts';
   import CueScope from './CueScope.svelte';
-  import { deliveryHold, receiptFor, receiptQuery, receiptSummary, waitingQuestions, workStatus, type CoordinatorRead } from '../lib/coordinator.ts';
+  import { deliveryHold, deliveryLabel, receiptFor, receiptQuery, receiptSummary, waitingQuestions, workStatus, type CoordinatorRead } from '../lib/coordinator.ts';
   import { views } from '../lib/views.ts';
   import CueDirections, { type CueSplit } from './CueDirections.svelte';
   import type { CueDirectionView, CuePlan } from '../../server/cue-direction.ts';
@@ -89,10 +89,11 @@
     const previous = saved?.previous ?? [];
     return saved?.text && saved.evidence !== draftEvidence(id) ? [saved.text, ...previous] : previous;
   }
-  function edit(id: string | null, text: string, previous = previousDrafts(id)) {
+  function edit(id: string | null, text: string, previous = previousDrafts(id), review = id ? drafts[id]?.review : false) {
     if (split && split.ask === id && !split.preserveDraft && !sending && split.text !== text) split = null;
     const key = id ?? 'home';
-    const next = { evidence: draftEvidence(id), text, previous };
+    // Replacing a selection can emit an empty edit before the new words.
+    const next = { evidence: draftEvidence(id), text, previous, review };
     drafts[key] = saveDraft(store, key, drafts[key], next);
   }
   loadPuck();
@@ -176,6 +177,10 @@
     const valid = () => !gone && active && !work && binding === key && context === id && coordinator;
     setCoordinatorAsk(id && current ? askInfo(current) : null, {
       binding: key, draft: draft(id), busy: sending || busy || discussing,
+      history: timeline.flatMap(entry => 'direction' in entry ? entry.direction.legs.map(leg => ({
+        at: entry.at, text: leg.text, label: [deliveryLabel(leg, entry.direction.questionOnly) + ' ' + legSummary({ ...entry.direction, legs: [leg] }),
+          entry.direction.corrects && 'Correction', entry.direction.question && entry.direction.question !== current?.question && `Earlier question: ${entry.direction.question}`].filter(Boolean).join(' · '),
+      })) : [{ at: entry.at, text: entry.text, label: [speaker(entry), entry.selection].filter(Boolean).join(' · ') }]),
       edit: text => { if (valid()) edit(id, text); },
       notice: asking || discussionError || error || toast || (latest && latest.id === callAnswer ? lastAnswer(latest) : ''),
       move,
@@ -183,7 +188,7 @@
       discuss: !command && canDiscuss ? () => { if (valid()) void discuss('puck'); } : undefined,
       discussDirect: !command && canDiscuss && snapshot?.directAgent ? () => { if (valid()) void discuss('cue'); } : undefined,
       ...(id && current && canDirect && !localOnly(text) ? {
-        destination: workName(current.sources[0].thread), correcting: Boolean(correcting),
+        destination: workName(current.sources[0].thread), correcting: Boolean(correcting), review: drafts[id]?.review,
         ambiguous: ambiguousAnswer(current, asks, text, reports),
         askWorker: !correcting || correctingQuestion ? () => { if (valid()) void direct(true); } : undefined,
         send: (!answered || correcting) && !correctingQuestion ? () => { if (valid()) void direct(); } : undefined,
@@ -377,6 +382,7 @@
   const lastAnswer = (d: CueDirectionView) => `Last answer to ${legSummary(d)}${d.legs.length === 1 ? ` · “${d.text}”` : ''}`;
   const notices = $derived(dirView?.directions.flatMap(d => d.legs.filter(l => l.notice || deliveryHold(l))
     .map(leg => ({ ...d, legs: [leg] }))) ?? []);
+  const workerHold = $derived(dirView?.workers?.some(w => w.notice || w.blocksStarts || w.state === 'unconfirmed' || w.state === 'dispatching'));
   const latest = $derived(dirView?.directions.filter(d => !d.questionOnly && d.legs.some(l => l.state !== 'cancelled')).at(-1));
   /**
    * An ask's summary, read as the reading writes it (decided 2026-12-09): "Work recommends: name. why." (or "Puck
@@ -464,7 +470,7 @@
           plan.legs.length !== 1 || plan.legs[0].destination !== current?.sources[0]?.thread || plan.legs[0].text !== text || !plan.evidence ||
           (!option && draft(ask) !== text)) return say('The draft or ask changed. Review it before sending.');
       split = { id: `d-${crypto.randomUUID()}`, ask, text, corrects, generation, revision, why: plan.why, legs: plan.legs, evidence: plan.evidence, questionOnly, preserveDraft: !!option };
-      if (!plan.straight || (!option && (isCommand(text.trim()) || /^(yes|no|that|this|it|do it|go ahead|same|[a-z])[.!]?$/i.test(text.trim())))) {
+      if (!plan.straight || (!option && (drafts[ask]?.review || isCommand(text.trim()) || /^(yes|no|that|this|it|do it|go ahead|same|[a-z])[.!]?$/i.test(text.trim())))) {
         if (coordinator) call.focus = false;
         resetPane();
         sending = false;
@@ -501,7 +507,7 @@
       directionRead++;
       store.set(`cue:split:${ask}`, null);
       if (split?.id === id) { split = null; correcting = null; }
-      if (!s.preserveDraft && draft(ask) === text) edit(ask, '');
+      if (!s.preserveDraft && draft(ask) === text) edit(ask, '', previousDrafts(ask), false);
       await refresh();
       if (gone || bound !== session || !active || context !== ask || work || pane) return;
       if (coordinator && sendingCall && sendingCall === discussionCall && !questionOnly && !corrects) {
@@ -686,6 +692,15 @@
   }
   let priorityEditor = $state<ReturnType<typeof CuePriorities>>();
   let workerEditor = $state<ReturnType<typeof CueWorkerControls>>();
+  async function proposeReply(line: Line) {
+    const id = context;
+    if (!id || !binding || !active || work || !canDirect || answered || correcting || busy || sending || discussing ||
+        composer?.busy() || draft(id) || !lines.includes(line) || !line.currentEvidence || (line.role !== 'user' && !line.direct)) return;
+    edit(id, line.text, previousDrafts(id), true);
+    typing = true;
+    await tick();
+    if (context === id) field?.focus({ preventScroll: true });
+  }
   async function proposePriority(line: Line) {
     if (context || !binding || busy || sending || discussing || pretending() || !priorityRequest(line) || !lines.includes(line)) return;
     const bound = session;
@@ -866,12 +881,16 @@
   async function localCommand() {
     const id = context, text = draft(id).trim();
     if (composer?.busy()) return;
-    if (isCommand(text)) { if (await screen(text) && draft(id).trim() === text) edit(id, ''); }
+    if (isCommand(text)) { if (await screen(text) && draft(id).trim() === text) edit(id, '', previousDrafts(id), false); }
     else say('Draft kept. Nothing was sent.');
   }
   const isCommand = (text: string) => !!deckRequest(text) || !!receiptQuery(text) || screenCommand(text) || text === suggestion;
 
   let lines = $state<Line[]>([]);
+  const speaker = (line: Line) => line.role === 'user' ? 'You' : FAKE_PREVIEW ? 'Cue · Sample reply' : line.direct === undefined ? 'Earlier discussion' : line.direct ? 'Cue' : 'Cue via Puck';
+  // Compose locally. Provider history and speech must never ingest journal entries.
+  const timeline = $derived([...lines, ...(context ? askDirections.map(direction => ({ at: direction.createdAt, direction })) : [])]
+    .sort((a, b) => a.at - b.at));
   let partial = $state('');
   let outdated = $state(false);
   let asking = $state('');
@@ -893,8 +912,15 @@
     const load = new AbortController();
     turn = load;
     const path = 'cue/discussion' + (ask ? `?ask=${encodeURIComponent(ask)}` : '');
-    void api<Line[]>(path, undefined, undefined, load.signal).then(history => {
-      if (currentSession === session && !load.signal.aborted) lines = history;
+    void api<Line[]>(path, undefined, undefined, load.signal).then(async history => {
+      if (currentSession !== session || load.signal.aborted) return;
+      const receipt = document.activeElement?.closest<HTMLElement>('.discussion [data-leg]');
+      lines = history;
+      await tick();
+      if (receipt?.isConnected && currentSession === session && (document.activeElement === document.body || receipt.contains(document.activeElement))) {
+        if (document.activeElement === document.body) receipt.focus({ preventScroll: true });
+        receipt.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
     }, e => { if (!load.signal.aborted) discussionError = failure(e); });
     return () => turn?.abort();
   });
@@ -961,7 +987,7 @@
       if (!Array.isArray(history) || history.at(-1)?.role !== 'agent') throw new Error('Discussion interrupted. Cue will not retry it.');
       lines = history;
       const unchanged = draft(ask) === text && !composer?.busy();
-      if (unchanged) edit(ask, '');
+      if (unchanged) edit(ask, '', previousDrafts(ask), false);
       const last = history.at(-1);
       const source = visibleReport ?? current?.sources[0];
       const citation = last?.citation;
@@ -1086,7 +1112,7 @@
       <button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button>
     </div>
   {:else if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
-  {:else if !waitingWork.length && sync?.ok && !sync.waiting && !snapshot?.historyGaps && !snapshot?.modelNotice && !snapshot?.cleanup && !reading && !error && !snapshot?.unavailable.asks.length && !notices.length}
+  {:else if !waitingWork.length && sync?.ok && !sync.waiting && !snapshot?.historyGaps && !snapshot?.modelNotice && !snapshot?.cleanup && !reading && !error && !snapshot?.unavailable.asks.length && !notices.length && dirView && !workerHold}
     <div class="quiet-state">
       {#if workError}<p class="quiet-h">Work status is unavailable</p>
       {:else if !workRead}<p class="quiet-h">Checking work status…</p>
@@ -1100,11 +1126,23 @@
     <span class="lp">{row?.projectName ?? noProject}</span><span class="t"><b>{workName(w.thread)}</b> · {unbold(w.text.split('<suggested-replies>')[0]).replace(/^#+\s+/, '').slice(0, 120)}</span><span class="when">{reportStamp(w)}</span>
   </button>
 {/snippet}
+{#snippet directionRow(direction?: CueDirectionView)}
+  {#if current}
+    <CueDirections {direction} split={direction ? null : split} directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending}
+      canCorrect={active && !work && context === current.id && canDirect && !busy && !discussing ? correctionTarget : null}
+      preview={active && !work && context === current.id && !dialog && screenAsk && dirView?.enabled && snapshot
+        ? { generation: snapshot.generation, revision: snapshot.record.revision, ask: current.id, destination: current.sources[0].thread, draft: draft(current.id) } : null}
+      pending={busy || discussing} work={thread => ({ ...workOf(thread), title: workName(thread) })} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
+  {/if}
+{/snippet}
 {#snippet discussion()}
-  {#if lines.length || discussing || discussionError}
+  {#if timeline.length || discussing || discussionError}
     <section class="discussion" aria-label="Discussion" aria-live="polite">
-      {#each lines as line}
-        <p class="detail">{line.role === 'user' ? 'You' : FAKE_PREVIEW ? 'Cue · Sample reply' : line.direct === undefined ? 'Earlier discussion' : line.direct ? 'Cue' : 'Cue via Puck'} · {stamp(line.at)}</p>
+      {#each timeline as line ('direction' in line ? line.direction.id : line)}
+        {#if 'direction' in line}
+          {@render directionRow(line.direction)}
+        {:else}
+        <p class="detail">{speaker(line)} · {stamp(line.at)}</p>
         {#if line.selection}<p class="detail">{line.selection}</p>{/if}
         {#if line.role === 'user'}
           <p class="words">{line.text}</p>
@@ -1118,6 +1156,11 @@
             <button type="button" class="text-btn" disabled={busy || sending || discussing || !workerEditor.canDraft()}
               onclick={() => { if (lines.includes(line) && binding && !context) workerEditor?.draft(line.text); }}>Use as Worker Draft</button>
           {/if}
+        {/if}
+        {#if context && binding && canDirect && !answered && !correcting && !pretending() && line.currentEvidence && (line.role === 'user' || line.direct) && line.text.length <= 16000 && !isCommand(line.text.trim())}
+          <button type="button" class="text-btn reply-draft" disabled={busy || sending || discussing || !!draft(context) || composer?.busy()}
+            onclick={() => proposeReply(line)}>{line.role === 'user' ? 'Reuse My Words' : 'Use as Reply Draft'}</button>
+        {/if}
         {/if}
       {/each}
       {#if discussing}
@@ -1208,11 +1251,7 @@
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
           {#if !answered && parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
-          <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending}
-            canCorrect={active && !work && context === current.id && canDirect && !busy && !discussing ? correctionTarget : null}
-            preview={active && !work && context === current.id && !dialog && screenAsk && dirView?.enabled && snapshot
-              ? { generation: snapshot.generation, revision: snapshot.record.revision, ask: current.id, destination: current.sources[0].thread, draft: draft(current.id) } : null}
-            pending={busy || discussing} work={thread => ({ ...workOf(thread), title: workName(thread) })} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
+          {#if split}{@render directionRow()}{/if}
           {#each reports.filter(r => r.ask === current.id) as r (reportKey(r))}
             <p><button class="text-btn" disabled={busy} onclick={() => viewReport(r)}>Report from {r.title} · {reportStamp(r)}{r.seen ? '' : ' · New'}</button></p>
           {/each}
@@ -1234,6 +1273,8 @@
       {#if snapshot.unavailable.asks.length}<p role="status">Some asks are unavailable. Check access in Work.</p>{/if}
       {#if workRead && !workError && dirView?.enabled && dirView.workers && !outdated}
         {#key workRead.scope.ownerId}<CueWorkerControls bind:this={workerEditor} read={workRead} receipts={dirView.workers} reload={loadDirections} {openThread} />{/key}
+      {:else if workerHold}
+        <p role="status">Worker delivery is uncertain. Check Work before trying again to avoid a duplicate.</p>
       {/if}
       {#each notices as d (d.legs[0].operation)}{@const a = asks.find(a => a.id === d.ask)}
         {@const leg = d.legs[0]}
@@ -1296,7 +1337,7 @@
         {@const value = draft(id)}
         {@const prior = previousDrafts(id)}
         {#if drafts[id ?? 'home']?.unsaved && !sampleOn()}<p class="sync" role="alert">Draft change not saved on this device. <button class="text-btn" onclick={() => edit(id, value, prior)}>Retry Save</button></p>{/if}
-        {#if binding && prior.length}<p class="sync">A previous draft needs review. <button class="text-btn" onclick={() => edit(id, [value, prior[0]].filter(Boolean).join('\n\n'), prior.slice(1))}>{value ? 'Append Draft' : 'Restore Draft'}</button> <button class="text-btn" onclick={() => edit(id, value, prior.slice(1))}>Discard Previous</button></p>{/if}
+        {#if binding && prior.length}<p class="sync">A previous draft needs review. <button class="text-btn" onclick={() => edit(id, [value, prior[0]].filter(Boolean).join('\n\n'), prior.slice(1), true)}>{value ? 'Append Draft' : 'Restore Draft'}</button> <button class="text-btn" onclick={() => edit(id, value, prior.slice(1))}>Discard Previous</button></p>{/if}
         {@const locked = sending || busy || discussing || !value.trim()}
         {@const destination = onAsk && current ? workName(current.sources[0].thread) : ''}
         <Composer bind:this={composer} bind:field
@@ -1320,7 +1361,7 @@
                 <button type="button" class="text-btn" disabled={locked || !binding} onclick={() => discuss('puck')}>{snapshot?.directAgent ? 'Puck · Can Act' : 'Discuss with Cue via Puck'}</button>
               {/if}
               {#if onAsk && canDirect && !localOnly(value.trim())}
-                <WorkerActions {destination} draft={value} {locked} correcting={!!correcting}
+                <WorkerActions {destination} draft={value} {locked} correcting={!!correcting} review={drafts[id]?.review}
                   ambiguous={!!current && ambiguousAnswer(current, asks, value, reports)}
                   ask={!correcting || correctingQuestion ? () => direct(true) : undefined}
                   answer={(!answered || correcting) && !correctingQuestion ? () => direct() : undefined} />

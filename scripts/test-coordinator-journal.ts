@@ -49,7 +49,30 @@ if (process.argv[2] === '--crash-journal') {
     const recovered = new CoordinatorJournal(dir, scope);
     assert.equal(recovered.get(start.id)?.messageId, 'M-first');
     assert.equal(recovered.get(start.id)?.recipient, 'T-new');
+    assert.equal(recovered.get(start.id)?.notice, null);
     assert.equal(recovered.claim(start.id), null);
+    recovered.close();
+  });
+
+  test('reopening backfills a lost CLI start warning after expiry, only for its account', () => {
+    const dir = directory(), j = new CoordinatorJournal(dir, scope);
+    const id = `cli-${crypto.randomUUID()}-start`;
+    j.acknowledgeBoundary();
+    j.reserve({ id, topic: id, recipient: null, text: 'Start', source: null }, Date.now(), undefined, true);
+    assert(j.claim(id));
+    j.expire(Date.now() + week);
+    j.close();
+    // Simulate an older helper that already changed dispatching to unconfirmed.
+    const db = new Database(path.join(dir, 'coordinator-operations-v1.sqlite'));
+    db.prepare("UPDATE operations SET state = 'unconfirmed' WHERE id = ?").run(id);
+    db.close();
+    const other = new CoordinatorJournal(dir, { ...scope, ownerId: 'user_testB' });
+    assert.equal(other.get(id), null);
+    other.close();
+    const recovered = new CoordinatorJournal(dir, scope);
+    assert.equal(recovered.get(id)?.payload, null);
+    assert.equal(recovered.get(id)?.notice, 'pending');
+    assert.equal(recovered.claim(id), null);
     recovered.close();
   });
 

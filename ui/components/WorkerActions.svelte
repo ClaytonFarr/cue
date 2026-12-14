@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { destination, draft, locked, correcting, ask, answer, ambiguous }: {
+  let { destination, draft, locked, correcting, ask, answer, ambiguous, review }: {
     destination: string;
     draft: string;
     locked: boolean;
@@ -7,6 +7,7 @@
     ask?: () => void;
     answer?: () => void;
     ambiguous?: boolean;
+    review?: boolean;
   } = $props();
   const question = $derived(draft.trim().endsWith('?'));
 </script>
@@ -15,6 +16,7 @@
   <span>To <b>{destination}</b>
     {#if draft.trim()}
       {#if ambiguous} · Write the full question or instruction
+      {:else if review} · Review before sending
       {:else if question && ask} · Keeps this decision open
       {:else if !answer} · End your question with “?”
       {:else if question} · Write the correction as a statement
@@ -23,11 +25,11 @@
   </span>
   {#if ask}
     <button type="button" class="btn ask-worker" disabled={locked || !question || ambiguous} onclick={ask}
-      aria-label={`${correcting ? 'Correct question for' : 'Ask Worker:'} ${destination}`}>{correcting ? 'Correct Question' : 'Ask Worker'}</button>
+      aria-label={`${review ? 'Review question for' : correcting ? 'Correct question for' : 'Ask Worker:'} ${destination}`}>{review ? 'Review Question' : correcting ? 'Correct Question' : 'Ask Worker'}</button>
   {/if}
   {#if answer}
     <button type="button" class="btn send-work" disabled={locked || question || ambiguous} onclick={answer}
-      aria-label={`${correcting ? 'Send correction to' : 'Send answer to'} ${destination}`}>{correcting ? 'Send Correction' : 'Send Answer'}</button>
+      aria-label={`${review ? 'Review answer for' : correcting ? 'Send correction to' : 'Send answer to'} ${destination}`}>{review ? 'Review Answer' : correcting ? 'Send Correction' : 'Send Answer'}</button>
   {/if}
 </div>
 

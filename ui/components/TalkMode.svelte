@@ -272,6 +272,16 @@
       {@const c = controls}
       {@const locked = c.busy || !c.draft.trim()}
       <section class="talk-draft" aria-label="Cue reply">
+        {#if c.history?.length}
+          <details class="talk-history">
+            <summary>{focus ? 'Decision History' : 'Discussion History'}</summary>
+            <div>
+              {#each c.history as entry}
+                <p><small>{entry.label} · {new Date(entry.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</small>{entry.text}</p>
+              {/each}
+            </div>
+          </details>
+        {/if}
         <textarea rows="2" aria-label="Talk draft" placeholder="Speak or type a draft" value={c.draft}
           oninput={e => { if (call.controls === c) c.edit(e.currentTarget.value); }}></textarea>
         {#if c.notice}<p class="note" role="status">{c.notice}</p>{/if}
@@ -281,7 +291,7 @@
           {#if c.discussDirect}<button disabled={locked} onclick={() => { if (call.controls === c) c.discussDirect?.(); }}>Cue · No Tools</button>{/if}
           {#if c.discuss}<button disabled={locked} onclick={() => { if (call.controls === c) c.discuss?.(); }}>{c.discussDirect ? 'Puck · Can Act' : 'Discuss with Cue via Puck'}</button>{/if}
           {#if focus && c.destination}
-            <WorkerActions destination={c.destination} draft={c.draft} {locked} correcting={!!c.correcting} ambiguous={c.ambiguous}
+            <WorkerActions destination={c.destination} draft={c.draft} {locked} correcting={!!c.correcting} ambiguous={c.ambiguous} review={c.review}
               ask={c.askWorker && (() => { if (call.controls === c) c.askWorker?.(); })}
               answer={c.send && (() => { if (call.controls === c) c.send?.(); })} />
           {/if}
@@ -366,10 +376,23 @@
   .state { margin: 0; font-size: clamp(22px, 3vw, 32px); font-weight: var(--weight-medium); color: var(--fg); }
   .detail { margin: var(--sp-2) auto 0; max-width: 520px; color: var(--muted); text-wrap: balance; }
   .detail.error { color: var(--danger); }
-  .talk-mode:has(.talk-draft) { grid-template-rows: auto minmax(120px, 1fr) auto auto auto; overflow: auto; }
+  .talk-mode:has(.talk-draft) { grid-template-rows: auto minmax(120px, 1fr) auto minmax(0, auto) auto; overflow: auto; }
   .talk-mode:has(.talk-draft) .now { height: auto; }
   .talk-mode:has(.talk-draft) .stage { overflow: auto; container-type: size; }
-  .talk-draft { width: min(640px, 100%); min-width: 0; }
+  .talk-mode:has(.talk-draft) .figure { max-height: 100cqh; }
+  .talk-mode:has(.talk-history[open]) { grid-template-rows: auto minmax(80px, 1fr) auto minmax(0, auto) auto; }
+  .talk-mode:has(.talk-history[open]) header { height: auto; }
+  .talk-mode:has(.talk-history[open]) .now { display: flex; justify-content: center; align-items: center; gap: var(--sp-3); }
+  .talk-mode:has(.talk-history[open]) .ear { margin: 0; }
+  @media (max-width: 760px) {
+    .talk-mode:has(.talk-history[open]).showing .fly { display: none; }
+  }
+  .talk-draft { width: min(640px, 100%); min-width: 0; overflow: auto; padding: 3px; box-sizing: border-box; }
+  .talk-history { text-align:left; margin-bottom:var(--sp-2); }
+  .talk-history summary { cursor:pointer; }
+  .talk-history div { max-height:22vh; overflow:auto; }
+  .talk-history p { white-space:pre-wrap; overflow-wrap:anywhere; margin:var(--sp-2) 0; }
+  .talk-history small { display:block; color:var(--muted); }
   .talk-draft [role=status] { white-space:pre-wrap; overflow-wrap:anywhere; max-height:6em; overflow:auto; }
   .talk-draft textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; padding: var(--sp-3); }
   .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }

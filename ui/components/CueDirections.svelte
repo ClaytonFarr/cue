@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CueDirectionView, CueLegView } from '../../server/cue-direction.ts';
-  import { deliveryHold, receiptExplanation } from '../lib/coordinator.ts';
+  import { deliveryHold, deliveryLabel, receiptExplanation } from '../lib/coordinator.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
 
   /** One exact reply waiting for confirmation. Keep its ID until sent. */
@@ -10,7 +10,8 @@
     legs: { destination: string; text: string }[]; evidence: string; questionOnly: boolean; preserveDraft: boolean;
   };
   type Work = { title: string; project: { id: string | null; name: string } | null };
-  let { split = $bindable(), directions, question, done = false, busy, pending, canCorrect, preview, work, onsend, oncancel, onleg, oncorrect }: {
+  let { split, direction: d, directions, question, done = false, busy, pending, canCorrect, preview, work, onsend, oncancel, onleg, oncorrect }: {
+    direction?: CueDirectionView;
     preview: { generation: string; revision: number; ask: string; destination: string; draft: string } | null;
     pending: boolean; canCorrect: string | null;
     split: CueSplit | null; directions: CueDirectionView[]; question: string; done?: boolean; busy: boolean; work: (thread: string) => Work;
@@ -52,12 +53,12 @@
     </p>
   {/if}
 {/snippet}
-{#each directions as d (d.id)}
+{#if d}
   {#if single(d)}{@const l = d.legs[0]}
     <section class="handoff sent one" tabindex="-1" data-direction={d.id} aria-label="Your reply at {when(d.createdAt)}">
       <div class="leg one" data-leg={l.operation} data-state={l.state} tabindex="-1">
         <p class="msg">{d.text}</p>
-        <p class="meta">{when(d.createdAt)} · {d.questionOnly ? 'Question to' : 'To'} {work(l.destination).title}{d.corrects ? ' · Corrects your earlier reply' : ''} · {@render status(l)}{#if plain(l)}{' · '}<button class="text-btn" disabled={busy} onclick={() => onleg(l.operation, 'cancel')}>Don’t Send</button>{/if}</p>
+        <p class="meta">{when(d.createdAt)} · {deliveryLabel(l, d.questionOnly)} {work(l.destination).title}{d.corrects ? ' · Corrects your earlier reply' : ''} · {@render status(l)}{#if plain(l)}{' · '}<button class="text-btn" disabled={busy} onclick={() => onleg(l.operation, 'cancel')}>Don’t Send</button>{/if}</p>
         {#if d.question && d.question !== question}<p class="meta">About an earlier version: “{d.question}”</p>{/if}
         {@render resolve(d, l)}
       </div>
@@ -79,7 +80,7 @@
       </ol>
     </section>
   {/if}
-{/each}
+{/if}
 {#if split && !done}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <section class="handoff" aria-label="Direction before sending" onkeydown={e => { if (e.key === 'Escape' && !busy) { e.preventDefault(); e.stopPropagation(); oncancel(); } }}>

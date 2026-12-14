@@ -558,8 +558,10 @@ test('reviewed updates keep authorized history, revoked evidence hides it, late 
     return 'Wrong source';
   });
   await assert.rejects(replaced.submit(f.input()), { status: 409 });
-  assert.deepEqual(await c.read('a'), saved);
-  assert.deepEqual(await f.open().read('a'), saved);
+  assert.ok(saved.every(line => line.currentEvidence));
+  const prior = saved.map(({ currentEvidence, ...line }) => line);
+  assert.deepEqual(await c.read('a'), prior);
+  assert.deepEqual(await f.open().read('a'), prior);
   f.bodies.delete('M-test');
   assert.deepEqual(await c.read('a'), []);
   await c.submit(f.input());

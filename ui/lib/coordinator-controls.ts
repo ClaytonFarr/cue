@@ -9,6 +9,7 @@ export type CoordinatorControls = {
   edit: (text: string) => void;
   busy: boolean;
   notice?: string;
+  history?: { label: string; text: string; at: number }[];
   move?: import('./cue-screen.ts').ScreenMove;
   command?: () => void;
   discuss?: () => void;
@@ -16,6 +17,7 @@ export type CoordinatorControls = {
   askWorker?: () => void;
   send?: () => void;
   ambiguous?: boolean;
+  review?: boolean;
   destination?: string;
   correcting?: boolean;
 };

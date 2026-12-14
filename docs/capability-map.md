@@ -8,6 +8,8 @@ O: The local rewrite adds [explicit Puck discussion, priority and recipient revi
 
 O: The same reads now support checked navigation, exact-quote playback in Talk, priority drafts from Home and local inspection of family links. Ownership does not establish who should answer or who can see a post. The offline dialog, v2 and Space evidence rules add no live route or verified row.
 
+O (offline): The decision page and Talk show discussion alongside delivery history. Reusing current discussion words requires review. An unidentified CLI start stays visible and blocks new starts. These local changes add no Amp calls or verified rows.
+
 O: With a disposable tools-off provider, the normal app also locates a unique quotation down to a table cell, separates Cue and Puck histories and copies a Home reply into an empty worker draft on request. Choosing a destination, reviewing and confirming remain separate. Original chat requires button activation for human-only answers. None of these checks qualifies a live provider or proves a dialog receipt.
 
 O: The [isolated checks](rewrite-coverage.md#review-and-recovery-checks) cover reviewable model suggestions, optional speech, archived CLI opening recovery, family and dialog evidence, and individual group claims. These use existing routes. I: no verified live group audience or dialog answer binding.

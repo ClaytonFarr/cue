@@ -270,6 +270,124 @@ try {
     catch (error) { console.error(go('snapshot').slice(-1800)); throw error; }
     finally { go('close'); }
   });
+  const decision = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/decision-'));
+  try {
+    fs.writeFileSync(path.join(decision, 'direct'), '');
+    const log = path.join(decision, 'worker.jsonl');
+    const words = 'Export only the 38 public comments. Do not send the file.';
+    function reopenDecision() {
+      go('reload');
+      go('wait', '[data-ask], #cue-draft');
+      if (go('get', 'count', draft) === '0') {
+        go('focus', '[data-ask]');
+        go('press', 'Enter');
+      }
+      go('wait', draft);
+    }
+    await withCue(decision, origin => {
+      try {
+        go('open', origin);
+        go('set', 'viewport', '1280', '720', '2');
+        go('set', 'media', 'light', 'reduced-motion');
+        go('wait', '.finished[data-thread]');
+        go('fill', '#cue-home', 'show me');
+        go('press', 'Enter');
+        go('wait', draft);
+        go('fill', draft, 'Draft a private export check.');
+        button('Cue · No Tools');
+        go('wait', '--text', 'Use as Reply Draft');
+        go('fill', draft, 'My unfinished reply');
+        assert.equal(go('get', 'count', '.reply-draft:disabled'), '2');
+        go('fill', draft, '');
+        go('wait', '.reply-draft:enabled');
+        ev(`document.querySelector('.reply-draft:last-of-type').scrollIntoView({block:'center', behavior:'instant'})`);
+        button('Use as Reply Draft');
+        go('wait', `${draft}:focus`);
+        assert.equal(go('get', 'value', draft), 'Check the export for private comments. Report the count without publishing.');
+        go('fill', draft, words);
+        assert.equal(go('get', 'text', '.send-work'), 'Review Answer');
+        shot('draft');
+        go('click', '.send-work');
+        go('wait', '.handoff .quiet:focus');
+        assert.equal(go('get', 'text', '.handoff .ho-you'), words);
+        button('Don’t Send');
+        reopenDecision();
+        go('wait', '.reply-draft');
+        assert.equal(go('get', 'value', draft), words);
+        syntheticVoice();
+        button('Talk');
+        go('wait', '.talk-history summary');
+        go('click', '.talk-history summary');
+        assert.match(go('get', 'text', '.talk-history'), /Draft a private export check.*Check the export/s);
+        assert.equal(go('get', 'text', '.talk-draft .send-work'), 'Review Answer');
+        go('fill', stage, words.replace('. Do', '.\nDo'));
+        for (const size of [['1280', '720'], ['390', '844']]) {
+          go('set', 'viewport', ...size, '2');
+          shot(`talk-history-${size[0]}`);
+          assert.equal(ev(`(() => {
+            const buttons = [...document.querySelectorAll('.talk-mode footer button')];
+            return buttons.length === 3 && buttons.every(button => {
+              const r = button.getBoundingClientRect();
+              return r.top >= 0 && r.bottom <= innerHeight && button.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+            });
+          })()`), 'true', 'Mute, End and Minimize must remain accessible');
+        }
+        go('fill', stage, words);
+        go('click', '.talk-draft .send-work');
+        wait(`!document.querySelector('.talk-mode')`);
+        go('wait', '.handoff .quiet:focus');
+        go('set', 'viewport', '390', '844', '2');
+        shot('confirm');
+        assert(!fs.existsSync(log));
+        reopenDecision();
+        go('wait', '.handoff .primary');
+        assert.equal(go('get', 'text', '.handoff .ho-you'), words);
+        assert(!fs.existsSync(log));
+        go('click', '.handoff .primary');
+        go('wait', '.discussion [data-state=received]');
+        assert.match(go('get', 'text', '.discussion'), /Draft a private export check.*Check the export.*Export only the 38 public comments.*Received/s);
+        shot('receipt');
+        const submission = JSON.parse(fs.readFileSync(log, 'utf8'));
+        assert.equal(submission.thread, 'T-comments');
+        assert.equal(submission.content[0].text, words);
+        go('focus', '.home-link');
+        go('press', 'Enter');
+        go('wait', '#cue-home');
+        ev(`(() => {
+          const fetch = window.fetch;
+          window.fetch = async (...args) => {
+            const response = await fetch(...args);
+            if (response.url.includes('/cue/discussion?ask=')) await new Promise(done => window.releaseHistory = done);
+            return response;
+          };
+        })()`);
+        go('fill', '#cue-home', 'Did my answer arrive?');
+        go('press', 'Enter');
+        wait(`!!window.releaseHistory && document.activeElement.matches('[data-leg]')`);
+        ev('window.releaseHistory()');
+        go('wait', '.discussion .md');
+        shot('recall');
+        assert.equal(ev(`(() => {
+          const row = document.activeElement;
+          const r = row.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x+r.width/2, r.y+r.height/2);
+          return row.matches('[data-leg]') && row.contains(hit) || [row.tagName, row.className, r.y, hit?.className];
+        })()`), 'true', 'Late discussion must not displace the recalled receipt');
+      } catch (error) { console.error(go('snapshot').slice(-2200)); throw error; }
+      finally { go('close'); }
+    });
+    await withCue(decision, origin => {
+      try {
+        go('open', origin);
+        go('set', 'viewport', '1280', '720', '2');
+        go('wait', '--text', 'Should I send the file?');
+        go('wait', '--text', 'Exported 38 public comments.');
+        shot('result');
+        assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 1);
+      } catch (error) { console.error(go('snapshot').slice(-2200)); throw error; }
+      finally { go('close'); }
+    });
+  } finally { fs.rmSync(decision, { recursive: true, force: true }); }
   const paired = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/waiting-deck-'));
   try {
     const projects = { 'T-comments': 'Atlas', 'T-review': 'Meridian' };
@@ -397,7 +515,7 @@ try {
     for (const file of ['worker.jsonl', 'puck.log']) assert(!fs.existsSync(path.join(dialogHome, file)), file);
   } finally { fs.rmSync(dialogHome, { recursive: true, force: true }); }
   for (const file of ['worker.jsonl', 'puck.log']) assert(!fs.existsSync(path.join(home, file)), file);
-  console.log('PASS no worker or Puck submissions');
+  console.log('PASS screen-only sessions made no submissions; reviewed reply reached the fixture once across restart');
   assert.doesNotMatch(corrected, /unavailable or ambiguous/, 'Successful correction left a stale rejection');
   console.log('PASS screen commands, synthetic dictation and Talk');
 } finally {

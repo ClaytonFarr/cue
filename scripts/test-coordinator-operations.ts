@@ -20,6 +20,47 @@ function setup() {
   return {dir,journal,operations,access,transport,effects, auth:(v:boolean)=>allowed=v, recipient:(v:boolean)=>recipientAllowed=v, source:(v:boolean)=>sourceAllowed=v, found:(v:boolean)=>found=v};
 }
 
+test('a lost CLI start warns across restart without a history target or permission to replay', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const s = setup();
+  s.journal.acknowledgeBoundary();
+  const start = () => {
+    const id = `cli-${crypto.randomUUID()}-start`;
+    return { id, topic: id, recipient: null, text: 'Start here', source: null };
+  };
+  const first = start();
+  s.journal.reserve(first, Date.now(), undefined, true);
+  assert.equal((await s.operations.dispatch(first.id)).state, 'reserved');
+  assert(s.journal.claim(first.id));
+  s.operations.close();
+  const journal = new CoordinatorJournal(s.dir, scope);
+  const ops = new CoordinatorOperations(journal, s.access, s.transport, { profile: 'cue-direction' });
+  t.after(() => ops.close());
+  t.mock.timers.tick(86_400_000);
+  assert.deepEqual(ops.due(), []);
+  const row = await ops.reconcile(first.id);
+  assert.equal(row.state, 'unconfirmed');
+  assert.equal(row.recipient, null);
+  assert.equal(row.notice, 'pending');
+  assert.equal(row.nextCheck, null);
+  assert.equal(row.notSent, 0);
+  assert.equal((await ops.dispatch(first.id)).state, 'unconfirmed');
+  ops.dismiss(first.id);
+  const next = start();
+  journal.reserve(next, Date.now(), undefined, true);
+  assert.equal(journal.claim(next.id), null);
+  const other = input();
+  journal.reserve(other);
+  assert(journal.claim(other.id));
+  assert(journal.recordReceipt(other.id, other.recipient!, journal.get(other.id)!.messageId));
+  ops.close();
+  const reopened = new CoordinatorJournal(s.dir, scope);
+  assert.equal(reopened.get(first.id)?.notice, 'dismissed');
+  assert.equal(reopened.claim(next.id), null);
+  reopened.close();
+  assert.deepEqual(s.effects, []);
+});
+
 test('a CLI claim without an ID cannot answer another decision, even after restart or payload expiry', () => {
   const s = setup();
   const now = Date.now();

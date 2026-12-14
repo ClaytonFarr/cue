@@ -116,6 +116,8 @@ O: The outside-answer check compares `getThreadMessagesPage` results with the ac
 
 O (offline): Background ask and answer readings now supply the submitted prompt to the same `getThreadMessagesPage` matcher as discussion. A timestamp-only echo needs both the exact protocol ID and exact text. This matches a single in-flight turn and grants no authority to settle a decision.
 
+O: Discussion history marks lines bound to the current decision evidence. The browser combines those lines with `GET /api/cue/directions` for display only. Reusing words makes no request. Review uses the existing direction plan and Send uses the existing journal. A CLI start without a returned thread ID has no history target. Cue warns immediately and does not search by title or replay the command.
+
 **Discussion (O):** `GET /api/cue/discussion` reads the Home transcript; `?ask=<id>` selects an ask. POST with `provider: 'puck'` requires an explicit choice. Text discussion can reference a visible Home report or the ask's primary or linked report, even after resolution. Full Talk uses the active ask's primary evidence. The helper checks scope and source revisions before and after the turn and saves the reference. A selection quotes up to 1,200 characters. Without a selection, Cue can include report paragraphs ranked against the question. The evidence context limit is 4,000 characters, separate from the briefing, history and question.
 
 Temporary Puck sessions use `POST /api/thread-actors`, `client_append_user_msg`, `getThreadMessagesPage` and CLI `amp threads archive`. Discussion does not send a Cue worker answer. Puck can still use its own tools. A prompt cannot enforce isolation.

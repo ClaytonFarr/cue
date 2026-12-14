@@ -134,7 +134,10 @@ export class CoordinatorOperations {
   }
   async reconcile(id: string, savedText?: string) {
     const op = await this.operation(id);
-    if ((op.state === 'unconfirmed' || op.notSent) && op.recipient) {
+    // The CLI never received our operation ID. Without a returned destination
+    // there is no authoritative read, even with an exact copy of the words.
+    if (!op.recipient) return op;
+    if (op.state === 'unconfirmed' || op.notSent) {
       if (this.cue && id.startsWith('cli-')) {
         await this.settle(id, savedText);
         return this.operation(id);
@@ -146,7 +149,6 @@ export class CoordinatorOperations {
       if (found === true) this.journal.recordReceipt(id, op.recipient, op.messageId);
       else if (found === 'unattributed' || op.unattributed) this.journal.observe(id, found || 'incomplete', false);
     }
-    // Absence is not permission to retry; unknown creation cannot be reconciled by title/body.
     return this.operation(id);
   }
   private words(id: string, saved?: SavedText): string {
@@ -238,7 +240,8 @@ export class CoordinatorOperations {
   }
   private async attempt(id: string, ready?: Readiness) {
     const op = await this.operation(id);
-    if (op.state !== 'reserved') return;
+    // A CLI reservation can only be claimed by the original worker confirmation.
+    if (op.state !== 'reserved' || op.messageId === `pending:${id}`) return;
     const checked = ready ? await ready(op) : true;
     if (!checked) return;
     this.check();

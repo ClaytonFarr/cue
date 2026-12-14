@@ -54,6 +54,7 @@ export class CueWorker {
       id: o.id, start: o.id.endsWith('-start'), thread: o.recipient, text: o.payload && JSON.parse(o.payload).text as string,
       state: o.state, created: o.created, message: o.messageId.startsWith('pending:') ? null : o.messageId,
       queued: !!o.queued, notSent: !!o.notSent, notice: o.notice === 'pending',
+      blocksStarts: !o.recipient && (o.state === 'dispatching' || o.state === 'unconfirmed'),
     }));
   }
 
@@ -63,7 +64,7 @@ export class CueWorker {
     if (!b || Object.keys(b).some(k => !['owner', 'thread', 'text'].includes(k)) || b.owner !== this.owner ||
         typeof b.text !== 'string' || !b.text.trim() || b.text.length > 16000 || /^-|\0/.test(b.text) ||
         Buffer.from(b.text).toString() !== b.text || (b.thread !== null && (typeof b.thread !== 'string' || !threadID.test(b.thread)))) throw blocked();
-    if (b.thread && this.pendingAsk(b.thread)) throw blocked();
+    if (b.thread ? this.pendingAsk(b.thread) : this.view().some(row => row.blocksStarts)) throw blocked();
     const target = b.thread ? await destination(this.owner, b.thread) : null;
     this.check();
     const id = `cli-${randomUUID()}-${target ? 'message' : 'start'}`;

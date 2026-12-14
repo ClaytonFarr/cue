@@ -3,6 +3,29 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { createServer } from 'vite';
+
+test('the closed worker summary keeps an unknown start visible after a later receipt', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true } });
+  Object.assign(globalThis, { location: new URL('http://localhost/') });
+  try {
+    const { default: Worker } = await vite.ssrLoadModule('/components/CueWorker.svelte');
+    const { render } = await vite.ssrLoadModule('svelte/server');
+    const read = { scope: { ownerId: 'user_fixture' }, work: [] };
+    const success = { id: 'later', state: 'received', thread: 'T-known' };
+    const lost = { id: 'earlier', state: 'unconfirmed', start: true, thread: null, blocksStarts: true, notice: true };
+    const draw = (receipts: object[]): string => render(Worker, { props: { read, receipts } }).body;
+    const html = draw([success, lost]);
+    const summary = html.match(/<summary[^>]*>([^]*?)<\/summary>/)?.[1] ?? '';
+    assert.match(summary, /Start uncertain[^]*no thread ID[^]*New starts are blocked[^]*existing work[^]*duplicate/);
+    assert.doesNotMatch(summary, /Received/);
+    assert.match(html, /<option[^>]*disabled[^>]*>New private orb/);
+    assert.doesNotMatch(draw([success]), /Start uncertain|<option[^>]*disabled/);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'location');
+    await vite.close();
+  }
+});
 
 // Fresh normal coordinator instances share only the disposable account's
 // journal and CLI log. No network, inherited auth, provider, or installed CLI.
@@ -105,6 +128,8 @@ esac
         assert.equal(get('Bound').thread,'${bound}');assert.equal(get('Bound').message,'M-bound');
         assert.equal(get('Bound').state,'unconfirmed');
         await confirm(await review('Unknown',null));assert.equal(get('Unknown').thread,null);
+        assert.equal(get('Unknown').notice,true);
+        assert.equal(get('Bound').blocksStarts,false);
       } else {
         assert.equal(worker.view().length,6);
         for(const op of worker.view())await assert.rejects(confirm(op));
@@ -151,6 +176,9 @@ esac
           assert.deepEqual(worker.view(),before);
         }
       }
+      assert.equal(get('Unknown').notice,true);
+      assert.equal(get('Unknown').blocksStarts,true);
+      await assert.rejects(review('Unrelated start',null));
     `], { encoding:'utf8', env:{ HOME:home, PATH:home, TMPDIR:home, CUE_LOCAL_AUTH:'1', AMP_API_KEY:'fake-cue-only', CUE_AMP_BIN:path.join(home,'amp') } });
     assert.equal(run.status, 0, run.stderr);
     assert.equal(fs.readFileSync(path.join(home, 'amp.log'), 'utf8').trim().split('\n').length, 5);
