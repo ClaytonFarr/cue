@@ -1,5 +1,7 @@
 import type { CueAsk, CueSavedReport } from './cue-store.ts';
 
+export const dependentWords = (text: string) => /^(?:(?:ok|okay|yes)[, ]+)?(?:do that|use that idea|same as before)[.!]*$/i.test(text.trim());
+
 // The worker sees the answer text alone. A competing question or a later
 // revision makes the original labels unsafe even after the update is reviewed.
 export function needsFullAnswer(ask: CueAsk, asks: CueAsk[]) {
@@ -21,10 +23,18 @@ export function answers(q: string) {
   return last.endsWith('?') && !/\sor\s/i.test(last) && !/\b(who|whom|whose|what|which|where|when|why|how)\b/i.test(last) ? ['Yes', 'No'] : [];
 }
 
+const normalized = (text: string) => text.trim().replace(/[?!.]+$/, '').trimEnd().replace(/\s+/g, ' ').toLowerCase();
+
+export function shorthand(text: string) {
+  const statement = normalized(text);
+  return dependentWords(statement) || /^(?:(?:ok(?:ay)?|yes)[, ]+)?(?:do (?:it|this)|go ahead|same|that|this|it)$/i.test(statement);
+}
+
 export function ambiguousAnswer(ask: CueAsk, asks: CueAsk[], text: string, reports: CueSavedReport[] = []) {
+  if (shorthand(text)) return true;
   if (!needsFullAnswer(ask, asks)) return false;
-  const label = text.trim().replace(/[.!]$/, '').toLowerCase();
-  const named = (question: string) => answers(question).some(option => option.toLowerCase() === label);
+  const label = normalized(text);
+  const named = (question: string) => answers(question).some(option => normalized(option) === label);
   if (/^(?:yes|no|ok(?:ay)?|sure|[a-z]|option [a-z0-9])$/.test(label) || named(ask.question)) return true;
   return !!ask.priorSources?.some(s => {
     const prior = reports.find(r => r.thread === s.thread && r.message === s.message && r.hash === s.hash);

@@ -147,6 +147,12 @@ test('a bare choice cannot answer one of two decisions in the same conversation'
   try {
     const request = { ask: 'ask-pricing', text: 'Yes' };
     const { evidence, legs } = await t.directions.plan(request);
+    for (const text of ['Use that idea.', 'Okay, same as before!', 'Do it.', 'Use that idea?', 'Same as before?', 'Do it?',
+      'Use  that idea?', 'Same as\nbefore?']) {
+      await assert.rejects(t.directions.plan({ ...request, text }), /in full/);
+      await assert.rejects(t.directions.send({ ...request, text, evidence, id: D1, corrects: null, questionOnly: text.endsWith('?'),
+        legs: [{ destination: 'T-price', text }] }), /in full/);
+    }
     const read = await t.service.read();
     await t.service.change(read.generation, read.record.revision, { kind: 'ask', subject: 'pricing', id: 'ask-tax',
       content: { question: 'Tax: included or excluded?', summary: 'Tax.', blocking: null, dueAt: null, sources: read.record.asks.find(a => a.id === request.ask)!.sources } });

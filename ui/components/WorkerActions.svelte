@@ -14,15 +14,15 @@
 <div class="worker-actions" role="group" aria-label={`Send to ${destination}`}>
   <span>To <b>{destination}</b>
     {#if draft.trim()}
-      {#if question && ask} · Keeps this decision open
+      {#if ambiguous} · Write the full question or instruction
+      {:else if question && ask} · Keeps this decision open
       {:else if !answer} · End your question with “?”
       {:else if question} · Write the correction as a statement
-      {:else if ambiguous} · Name the decision in your answer
       {:else if !correcting} · Answer to remove from Needs You, or add “?” to ask{/if}
     {/if}
   </span>
   {#if ask}
-    <button type="button" class="btn ask-worker" disabled={locked || !question} onclick={ask}
+    <button type="button" class="btn ask-worker" disabled={locked || !question || ambiguous} onclick={ask}
       aria-label={`${correcting ? 'Correct question for' : 'Ask Worker:'} ${destination}`}>{correcting ? 'Correct Question' : 'Ask Worker'}</button>
   {/if}
   {#if answer}

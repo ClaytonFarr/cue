@@ -1,6 +1,6 @@
 import type { CoordinatorRead } from './coordinator.ts';
 
-type Work = Pick<CoordinatorRead['work'][number], 'id' | 'title' | 'projectName' | 'startedBy' | 'kind' | 'standalone'>;
+type Work = Pick<CoordinatorRead['work'][number], 'id' | 'title' | 'ownerId' | 'archived' | 'projectId' | 'projectName' | 'startedBy' | 'kind' | 'standalone'>;
 
 /** Group observed links, never choose a destination. Walk through unmatched rows too. */
 export function reviewScope(work: readonly Work[], scope: string) {
@@ -21,12 +21,16 @@ export function reviewScope(work: readonly Work[], scope: string) {
   }
 
   const groups = new Map<string, Work[]>();
+  const linked = new Set<Work>();
   for (const id of matched) {
     const path = new Set<string>();
     let key = id;
     while (!path.has(key)) {
       path.add(key);
-      const next = rows.get(key)?.startedBy;
+      const row = rows.get(key);
+      if (!row) break;
+      linked.add(row);
+      const next = row.startedBy;
       if (!next) break;
       key = next;
     }
@@ -39,16 +43,17 @@ export function reviewScope(work: readonly Work[], scope: string) {
     group.push(rows.get(id)!);
     groups.set(key, group);
   }
-  return { groups, missing, count: matched.size, excluded: rows.size - matched.size };
+  return { groups, linked, missing, count: matched.size, excluded: rows.size - matched.size };
 }
 
 /** Loaded rows only support inspection. Even a unique exact ID and a standalone
  * hint provide no authoritative audience or responsibility evidence. */
 export function localRecipientReview(work: readonly Work[], scope: string, wording: string) {
   if (!scope.trim() || !wording.trim()) return null;
-  const { groups, missing } = reviewScope(work, scope);
-  const matches = [...groups].map(([key, group]) => [key, group.map(
-    ({ id, title, projectName, kind, startedBy, standalone }) => ({ id, title, projectName, kind, startedBy, standalone }),
-  )]);
-  return { scope, wording, missing, matches, eligible: false as const };
+  const { linked, missing } = reviewScope(work, scope);
+  const observed = [...linked].map(
+    ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone }) =>
+      ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone }),
+  );
+  return { scope, wording, missing, observed, eligible: false as const };
 }

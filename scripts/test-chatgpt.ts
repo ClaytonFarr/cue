@@ -47,6 +47,21 @@ function fixture(t: TestContext) {
   return { dir, calls, options, hosts, jobs, change, get provider() { return provider; }, restart() { provider.close(); provider = open(); } };
 }
 
+test('without qualified models the helper refuses new sign-in and consent but still permits disconnect', async t => {
+  const f = fixture(t);
+  f.options.selected = '';
+  f.options.personal = true;
+  await assert.rejects(f.change('connect'), { status: 409 });
+  assert.deepEqual(f.hosts, []);
+  f.options.selected = 'example';
+  await f.change('connect');
+  f.options.selected = '';
+  await assert.rejects(f.change('allow'), { status: 409 });
+  assert.equal(f.provider.status().background, false);
+  assert.deepEqual(f.calls, []);
+  assert.equal((await f.change('disconnect')).connected, false);
+});
+
 test('sign-in cannot qualify a workspace, model or trigger; separate consent survives restart, not disconnect', async t => {
   const f = fixture(t);
   const initial = f.provider.status();

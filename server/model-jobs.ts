@@ -1,4 +1,5 @@
-export type ModelJob = 'ask' | 'answer' | 'evidence' | 'priority' | 'speech';
+export const modelRoles = ['ask', 'answer', 'evidence', 'priority', 'speech'] as const;
+export type ModelJob = typeof modelRoles[number];
 type JobRoute = {
   model: string;
   // Connection-wide state even when this job has no selected model. Null
@@ -25,7 +26,6 @@ export type JobIO = {
 export function modelJobs(io: JobIO = {}) {
   let directStop: JobRoute['stop'], ampStopped = false, usedAmp = false;
   const failed = new Set<ModelJob>();
-  const jobs: ModelJob[] = ['ask', 'answer', 'evidence', 'priority', 'speech'];
   function directFor(job: ModelJob) {
     const route = typeof io.direct === 'function' ? io.direct(job) : io.direct;
     const stop = route?.stop;
@@ -44,12 +44,12 @@ export function modelJobs(io: JobIO = {}) {
       directFor('ask');
       if (stopped()) return 'Model jobs stopped: Cue could not verify tools stayed off.';
       if (directStop === 'limit') return usedAmp ? 'Direct usage limit reached. Cue used Amp instead.' : 'Direct usage limit reached.';
-      if (!failed.size && (io.reading || jobs.some(job => eligible(directFor(job), job) || eligible(io.amp, job)))) return null;
+      if (!failed.size && (io.reading || modelRoles.some(job => eligible(directFor(job), job) || eligible(io.amp, job)))) return null;
     } catch { /* Unreadable provider state must not prevent Home from loading. */ }
     return 'Model help is unavailable. You can still see waiting threads and send answers.';
   }
   async function run(job: ModelJob, prompt: string, trigger: 'owner' | 'other' | 'unknown' = 'unknown'): Promise<string | null> {
-    if (!jobs.includes(job)) throw new Error('Unknown model job');
+    if (!modelRoles.includes(job)) throw new Error('Unknown model job');
     const fallback = job === 'speech' ? prompt : null;
     try {
       // Check the persistent stop before considering even an interim reading.

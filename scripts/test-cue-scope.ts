@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { localRecipientReview, reviewScope } from '../ui/lib/cue-scope.ts';
 
-const chat = (id: string, startedBy?: string) => ({ id, title: 'Review', kind: 'chat' as const, projectName: 'Cue', startedBy });
+const chat = (id: string, startedBy?: string) => ({ id, title: 'Review', kind: 'chat' as const, projectId: 'p', projectName: 'Cue', archived: false, startedBy });
 
 test('exact scope keeps same-name identities, deduplicates overlaps and discloses missing lines', () => {
   const work = [chat('T-A'), chat('T-B'), { ...chat('T-C'), title: 'Review later', projectName: null }];
@@ -21,8 +21,17 @@ test('links group through unmatched work without adding it, even with a cycle or
   assert.equal(result.excluded, 1);
 });
 
+test('review tracks the linked chain without treating unrelated rows as recipients', () => {
+  const child = chat('child', 'parent'), parent = chat('parent');
+  const review = (...work: ReturnType<typeof chat>[]) => localRecipientReview(work, 'child', 'Export the file.');
+  const draft = review(child, parent);
+  assert.notDeepEqual(review(child), draft);
+  assert.notDeepEqual(review(child, { ...parent, archived: true }), draft);
+  assert.deepEqual(review(child, parent, chat('other')), draft);
+});
+
 test('local review preserves the draft and detects edits and match changes without qualifying any row', () => {
-  const work = [{ ...chat('T-A'), standalone: true }];
+  const work = [{ ...chat('T-A'), standalone: true, ownerId: 'owner' }];
   const scope = ' Review \nMissing\n', wording = ' Do this\n  exactly. ';
   const draft = localRecipientReview(work, scope, wording)!;
   assert.equal(draft.scope, scope);
@@ -33,6 +42,8 @@ test('local review preserves the draft and detects edits and match changes witho
   assert.equal(localRecipientReview(work, ' ', wording), null);
   assert.equal(localRecipientReview(work, scope, '\n'), null);
   for (const changed of [localRecipientReview(work, scope.trim(), wording), localRecipientReview(work, scope, wording.trim()),
+    ...[{ ownerId: 'other' }, { archived: true }, { projectId: 'another' }].map(change =>
+      localRecipientReview([{ ...work[0], ...change }], scope, wording)),
     localRecipientReview([...work, chat('T-B')], scope, wording), localRecipientReview([chat('T-A', 'parent')], scope, wording)]) {
     assert.notEqual(JSON.stringify(changed), JSON.stringify(draft));
   }

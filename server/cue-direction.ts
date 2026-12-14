@@ -57,8 +57,7 @@ export class CueDirections {
     if (ask.sources.some(s => s.dialog)) fail(409, 'Answer this dialog in the original work. Your draft is kept.');
     const destinations = cueDestinations(read, id);
     if (!destinations.length) fail(409, 'Review the current ask and evidence before giving direction. Your draft is kept.');
-    if (/^(?:(?:ok(?:ay)?|yes)[, ]+)?(?:do (?:it|that|this)|go ahead|same|that|this|it)[.!]?$/i.test(text.trim()) ||
-        ambiguousAnswer(ask, read.record.asks, text, read.record.reports))
+    if (ambiguousAnswer(ask, read.record.asks, text, read.record.reports))
       fail(409, 'Write the instruction in full so the worker knows which decision you mean.');
     return { read, ask, destinations };
   }

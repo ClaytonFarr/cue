@@ -1,3 +1,5 @@
+import { dependentWords } from './cue-options.ts';
+
 /** One screen snapshot. The engine supplies the allowed targets, never the classifier. */
 type Command = {
   action: 'next' | 'back' | 'show' | 'filter' | 'priority' | 'history' | 'receipt';
@@ -38,7 +40,6 @@ export type Route = Intent | { kind: 'clarify'; reason: Reason };
 // Provisional rejection bounds for offline evaluation, not calibrated model probabilities.
 const minimum = 0.9;
 const competing = 0.1;
-export const dependentWords = (text: string) => /^(?:(?:ok|okay|yes)[, ]+)?(?:do that|use that idea|same as before)[.!]*$/i.test(text.trim());
 
 /** Veto only. Confidence cannot override a withdrawal or make speculation a direction. */
 export function hesitation(text: string) {

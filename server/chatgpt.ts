@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { login } from './chatgpt-login.ts';
 import { chatgptStream, PlanLimit, UnsafeOutput } from './chatgpt-stream.ts';
-import type { ModelJob } from './model-jobs.ts';
+import { modelRoles, type ModelJob } from './model-jobs.ts';
 
 type Role = ModelJob | 'agent';
 type Session = Awaited<ReturnType<typeof login>>;
@@ -60,6 +60,10 @@ export function chatGPT(directory: string, io: IO) {
     if (!body || typeof body !== 'object' || !('action' in body) || !('version' in body) || Object.keys(body).length !== 2 ||
         body.version !== version || busy) throw conflict();
     const { action } = body;
+    if (action === 'connect' || action === 'allow') {
+      if (!(action === 'connect' && io.selected('agent')) && !modelRoles.some(role => io.selected(role)))
+        throw Object.assign(Error('No qualified ChatGPT model is available.'), { status: 409 });
+    }
     if (action === 'allow' || action === 'deny') {
       if (!state.session || (action === 'allow' && (state.paused || !io.personal(state.session)))) throw conflict();
       interrupt();

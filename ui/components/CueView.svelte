@@ -17,7 +17,7 @@
 
 <script lang="ts">
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
-  import { answers, needsFullAnswer, ambiguousAnswer } from '../../server/cue-options.ts';
+  import { answers, needsFullAnswer, ambiguousAnswer, shorthand } from '../../server/cue-options.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, INSTALL_COMMAND } from '../lib/api.ts';
   import { readDraft, saveDraft, type Draft } from '../lib/cue-drafts.ts';
@@ -407,8 +407,9 @@
   const dialog = $derived((current?.pending?.sources ?? current?.sources)?.find(s => s.dialog));
   const canDirect = $derived(current && !dialog && current.state !== 'resolved' && !current.pending && !stale(current) && dirView?.enabled && !split);
   const answered = $derived(askDirections.some(d => !d.questionOnly && d.legs.some(l => l.state !== 'cancelled')));
-  const fullAnswer = $derived(current && needsFullAnswer(current, asks));
-  const offered = $derived(current && canDirect && !correcting && !answered ? fullAnswer ? [] : answers(current.question) : null);
+  const options = $derived(current ? answers(current.question) : []);
+  const fullAnswer = $derived(current && (needsFullAnswer(current, asks) || options.some(shorthand)));
+  const offered = $derived(current && canDirect && !correcting && !answered ? fullAnswer ? [] : options : null);
   // With a recommendation, it leads as the one filled button and the other options are secondary (Clayton, 2026-12-09).
   const pick = $derived(current && offered?.length ? recommended(current) : null);
   const orderedAnswers = $derived(offered && pick ? [pick, ...offered.filter(o => o !== pick)] : offered);
