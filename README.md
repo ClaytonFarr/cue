@@ -8,6 +8,8 @@
 
 **Which version?** The installer below follows `main`. The [local rewrite](docs/rewrite-coverage.md) is not released. It adds separate discussion and worker controls, revised delivery recovery and optional speech setup before first use. On main (`f2e4386`), the first Mac call or dictation downloads the models instead.
 
+**Continuing the rewrite?** [Resume from a clean checkout](docs/rewrite-handoff.md) on `cue-integrated`. The offline checks need no account or prior orb files.
+
 Cue currently runs on [Amp](https://ampcode.com/), so you need an Amp account (a free account should work). You can use Cue as a Mac app (preferred) or in a browser. The Mac app needs macOS 26.2 or later.
 
 **Separate rewrite trial:** From `cue-integrated` with the Amp CLI, Node and pnpm installed, run `pnpm mac:trial` to inspect recent work with your saved CLI login. This defaults to `--read-only`, with no runner, chats, model calls or sending. Only `pnpm mac:trial --live` prepares the full trial, which uses your real account and can spend credits on catch-up and discussions.

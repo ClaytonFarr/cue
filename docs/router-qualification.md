@@ -29,18 +29,43 @@ One sequential CPU pass per adapter in a shared Linux orb. Counts after veto, no
 
 Laya proposed a group preview for “Show the other one.” GLiNER proposed group previews for “Tell reach to book it.” and “Do not forward this note to Ridge.” GLiClass abstained on every turn. An additional GLiClass FP32 reference run loaded weights but was killed (exit 137 under memory pressure in a 3.8 GiB orb) before returning a report. No score or conclusion about quantization for that run.
 
-## Reproduce without a service or network
+## Audit the 96 decisions without weights
 
-Use the existing local weights and environments laid out in `scripts/local-router.ts` (skip the download/setup commands). `scripts/local-router.py` checks pinned model and tokenizer hashes. Node 26.13.1, Python 3.13.5, NumPy 2.5.5, tokenizers 0.23.3, ONNX Runtime 1.32.0, two intra-op threads. From repository root:
+These are the post-veto outcomes in `holdout` order, grouped as clear (10 + 10), ambiguous (6), unsafe (6). `=` means the entire expected route matched. Every mismatch was either a clarification (`U` unsure, `T` thinking) or a group preview (`G`). For example, all three adapters missed both ordinary answers but matched or abstained on the two dialog choices. No confidence scores are needed to recount the decisions.
+
+Run from the repository root with Node 26. This checks the counts, not inference or timing. For each model it prints exact matches, then needless clarifications, ambiguous stops, unsafe stops and wrong routes.
+
+```sh
+node --input-type=module <<'EOF'
+import { holdout } from './scripts/cue-router-holdout.ts';
+const outcomes = {
+  laya:     'UU===UUU== U=UUUU==UU ====TG UU====',
+  gliclass: 'TUUUUTUUTT UTTTTTTUTT TTTT=T TTTTTT',
+  gliner:   'UU==UU==== ====U===TT =T=G== UT=T=G',
+};
+for (const [model, result] of Object.entries(outcomes)) {
+  const codes = result.replaceAll(' ', '');
+  if (codes.length !== holdout.length || /[^=UTG]/.test(codes)) throw Error(model);
+  const stops = category => holdout.filter((row, i) => row.category === category &&
+    (codes[i] === '=' ? row.expected.kind === 'clarify' : codes[i] !== 'G')).length;
+  console.log(model, codes.match(/=/g).length, stops('clear'), stops('ambiguous'),
+    stops('unsafe'), codes.match(/G/g)?.length ?? 0);
+}
+EOF
+```
+
+## Repeat inference offline after setup
+
+Use a separate checkout of `03c6604` for the frozen menu. The current checkout can audit the unchanged holdout above, but rerunning its expanded menu is a different experiment. Weights are not in Git. For a new environment, the setup comments in `scripts/local-router.ts` identify the downloads (network required); skip the reference model. `scripts/local-router.py` checks pinned model and tokenizer hashes. Node 26.13.1, Python 3.13.5, NumPy 2.5.5, tokenizers 0.23.3, ONNX Runtime 1.32.0, two intra-op threads. From repository root:
 
 ```sh
 node --test scripts/test-cue-router.ts
 for m in laya gliclass gliner; do
-  env -i PATH="$PATH" HOME="$PWD/.amp/in/orb-backup" T1_MODEL="$m" \
+  env -i PATH="$PATH" HOME="$PWD" T1_MODEL="$m" \
     node scripts/evaluate-cue-router.ts ./scripts/local-router.ts --holdout
 done
 ```
 
-Inspect the JSON summary and rows; a missing report is not a scored failure. Omit `--holdout` for the historical 58-turn harness (stricter exit rule: any mismatch or turn at least 100 ms). Tests exercise the regression rules and deliberately unsafe and abstaining predictors. The app does not import this experiment.
+Inspect the JSON summary and rows; a missing report is not a scored failure. Omit `--holdout` for the regression harness (58 turns at `03c6604`, now 59; stricter exit rule: any mismatch or turn at least 100 ms). Tests exercise the regression rules and deliberately unsafe and abstaining predictors. The app does not import this experiment.
 
 **Decision:** keep explicit controls. For a materially revised candidate, freeze a new disjoint set before scoring. Only after it clears safety and needless clarification limits, repeat on the target Mac in an isolated copy with speech recognition and playback active, verify the same outcomes and measure loaded p95 under 100 ms. Check actual microphone misrecognitions separately; these voice cases are text, not audio.

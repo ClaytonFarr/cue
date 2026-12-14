@@ -426,9 +426,15 @@ test('verified helper: review a newer reply before answering the other decision 
   assert.deepEqual(writes(), ['Export public comments only.', 'Use CSV for the export.']);
 });
 
-test('a claimed ID with altered words cannot trigger a new personal ask after restart', async t => {
+for (const [reason, echo] of Object.entries({
+  'altered words': { text: 'Different instruction.' },
+  'another author': { meta: { fromUserID: 'user_other' } },
+  'a relay': { meta: { fromExecutorThreadID: 'T-parent' } },
+  'automation': { meta: { fromAutomation: true } },
+})) test(`a claimed ID with ${reason} cannot trigger a new personal ask after restart`, async t => {
   const home = fixture(t);
-  for (const name of ['missing-sender', 'altered']) fs.writeFileSync(path.join(home, name), '');
+  fs.writeFileSync(path.join(home, 'missing-sender'), '');
+  fs.writeFileSync(path.join(home, 'answer.json'), JSON.stringify(echo));
   await run(home, async api => {
     await api('/catch-up', {});
     const { generation, record } = await api();
@@ -450,9 +456,10 @@ test('a claimed ID with altered words cannot trigger a new personal ask after re
   });
 });
 
-test('missing sender: exact claimed direction proves delivery, next decision survives restart and accepts a separate answer', async t => {
+for (const meta of [{}, { agentMode: 'smart' }]) test(`missing sender (${JSON.stringify(meta)}): exact claimed direction proves delivery, next decision survives restart and accepts a separate answer`, async t => {
   const home = fixture(t);
   fs.writeFileSync(path.join(home, 'missing-sender'), '');
+  fs.writeFileSync(path.join(home, 'answer.json'), JSON.stringify({ meta }));
   fs.writeFileSync(path.join(home, 'trigger.json'), '{}');
   await run(home, async api => {
     await api('/catch-up', { now: true });

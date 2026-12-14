@@ -18,8 +18,10 @@ const fail = (what: string): never => {
 net.Socket.prototype.connect = () => fail('outbound socket');
 
 const submitted = fs.existsSync(log);
+const suggestions = fs.existsSync(path.join(home, 'suggestions'));
 const missingSender = fs.existsSync(path.join(home, 'missing-sender'));
-const echo = (text: string) => fs.existsSync(path.join(home, 'altered')) ? 'Different instruction.' : text;
+const answer = path.join(home, 'answer.json');
+const echo = fs.existsSync(answer) ? JSON.parse(fs.readFileSync(answer, 'utf8')) : {};
 const at = Number(process.env.FIXTURE_START);
 const iso = (time: number) => new Date(time).toISOString();
 const question = 'Which comments should I export?';
@@ -31,15 +33,20 @@ const message = (role: string, protocolMessageID: string, text: string, sentAt: 
   role, protocolMessageID, createdAt: iso(sentAt), state: { type: 'complete' }, content: [{ type: 'text', text }],
   meta: { sentAt, ...(role === 'user' && { fromUserID: owner }) },
 });
+function workerAnswer(id: string, text: string, sentAt: number) {
+  const row = message('user', id, echo.text ?? text, sentAt);
+  if (missingSender) delete row.meta.fromUserID;
+  Object.assign(row.meta, echo.meta);
+  return row;
+}
 const messages = [message('user', 'M-start', 'Prepare an export.', at - 120000),
   message('assistant', 'M-counts', `${summary}\n\n${question}`, at - 90000)];
 const trigger = path.join(home, 'trigger.json');
 if (fs.existsSync(trigger)) messages[0].meta = { sentAt: messages[0].meta.sentAt, ...JSON.parse(fs.readFileSync(trigger, 'utf8')) };
 if (submitted) {
   const { messageId, content, sentAt } = JSON.parse(fs.readFileSync(log, 'utf8'));
-  messages.push(message('user', messageId, echo(content[0].text), sentAt),
+  messages.push(workerAnswer(messageId, content[0].text, sentAt),
     message('assistant', 'M-file', `${result} ${next}`, sentAt + 1));
-  if (missingSender) delete messages[2].meta.fromUserID;
 }
 type HistoryRow = Omit<ReturnType<typeof message>, 'content'> & { content: Record<string, unknown>[] };
 const histories = new Map<string, HistoryRow[]>([[work, messages]]);
@@ -90,13 +97,17 @@ globalThis.fetch = async (url, init) => {
   const updatedAt = iso(messages.at(-1)!.meta.sentAt);
   const override = path.join(home, 'sidebar.json');
   const thread = { id: work, title: 'Comments export', creatorUserID: owner, agentMode: 'smart', archived: false,
+    ...(suggestions && { project: { id: 'atlas', name: 'Atlas' } }),
     visibility: 'private', multiplayerExpiresAt: null,
     created: at - 120000, updatedAt, v: paired ? 4 : messages.length, messageCount: paired ? 4 : messages.length };
   switch (method) {
+    case 'listAgentModes': return ok([]);
+    case 'markThreadRead': assert.equal(params.threadID, work); return ok({});
     case 'getUserInfo': return ok({ id: owner });
     case 'getAgentSettings': return ok({ settings: [] });
     case 'listAutomations': return ok({ automations: [] });
     case 'getThreadMetadata':
+      if (params.thread === work) return ok(thread);
       if (params.thread !== 'T-space' || !params.includeStartedThreads) return fail('unexpected Space check');
       return ok(fs.existsSync(path.join(home, 'missing-members')) ? {} : { startedThreads: [] });
     case 'listThreads': return ok({ threads: (params.threadIDs ?? (fs.existsSync(path.join(home, 'space')) ? [...candidates, 'T-space'] : candidates)).map((id: string) => {
@@ -132,6 +143,8 @@ globalThis.fetch = async (url, init) => {
 // Keep the real ThreadSocket and server-side WebSocketServer. Replace only the outgoing actor client.
 register('data:text/javascript,' + encodeURIComponent(`
   export function resolve(specifier, context, nextResolve) {
+    if (${suggestions} && specifier === './cue-discussion-service.ts' && context.parentURL?.includes('/server/'))
+      return { url: ${JSON.stringify(new URL('./cue-suggestions.ts', import.meta.url).href)}, shortCircuit: true };
     if (specifier === 'ws' && context.parentURL?.endsWith('/amp/threadSocket.ts'))
       return { url: ${JSON.stringify(import.meta.url)}, shortCircuit: true };
     return nextResolve(specifier, context);
@@ -154,10 +167,8 @@ export default class Actor extends EventEmitter {
       const history = histories.get(this.thread)!;
       const sentAt = Date.now();
       const text = params.content[0].text;
-      history.push(message('user', params.messageId, text, sentAt));
+      history.push(this.thread === work ? workerAnswer(params.messageId, text, sentAt) : message('user', params.messageId, text, sentAt));
       if (this.thread === work) {
-        history.at(-1)!.content[0].text = echo(text);
-        if (missingSender) delete history.at(-1)!.meta.fromUserID;
         fs.appendFileSync(log, JSON.stringify({ thread: this.thread, ...params, sentAt }) + '\n');
       } else if (params.agentMode === 'puck' && text.startsWith('Cue discussion. Answer just the question in text.')) {
         delete history.at(-1)!.meta.fromUserID;

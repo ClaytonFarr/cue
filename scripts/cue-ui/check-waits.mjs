@@ -1,0 +1,116 @@
+// Standalone, not run.sh. Use the corresponding build for each client:
+// pnpm build && node scripts/cue-ui/check-waits.mjs
+// node scripts/build.mjs --read-only && node scripts/cue-ui/check-waits.mjs --read-only
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { withCue } from './fixture.mjs';
+
+const session = `wait-${randomUUID().slice(0, 12)}`;
+const go = (...args) => execFileSync('agent-browser', ['--session', session, ...args], {
+  encoding: 'utf8', timeout: 20000, env: { ...process.env, AGENT_BROWSER_ALLOWED_DOMAINS: '127.0.0.1' },
+}).trim();
+const text = selector => go('get', 'text', selector);
+const wait = selector => go('wait', selector, '--timeout', '10000');
+const question = 'Which comments should I export?';
+const answer = 'Export public comments only.';
+
+function narrow(selector) {
+  go('set', 'viewport', '390', '844', '2');
+  go('eval', 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  assert.equal(go('eval', `[document.documentElement, document.querySelector('${selector}')]
+    .every(el => el.scrollWidth <= el.clientWidth)`), 'true', `overflow in ${selector}`);
+}
+
+async function rehearse(name, files, exercise, expectedWrites = []) {
+  const parent = path.resolve('.amp/in/orb-backup');
+  fs.mkdirSync(parent, { recursive: true });
+  const home = fs.mkdtempSync(path.join(parent, 'cue-wait-'));
+  try {
+    for (const [file, value] of Object.entries(files)) fs.writeFileSync(path.join(home, file), value);
+    await withCue(home, origin => {
+      go('open', origin);
+      go('set', 'viewport', '1280', '720', '2');
+      if (files.linked !== undefined) go('set', 'viewport', '1060', '736', '2');
+      exercise();
+    }, files.inspection !== undefined);
+    const log = path.join(home, 'worker.jsonl');
+    const writes = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(line => {
+      const { thread, content } = JSON.parse(line);
+      return [thread, content[0].text];
+    }) : [];
+    assert.deepEqual(writes, expectedWrites);
+    assert(!fs.existsSync(path.join(home, 'puck.log')));
+    console.log(`PASS: ${name}`);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+async function normal() {
+  await rehearse('linked wait opens Work without assigning an ask', { linked: '' }, () => {
+    wait('.waits button');
+    assert(text('.waits').includes(question));
+    assert.doesNotMatch(text('body'), /You're all set/);
+    assert.equal(go('eval', 'document.querySelectorAll("[data-ask]").length'), '0');
+    narrow('.waits');
+    go('click', '.waits button');
+    wait('.transcript');
+    assert.match(go('get', 'url'), /T-comments/);
+    assert(text('.transcript').includes(question));
+  });
+
+  // Missing attribution alone no longer implies uncertainty: an exact claimed ID and words are enough.
+  for (const altered of [true, false]) {
+    const files = { 'missing-sender': '', 'trigger.json': '{}',
+      'answer.json': JSON.stringify(altered ? { text: 'Different instruction.' } : {}) };
+    const status = altered ? 'Uncertain' : 'Received';
+    await rehearse(`one answer, ${status} after reload`, files, () => {
+      wait('[data-ask]');
+      go('click', '[data-ask]');
+      wait('#cue-draft');
+      go('fill', '#cue-draft', answer);
+      go('click', '.send-work');
+      const row = `[data-leg][data-state=${altered ? 'unconfirmed' : 'received'}]`;
+      wait(row);
+      assert(text(row).includes(answer));
+      go('find', 'role', 'button', 'click', '--name', '‹ Home', '--exact');
+      wait('.last-reply');
+      go('reload');
+      wait('.last-reply');
+      assert(text('.last-reply').includes(`Comments export · ${status}`));
+      go('eval', `document.querySelector('.last-reply').scrollIntoView({block:'center', behavior:'instant'})`);
+      go('click', '.last-reply');
+      wait(row);
+      assert(text(row).includes(status));
+      assert.equal(go('eval', 'document.querySelector(".send-work") === null'), 'true');
+      if (altered) assert.match(text(row), /Check the thread before sending again/);
+      else assert.doesNotMatch(text(row), /Uncertain|couldn’t verify/);
+      narrow(row);
+    }, [['T-comments', answer]]);
+  }
+}
+
+async function inspection() {
+  for (const [state, expected] of [['waiting', question], ['empty', 'No current waiting flags'], ['signed out', 'couldn’t verify']]) {
+    const files = { linked: '', inspection: '' };
+    if (state !== 'signed out') files.login = '';
+    if (state === 'empty') files['sidebar.json'] = JSON.stringify({ statusMessage: null });
+    await rehearse(`read-only: ${state}`, files, () => {
+      go('wait', '--text', expected, '--timeout', '7000');
+      assert.equal(text('body').includes(question), state === 'waiting');
+      assert.doesNotMatch(text('body'), /Personal \//);
+      assert.equal(go('eval', 'document.querySelectorAll("button,input,textarea,a").length'), '0');
+      narrow('main');
+    });
+  }
+}
+
+try {
+  if (process.argv.includes('--read-only')) await inspection();
+  else await normal();
+} finally {
+  go('close');
+}
