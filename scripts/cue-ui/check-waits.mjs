@@ -34,7 +34,11 @@ async function rehearse(name, files, exercise, expectedWrites = []) {
       go('open', origin);
       go('set', 'viewport', '1280', '720', '2');
       if (files.linked !== undefined) go('set', 'viewport', '1060', '736', '2');
-      exercise();
+      try { exercise(); }
+      catch (error) {
+        console.error(go('snapshot'));
+        throw error;
+      }
     }, files.inspection !== undefined);
     const log = path.join(home, 'worker.jsonl');
     const writes = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(line => {
@@ -69,10 +73,13 @@ async function normal() {
     const status = altered ? 'Uncertain' : 'Received';
     await rehearse(`one answer, ${status} after reload`, files, () => {
       wait('[data-ask]');
-      go('click', '[data-ask]');
+      go('focus', '[data-ask]');
+      go('press', 'Enter');
       wait('#cue-draft');
       go('fill', '#cue-draft', answer);
-      go('click', '.send-work');
+      wait('.send-work:enabled');
+      go('focus', '.send-work');
+      go('press', 'Enter');
       const row = `[data-leg][data-state=${altered ? 'unconfirmed' : 'received'}]`;
       wait(row);
       assert(text(row).includes(answer));
@@ -81,8 +88,8 @@ async function normal() {
       go('reload');
       wait('.last-reply');
       assert(text('.last-reply').includes(`Comments export · ${status}`));
-      go('eval', `document.querySelector('.last-reply').scrollIntoView({block:'center', behavior:'instant'})`);
-      go('click', '.last-reply');
+      go('focus', '.last-reply');
+      go('press', 'Enter');
       wait(row);
       assert(text(row).includes(status));
       assert.equal(go('eval', 'document.querySelector(".send-work") === null'), 'true');

@@ -33,7 +33,9 @@ try {
     assert.deepEqual((await read()).assistance, { evidence: true, priority: true });
     go('open', origin);
     go('set', 'viewport', '1180', '870', '2');
-    go('click', '.finished');
+    go('wait', '.finished');
+    go('focus', '.finished');
+    go('press', 'Enter');
     go('wait', '.proof > button');
     capture('original');
     button('Arrange by Relevance');
