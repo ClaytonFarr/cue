@@ -4,6 +4,7 @@ import { INSTANCE, LIVE_PORT, PATHS } from '../server/config.ts';
 import { jobPath, LABEL_PREFIX, writeJob } from '../server/supervisor.ts';
 
 const amp = process.argv[2];
+if (process.argv.length !== 4 || !['--read-only', '--live'].includes(process.argv[3])) throw Error('Expected an explicit trial mode');
 const inspection = process.argv[3] === '--read-only';
 if (!/^trial-[a-f0-9]{10}$/.test(INSTANCE) || !process.env.HOME ||
     PATHS.home !== path.join(process.env.HOME, `.cue-${INSTANCE}`) ||

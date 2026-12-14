@@ -10,7 +10,7 @@
 
 Cue currently runs on [Amp](https://ampcode.com/), so you need an Amp account (a free account should work). You can use Cue as a Mac app (preferred) or in a browser. The Mac app needs macOS 26.2 or later.
 
-**Separate rewrite trial:** From `cue-integrated` with the Amp CLI, Node and pnpm installed, run `pnpm mac:trial --read-only` to inspect recent work with your saved CLI login. This build has no runner, chats, model calls or sending. Omit `--read-only` only for the full trial, which uses your real account and can spend credits on catch-up and discussions.
+**Separate rewrite trial:** From `cue-integrated` with the Amp CLI, Node and pnpm installed, run `pnpm mac:trial` to inspect recent work with your saved CLI login. This defaults to `--read-only`, with no runner, chats, model calls or sending. Only `pnpm mac:trial --live` prepares the full trial, which uses your real account and can spend credits on catch-up and discussions.
 
 Both commands build `HEAD` in a new `~/.cue-trial-<id>` folder and print the app path. They do not open the app, load jobs or replace the daily copy. Updates are off. Quit the trial to stop its jobs and keep the folder for recovery. Never point the daily app at trial data. [Trial limits and rollback](docs/rewrite-coverage.md).
 
