@@ -190,10 +190,10 @@ export default class Actor extends EventEmitter {
       const sentAt = Date.now();
       const text = params.content[0].text;
       history.push(this.thread === work ? workerAnswer(params.messageId, text, sentAt) : message('user', params.messageId, text, sentAt));
+      if (params.agentMode === 'puck') delete history.at(-1)!.meta.fromUserID;
       if (this.thread === work) {
         fs.appendFileSync(log, JSON.stringify({ thread: this.thread, ...params, sentAt }) + '\n');
       } else if (params.agentMode === 'puck' && text.startsWith('Cue discussion. Answer just the question in text.')) {
-        delete history.at(-1)!.meta.fromUserID;
         const prompt = JSON.parse(text.slice(text.indexOf('\n') + 1));
         if (prompt.question !== 'Why exclude private comments?' || prompt.context !== `Selected text: 12 private comments\n${question}\n${summary}` || prompt.history?.length !== 0)
           fail('unexpected discussion context');

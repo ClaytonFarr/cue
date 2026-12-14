@@ -269,10 +269,14 @@ async function writeChoice(service: CueService, p: Proposal, r: Reading, result:
   if (i < 0) sources.push(source); else sources[i] = source;
   const keep = existing && (target || r.dialog || evidence(existing).some(s => s.dialog) || existing.sources[0].thread !== r.thread);
   const base = keep ? existing.pending ?? existing : p;
-  // Only replace the pending headline for an unambiguous edit of the same named choice.
+  // A report can contain several decisions. Match an edited closing question to
+  // its own saved version, never to a sibling just because the message ID matches.
   const lead = base.question.match(/^[^:?]+: /)?.[0];
-  const revised = target && i === 0 && lead && p.question.startsWith(lead) && p.question === cueClosingQuestion(r.text) &&
-    open.filter(a => evidence(a).some(s => s.thread === r.thread && s.message === r.message)).length === 1;
+  const prior = target && i === 0 && existing && read.record.reports?.find(report => same(report, evidence(existing)[0]));
+  const revised = target && i === 0 && p.question === cueClosingQuestion(r.text) && !r.text.includes(base.question) && (
+    (prior && cueClosingQuestion(prior.text) === base.question && prior.text.trimEnd().endsWith(base.question) &&
+      r.text.trimEnd() === prior.text.trimEnd().slice(0, -base.question.length) + p.question) ||
+    (lead && p.question.startsWith(lead) && open.filter(a => evidence(a).some(s => s.thread === r.thread && s.message === r.message)).length === 1));
   const summary = target ? clip(r.text, 16000) : request ? `The dialog changed: ${p.question}\n${p.summary}` :
     r.dialog && existing && r.text !== r.asking ? clip(`${base.summary}\n${p.summary}`, 16000) : base.summary;
   await service.change(read.generation, read.record.revision, { kind: 'ask', id, subject, provisional, content: {

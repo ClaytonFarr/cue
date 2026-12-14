@@ -261,7 +261,7 @@ const askPuck = puckAsker({
     await amp.update(thread, { title }).catch(() => {});
     return thread;
   },
-  last: async (thread, submitted) => puckReply([...(await history(thread)).values()], submitted, accountUserId()),
+  last: async (thread, submitted, prompt) => puckReply([...(await history(thread)).values()], submitted, accountUserId(), prompt),
   send: async (thread, prompt) => {
     const submitted = messageId();
     await threadSocket(thread).call(s => s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: submitted }));

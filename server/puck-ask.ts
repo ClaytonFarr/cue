@@ -1,7 +1,7 @@
 /** What a one-shot Puck reading needs: a new conversation, its latest finished reply, a send and an archive. */
 export type PuckAskIO = {
   start: (title: string) => Promise<string>;
-  last: (thread: string, submitted: string) => Promise<{ message: string; text: string } | undefined>;
+  last: (thread: string, submitted: string, prompt: string) => Promise<{ message: string; text: string } | undefined>;
   send: (thread: string, prompt: string) => Promise<string>;
   archive: (thread: string) => Promise<void>;
   wait?: (ms: number) => Promise<void>;
@@ -24,7 +24,7 @@ export function puckAsker(io: PuckAskIO) {
       // resolved on a live run, although Puck had replied).
       for (const end = Date.now() + (io.timeoutMs ?? 300_000); ; ) {
         await wait(3000);
-        const reply = await io.last(thread, submitted);
+        const reply = await io.last(thread, submitted, prompt);
         if (reply) return reply.text;
         if (Date.now() > end) throw Object.assign(new Error('Puck did not answer in 5 minutes; nothing was saved'), { status: 504 });
       }

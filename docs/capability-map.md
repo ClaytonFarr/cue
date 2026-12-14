@@ -481,6 +481,8 @@ Sources for Amp's app: the parity read-in's live look (tabs); an Accessibility r
 
 **O, limited evidence:** three owner-created Cue threads in one Space had relay starts. None proves independent responsibility. A separate Mac `getUserInfo` check matched the expected owner. The worker preflight and normal dispatch share fresh private-worker checks. Synthetic cases reject missing Space membership data, a partial sidebar, an unlisted parent, shared work and mismatched modes. Talk retains other topic headings only in the current call. The helper hides dependent transcript lines on source loss or edit. The Mac loopback check verified synthetic speech and one playback; hardware and live delivery are still unverified.
 
+O (offline): Both background readings matched exact timestamp-only prompt echoes. An edit to a report's closing choice retained one decision after review and restart without replacing a sibling. See [rewrite acceptance](rewrite-coverage.md). No new Amp calls.
+
 Cue is the home: it turns finished work into asks and sends the person's direction back to the work. Its knowledge is in SQLite (`server/cue-store.ts`: subjects, asks with their sources, evidence waiting for review, parked items, priorities and visits); `server/cue-service.ts` rechecks each source's exact hash and current access. Each send is an operation in the journal (`server/coordinator-journal.ts`), the only authority for delivery. How Cue calls Amp: [Amp routes, Cue's own calls](amp-routes.md#cues-own-calls). Design: [Cue design](intent-and-direction.md#cue-design).
 
 | Capability | Exposure | Amp's app | Client | Verified | Note |

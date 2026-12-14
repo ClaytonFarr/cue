@@ -2,6 +2,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { puckAsker } from '../server/puck-ask.ts';
+import { puckReply } from '../server/amp/history.ts';
+
+for (const job of ['ask reading', 'answer check']) test(`${job} accepts only the matching timestamp-only Puck echo`, async () => {
+  const prompt = `Cue ${job}.\nExact wording.`;
+  for (const variant of ['timestamp', 'owner', 'changed', 'foreign', 'wrong ID']) {
+    const { io, archived } = scripted();
+    const echo = { role: 'user', messageId: 42, protocolMessageID: variant === 'wrong ID' ? 'M-other' : 'M-local',
+      meta: { sentAt: 123, ...(['owner', 'foreign'].includes(variant) && { fromUserID: variant }) },
+      content: [{ type: 'text', text: variant === 'changed' ? prompt + ' ' : prompt }] };
+    const answer = { role: 'assistant', protocolMessageID: 'M-answer', state: { type: 'complete' }, content: [{ type: 'text', text: 'Final' }] };
+    const ask = puckAsker({ ...io, timeoutMs: -1, send: async () => 'M-local',
+      last: async (_, id, text) => puckReply([echo, answer], id, 'owner', text) });
+    const result = ask('Cue (background)', prompt);
+    if (variant === 'timestamp' || variant === 'owner') assert.equal(await result, 'Final');
+    else await assert.rejects(result, { status: 504 });
+    assert.deepEqual(archived, ['T-1']);
+  }
+});
 
 /** Puck answers a prompt during the asker's wait step, unless the prompt is silent (a reply that never comes in time). */
 function scripted() {

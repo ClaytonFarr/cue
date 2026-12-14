@@ -6,4 +6,4 @@ pnpm build
 pnpm check
 pnpm check:map
 pnpm check:cue-theme
-pnpm exec tsx --test --test-concurrency=2 scripts/test-{cue*,coordinator*,chatgpt*,sidebar,account-auth,preview,sample-data,voice-call,worker-reports,thread-queue,turn-taking,speech-install,mouth,setup-microphone}.ts scripts/test-{native-lifecycle,thread-state}.mjs
+pnpm exec tsx --test --test-concurrency=2 scripts/test-{cue*,coordinator*,chatgpt*,puck-ask,sidebar,account-auth,preview,sample-data,voice-call,worker-reports,thread-queue,turn-taking,speech-install,mouth,setup-microphone}.ts scripts/test-{native-lifecycle,thread-state}.mjs

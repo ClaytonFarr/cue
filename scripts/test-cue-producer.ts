@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CueStore } from '../server/cue-store.ts';
+import { CueStore, cueOpenAsks } from '../server/cue-store.ts';
 import { amp } from '../server/amp/internal.ts';
 import { cueReply, lastReply, ownerDialog, ownerPrompted, puckReply } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
@@ -991,26 +991,51 @@ test('one reply yields two decisions, with parent and dialog evidence only on th
   assert.deepEqual(closure('request-1').map(x => x.id), [a.id]);
 });
 
-test('reviewing changed options keeps one decision and retires its old shortcuts', async () => {
-  const choice = (asking: string) => ({ ...report('T-a', 'M-one', `Export rules\n\n${asking}`), asking });
-  const reports = [choice('Export: public or all?')];
-  const t = setup(reports);
-  await cueProduce(t.service, t.ports);
+for (const lead of ['Export: public', 'Public']) test(`reviewing changed options keeps one decision after restart: ${lead}`, async () => {
+  const original = `${lead} or all?`, updated = `${lead} or anonymized?`;
+  const t = watcher([{ id: 'T-a', daysAgo: 1, text: `Export rules\n\n${original}` }]);
+  const status = () => cueCatchUp(t.service, { ...t.ports, statusOnly: true });
+  const write = () => cueCatchUp(t.service, { ...t.ports, statusOnly: false, batchMs: 0 });
+  t.flag('T-a', original);
+  await status();
+  await write();
   const first = await t.service.read();
   const { id } = first.record.asks[0];
   await t.service.change(first.generation, first.record.revision, { kind: 'opened', id });
-  reports[0] = choice('Export: public or anonymized?');
-  t.live.set('T-a/M-one', JSON.stringify(reports[0].content));
-  t.answer({ asks: [ask(1, { question: reports[0].asking })] });
-  await cueProduce(t.service, t.ports);
+  t.finish('T-a', '1', `Export rules\n\n${updated}`);
+  t.flag('T-a', updated);
+  t.later(CUE_GAP_MS);
+  await status();
+  assert.deepEqual((await t.service.read()).record.asks.map(a => [a.id, a.pending?.question]), [[id, updated]]);
+  t.answer({ asks: [ask(1, { question: updated })] });
+  assert.equal((await write()).read, 1);
   const next = await t.service.read();
   assert.equal(next.record.asks.length, 1);
-  assert.equal(next.record.asks[0].question, 'Export: public or all?');
-  assert.equal(next.record.asks[0].pending?.question, reports[0].asking);
-  const { record } = await t.service.change(next.generation, next.record.revision, { kind: 'review', id });
-  assert.equal(record.asks[0].question, reports[0].asking);
+  assert.equal(next.record.asks[0].question, original);
+  assert.equal(next.record.asks[0].pending?.question, updated);
+  await t.service.change(next.generation, next.record.revision, { kind: 'review', id });
+  t.service.close();
+  const reopened = t.open();
+  const { record } = await reopened.read();
+  assert.deepEqual(cueOpenAsks(record).map(a => [a.id, a.question]), [[id, updated]]);
   for (const text of ['All.', 'Anonymized', 'Public']) assert.ok(ambiguousAnswer(record.asks[0], record.asks, text, record.reports));
   assert.ok(!ambiguousAnswer(record.asks[0], record.asks, 'Export public comments only.', record.reports));
+  reopened.close();
+});
+
+test('editing only the closing question preserves a separate issue on the same report', async () => {
+  const first = 'CSV or JSON?', last = 'Public or all?', revised = 'Public or anonymized?';
+  const reports = [report('T-a', 'M-one', `${first}\n\n${last}`)];
+  const t = setup(reports);
+  t.answer({ asks: [first, last].map(question => ask(1, { question })) });
+  await cueProduce(t.service, t.ports);
+  const ids = (await t.service.read()).record.asks.map(a => a.id);
+  reports[0] = { ...report('T-a', 'M-one', `${first}\n\n${revised}`), asking: revised };
+  t.live.set('T-a/M-one', JSON.stringify(reports[0].content));
+  t.answer({ asks: [first, revised].map(question => ask(1, { question })) });
+  await cueProduce(t.service, t.ports);
+  const { record } = await t.service.read();
+  assert.deepEqual(record.asks.map(a => [a.id, a.pending?.question]), [[ids[0], first], [ids[1], revised]]);
   t.service.close();
 });
 

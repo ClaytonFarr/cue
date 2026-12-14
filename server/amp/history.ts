@@ -43,7 +43,7 @@ export function puckReply(messages: readonly any[], promptId: string, owner: str
   if (start < 0) return;
   const prompt = messages[start];
   if (promptOrigin(owner, prompt) !== 'owner') {
-    // Amp can echo only sentAt. Correlate this in-flight discussion, never infer authorship.
+    // Amp can echo only sentAt. Correlate this in-flight prompt, never infer authorship.
     const { meta, content } = prompt;
     if (!submittedText || prompt.protocolMessageID !== promptId || meta?.sentAt == null ||
         Object.keys(meta).some(key => key !== 'sentAt') || !Array.isArray(content) || content.length !== 1 ||
