@@ -11,6 +11,7 @@ export type Reservation = { id: string; topic: string; recipient: string | null;
 type State = 'reserved' | 'dispatching' | 'received' | 'unconfirmed' | 'cancelled';
 /** Internal only. Bind a Cue reservation to the decision the user saw, not just its recipient. */
 export type CueBinding = { ask: string; evidence: string; predecessor: string | null; questionOnly: boolean };
+export type ReservationBinding = CueBinding | { groupReview: string; claimHash: string };
 export type Operation = { id: string; topic: string; recipient: string | null; messageId: string; state: State; payload: string | null; hash: string; created: number; updated: number;
   sentAt?: number | null; nextCheck?: number | null; absentAt?: number | null; notice?: 'pending' | 'dismissed' | null; notSent?: number; queued?: number; unattributed?: number };
 const columns = 'id, topic, recipient, messageId, state, payload, hash, created, updated, sentAt, nextCheck, absentAt, notice, notSent, queued, unattributed';
@@ -135,7 +136,9 @@ export class CoordinatorJournal {
         // Group approval lives only for the reviewing turn. Never resume its
         // unclaimed legs after restart, even if access has since returned.
         db.prepare(`UPDATE operations SET state = 'cancelled', updated = ? WHERE scope = ? AND state = 'reserved'
-          AND topic = id AND recipient IS NOT NULL AND id GLOB 'group-????????-????-????-????-????????????-[0-9]*'`).run(Date.now(), this.scope);
+          AND (json_extract(payload, '$.binding.groupReview') IS NOT NULL OR
+            (topic = id AND recipient IS NOT NULL AND id GLOB 'group-????????-????-????-????-????????????-[0-9]*'
+             AND payload IS NOT NULL AND json_extract(payload, '$.source') IS NULL AND json_extract(payload, '$.binding') IS NULL))`).run(Date.now(), this.scope);
         this.lease.recovered.add(this.scope);
       }
     } catch { db?.close(); release(this.directory, this.lease); throw unavailable(); }
@@ -186,7 +189,7 @@ export class CoordinatorJournal {
     return (this.db.prepare('SELECT recipient FROM topics WHERE scope = ? AND topic = ?').get(this.scope, topic) as {recipient:string | null} | undefined)?.recipient ?? null;
   }
 
-  reserve(input: Reservation, now = Date.now(), binding?: CueBinding, cli = false): Operation {
+  reserve(input: Reservation, now = Date.now(), binding?: ReservationBinding, cli = false): Operation {
     reservation(input);
     const payload = JSON.stringify({ topic: input.topic, recipient: input.recipient, text: input.text, source: input.source ? { thread: input.source.thread, message: input.source.message } : null, binding });
     const hash = crypto.createHash('sha256').update(payload).digest('hex');
@@ -204,15 +207,29 @@ export class CoordinatorJournal {
   }
 
   /** The one winning caller may attempt the effect. All other callers inspect the original row. */
-  claim(id: string, now = Date.now()): Operation | null {
+  claim(id: string, now = Date.now(), groupKey?: string): Operation | null {
     return this.db.transaction(() => {
       if (!this.boundaryAcknowledged) throw unavailable();
       const op = this.get(id);
       if (!op || op.state !== 'reserved' || op.payload === null || op.created <= now - retention) return null;
       const topic = this.db.prepare('SELECT recipient, creator FROM topics WHERE scope = ? AND topic = ?').get(this.scope, op.topic) as { recipient: string | null; creator: string | null };
       if (topic.recipient === null && topic.creator !== id) return null;
-      const binding: CueBinding | undefined = JSON.parse(op.payload).binding;
-      if (binding?.predecessor) {
+      const { binding, source }: { binding?: ReservationBinding; source: Reservation['source'] } = JSON.parse(op.payload);
+      if (binding && 'groupReview' in binding) {
+        if (!groupKey || crypto.createHash('sha256').update(groupKey).digest('hex') !== binding.claimHash) return null;
+        // Check the entire review before each effect. A different recipient order
+        // must not let an earlier leg through before we notice a duplicate.
+        const overlap = this.db.prepare(`SELECT 1 FROM operations leg JOIN operations prior
+          ON prior.scope = leg.scope AND prior.recipient = leg.recipient
+          WHERE leg.scope = ? AND json_extract(leg.payload, '$.binding.groupReview') = ?
+          AND prior.state IN ('dispatching','unconfirmed') AND (prior.id GLOB 'cli-*' OR prior.topic = leg.topic OR
+            (prior.topic = prior.id AND prior.id GLOB 'group-????????-????-????-????-????????????-[0-9]*'
+             AND json_extract(prior.payload, '$.source') IS NULL AND json_extract(prior.payload, '$.binding') IS NULL
+             AND (prior.payload IS NULL OR json_extract(prior.payload, '$.text') = json_extract(leg.payload, '$.text')))) LIMIT 1`)
+          .get(this.scope, binding.groupReview);
+        if (overlap) return null;
+      } else if (groupKey !== undefined || (!binding && !source && op.topic === id && op.recipient && /^group-[\da-f-]{36}-\d+$/.test(id))) return null;
+      else if (binding?.predecessor) {
         const previous = this.get(binding.predecessor);
         if (previous?.state !== 'received' || previous.recipient !== topic.recipient) return null;
       }

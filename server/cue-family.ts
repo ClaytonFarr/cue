@@ -1,6 +1,6 @@
 import type { Item } from './sidebar.ts';
 import type { CoordinatorOperations } from './coordinator-operations.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { cueSourceKey, type CueSource } from './cue-store.ts';
 
 // O: sidebar.ts and amp/history.ts read these fields. I: none establishes who
@@ -291,17 +291,26 @@ export function familyTurn(ownerId: string) {
       if (fresh.ready !== true) return [];
       const recipients = confirm(fresh, approval, expected);
       const turn = randomUUID();
+      // Bind every leg to the same reviewed scope, words and audience without
+      // copying other recipients' details into its journal payload.
+      const groupReview = createHash('sha256').update(turn).update(expected).digest('hex');
+      const keys = new Map<string, string>();
       const ids: string[] = [];
       try {
         for (const { id: recipient, text } of recipients) {
           const id = `group-${turn}-${ids.length}`;
           ids.push(id);
-          await operations.reserve({ id, topic: id, recipient, text, source: null });
+          const key = randomUUID();
+          keys.set(id, key);
+          // Keep the same conflict key across reviews, even after payload expiry.
+          const topic = `group-${createHash('sha256').update(JSON.stringify([ownerId, recipient, text])).digest('hex')}`;
+          await operations.reserve({ id, topic, recipient, text, source: null }, undefined,
+            { groupReview, claimHash: createHash('sha256').update(key).digest('hex') });
         }
         for (const id of ids) {
           const op = await operations.dispatch(id, async () => {
             const current = await read();
-            return current.ready === true && fingerprint(current, inspect(current)) === expected;
+            return current.ready === true && fingerprint(current, inspect(current)) === expected && { groupKey: keys.get(id)! };
           });
           if (op.state !== 'received') break;
         }

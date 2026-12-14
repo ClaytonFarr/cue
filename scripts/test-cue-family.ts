@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { CoordinatorJournal } from '../server/coordinator-journal.ts';
 import { CoordinatorOperations } from '../server/coordinator-operations.ts';
 import { collectFamilyFacts, familyProgress, familyTurn, mergeFamilyDecisions, parentSilence, promptOrigin, spaceAsk,
@@ -326,11 +327,50 @@ test('requesting a parent and its child collapses identical instructions, reject
   }
 });
 
+test('an uncertain legacy group outlives its payload without cancelling ordinary directions', async () => {
+  fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
+  const dir = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/group-'));
+  const scope = { ownerId, kind: 'personal' as const, helperId: 'family', base: '/' };
+  const legacy = 'group-12345678-1234-1234-1234-123456789abc-0';
+  const normal = 'group-12345678-1234-1234-1234-123456789def-1';
+  const journal = new CoordinatorJournal(dir, scope);
+  journal.acknowledgeBoundary();
+  journal.reserve({ id: legacy, topic: legacy, recipient: b.id, text: b.text, source: null });
+  journal.reserve({ id: normal, topic: normal, recipient: a.id, text: a.text, source: { thread: a.id, message: 'M-original' } },
+    Date.now(), { ask: 'ordinary', evidence: 'current', predecessor: null, questionOnly: false });
+  journal.close();
+  // Simulate the old helper stopping after claiming a random-topic group leg.
+  const db = new Database(path.join(dir, 'coordinator-operations-v1.sqlite'));
+  db.prepare("UPDATE operations SET state = 'dispatching', sentAt = updated WHERE id = ?").run(legacy);
+  db.close();
+  const sends: string[] = [];
+  try {
+    for (const expired of [false, true]) {
+      const reopened = new CoordinatorJournal(dir, scope);
+      const ops = new CoordinatorOperations(reopened, { check() {}, recipient: async () => true, source: async () => true },
+        { create: async () => assert.fail(), send: async id => { sends.push(id); }, receipt: async () => true }, { profile: 'cue-direction' });
+      try {
+        assert.equal(reopened.get(normal)?.state, 'reserved');
+        assert.equal(reopened.get(legacy)?.state, 'unconfirmed');
+        assert.equal(reopened.get(legacy)?.payload === null, expired);
+        const turn = familyTurn(ownerId);
+        turn.add(a); turn.add(b);
+        const current = { ...review([worker(a.id), worker(b.id)]), ready: true };
+        turn.finish(current);
+        const ids = await turn.deliver(ops, [a, b], async () => current);
+        assert.deepEqual(sends, []);
+        assert.deepEqual(ids.map(id => reopened.get(id)?.state), ['cancelled', 'cancelled']);
+        reopened.expire(Date.now() + 8 * 86400000);
+      } finally { ops.close(); }
+    }
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
 test('private group: reserve all first, recheck each claim, recover individual receipts without replay', async () => {
   fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
   const scope = { ownerId, kind: 'personal' as const, helperId: 'family', base: '/' };
   const snapshot = { ...review([worker(a.id), worker(b.id)]), ready: true };
-  for (const scenario of ['success', 'lost receipt', 'new dialog', 'new audience', 'unreachable', 'revoked', 'crash', 'failed read', 'mixed']) {
+  for (const scenario of ['success', 'lost receipt', 'new dialog', 'new audience', 'changed scope', 'unreachable', 'revoked', 'crash', 'failed read', 'mixed']) {
     const dir = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/group-'));
     const sent: string[][] = [];
     let checks = 0;
@@ -355,6 +395,21 @@ test('private group: reserve all first, recheck each claim, recover individual r
         reads++;
         if (scenario === 'failed read') throw new Error('offline');
         if (scenario === 'crash' && reads === 3) { ops.close(); throw new Error('interrupted'); }
+        if (scenario === 'changed scope' && reads === 2) return { ...current, scope: 'Other project' };
+        if (scenario === 'success' && reads === 2) {
+          const [first, second] = journal.list();
+          const binding = JSON.parse(first.payload!).binding;
+          assert.match(binding.groupReview, /^[a-f0-9]{64}$/);
+          const other = JSON.parse(second.payload!).binding;
+          assert.equal(other.groupReview, binding.groupReview);
+          assert.notEqual(other.claimHash, binding.claimHash);
+          assert(!first.payload!.includes(b.text));
+          assert.equal(journal.claim(first.id), null);
+          assert.equal(journal.claim(first.id, Date.now(), 'another review'), null);
+          assert.equal((await ops.dispatch(second.id, async () => true)).state, 'reserved');
+          assert.equal((await ops.dispatch(second.id, async op => JSON.parse(op.payload!).binding)).state, 'reserved');
+          assert.equal((await ops.dispatch(second.id, async () => ({ groupKey: other.claimHash }))).state, 'reserved');
+        }
         if (scenario === 'new dialog' && reads === 2) return { ...current, ready: false };
         if (scenario === 'new audience' && reads === 3) return { ...current, rows: [worker(a.id), { ...worker(b.id), audience: shared }] };
         return current;
@@ -388,6 +443,24 @@ test('private group: reserve all first, recheck each claim, recover individual r
       if (ids.length) {
         const prefix = ids[0].slice(0, -1);
         assert.deepEqual(journal.list().filter(row => row.id.startsWith(prefix)).map(row => row.recipient), [a.id, b.id]);
+      }
+      if (scenario === 'lost receipt') {
+        const next = familyTurn(ownerId);
+        // The unresolved recipient is last this time. Do not send the first leg either.
+        next.add(b); next.add(a); next.finish(snapshot);
+        const retry = await next.deliver(ops, [a, b], async () => snapshot);
+        assert.equal(retry.length, 2);
+        assert(retry.every(id => journal.get(id)?.state === 'cancelled'));
+        assert.notEqual(JSON.parse(journal.get(retry[0])!.payload!).binding.groupReview,
+          JSON.parse(journal.get(ids[0])!.payload!).binding.groupReview);
+        const normal = 'group-12345678-1234-1234-1234-123456789abc-1';
+        await ops.reserve({ id: normal, topic: normal, recipient: a.id, text: 'Unrelated', source: { thread: a.id, message: 'M-source' } },
+          undefined, { ask: 'independent', evidence: 'revision', questionOnly: false, predecessor: null });
+        ops.close();
+        journal = new CoordinatorJournal(dir, scope);
+        ops = open();
+        assert.equal(journal.claim(normal)?.state, 'dispatching');
+        assert.equal(sent.length, 1);
       }
       for (const [i,id] of ids.entries()) {
         const expected = i >= n ? 'cancelled' : scenario === 'lost receipt' ? 'unconfirmed' : 'received';

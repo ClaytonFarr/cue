@@ -1,4 +1,4 @@
-import { CoordinatorJournal, reservation, type CueBinding, type Operation, type Reservation } from './coordinator-journal.ts';
+import { CoordinatorJournal, reservation, type ReservationBinding, type Operation, type Reservation } from './coordinator-journal.ts';
 
 /** Classify the history row. A missing author needs separate journal evidence. */
 export function cueMessageMatch(message: any, owner: string, id: string, text: string) {
@@ -20,6 +20,7 @@ export type OperationAccess = {
   source(source: NonNullable<Reservation['source']>): Promise<boolean>;
 };
 type SavedText = string | (() => string | undefined);
+type Readiness = (op: Operation) => Promise<boolean | { groupKey: string }>;
 export type OperationTransport = {
   create(): Promise<string>;
   opening?(recipient: string, text: string): Promise<string>;
@@ -84,7 +85,7 @@ export class CoordinatorOperations {
     this.check();
     return {generation:this.journal.generation, boundaryAcknowledged:this.journal.boundaryAcknowledged, dispatchEnabled:false as const, operations};
   }
-  async reserve(value: unknown, generation = this.journal.generation, binding?: CueBinding) {
+  async reserve(value: unknown, generation = this.journal.generation, binding?: ReservationBinding) {
     this.check();
     if (generation !== this.journal.generation) throw unavailable();
     const input = reservation(value);
@@ -206,7 +207,7 @@ export class CoordinatorOperations {
     const state = await this.settle(id, savedText, true);
     return { state, operation: await this.operation(id) };
   }
-  async dispatch(id: string, ready?: (op: Operation) => Promise<boolean>) {
+  async dispatch(id: string, ready?: Readiness) {
     await this.operation(id);
     let running = this.pending.get(id);
     if (!running) {
@@ -217,11 +218,13 @@ export class CoordinatorOperations {
     await running;
     return this.operation(id);
   }
-  private async attempt(id: string, ready?: (op: Operation) => Promise<boolean>) {
+  private async attempt(id: string, ready?: Readiness) {
     const op = await this.operation(id);
-    if (op.state !== 'reserved' || (ready && !await ready(op))) return;
+    if (op.state !== 'reserved') return;
+    const checked = ready ? await ready(op) : true;
+    if (!checked) return;
     this.check();
-    const claimed = this.journal.claim(id);
+    const claimed = this.journal.claim(id, Date.now(), checked === true ? undefined : checked.groupKey);
     if (!claimed) return;
     try {
       let recipient = claimed.recipient;
