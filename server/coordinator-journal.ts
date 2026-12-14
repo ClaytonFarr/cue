@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { messageId } from './amp/message-id.ts';
+import { approvedCompanion } from './cue-upgrade.ts';
 
 /** Internal only: callers must supply helper-verified identity, never browser owner/context fields. */
 export type JournalScope = { ownerId: string; kind: 'personal'; helperId: string; base: string };
@@ -108,6 +109,7 @@ export class CoordinatorJournal {
       // Older helpers cannot reopen schema 3. Require an offline operator to select
       // the exact backed-up journal, never upgrade on an ordinary app launch.
       if (!fresh && identity.schema < 3 && process.env.CUE_UPGRADE_JOURNAL !== identity.generation) throw unavailable();
+      if (!fresh && identity.schema < 3 && path.basename(this.directory) === 'cue-directions' && !approvedCompanion(this.directory, 'record')) throw unavailable();
       // Keep the generation fixed and upgrade both versions atomically under the lifecycle lock.
       if (identity.schema < 3) db.transaction(() => {
         if (identity.schema === 1) db!.exec(`

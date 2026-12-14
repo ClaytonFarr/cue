@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import type { JournalScope } from './coordinator-journal.ts';
+import { approvedCompanion } from './cue-upgrade.ts';
 import { evidenceIndex } from '../ui/lib/cue-evidence.ts';
 
 /** A request-only source has message '' and hashes the request, not a guessed assistant message. */
@@ -186,7 +187,8 @@ export class CueStore {
       // Main and early trials have no format marker. Even a record with no
       // reports becomes unreadable by main on the first rewrite-only write.
       const format = db.pragma('user_version', { simple: true });
-      if (format !== 1 && (format !== 0 || (!fresh && process.env.CUE_UPGRADE_RECORD !== identity.generation))) unavailable();
+      if (format !== 1 && format !== 0) unavailable();
+      if (!fresh && format === 0 && (process.env.CUE_UPGRADE_RECORD !== identity.generation || !approvedCompanion(directory, 'journal'))) unavailable();
       fs.chmodSync(manifest, 0o600);
       // The database is shared. A stale window must not write to another scope with the same revision.
       this.generation = cueSourceHash(JSON.stringify([identity.generation, this.scope]));

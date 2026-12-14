@@ -64,7 +64,7 @@ test('closed scoped snapshot survives interrupted migration; restore only before
     }));
     assert.equal(new Set(expected.map(e => e.operations[0].messageId)).size, scopes.length);
 
-    // Reconstruct the previous journal format on the disposable fixture before the rehearsal.
+    // A journal-only migration permits rollback if the record stays byte-identical.
     sqlite(source, db => {
       for (const column of ['sentAt', 'nextCheck', 'absentAt', 'notice', 'notSent', 'queued', 'unattributed']) db.exec(`ALTER TABLE operations DROP COLUMN ${column}`);
       db.exec('UPDATE identity SET schema = 1');
@@ -75,9 +75,31 @@ test('closed scoped snapshot survives interrupted migration; restore only before
     assert.deepEqual(hashes(snapshot), digest);
     const before = effects(snapshot);
     fs.cpSync(snapshot, working, { recursive: true });
-    process.env.CUE_UPGRADE_JOURNAL = JSON.parse(fs.readFileSync(path.join(snapshot, 'cue-directions/coordinator-operations-v1.json'), 'utf8')).generation;
-    t.after(() => { delete process.env.CUE_UPGRADE_JOURNAL; });
+    const record = JSON.parse(fs.readFileSync(path.join(snapshot, 'cue-record-v1.json'), 'utf8')).generation;
+    const journal = JSON.parse(fs.readFileSync(path.join(snapshot, 'cue-directions/coordinator-operations-v1.json'), 'utf8')).generation;
+    t.after(() => { delete process.env.CUE_UPGRADE_JOURNAL; delete process.env.CUE_UPGRADE_RECORD; });
+    const legacy = path.join(root, 'both-legacy');
+    fs.cpSync(snapshot, legacy, { recursive: true });
+    sqlite(legacy, db => db.pragma('user_version = 0'), 'cue-record-v1.sqlite');
+    const original = hashes(legacy);
+    for (const wrong of [undefined, randomUUID()]) {
+      process.env.CUE_UPGRADE_RECORD = record;
+      if (wrong) process.env.CUE_UPGRADE_JOURNAL = wrong; else delete process.env.CUE_UPGRADE_JOURNAL;
+      assert.throws(() => new CueStore(legacy, scope).close(), { status: 503 });
+      assert.deepEqual(hashes(legacy), original);
+      process.env.CUE_UPGRADE_JOURNAL = journal;
+      if (wrong) process.env.CUE_UPGRADE_RECORD = wrong; else delete process.env.CUE_UPGRADE_RECORD;
+      assert.throws(() => new CoordinatorJournal(path.join(legacy, 'cue-directions'), scope).close(), /storage is unavailable/);
+      assert.deepEqual(hashes(legacy), original);
+    }
+    process.env.CUE_UPGRADE_RECORD = record;
     const checkScopes = (dir: string) => assert.deepEqual(scopes.map(s => withScope(dir, s, identity)), expected);
+    const journalFirst = path.join(root, 'journal-first');
+    fs.cpSync(legacy, journalFirst, { recursive: true });
+    checkScopes(journalFirst);
+    new CueStore(legacy, scope).close();
+    checkScopes(legacy);
+    assert.throws(() => preflight(snapshot, legacy, trusted), /store, scope or manifest changed/);
 
     // Abort the real transaction at its last write, after all ALTERs.
     sqlite(working, db => db.exec(`CREATE TRIGGER interrupt BEFORE UPDATE ON identity
