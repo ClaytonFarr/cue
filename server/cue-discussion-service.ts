@@ -95,6 +95,11 @@ export function directProvider() {
   return discussions().provider;
 }
 
+export function directAgentAvailable() {
+  const agent = directProvider()?.agent;
+  return !!agent?.model && agent.toolsOff === true && agent.authorized();
+}
+
 // Only explicit personal interactions. No interim Puck reading or implicit background trigger.
 export function interactiveJobs(signal?: AbortSignal) {
   return modelJobs({ signal, direct: job => directProvider()?.job(job),

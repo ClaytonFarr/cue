@@ -579,12 +579,14 @@ route('POST', '/puck', async (req) => {
 });
 route('POST', '/chats/(T-[\\w-]+)/cancel', async (_q, _r, m) => threadSocket(m[1]).call((s) => s.cancel()));
 route('POST', '/chats/(T-[\\w-]+)/dialog', async (req, _r, m) => {
-  const { requestId, revision, result } = await readJSON<{ requestId: string; revision: string; result: unknown }>(req);
+  const { requestId, revision, result, clicked } = await readJSON<{ requestId: string; revision: string; result: unknown; clicked?: unknown }>(req);
   return threadSocket(m[1]).call(s => {
     const request = cueDialogs(s).pending.get(requestId);
     if (!request || JSON.stringify(request.content.slice(1, 3)) !== revision) throw httpError(409, 'The dialog changed or closed. Check the current question.');
     const [, method, options] = request.content;
-    const choices = options as { options?: unknown; allowOther?: boolean } | undefined;
+    // Only the UI can check event trust. This assertion is not a delivery receipt.
+    const choices = options as { options?: unknown; allowOther?: boolean; requireHuman?: boolean } | undefined;
+    if (choices?.requireHuman && clicked !== true) throw httpError(400, 'Choose an answer in the original dialog.');
     const valid = method === 'ui.confirm' ? typeof result === 'boolean' : typeof result === 'string' &&
       (method === 'ui.input' || (method === 'ui.select' && (choices?.allowOther === true ||
         (Array.isArray(choices?.options) && choices.options.includes(result)))));

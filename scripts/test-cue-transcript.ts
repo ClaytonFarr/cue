@@ -238,6 +238,40 @@ test('Home binds a saved report and selection to durable history; edits redact d
   assert.deepEqual(f.store.read(), original);
 });
 
+test('direct citations are single-use; neither side of a private turn goes to Puck', async t => {
+  const f = fixture(t), report = f.content.sources[0];
+  f.write({ kind: 'report', report: { ...report, text: '38 public', title: 'Comments', at: 1, seen: false } });
+  let answer = 'Private note: “38 public”.';
+  const c = f.open(async () => answer);
+  const direct = () => ({ ...f.input(), provider: 'cue', text: 'Private question' });
+  const turn = direct();
+  const first = (await c.submit(turn)).at(-1)!;
+  assert.equal(first.citation?.words, '38 public');
+  assert.equal(first.direct, true);
+  assert.equal((await c.submit(turn)).at(-1)?.citation, undefined);
+  assert.equal(f.calls.length, 1);
+  for (answer of ['“38” and “public”', '“39 public”', 'Next']) {
+    assert.equal((await c.submit(direct())).at(-1)?.citation, undefined);
+  }
+  answer = '“38 public”';
+  assert.equal((await c.submit({ ...f.input(), provider: 'puck' })).at(-1)?.citation, undefined);
+  assert.deepEqual(f.calls.at(-1)?.history, []);
+  f.bodies.set('M-test', 'changed');
+  await assert.rejects(c.submit(direct()), { status: 409 });
+  assert.equal(f.calls.length, 5);
+});
+
+test('each provider sees only its own prior discussion and Talk topics', async t => {
+  const f = fixture(t), c = f.open(), call = randomUUID();
+  await c.submit({ ...f.input(), call });
+  await c.submit({ ...f.input(null), call, provider: 'puck' });
+  assert.deepEqual(f.calls.at(-1)?.briefing?.earlier, []);
+  await c.submit({ ...f.input(), call, provider: 'puck', text: 'Puck only' });
+  assert.deepEqual(f.calls.at(-1)?.history, []);
+  await c.submit({ ...f.input(), call, provider: 'cue' });
+  assert.deepEqual(f.calls.at(-1)?.history?.map(x => x.text), ['Why exclude private comments?', 'Privacy.']);
+});
+
 test('a verified report anchors direct Home shorthand without touching an open ask or falling back to Puck', async t => {
   const f = fixture(t), report = f.content.sources[0];
   f.write({ kind: 'report', report: { ...report, text: '38 public', title: 'Comments', at: 1, seen: false } });

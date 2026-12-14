@@ -118,7 +118,7 @@
     : '');
   // Screen readers still hear every state.
   // Hearing too says Listening: a change per utterance would talk over the call.
-  const status = $derived(setup ? 'Setting up Talk' : word || (call.state === 'working' ? 'Working' : talking ? 'Puck is talking' : 'Listening'));
+  const status = $derived(setup ? 'Setting up Talk' : word || (call.state === 'working' ? 'Working' : talking ? 'Speaking' : 'Listening'));
   // Thinking: his eyes drift up and slowly side to side.
   const gaze = () => call.state === 'working' && !call.muted ? { x: 0.45 * Math.sin(performance.now() / 1700), y: -0.7 } : null;
 
@@ -275,10 +275,11 @@
         <textarea rows="2" aria-label="Talk draft" placeholder="Speak or type a draft" value={c.draft}
           oninput={e => { if (call.controls === c) c.edit(e.currentTarget.value); }}></textarea>
         {#if c.notice}<p class="note" role="status">{c.notice}</p>{/if}
-        {#if c.discuss && c.draft.trim()}<p class="note">Discussion sends no worker message through Cue. Puck can use tools and act outside Cue without asking first.</p>{/if}
+        {#if c.discuss && c.draft.trim()}<p class="note">{#if c.discussDirect}Cue and Puck have separate discussion histories.{' '}{/if}Discussion sends no worker message through Cue. Puck can use tools and act outside Cue without asking first.</p>{/if}
         <div class="actions">
           {#if c.command}<button disabled={locked} onclick={() => { if (call.controls === c) c.command?.(); }}>Run Command · No Send</button>{/if}
-          {#if c.discuss}<button disabled={locked} onclick={() => { if (call.controls === c) c.discuss?.(); }}>Discuss with Cue via Puck</button>{/if}
+          {#if c.discussDirect}<button disabled={locked} onclick={() => { if (call.controls === c) c.discussDirect?.(); }}>Cue · No Tools</button>{/if}
+          {#if c.discuss}<button disabled={locked} onclick={() => { if (call.controls === c) c.discuss?.(); }}>{c.discussDirect ? 'Puck · Can Act' : 'Discuss with Cue via Puck'}</button>{/if}
           {#if focus && c.destination}
             <WorkerActions destination={c.destination} draft={c.draft} {locked} correcting={!!c.correcting} ambiguous={c.ambiguous}
               ask={c.askWorker && (() => { if (call.controls === c) c.askWorker?.(); })}

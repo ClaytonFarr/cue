@@ -218,6 +218,12 @@ function exercise(origin) {
   ev('window.grant(3)');
   assert.equal(ev('window.offers.length'), '2', 'cleared selection must not speak');
   assert.equal(go('get', 'count', '.side'), '0');
+  go('fill', draft, 'Why exclude private comments?');
+  button('Cue · No Tools');
+  revealed('.report');
+  wait(`!document.querySelector('#cue-draft').value`);
+  assert.deepEqual(JSON.parse(ev('window.offers.at(-1)')), ['The “12 private comments” are not for public distribution.', '12 private comments']);
+  run('clear');
   button('End');
 
   const duplicate = 'highlight "public comments"';
@@ -239,6 +245,7 @@ fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
 const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/screen-'));
 try {
   fs.writeFileSync(path.join(home, 'screen'), '');
+  fs.writeFileSync(path.join(home, 'direct'), '');
   let corrected;
   await withCue(home, origin => {
     try { corrected = exercise(origin); }

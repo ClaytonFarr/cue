@@ -656,12 +656,13 @@
   }
 
   let answering = $state(false);
-  async function answer(d: Dialog, result: unknown) {
-    if (answering) return;
+  async function answer(d: Dialog, result: unknown, click?: MouseEvent) {
+    const clicked = click?.isTrusted === true;
+    if (answering || sendLocked || readOnly || (d.requireHuman && !clicked)) return;
     answering = true;
     error = null;
     try {
-      await api(`chats/${id}/dialog`, { requestId: d.requestId, revision: d.revision, result });
+      await api(`chats/${id}/dialog`, { requestId: d.requestId, revision: d.revision, result, clicked });
     } catch (e: any) {
       error = e.message;
     } finally {
@@ -918,19 +919,24 @@
       {#if !readOnly}
       {#each t.dialogs as d (JSON.stringify([d.requestId, d.revision]))}
         <div class="dialog">
-          <p class="q">{d.title}{#if d.requireHuman}<span class="human">Needs you</span>{/if}</p>
+          <p class="q">{d.title}{#if d.requireHuman}<span class="human">{d.method === 'ui.input' || d.allowOther ? 'Choose Send for typed answers' : 'Needs you'}</span>{/if}</p>
           {#if d.message}<div class="md">{@html markdown(d.message)}</div>{/if}
           <div class="choices" inert={sendLocked || answering}>
             {#if d.method === 'ui.confirm'}
-              <button class="primary" onclick={() => answer(d, true)}>Yes</button>
-              <button onclick={() => answer(d, false)}>No</button>
+              <button type="button" class="primary" onclick={e => answer(d, true, e)}>Yes</button>
+              <button type="button" onclick={e => answer(d, false, e)}>No</button>
             {:else if d.method === 'ui.select'}
-              {#each d.options as o}<button onclick={() => answer(d, o)}>{o}</button>{/each}
+              {#each d.options as o}<button type="button" onclick={e => answer(d, o, e)}>{o}</button>{/each}
             {/if}
-            {#if d.method === 'ui.input' || d.allowOther}
-              <form onsubmit={e => { e.preventDefault(); answer(d, new FormData(e.currentTarget).get('answer')); }}>
+            {#if d.method === 'ui.input' || (d.method === 'ui.select' && d.allowOther)}
+              <form onsubmit={e => { e.preventDefault(); if (!d.requireHuman) answer(d, new FormData(e.currentTarget).get('answer')); }}>
                 <input name="answer" placeholder={d.method === 'ui.input' ? 'Answer' : 'Other answer'} />
-                <button class="primary" type="submit">Send</button>
+                {#if d.requireHuman}
+                  <!-- Enter in the input must not implicitly click Send. The button still supports Enter and Space. -->
+                  <button class="primary" type="button" onclick={e => answer(d, new FormData(e.currentTarget.form!).get('answer'), e)}>Send</button>
+                {:else}
+                  <button class="primary" type="submit">Send</button>
+                {/if}
               </form>
             {/if}
           </div>

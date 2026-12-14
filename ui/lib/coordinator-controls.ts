@@ -12,6 +12,7 @@ export type CoordinatorControls = {
   move?: import('./cue-screen.ts').ScreenMove;
   command?: () => void;
   discuss?: () => void;
+  discussDirect?: () => void;
   askWorker?: () => void;
   send?: () => void;
   ambiguous?: boolean;

@@ -22,7 +22,7 @@ import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
 import { CueLoop, CueUrgency, ranked } from './cue-loop.ts';
 import { cueTransport, history, watchMovement } from './cue-transport.ts';
-import { agentSettings, directProvider, interactiveJobs, startReading, discussionStatus, endDiscussion, excludedDiscussion, finishReading } from './cue-discussion-service.ts';
+import { agentSettings, directAgentAvailable, directProvider, interactiveJobs, startReading, discussionStatus, endDiscussion, excludedDiscussion, finishReading } from './cue-discussion-service.ts';
 import { followups, outsideSidebar } from './cue-followups.ts';
 import { modelJobs } from './model-jobs.ts';
 import { EventEmitter } from 'node:events';
@@ -298,7 +298,7 @@ export async function cueDeck() {
   const modelNotice = jobs.notice() ?? (watch?.failures || watch?.heard?.failed
     ? 'Some readings are unavailable. Cue will check again.' : null);
   const interactive = interactiveJobs();
-  return { ...ranked(read, pins, Date.now(), cancelled), historyGaps: historyGaps.size, check, cleanup, modelNotice,
+  return { ...ranked(read, pins, Date.now(), cancelled), historyGaps: historyGaps.size, check, cleanup, modelNotice, directAgent: directAgentAvailable(),
     assistance: { evidence: interactive.available('evidence', 'owner'), priority: interactive.available('priority', 'owner') } };
 }
 export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }

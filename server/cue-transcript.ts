@@ -6,11 +6,11 @@ import type { CueService } from './cue-service.ts';
 import { activePriorities } from './cue-ranking.ts';
 import { cueSourceHash, cueSourceKey, type CueAsk, type CueSavedReport, type CueSource } from './cue-store.ts';
 import { evidenceCopy } from '../ui/lib/cue-evidence.ts';
-import { screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
+import { resolveScreenRequest, screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
 
 type ReportRef = Pick<CueSource, 'thread' | 'message' | 'hash'>;
-type Line = { role: 'user' | 'agent'; text: string; at: number; report?: ReportRef; shown?: ScreenMove; selection?: string; spoken?: string };
-type Submission = { id: string; ask: string | null; text: string; provider?: 'puck'; generation: string; revision: number; report?: ReportRef; shown?: ScreenMove; call?: string; playback?: 'verbatim' | 'condensed'; screen?: 'home' | 'overview' | 'ask' | 'details' | 'talk' };
+type Line = { role: 'user' | 'agent'; text: string; at: number; report?: ReportRef; shown?: ScreenMove; selection?: string; spoken?: string; direct?: boolean; citation?: ScreenMove };
+type Submission = { id: string; ask: string | null; text: string; provider?: Discussion['provider']; generation: string; revision: number; report?: ReportRef; shown?: ScreenMove; call?: string; playback?: 'verbatim' | 'condensed'; screen?: 'home' | 'overview' | 'ask' | 'details' | 'talk' };
 type Snapshot = Awaited<ReturnType<CueService['read']>>;
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), { status }); };
 const changed = () => fail(409, 'The discussion changed. Refresh Cue before continuing.');
@@ -26,7 +26,7 @@ function submission(input: unknown): Submission {
       typeof report.thread !== 'string' || !/^T-[\w-]+$/.test(report.thread) ||
       typeof report.message !== 'string' || !/^M-[\w-]+$/.test(report.message) ||
       typeof report.hash !== 'string' || !/^[a-f0-9]{64}$/.test(report.hash))) fail(400, 'Invalid report');
-  if (provider !== undefined && provider !== 'puck') fail(400, 'Invalid discussion provider');
+  if (provider !== undefined && provider !== 'puck' && provider !== 'cue') fail(400, 'Invalid discussion provider');
   if (call !== undefined && (typeof call !== 'string' || !/^[a-f0-9-]{36}$/.test(call))) fail(400, 'Invalid call');
   if (screen !== undefined && !['home', 'overview', 'ask', 'details', 'talk'].includes(screen)) fail(400, 'Invalid screen');
   if (typeof id !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id) ||
@@ -98,7 +98,7 @@ export class CueTranscript {
   private stop = new AbortController();
   private busy = new Set<string | null>();
   // Only completed discussions in this helper can contribute a topic. No client-supplied summaries.
-  private calls = new Map<string, { topics: Map<string, string>; stop: AbortController }>();
+  private calls = new Map<string, { cue: Map<string, string>; puck: Map<string, string>; stop: AbortController }>();
 
   constructor(directory: string, private service: CueService, private discuss: (input: Discussion) => Promise<string>,
     private playback?: (text: string, signal: AbortSignal, guard: (current: () => boolean) => void) => Promise<string> | undefined) {
@@ -114,16 +114,19 @@ export class CueTranscript {
       this.db.transaction(() => this.db.exec('ALTER TABLE turns ADD COLUMN session TEXT; ALTER TABLE turns ADD COLUMN refs TEXT'))();
     }
     if (!this.db.prepare("SELECT 1 FROM pragma_table_info('turns') WHERE name='shown'").get()) this.db.exec('ALTER TABLE turns ADD COLUMN shown TEXT');
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('turns') WHERE name='direct'").get()) this.db.exec('ALTER TABLE turns ADD COLUMN direct INTEGER');
     this.db.exec('CREATE INDEX IF NOT EXISTS ask_history ON turns(session)');
   }
 
-  private history({ session, sources, key, allowed }: Pick<ReturnType<typeof bind>, 'session' | 'sources' | 'key' | 'allowed'>, dependencies?: Set<string>): Line[] {
+  private history({ session, sources, key, allowed }: Pick<ReturnType<typeof bind>, 'session' | 'sources' | 'key' | 'allowed'>, dependencies?: Set<string>, direct?: boolean): Line[] {
     // Old rows have only a one-way hash. Attach references only on an exact
     // authorized match; never infer the ask from text or a shared thread.
     this.db.prepare('UPDATE turns SET session=?,refs=? WHERE session IS NULL AND binding=?').run(session, JSON.stringify(sources), key);
-    const rows = this.db.prepare('SELECT question,answer,submitted,completed,refs,shown FROM turns WHERE session=? AND completed IS NOT NULL ORDER BY rowid').all(session) as
-      { question: string; answer: string; submitted: number; completed: number; refs: string; shown: string | null }[];
+    const rows = this.db.prepare('SELECT question,answer,submitted,completed,refs,shown,direct FROM turns WHERE session=? AND completed IS NOT NULL ORDER BY rowid').all(session) as
+      { question: string; answer: string; submitted: number; completed: number; refs: string; shown: string | null; direct: number | null }[];
     return rows.flatMap(row => {
+      // A legacy row has no verified provider. Display it locally but never rebrief it.
+      if (direct !== undefined && row.direct !== Number(direct)) return [];
       const refs: string[] = JSON.parse(row.refs);
       if (!refs.every(ref => allowed.has(ref))) return [];
       // A follow-up can quote earlier evidence. Withhold dependent replies too
@@ -131,7 +134,7 @@ export class CueTranscript {
       for (const ref of refs) dependencies?.add(ref);
       return [
         { role: 'user', text: row.question, at: row.submitted, ...(row.shown && JSON.parse(row.shown)) },
-        { role: 'agent', text: row.answer, at: row.completed },
+        { role: 'agent', text: row.answer, at: row.completed, ...(row.direct !== null && { direct: !!row.direct }) },
       ];
     });
   }
@@ -144,7 +147,7 @@ export class CueTranscript {
   private async inspect(ask: string | null, turn?: Submission) {
     const { text, shown, call, screen, report } = turn ?? {};
     const reportKey = report && cueSourceKey(report);
-    const topics = call && this.calls.get(call)?.topics;
+    const topics = call && this.calls.get(call)?.[turn?.provider ?? 'cue'];
     const related = new Set<string>();
     const view = await this.service.readDiscussion(ask, (generation, asks) => {
       this.stop.signal.throwIfAborted();
@@ -190,7 +193,7 @@ export class CueTranscript {
     const context = source && text ? discussionContext(report ? undefined : current, saved, text, excerpt) : undefined;
     // Mode is briefed on every turn. A call ID controls cancellation, not evidence access.
     const binding = cueSourceHash(JSON.stringify([bound.binding, [...bound.allowed].sort(), earlier, priorities, briefing.work, reportKey]));
-    return { ...bound, binding, context, excerpt, briefing, revision: view.record.revision };
+    return { ...bound, binding, context, excerpt, briefing, saved, revision: view.record.revision };
   }
 
   async read(ask: string | null): Promise<Line[]> {
@@ -202,7 +205,7 @@ export class CueTranscript {
   async submit(input: unknown, signal?: AbortSignal, onDelta?: Discussion['onDelta']): Promise<Line[]> {
     const submitted = submission(input);
     const { id, ask, text, provider, generation, revision, report, shown, call } = submitted;
-    const sessionCall = call ? this.calls.get(call) ?? { topics: new Map<string, string>(), stop: new AbortController() } : undefined;
+    const sessionCall = call ? this.calls.get(call) ?? { cue: new Map<string, string>(), puck: new Map<string, string>(), stop: new AbortController() } : undefined;
     const active = AbortSignal.any([this.stop.signal, ...(signal ? [signal] : []), ...(sessionCall ? [sessionCall.stop.signal] : [])]);
     active.throwIfAborted();
     if (this.busy.has(ask)) fail(409, 'A discussion is already in progress.');
@@ -243,7 +246,9 @@ export class CueTranscript {
         active.throwIfAborted();
       }
       const dependencies = new Set(sources);
-      const history = this.history(before, dependencies).map(({ role, text, selection }) => ({ role, text, ...(selection && { selection }) }));
+      const direct = provider !== 'puck';
+      const history = this.history(before, dependencies, direct)
+        .map(({ role, text, selection }) => ({ role, text, ...(selection && { selection }) }));
       const claimed = this.db.prepare('INSERT INTO turns(id,binding,request,submitted,session,refs) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
         .run(id, key, request, Date.now(), session, JSON.stringify([...dependencies]));
       if (!claimed.changes) changed();
@@ -279,16 +284,26 @@ export class CueTranscript {
         try { checkProvider?.(); } catch { fail(503, 'Discussion unavailable or interrupted. Cue will not retry it.'); }
         try { if (current && !current()) spoken = answer; } catch { spoken = answer; }
       }
-      const saved = this.db.prepare('UPDATE turns SET question=?,answer=?,completed=?,shown=? WHERE id=?')
-        .run(text, answer, Date.now(), shown || report ? JSON.stringify({ report, shown, selection: before.excerpt }) : null, id);
+      const saved = this.db.prepare('UPDATE turns SET question=?,answer=?,completed=?,shown=?,direct=? WHERE id=?')
+        .run(text, answer, Date.now(), shown || report ? JSON.stringify({ report, shown, selection: before.excerpt }) : null, Number(direct), id);
       if (!saved.changes) changed();
       if (sessionCall && ask && !report) {
-        sessionCall.topics.delete(ask);
-        sessionCall.topics.set(ask, key);
+        const topics = sessionCall[provider ?? 'cue'];
+        topics.delete(ask);
+        topics.set(ask, key);
       }
       committed = true;
       const lines = this.history(before);
       if (spoken !== answer) lines.at(-1)!.spoken = spoken;
+      // Only the engine can cite a passage. Never parse commands or replay a move from history.
+      if (provider === 'cue' && before.saved && context && !shown) {
+        const quotes = [...answer.matchAll(/“([^“”"\r\n]{1,300})”|"([^“”"\r\n]{1,300})"/g)];
+        const words = quotes.length === 1 && (quotes[0][1] ?? quotes[0][2]);
+        if (words && context.includes(words) && spoken.includes(words)) {
+          const target = resolveScreenRequest({ ...before.saved, revision: before.saved.hash }, `highlight "${words}"`);
+          if (target?.words === words) lines.at(-1)!.citation = target;
+        }
+      }
       return lines;
     } finally {
       // A returned reply is still provisional until its pair is durable. Abort

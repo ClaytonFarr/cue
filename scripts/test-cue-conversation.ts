@@ -188,6 +188,7 @@ test('preferences survive recommendation changes but do not authorize a model or
   let calls = 0;
   const c = cueConversation({ ...f, preferences: empty.read, agent: { model: 'chat', authorized: () => true, toolsOff: true, async *stream() { calls++; yield 'bad'; } } });
   await assert.rejects(c.discuss(question), { status: 400 });
+  await assert.rejects(c.discuss({ ...question, provider: 'cue', text: 'A free discussion.' }), { status: 409, message: /Nothing was sent to Puck/ });
   assert.equal(f.count(), 0, 'no implicit Puck fallback on a clear question');
   await c.discuss({ ...puckQuestion, onDelta: async () => assert.fail('Puck must never stream') });
   assert.equal(calls, 0);

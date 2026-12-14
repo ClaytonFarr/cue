@@ -12,6 +12,17 @@
   const changed = $derived(review && (review.owner !== owner || review.text !== text ||
     (review.thread ? selected?.id !== review.thread || selected.title !== review.title || selected.finished !== review.latest : target !== 'new')));
 
+  let panel: HTMLDetailsElement;
+  let message = $state<HTMLTextAreaElement>();
+  export function canDraft() { return !busy && !review && !target && !text; }
+  export function draft(words: string) {
+    if (!canDraft() || !words.trim() || words.length > 16000) return;
+    error = '';
+    text = words;
+    panel.open = true;
+    message?.focus();
+  }
+
   async function prepare() {
     if (busy || !target || !text.trim()) return;
     busy = true; error = '';
@@ -30,7 +41,7 @@
   }
 </script>
 
-<details class="worker">
+<details class="worker" bind:this={panel}>
   <summary>Start or Message Work{#if receipts.length} · {receipts[0].state === 'received' ? 'Received' : 'Check delivery'}{/if}</summary>
   {#if review}
     <strong>{review.title ?? 'New private orb · No project'}</strong>
@@ -46,7 +57,7 @@
       <option value="new">New private orb · No project</option>
       {#each choices as w (w.id)}<option value={w.id}>{w.title} · {w.id}</option>{/each}
     </select>
-    <textarea aria-label="Worker message" placeholder="Exact message to the worker" rows="3" maxlength="16000" bind:value={text} disabled={busy}></textarea>
+    <textarea aria-label="Worker message" placeholder="Exact message to the worker" rows="3" maxlength="16000" bind:this={message} bind:value={text} disabled={busy}></textarea>
     <button class="btn" disabled={busy || !target || !text.trim()} onclick={prepare}>Review Message</button>
   {/if}
   {#if error}<span role="alert">{error}</span>{/if}

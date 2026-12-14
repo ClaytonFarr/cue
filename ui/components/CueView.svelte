@@ -51,7 +51,7 @@
   import { pretending } from '../lib/demo-states.ts';
 
   let { active = true, version = 0, workOpen = false, projectNames = {}, titles = {}, onwork, onpuck }: { active?: boolean; version?: number; workOpen?: boolean; projectNames?: Record<string, string>; titles?: Record<string, string>; onwork: (keyboard: boolean) => void; onpuck: () => void } = $props();
-  type Snapshot = Awaited<ReturnType<CueService['read']>> & { deck: { id: string; urgent: boolean }[]; historyGaps?: number; cleanup?: number; modelNotice?: string | null; assistance?: { priority: boolean; evidence: boolean }; check?: { ok: boolean; waiting: boolean; at: number } };
+  type Snapshot = Awaited<ReturnType<CueService['read']>> & { deck: { id: string; urgent: boolean }[]; historyGaps?: number; cleanup?: number; modelNotice?: string | null; directAgent?: boolean; assistance?: { priority: boolean; evidence: boolean }; check?: { ok: boolean; waiting: boolean; at: number } };
   let snapshot = $state<Snapshot | null>(null);
   let workRead = $state<CoordinatorRead | null>(null);
   let workError = $state('');
@@ -159,10 +159,11 @@
     setCoordinatorAsk(id && current ? askInfo(current) : null, {
       binding: key, draft: draft(id), busy: sending || busy || discussing,
       edit: text => { if (valid()) edit(id, text); },
-      notice: discussionError || error || toast || (latest && latest.id === callAnswer ? lastAnswer(latest) : ''),
+      notice: asking || discussionError || error || toast || (latest && latest.id === callAnswer ? lastAnswer(latest) : ''),
       move,
       command: command ? () => { if (valid()) localCommand(); } : undefined,
-      discuss: !command && canDiscuss ? () => { if (valid()) void discuss(); } : undefined,
+      discuss: !command && canDiscuss ? () => { if (valid()) void discuss('puck'); } : undefined,
+      discussDirect: !command && canDiscuss && snapshot?.directAgent ? () => { if (valid()) void discuss('cue'); } : undefined,
       ...(id && current && canDirect && !localOnly(text) ? {
         destination: workName(current.sources[0].thread), correcting: Boolean(correcting),
         ambiguous: ambiguousAnswer(current, asks, text, reports),
@@ -652,6 +653,7 @@
     else if (narrow) side?.querySelector('button')?.focus();
   }
   let priorityEditor = $state<ReturnType<typeof CuePriorities>>();
+  let workerEditor = $state<ReturnType<typeof CueWorkerControls>>();
   async function proposePriority(line: Line) {
     if (context || !binding || busy || sending || discussing || pretending() || !priorityRequest(line) || !lines.includes(line)) return;
     const bound = session;
@@ -802,30 +804,32 @@
         : await api<ScreenMove>('cue/screen', { generation, revision, ask: context, source: { thread, message, hash }, text });
       if (!valid()) return false;
       if (!target || target.revision !== hash) { say('That target is unavailable or ambiguous.'); return false; }
-      move = target;
-      stageMove = onStage ? target : undefined;
-      if (!onStage) await openPane('evidence', source, true, true);
-      else await tick();
-      if (move !== target || id !== commandId) return false;
-      // The reader can veto a valid address, for example after Show Less.
-      const article = onStage ? document.querySelector('.talk-mode .visual article[data-screen]')
-        : side?.querySelector('.report article[data-screen]');
-      if (!article?.getClientRects().length) {
-        move = undefined;
-        say('That part of the report is hidden.');
-        return false;
-      }
-      if (voice && target.words) {
-        const mark = article.querySelector('mark');
-        voice.speak(target.words, undefined, () => id === commandId && bound === session && !gone && active && !work &&
-          callAtStart === discussionCall && move === target && onStage === (coordinator && call.focus) &&
-          !!mark?.getClientRects().length && mark.textContent === target.words);
-      }
+      const visible = await reveal(target, source, onStage);
+      if (!visible) return false;
+      if (voice && target.words) voice.speak(target.words, undefined, visible);
     } catch (e) {
       if (valid()) say(failure(e));
       return false;
     }
     return true;
+  }
+  async function reveal(target: ScreenMove, source: CueSource, onStage: boolean) {
+    const id = commandId, bound = session, callAtStart = discussionCall;
+    move = target;
+    stageMove = onStage ? target : undefined;
+    if (!onStage) await openPane('evidence', source, true, true);
+    else await tick();
+    if (move !== target || id !== commandId) return;
+    const article = onStage ? document.querySelector('.talk-mode .visual article[data-screen]')
+      : side?.querySelector('.report article[data-screen]');
+    const mark = article?.querySelector('mark');
+    const visible = () => id === commandId && bound === session && !gone && active && !work &&
+      callAtStart === discussionCall && move === target && onStage === (coordinator && call.focus) &&
+      !!article?.getClientRects().length && (!target.words || (!!mark?.getClientRects().length && mark.textContent === target.words));
+    if (visible()) return () => visible() && (!mark || Array.from(mark.getClientRects()).some(rect =>
+      document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === mark));
+    move = undefined;
+    say('That part of the report is hidden.');
   }
   async function localCommand() {
     const id = context, text = draft(id).trim();
@@ -838,7 +842,8 @@
   let lines = $state<Line[]>([]);
   let partial = $state('');
   let outdated = $state(false);
-  let discussing = $state(false);
+  let asking = $state('');
+  const discussing = $derived(!!asking);
   let discussionError = $state('');
   let turn: AbortController | undefined;
   let session = 0;
@@ -851,7 +856,7 @@
     const ask = context;
     void historyAccess;
     const currentSession = ++session;
-    lines = []; partial = ''; discussionError = ''; discussing = false;
+    lines = []; partial = ''; discussionError = ''; asking = '';
     if (!active || work || !binding) return;
     const load = new AbortController();
     turn = load;
@@ -894,21 +899,26 @@
     if (article.dataset.screen && move?.blockId === blockId) return move;
     if (stage && current && article.dataset.picked) return { action: 'show', blockId, revision: current.sources[0].hash };
   }
-  async function discuss() {
+  async function discuss(provider: 'cue' | 'puck') {
     const ask = context, text = draft(ask), bound = session;
     if (!snapshot || !binding || !text.trim() || composer?.busy() || sending || busy || discussing) return;
     if (isCommand(text.trim())) return localCommand();
-    if (!canDiscuss) return;
+    if (!canDiscuss || (provider === 'cue' && !snapshot.directAgent)) return;
+    const command = commandId, drawer = drawers.visible, onStage = coordinator && call.focus;
+    const priorChoice = call.stageChoices.get(binding), callId = discussionCall;
     const report = visibleReport && { thread: visibleReport.thread, message: visibleReport.message, hash: visibleReport.hash };
     const { speak, playback } = coordinatorReply(ask, binding);
     turn?.abort();
     const request = turn = new AbortController();
     const key = binding;
     const valid = () => bound === session && turn === request && !request.signal.aborted && !gone && active && !work && binding === key && context === ask;
-    discussing = true; discussionError = ''; toast = '';
+    const sameScreen = () => valid() && !outdated && command === commandId && drawer === drawers.visible &&
+      callId === discussionCall && onStage === (coordinator && call.focus) && call.stageChoices.get(key) === priorChoice &&
+      (!report || (!!visibleReport && reportKey(visibleReport) === reportKey(report)));
+    asking = provider === 'cue' ? 'Asking Cue…' : 'Asking Puck…'; discussionError = ''; toast = '';
     try {
       const screen = coordinator && call.focus ? 'talk' : pane === 'evidence' ? 'details' : pane ?? (ask ? 'ask' : 'home');
-      const history = await api<Line[]>('cue/discussion', { id: crypto.randomUUID(), ask, text, provider: 'puck', screen, call: discussionCall,
+      const history = await api<Line[]>('cue/discussion', { id: crypto.randomUUID(), ask, text, provider, screen, call: discussionCall,
         playback: discussionCall ? playback : undefined,
         report, shown: discussionSelection(), generation: snapshot.generation, revision: snapshot.record.revision }, undefined, request.signal,
         (response, check) => readDiscussionStream(response, check, value => {
@@ -918,14 +928,21 @@
       if (!valid()) return;
       if (!Array.isArray(history) || history.at(-1)?.role !== 'agent') throw new Error('Discussion interrupted. Cue will not retry it.');
       lines = history;
-      if (draft(ask) === text) edit(ask, '');
+      const unchanged = draft(ask) === text && !composer?.busy();
+      if (unchanged) edit(ask, '');
       const last = history.at(-1);
-      if (last?.role === 'agent') speak(last.text, last.spoken);
+      const source = visibleReport ?? current?.sources[0];
+      const citation = last?.citation;
+      let visible: (() => boolean) | undefined = citation ? undefined : sameScreen;
+      if (provider === 'cue' && last?.direct && citation?.action === 'highlight' && citation.words && source &&
+          citation.revision === source.hash && unchanged && sameScreen() && !staleSource(source) &&
+          (onStage || !pane || !!report)) visible = await reveal(citation, source, onStage);
+      if (valid() && unchanged && last?.role === 'agent' && visible?.()) speak(last.text, last.spoken, visible);
       await tick();
       if (bound === session) document.querySelector('.cue .discussion:not([hidden])')?.lastElementChild?.scrollIntoView({ block: 'nearest' });
     } catch (e: any) { if (valid()) discussionError = failure(e); }
     finally {
-      if (bound === session) { partial = ''; discussing = false; }
+      if (bound === session) { partial = ''; asking = ''; }
       if (!gone && !request.signal.aborted) await refresh();
     }
   }
@@ -1042,7 +1059,7 @@
   {#if lines.length || discussing || discussionError}
     <section class="discussion" aria-label="Discussion" aria-live="polite">
       {#each lines as line}
-        <p class="detail">{line.role === 'user' ? 'You' : FAKE_PREVIEW ? 'Cue · Sample reply' : 'Cue via Puck'} · {stamp(line.at)}</p>
+        <p class="detail">{line.role === 'user' ? 'You' : FAKE_PREVIEW ? 'Cue · Sample reply' : line.direct === undefined ? 'Earlier discussion' : line.direct ? 'Cue' : 'Cue via Puck'} · {stamp(line.at)}</p>
         {#if line.selection}<p class="detail">{line.selection}</p>{/if}
         {#if line.role === 'user'}
           <p class="words">{line.text}</p>
@@ -1050,10 +1067,16 @@
             <button type="button" class="text-btn" disabled={busy || sending || discussing || (pane === 'overview' && !priorityEditor?.canDescribePriority())}
               onclick={() => proposePriority(line)}>Use as Priority Draft</button>
           {/if}
-        {:else}<div class="md">{@html markdown(line.text)}</div>{/if}
+        {:else}
+          <div class="md">{@html markdown(line.text)}</div>
+          {#if !context && binding && !pane && !pretending() && line.direct && workerEditor && line.text.length <= 16000}
+            <button type="button" class="text-btn" disabled={busy || sending || discussing || !workerEditor.canDraft()}
+              onclick={() => { if (lines.includes(line) && binding && !context) workerEditor?.draft(line.text); }}>Use as Worker Draft</button>
+          {/if}
+        {/if}
       {/each}
       {#if discussing}
-        <p role="status">Discussing…</p>
+        <p role="status">{asking}</p>
         {#if partial}<p class="words" aria-live="off">{partial}</p>{/if}
       {/if}
       {#if discussionError}<p role="alert">{discussionError}</p>{/if}
@@ -1163,7 +1186,7 @@
       {/if}
       {#if snapshot.unavailable.asks.length}<p role="status">Some asks are unavailable. Check access in Work.</p>{/if}
       {#if workRead && !workError && dirView?.enabled && dirView.workers && !outdated}
-        {#key workRead.scope.ownerId}<CueWorkerControls read={workRead} receipts={dirView.workers} reload={loadDirections} {openThread} />{/key}
+        {#key workRead.scope.ownerId}<CueWorkerControls bind:this={workerEditor} read={workRead} receipts={dirView.workers} reload={loadDirections} {openThread} />{/key}
       {/if}
       {#each notices as d (d.legs[0].operation)}{@const a = asks.find(a => a.id === d.ask)}
         {@const leg = d.legs[0]}
@@ -1255,7 +1278,10 @@
               <button type="button" class="text-btn" disabled={discussing} onclick={continueWithPuck}>{store.get('puck:new')?.trim() ? 'Append to Puck draft' : 'Move draft to Puck'}</button>
             {/if}
             {#if onAsk || !homeFiles.length}
-              {#if canDiscuss && !isCommand(value.trim())}<button type="button" class="text-btn" disabled={locked || !binding} onclick={discuss}>{discussing ? 'Discussing…' : 'Discuss with Cue via Puck'}</button>{/if}
+              {#if canDiscuss && !isCommand(value.trim())}
+                {#if snapshot?.directAgent}<button type="button" class="text-btn" disabled={locked || !binding} onclick={() => discuss('cue')}>Cue · No Tools</button>{/if}
+                <button type="button" class="text-btn" disabled={locked || !binding} onclick={() => discuss('puck')}>{snapshot?.directAgent ? 'Puck · Can Act' : 'Discuss with Cue via Puck'}</button>
+              {/if}
               {#if onAsk && canDirect && !localOnly(value.trim())}
                 <WorkerActions {destination} draft={value} {locked} correcting={!!correcting}
                   ambiguous={!!current && ambiguousAnswer(current, asks, value, reports)}
@@ -1267,7 +1293,7 @@
           {/snippet}
         </Composer>
         {#if value.trim() && !isCommand(value.trim()) && canDiscuss}
-          <p class="discussion-risk">{#if visibleReport}Discussing the report from {workName(visibleReport.thread)}. {/if}{#if FAKE_PREVIEW}Sample replies only. Nothing leaves this preview.{:else}Discussion sends no worker message through Cue. Puck can use tools and act outside Cue without asking first.{/if}</p>
+          <p class="discussion-risk">{#if visibleReport}Discussing the report from {workName(visibleReport.thread)}.{' '}{/if}{#if FAKE_PREVIEW}Sample replies only. Nothing leaves this preview.{:else}{#if snapshot?.directAgent}Cue and Puck have separate discussion histories.{' '}{/if}Discussion sends no worker message through Cue. Puck can use tools and act outside Cue without asking first.{/if}</p>
         {/if}
         {/each}
         {#snippet askMenu(close: () => void)}

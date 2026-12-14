@@ -21,6 +21,7 @@ net.Socket.prototype.connect = () => fail('outbound socket');
 
 const submitted = fs.existsSync(log);
 const suggestions = fs.existsSync(path.join(home, 'suggestions'));
+const direct = fs.existsSync(path.join(home, 'direct'));
 const missingSender = fs.existsSync(path.join(home, 'missing-sender'));
 const answer = path.join(home, 'answer.json');
 const echo = fs.existsSync(answer) ? JSON.parse(fs.readFileSync(answer, 'utf8')) : {};
@@ -158,6 +159,9 @@ globalThis.fetch = async (url, init) => {
 // Keep the real ThreadSocket and server-side WebSocketServer. Replace only the outgoing actor client.
 register('data:text/javascript,' + encodeURIComponent(`
   export function resolve(specifier, context, nextResolve) {
+    if (${direct} && ((specifier === './cue-discussion-service.ts' && context.parentURL?.includes('/server/')) ||
+        (context.parentURL?.endsWith('/server/cue-discussion-service.ts') && ['./cue-preferences.ts', './cue-conversation.ts'].includes(specifier))))
+      return { url: ${JSON.stringify(new URL('./cue-direct.ts', import.meta.url).href)}, shortCircuit: true };
     if (${suggestions} && specifier === './cue-discussion-service.ts' && context.parentURL?.includes('/server/'))
       return { url: ${JSON.stringify(new URL('./cue-suggestions.ts', import.meta.url).href)}, shortCircuit: true };
     if (specifier === 'ws' && context.parentURL?.endsWith('/amp/threadSocket.ts'))

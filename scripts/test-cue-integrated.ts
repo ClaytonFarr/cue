@@ -166,11 +166,12 @@ test('verified helper: unopened working chat needs a current owner-triggered dia
         assert.equal(ask.summary, 'Answer in the original chat.\nPublic comments only.\nChoices: “Export CSV”, “Wait”\nBefore the dialog: The export has 38 public comments.');
         assert.deepEqual(ask.sources.map(s => [s.thread, s.message, s.dialog]), [[thread, '', 'r1']]);
         assert.equal(ask.provisional, true);
-        const answer = async (result: unknown, options = request.params.options, requestId = 'r1') =>
+        const answer = async (result: unknown, options = request.params.options, requestId = 'r1', clicked: unknown = true) =>
           (await fetch(`${origin}/api/chats/${thread}/dialog`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ requestId, revision: JSON.stringify([request.method, options]), result }) })).status;
+            body: JSON.stringify({ requestId, revision: JSON.stringify([request.method, options]), result, clicked }) })).status;
         assert.equal(await answer('Wait', { ...request.params.options, title: 'Publish now?' }), 409);
         assert.equal(await answer('Wait', request.params.options, 'r2'), 409);
+        assert.equal(await answer('Wait', request.params.options, 'r1', 'true'), 400);
         assert.equal(await answer('wait'), 400);
         assert.equal(await answer(false), 400);
         assert(!fs.existsSync(path.join(home, 'dialog-replies')));
@@ -188,6 +189,40 @@ test('verified helper: unopened working chat needs a current owner-triggered dia
       for (const log of ['worker.jsonl', 'puck.log']) assert.equal(fs.existsSync(path.join(home, log)), false);
     });
   }
+});
+
+test('original chat requires a click assertion for human answers, not ordinary input', async t => {
+  const home = fixture(t);
+  const requests = [
+    ['ui.confirm', { requireHuman: true }],
+    ['ui.select', { requireHuman: true, options: ['Wait'], allowOther: true }],
+    ['ui.input', { requireHuman: true }],
+    ['ui.input', {}],
+    ['ui.select', { options: ['Wait', 'Ship '] }],
+    ['ui.confirm', undefined],
+  ].map(([method, options], i) => ({ requestId: `r${i}`, method, status: 'pending', params: { options } }));
+  fs.writeFileSync(path.join(home, 'dialog.json'), JSON.stringify([{ method: 'plugin_message', params: {
+    message: { event: 'plugin.ui.snapshot', data: { requests } },
+  } }]));
+  await run(home, async (_, origin) => {
+    const expected = [];
+    for (const [i, result] of [false, 'Later', '  exact text  ', '', 'Wait', true].entries()) {
+      const { requestId, method, params } = requests[i];
+      const revision = JSON.stringify([method, params.options]);
+      const send = async (clicked?: boolean) => (await fetch(`${origin}/api/chats/${thread}/dialog`, {
+        method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId, revision, result, clicked }),
+      })).status;
+      if (i < 3) {
+        assert.equal(await send(), 400);
+        assert.equal(await send(false), 400);
+        assert.equal(await send(true), 200);
+      } else assert.equal(await send(), 200);
+      expected.push({ requestId, result });
+    }
+    const log = fs.readFileSync(path.join(home, 'dialog-replies'), 'utf8');
+    assert.deepEqual(log.trim().split('\n').map(line => JSON.parse(line)), expected);
+  });
 });
 
 test('verified helper: import a legacy interval once, then keep the explicit setting across windows and restart', async t => {

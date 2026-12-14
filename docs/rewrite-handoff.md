@@ -20,6 +20,8 @@ bash scripts/check-rewrite.sh
 node scripts/cue-ui/check-waits.mjs
 node scripts/cue-ui/check-suggestions.mjs
 node scripts/cue-ui/check-screen.mjs
+node scripts/cue-ui/check-direct.mjs
+node scripts/cue-ui/check-dialog.mjs
 git status --short
 ```
 
@@ -28,6 +30,8 @@ Setup installs the locked dependencies. The [profile check](rewrite-review.md) u
 The browser scripts use disposable accounts, loopback helpers and synthetic Amp replies. They never need an owner login, microphone, provider key, service or portal. The wait check covers inspection, linked work and delivery after reload. The suggestion check replaces provider selection in the test process only. It checks source numbers after rearrangement, restoration, narrow layout, discard and Save, and writes captures under `.amp/in/artifacts/jobs-*`. The real catalog stays empty. For a separate interactive sample, use `amp orb services ensure` after setup. It uses fabricated data, not this helper fixture.
 
 `check-screen.mjs` uses a long saved report, a generated tone, a synthetic transcript and intercepted speech frames. It checks Home → Show Me without marking a visit, a delayed drawer response during dictation, hidden versus visible targets, keyboard focus, manual scroll restoration, duplicate rejection and correction. In full and minimized Talk it compares the highlighted quote with the playback request and clears a queued selection before the next quiet window. This does not test physical speech or automatic voice routing. `check-suggestions.mjs` also seeds a Home history read and checks exact prefill, local cancellation and an unverified recipient review.
+
+`check-direct.mjs` exercises a disposable tools-off provider through the normal app. Require two partial frames, one committed answer, the exact visible passage, restored attribution without a repeat move and an editable Home proposal. The proposal must leave the destination blank. Review and Edit must produce one review request and no confirmation. `check-screen.mjs` also compares a simulated direct explanation with the passage visible at playback. `check-dialog.mjs` exercises the original chat with synthetic and native button activation. Neither a trusted browser event nor a closed dialog proves who acted upstream.
 
 ## Where the decisions live
 
