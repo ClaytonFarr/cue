@@ -1,14 +1,14 @@
 import { CoordinatorJournal } from './coordinator-journal.ts';
 import { CueWorker } from './cue-worker.ts';
 import { verifiedOpening } from './cue-start.ts';
-import { CoordinatorOperations } from './coordinator-operations.ts';
+import { CoordinatorOperations, cueMessageMatch } from './coordinator-operations.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CUE_BACKGROUND, discoverDialogs, cueDialogs, cueDialogSource, privateWorker, puckConversation, sidebar } from './sidebar.ts';
-import { allMessages, cueReply, findHistoryMessage, puckReply, ownerDialog, ownerPrompted, ownWords } from './amp/history.ts';
+import { allMessages, cueReply, findHistoryMessage, puckReply, ownerDialog, ownerPrompted, ownWords, plainTurn } from './amp/history.ts';
 import { amp as cli } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
@@ -163,7 +163,17 @@ export function cueKnowledge() {
 let directions: CueDirections | undefined;
 let sending: CoordinatorOperations | null | undefined;
 let transport: ReturnType<typeof cueTransport> | undefined;
-const delivery = () => transport ??= cueTransport(accountUserId());
+// This binds a Cue delivery, never an outside author's words. The scoped
+// journal owns the random ID and the immutable decision leg owns the text.
+function knownDirection(thread: string, row: any, received: boolean) {
+  const id = row?.protocolMessageID ?? row?.messageId;
+  if (row?.role !== 'user' || !/^M-[A-Za-z0-9]{22}$/.test(id)) return false;
+  const op = cueSending()?.claimedDirection(thread, id);
+  if (!op || (received && op.state !== 'received')) return false;
+  const words = cueKnowledge().directionText(op.id, thread);
+  return !!words && cueMessageMatch(row, accountUserId(), id, words) === 'unattributed';
+}
+const delivery = () => transport ??= cueTransport(accountUserId(), knownDirection);
 export function cueDirections() {
   return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
     changed: () => cueEvents.emit('change'),
@@ -322,8 +332,14 @@ async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
       }
       const messages = await turns(source.thread);
       const m = messages.find(m => (m.protocolMessageID ?? m.messageId) === source.message);
-      return ownerPrompted(ownerId, messages, source.message, !!source.stop, latest) &&
-        Array.isArray(m.content) && cueSourceHash(JSON.stringify(m.content)) === source.hash;
+      if (!Array.isArray(m?.content) || cueSourceHash(JSON.stringify(m.content)) !== source.hash) return false;
+      if (ownerPrompted(ownerId, messages, source.message, !!source.stop, latest, row => knownDirection(source.thread, row, true))) return true;
+      if (!statusOnly || !latest || source.stop) return false;
+      const item = (await items()).work.find(w => w.id === source.thread);
+      if (!item?.standalone || !item.privateVisibility || !item.asking || !item.answeredAt || item.finished !== source.message) return false;
+      // A current private wait can be shown locally without assigning authorship.
+      return ownerPrompted(ownerId, messages, source.message, false, true,
+        row => plainTurn(row) && row.meta.sentAt === Date.parse(item.answeredAt!)) ? 'flag' : false;
     },
     dialogs: async () => discoverDialogs((await items()).work, ownerId, existingThreadSocket,
       id => threadSocket(id).call(async () => {})),

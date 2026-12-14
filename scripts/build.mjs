@@ -12,6 +12,7 @@ import { build as viteBuild } from 'vite';
 // name is unset, as in server/env.ts.
 for (const [k, v] of Object.entries(process.env)) if (k.startsWith('AMC_') && process.env[`CUE_${k.slice(4)}`] === undefined) process.env[`CUE_${k.slice(4)}`] = v;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const inspection = process.argv.includes('--read-only');
 const out = path.resolve(root, process.env.CUE_BUILD_OUT ?? 'dist');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
@@ -21,6 +22,7 @@ delete process.env.AMC_BASE;
 await viteBuild({
   configFile: path.join(root, 'vite.config.ts'),
   root: path.join(root, 'ui'),
+  ...(inspection && { resolve: { alias: { './main.ts': path.join(root, 'ui/inspection.ts') } } }),
   base: '/',
   logLevel: 'warn',
   build: { outDir: path.join(out, 'ui'), emptyOutDir: true },
@@ -29,7 +31,7 @@ await viteBuild({
 });
 
 await esbuild({
-  entryPoints: [path.join(root, 'server/main.ts')],
+  entryPoints: [path.join(root, inspection ? 'server/inspection.ts' : 'server/main.ts')],
   outfile: path.join(out, 'server.mjs'),
   bundle: true,
   platform: 'node',

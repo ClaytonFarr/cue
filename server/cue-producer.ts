@@ -540,7 +540,7 @@ export type CueWatch = { seen: Record<string, string>; cursor: Record<string, st
   heard?: CueHeardState };
 export type CueCatchUpPorts = {
   /** Personal helper only: verify the exact source's prompt before discovery and again before deferred reading. */
-  personal?: (source: CueSource, current: boolean) => Promise<boolean>;
+  personal?: (source: CueSource, current: boolean) => Promise<boolean | 'flag'>;
   /** Finished, idle work threads (no Puck conversations) with their cheap change signal. */
   work: () => Promise<CueWork[]>;
   /** Pending requests from resumed chats, independent of completion and report cursors. */
@@ -579,7 +579,7 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   let state: CueWatch = saved ?? { seen: {}, cursor: {}, lastReadAt: null, failures: 0 };
   const total: CueCaughtUp = { read: 0, asks: [], skipped: [], checked: 0, waiting: 0, first, failures: state.failures };
   const reload = () => state = ports.state.read() ?? state;
-  const personal = async (r: Reading, current = false) => !r.relay && (!ports.personal || await ports.personal(refOf(r), current) === true);
+  const personal = async (r: Reading, current = false) => !r.relay && (!ports.personal || await ports.personal(refOf(r), current));
   if (phase === 'write' && first) return total;
   let found = new Map<string, CueWorkNow>(), looked = !ports.look;
   if (phase !== 'write') {
@@ -588,9 +588,9 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
     // Re-read after every await. The writer can finish a batch while a status read is in flight (and vice versa).
     const stage = async (r: Reading) => {
       const allowed = await personal(r, !r.replyTo);
-      await discover(service, r, total, allowed);
+      await discover(service, r, total, allowed === true || (allowed === 'flag' && !!r.asking && !r.replyTo));
       reload();
-      if (!allowed) {
+      if (allowed !== true) {
         state.pending = state.pending?.filter(s => s.thread !== r.thread || s.message !== r.message);
         return;
       }
@@ -631,7 +631,7 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
     for (const r of await ports.dialogs?.() ?? []) {
       if (!r.dialog) continue;
       const item = prepare(r);
-      try { if (await personal(item)) await discover(service, item, total); }
+      try { if (await personal(item) === true) await discover(service, item, total); }
       catch (e: any) {
         if (e.status !== 409 && e.status !== 404) throw e;
         total.skipped.push({ thread: r.thread, reason: e.message });
@@ -656,7 +656,8 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       ports.state.write(state);
     }
     const { record } = await service.read();
-    if (ports.followups && record.directions.length) {
+    // A reviewed Home start or message has a journal entry but no decision leg.
+    if (ports.followups) {
       for (const r of await ports.followups(record.directions)) {
         const item = prepare(r);
         if (state.links?.[cueSourceKey(item)]) continue;
@@ -725,7 +726,7 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       ports.state.write(state);
       // A saved watch is not proof, including after restart or an upgrade.
       const allowed: Reading[] = [];
-      for (const r of batch) if (await personal(r, !r.replyTo)) allowed.push(r);
+      for (const r of batch) if (await personal(r, !r.replyTo) === true) allowed.push(r);
       await interpret(service, ports, allowed, total);
       reload();
       for (const r of allowed) {

@@ -1,4 +1,5 @@
 import { amp } from './amp/internal.ts';
+import { plainTurn } from './amp/history.ts';
 import { threadSocket, type ThreadSocket } from './amp/threadSocket.ts';
 import { cueMessageMatch, type OperationTransport } from './coordinator-operations.ts';
 import type { CueAsk } from './cue-store.ts';
@@ -106,16 +107,17 @@ function snapshot(socket: ThreadSocket) {
 
 /** The coordinator checks account and destination authority around these reads.
  * No mutation, retry or sleep for receipts: the journal owns the 5s/20s looks. */
-export function cueTransport(ownerId: string): Checks {
+export function cueTransport(ownerId: string, direction?: (thread: string, row: any, received: boolean) => boolean): Checks {
   type Approval = { socket: ThreadSocket; log: ThreadSocket['log']; length: number; mode: string };
   const approvals = new Map<string, { grant?: Approval }>();
 
-  function present(messages: Map<string, any>, messageId: string, text: string) {
+  function present(thread: string, messages: Map<string, any>, messageId: string, text: string) {
     if (!id(ownerId) || !id(messageId) || !id(text)) throw incomplete();
     const m = messages.get(messageId);
     if (!m) return false;
     const match = cueMessageMatch(m, ownerId, messageId, text);
     if (!match) throw incomplete();
+    if (match === 'unattributed' && direction?.(thread, m, false)) return 'present';
     return match;
   }
 
@@ -156,8 +158,17 @@ export function cueTransport(ownerId: string): Checks {
           const openers = log.filter(e => e.method === 'message_added' && e.params?.message?.role === 'user');
           if (openers.length !== 1 || !matchesOpening(bound, openers[0].params.message)) return false;
         } else {
-          const conflict = (m: any) => m?.role === 'user' && !['owner', 'result'].includes(promptOrigin(ownerId, m));
-          if (promptOrigin(ownerId, order[0]) !== 'owner' || order.some(conflict) ||
+          // The caller rechecked the private destination. An old ordinary turn
+          // on both feeds need not identify its author to allow a new answer.
+          const ordinary = new Set<string>();
+          for (const e of log) if (e.method === 'message_added') {
+            const row = e.params?.message, original = messages.get(idOf(row));
+            if (plainTurn(row) && plainTurn(original) && row.meta.sentAt === original.meta.sentAt &&
+                row.content[0].text === original.content[0].text) ordinary.add(idOf(row));
+          }
+          const conflict = (m: any) => m?.role === 'user' && !['owner', 'result'].includes(promptOrigin(ownerId, m)) &&
+            !(plainTurn(m) && ordinary.has(idOf(m))) && !direction?.(thread, m, true);
+          if ((promptOrigin(ownerId, order[0]) !== 'owner' && !ordinary.has(idOf(order[0]))) || order.some(conflict) ||
               log.some(e => e.method === 'message_added' && conflict(e.params?.message))) return false;
         }
         const last = order.filter(m => m.role === 'assistant').at(-1);
@@ -167,7 +178,8 @@ export function cueTransport(ownerId: string): Checks {
         const later = order.slice(order.indexOf(last) + 1).filter(m => m.role === 'user');
         if (later.length !== (predecessor ? 1 : 0) || after.length !== later.length) return false;
         if (predecessor && [...later, ...after].some(m =>
-          cueMessageMatch(m, ownerId, predecessor.messageId, predecessor.text) !== 'present')) return false;
+          cueMessageMatch(m, ownerId, predecessor.messageId, predecessor.text) !== 'present' &&
+          !(idOf(m) === predecessor.messageId && m.content?.[0]?.text === predecessor.text && direction?.(thread, m, true)))) return false;
         if (messages.has(operationMessageId) || socket.queueState(operationMessageId) !== 'none' || approvals.get(operationMessageId) !== attempt) return false;
         attempt.grant = { socket, log, length: log.length, mode };
         return true;
@@ -185,7 +197,7 @@ export function cueTransport(ownerId: string): Checks {
 
     async receipt(thread, messageId, text) {
       try {
-        const match = present(await history(thread), messageId, text);
+        const match = present(thread, await history(thread), messageId, text);
         return match === 'present' ? true : match;
       }
       catch { return false; }
@@ -204,7 +216,7 @@ export function cueTransport(ownerId: string): Checks {
           snapshot(socket);
           const before = socket.queueState(messageId);
           moving = before === 'moving' || before === 'queued';
-          const found = present(await messages(), messageId, text);
+          const found = present(thread, await messages(), messageId, text);
           if (found) return found;
           if (socket.log !== log) throw incomplete();
           snapshot(socket);
@@ -218,7 +230,7 @@ export function cueTransport(ownerId: string): Checks {
         // A failed page can't erase a positive sighting or let an old absence
         // stand. Only the journal may start a new silence interval.
         if (moving) return 'queued';
-        const found = present(await messages(), messageId, text);
+        const found = present(thread, await messages(), messageId, text);
         if (found) return found;
         throw incomplete();
       }

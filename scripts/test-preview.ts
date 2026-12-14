@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { previewAccess } from '../server/preview-access.ts';
-import { orderedWork, workStatus } from '../ui/lib/coordinator.ts';
+import { orderedWork, waitingQuestions, workStatus } from '../ui/lib/coordinator.ts';
 import { coordinatorIdentity } from '../server/coordinator-identity.ts';
 import { puckConversation } from '../server/sidebar.ts';
 import { amp } from '../server/amp/internal.ts';
@@ -107,6 +107,14 @@ test('owner-only HTTP, CSRF, WS/HMR and fake-only contracts', { timeout: 30000 }
   assert.deepEqual(workStatus(oldWait), { label: 'Waiting for input', detail: 'Include private reviewer comments?' });
   assert.deepEqual(workStatus({ ...oldWait, asking: null }), { label: 'Idle', detail: null });
   assert.equal(workStatus({ ...oldWait, state: 'error' }).label, 'Error');
+  const linked = { ...oldWait, ownerId: coordinator.scope.ownerId, startedBy: 'T-space' };
+  const space = { ...linked, id: 'T-space', kind: 'space', title: 'Editorial', model: null, startedBy: null };
+  const work = [space, linked, { ...linked, id: 'T-archived', archived: true }, { ...linked, id: 'T-matched' },
+    { ...linked, id: 'T-foreign', ownerId: 'other' }, { ...linked, id: 'T-puck', model: 'puck' },
+    { ...linked, id: 'T-old', asking: null }, { ...linked, id: 'T-subagent', model: 'subagent' }];
+  const waiting = waitingQuestions({ ...coordinator, work }, row => row.id === 'T-matched');
+  assert.deepEqual(waiting.map(w => [w.id, w.parentTitle]), [[oldWait.id, 'Editorial'], ['T-puck', 'Editorial'],
+    ['T-space', undefined], ['T-subagent', 'Editorial']]);
   assert(!recentIDs.includes(oldWait.id), 'the oldest unresolved wait must remain recoverable beyond the sample');
   assert.equal(coordinator.work.find((row: any) => row.id === 'T-preview-field').waitingOnInput, null);
   assert.equal(coordinator.work.find((row: any) => row.id === 'T-preview-error').state, 'error');

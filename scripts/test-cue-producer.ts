@@ -1111,6 +1111,24 @@ test('split clocks: interruption, restart and a slow writer never consume a newl
   service.close();
 });
 
+test('a tracked Home start can recover a displaced report with no decision or direction after restart', async () => {
+  const w = watcher([]);
+  const reply = { ...report('T-home', 'M-done', 'Exported 38 comments.'), replyTo: 'cli-home-start' };
+  w.live.set('T-home/M-done', JSON.stringify(reply.content));
+  const ports = { ...w.ports, statusOnly: true, followups: async () => [reply] };
+  await cueCatchUp(w.service, ports);
+  await cueCatchUp(w.service, ports);
+  const { record } = await w.service.read();
+  assert.equal(record.reports?.length, 1);
+  assert.equal(record.reports?.[0].text, reply.text);
+  assert.equal(record.reports?.[0].ask, undefined);
+  assert.equal(record.reports?.[0].seen, false);
+  assert.deepEqual(record.asks, []);
+  assert.deepEqual(record.directions, []);
+  assert.equal(w.puck(), 0);
+  w.service.close();
+});
+
 test('a cancelled or Not Sent correction no longer blocks a received decision with its own report', async () => {
   const w = watcher([{ id: 'T-a', daysAgo: 1, text: 'Publish now?' }]);
   w.flag('T-a', 'Publish now?');

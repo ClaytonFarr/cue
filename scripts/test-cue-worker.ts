@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-// Two fresh normal coordinator instances share only the disposable account's
+// Fresh normal coordinator instances share only the disposable account's
 // journal and CLI log. No network, inherited auth, provider, or installed CLI.
 test('Home CLI grants are one-shot; only exact history can recover starts and messages', t => {
   fs.mkdirSync(path.resolve('.amp/in/orb-backup'), { recursive: true });
@@ -15,6 +15,7 @@ test('Home CLI grants are one-shot; only exact history can recover starts and me
   const created = 'T-00000000-0000-0000-0000-000000000002';
   fs.writeFileSync(path.join(home, 'amp'), `#!/bin/sh
 set -eu
+if [ "$*" = 'projects list --json' ]; then echo '[]'; exit; fi
 echo "$*" >> "$0.log"
 case "$*" in
   '--visibility private -ox Start here --no-archive-after-execute') echo 'https://ampcode.com/threads/${created}' ;;
@@ -24,13 +25,13 @@ case "$*" in
   *) exit 2 ;;
 esac
 `, { mode: 0o700 });
-  for (const restart of [false, true]) {
+  for (const restart of [0, 1, 2]) {
     const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
       import assert from 'node:assert/strict';
       import net from 'node:net';
       import fs from 'node:fs';
       import {initializeLocalAuth} from './server/token.ts';
-      import {cueWorker, cueDirections} from './server/coordinator-service.ts';
+      import {cueWorker, cueDirections, cueCatchUpNow, cueKnowledge} from './server/coordinator-service.ts';
       import {threadSocket} from './server/amp/threadSocket.ts';
       const owner='user_fixture', thread='${thread}', created='${created}', restart=${restart};
       net.Socket.prototype.connect=()=>process.exit(2);
@@ -40,16 +41,18 @@ esac
       const report={role:'assistant',protocolMessageID:'M-report',content:[{type:'text',text:'Ready'}],state:{type:'complete'}};
       const rows=[first,report];
       const opening=message('M-opening','Start here',owner);
+      const started=restart?[opening]:[];
+      const unidentified=restart?[...rows,message('M-other','No ID',owner),{...report,protocolMessageID:'M-unconfirmed'}]:rows;
       const row=id=>({id,title,creatorUserID:owner,agentMode:'smart',archived:false,visibility,multiplayerExpiresAt:null,created:1,
         meta:{lastKnownAgentState:{state:'idle',messageID:'M-report'}}});
       globalThis.fetch=async (url,init)=>{
         const {method,params}=JSON.parse(init.body);
         const ok=result=>Response.json({ok:true,result});
         if(method==='getUserInfo')return ok({id:owner});
-        if(method==='listThreads')return ok({threads:params.threadIDs.map(row)});
+        if(method==='listThreads')return ok({threads:(params.threadIDs??[]).map(row)});
         if(method==='listSidebarRecentThreads')return ok({recentThreads:[row(thread),row('${other}')],recentThreadsHasMore:false});
         if(method!=='getThreadMessagesPage')process.exit(3);
-        const messages=params.thread!==created?rows:restart?[opening]:[];
+        const messages=params.thread===created?started:params.thread===thread?rows:unidentified;
         return ok({messages,nextMessageIndex:null});
       };
       await initializeLocalAuth();
@@ -87,15 +90,33 @@ esac
       } else {
         assert.equal(worker.view().length,5);
         for(const op of worker.view())await assert.rejects(confirm(op));
-        rows.push(message('M-other','No ID',owner),message('M-delivered','Hello',undefined));
-        await directions.recover('${other}');
-        await directions.recover(thread);assert.equal(get('Hello').state,'unconfirmed');
-        rows.at(-1).meta.fromUserID=owner;rows.at(-1).content[0].text='Wrong';
-        await directions.recover(thread);assert.equal(get('Hello').state,'unconfirmed');
-        rows.at(-1).content[0].text='Hello';await directions.recover(thread);
+        rows.push(message('M-delivered','Hello',owner));
+        if(restart===1){
+          delete rows.at(-1).meta.fromUserID;
+          await directions.recover('${other}');
+          await directions.recover(thread);assert.equal(get('Hello').state,'unconfirmed');
+          rows.at(-1).meta.fromUserID=owner;rows.at(-1).content[0].text='Wrong';
+          await directions.recover(thread);assert.equal(get('Hello').state,'unconfirmed');
+          rows.at(-1).content[0].text='Hello';await directions.recover(thread);
+          await directions.recover(created);
+        }
         assert.equal(get('Hello').state,'received');assert.equal(get('No ID').state,'unconfirmed');
-        await directions.recover(created);assert.equal(get('Start here').message,'M-opening');
+        assert.equal(get('Start here').message,'M-opening');
         assert.equal(get('Start here').state,'received');assert.equal(get('Unknown').state,'unconfirmed');
+        // No sidebar work or decisions. The reports arrive after a second restart
+        // and are already displaced by an unrelated exchange in each history.
+        const before=worker.view();
+        if(restart===2)for(const [history,id] of [[started,'M-started'],[rows,'M-continued']]){
+          history.push({...report,protocolMessageID:id},message('M-new','New task',owner),{...report,protocolMessageID:'M-newest'});
+        }
+        for(let i=0;i<2;i++){
+          await cueCatchUpNow();
+          const {record}=await cueKnowledge().read();
+          assert.deepEqual(record.directions,[]);assert.deepEqual(record.asks,[]);
+          assert.deepEqual((record.reports??[]).map(r=>[r.thread,r.message,r.seen,r.ask]).sort(),restart===1?[]:
+            [[thread,'M-continued',false,undefined],[created,'M-started',false,undefined]]);
+          assert.deepEqual(worker.view(),before);
+        }
       }
     `], { encoding:'utf8', env:{ HOME:home, PATH:home, TMPDIR:home, CUE_LOCAL_AUTH:'1', AMP_API_KEY:'fake-cue-only', CUE_AMP_BIN:path.join(home,'amp') } });
     assert.equal(run.status, 0, run.stderr);

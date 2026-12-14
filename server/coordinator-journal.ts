@@ -144,6 +144,12 @@ export class CoordinatorJournal {
   get(id: string): Operation | null {
     return this.db.prepare(`SELECT ${columns} FROM operations WHERE scope = ? AND id = ?`).get(this.scope, id) as Operation | undefined ?? null;
   }
+  claimedDirection(recipient: string, message: string) {
+    // Only the socket direction path reserves its own random protocol ID before dispatch.
+    return this.db.prepare(`SELECT id, state FROM operations WHERE scope = ? AND recipient = ? AND messageId = ?
+      AND sentAt IS NOT NULL AND id NOT GLOB 'cli-*' AND (state IN ('dispatching','unconfirmed','received') OR notSent = 1)`)
+      .get(this.scope, recipient, message) as Pick<Operation, 'id' | 'state'> | undefined;
+  }
   list(): Operation[] {
     return this.db.prepare(`SELECT ${columns} FROM operations WHERE scope = ? ORDER BY created, id`).all(this.scope) as Operation[];
   }

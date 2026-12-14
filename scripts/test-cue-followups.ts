@@ -4,7 +4,7 @@ import { amp } from '../server/amp/internal.ts';
 import { ownWords } from '../server/amp/history.ts';
 import type { Operation } from '../server/coordinator-journal.ts';
 import { followups } from '../server/cue-followups.ts';
-import type { CueDirection } from '../server/cue-store.ts';
+import { cueSourceHash, type CueDirection } from '../server/cue-store.ts';
 
 const work = { id: 'T-work', title: 'Export', projectName: 'Files', projectId: 'P', updatedAt: '2026-12-11T12:00:00Z', finished: 'newest' };
 const op: Operation = { id: 'op', recipient: work.id, messageId: 'parent', topic: 'topic', state: 'unconfirmed', payload: null, hash: '', created: 1, updated: 2 };
@@ -13,6 +13,39 @@ const direction: CueDirection = { id: 'd', ask: 'ask', text: 'Yes', question: nu
 const parent = { role: 'user', protocolMessageID: op.messageId, meta: { fromUserID: 'owner' }, content: [{ type: 'text', text: 'Public only' }] };
 const reply = { role: 'assistant', messageId: 'reply', state: { type: 'complete' }, createdAt: '2026-12-04T12:00:00Z',
   content: [{ type: 'text', text: 'Exported 38.' }, { type: 'text', hidden: true, text: 'Hidden' }, { type: 'text', text: 'Send it?' }] };
+
+test('without a decision only a received CLI turn with unchanged owner, ID, words and reviewed source links its report', async t => {
+  const thread = 'T-00000000-0000-0000-0000-000000000011';
+  const listed = { ...work, id: thread, standalone: true, ownerId: 'owner', updatedAt: '' };
+  const prompt = { ...parent, protocolMessageID: 'M-prompt' };
+  const prior = { ...reply, messageId: 'M-prior' };
+  const id = 'cli-00000000-0000-0000-0000-000000000011-message';
+  const receipt: Operation = { ...op, id, topic: id, recipient: thread, messageId: prompt.protocolMessageID, state: 'received',
+    hash: cueSourceHash(JSON.stringify({ topic: id, recipient: thread, text: 'Public only', source: { thread, message: prior.messageId } })) };
+  let messages: unknown[] = [parent, prior, prompt, reply];
+  const page = t.mock.method(amp, 'messagesPage', async (destination: string) => {
+    assert.equal(destination, thread);
+    return { messages, nextMessageIndex: null };
+  });
+  const run = (change: Partial<Operation> = {}, item = listed) => followups('owner', [], [{ ...receipt, ...change }], [item]);
+  for (const state of ['reserved', 'dispatching', 'unconfirmed', 'cancelled'] as const) assert.deepEqual(await run({ state }), []);
+  assert.deepEqual(await run({ messageId: `pending:${id}` }), []);
+  assert.deepEqual(await run({}, { ...listed, ownerId: 'other' }), []);
+  assert.deepEqual(await run({}, { ...listed, standalone: false }), []);
+  assert.equal(page.mock.callCount(), 0);
+  assert.deepEqual((await run()).map(r => [r.message, r.replyTo]), [['reply', id]]);
+  assert.deepEqual(await run({ messageId: 'M-wrong' }), []);
+  for (const changed of [{ meta: {} }, { meta: { fromUserID: 'other' } }, { content: [{ type: 'text', text: 'Public only ' }] }]) {
+    messages = [parent, prior, { ...prompt, ...changed }, reply];
+    assert.deepEqual(await run(), []);
+  }
+  messages = [parent, { ...prior, messageId: 'M-replaced' }, prompt, reply];
+  assert.deepEqual(await run(), []);
+  messages = [parent, prior, prompt, { ...prompt, protocolMessageID: 'M-intervening' }, reply];
+  assert.deepEqual(await run(), []);
+  messages = [parent, prior, prompt, reply, prompt];
+  await assert.rejects(run(), { code: 'CUE_INCOMPLETE_WORK' });
+});
 
 test('only personal messages can answer a decision in another thread', async t => {
   const messages = [{}, { fromAutomation: true }, { fromPuck: true }, { generatedByPlugin: true }, { fromSubagentToolUseID: 'tool' }]

@@ -48,7 +48,8 @@ function inspect<T>(bytes: Buffer, wal: boolean, run: (db: Database.Database) =>
   const db = new Database(bytes, { readonly: true });
   try {
     db.pragma('trusted_schema = OFF');
-    requireSafe(db.pragma('integrity_check', { simple: true }) === 'ok' && db.pragma('user_version', { simple: true }) === 0,
+    const format = db.pragma('user_version', { simple: true });
+    requireSafe(db.pragma('integrity_check', { simple: true }) === 'ok' && (format === 0 || (!wal && format === 1)),
       'damaged or incompatible database');
     return run(db);
   } finally { db.close(); }

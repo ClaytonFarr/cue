@@ -47,6 +47,7 @@ test('helper binds and retires chats by evidence, recovers exclusions before fir
           fixture.prompts.push(JSON.parse(blocks[0].text.split('\\n')[1])); fixture.sent.push(id);
         }}); }});
         export const messageId = () => 'M-local';
+        export const plainTurn = () => { throw Error('Discussion cannot authorize worker delivery'); };
         export const amp = { messagesPage: async () => {
           if (++fixture.reads === 1) throw Object.assign(Error(), {ampCode:'rate-limit-exceeded'});
           return {messages:[],nextMessageIndex:null};

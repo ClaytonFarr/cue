@@ -78,7 +78,9 @@ echo 'https://ampcode.com/threads/${id}'
       turns.splice(1,0,{...first,messageId:44,protocolMessageID:'M-other',meta:{fromUserID:owner}});
       assert.equal(await ready(),false);turns.splice(1,1);
     });
-    assert.equal(await ready(),false);assert.equal(await privateWorker(id,owner),undefined);
+    // Independent metadata confirms privacy, but cannot prove the opening turn.
+    assert.ok(await privateWorker(id,owner));assert.equal(await ready(),false);
+    delete meta.visibility;assert.equal(await privateWorker(id,owner),undefined);meta.visibility='private';
     await assert.rejects(withPrivateWorker(owner,operation,text,assert.fail),{code:'EEXIST'});
     const dir=process.env.HOME+'/state/start-'+operation+'/';
     const digest=cueSourceHash(['intent','destination','opening'].map(name=>fs.readFileSync(dir+name,'utf8')).join(''));

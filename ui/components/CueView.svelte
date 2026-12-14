@@ -36,7 +36,7 @@
   import { activePriorities, deckRequest, sessionDeck, type DeckChoice } from '../../server/cue-ranking.ts';
   import CuePriorities from './CuePriorities.svelte';
   import CueScope from './CueScope.svelte';
-  import { deliveryHold, receiptFor, receiptQuery, receiptSummary, workStatus, type CoordinatorRead } from '../lib/coordinator.ts';
+  import { deliveryHold, receiptFor, receiptQuery, receiptSummary, waitingQuestions, workStatus, type CoordinatorRead } from '../lib/coordinator.ts';
   import { views } from '../lib/views.ts';
   import CueDirections, { type CueSplit } from './CueDirections.svelte';
   import type { CueDirectionView, CuePlan } from '../../server/cue-direction.ts';
@@ -904,8 +904,9 @@
     if (!row.standalone || !row.finished || row.ownerId !== workRead?.scope.ownerId) return [];
     return asks.filter(a => a.sources.some(s => s.thread === row.id && s.message === row.finished && !staleSource(s)));
   }
-  const waitingWork = $derived(workRead?.work.filter(row => row.standalone && !row.archived && row.ownerId === workRead?.scope.ownerId &&
-    row.state === 'idle' && row.asking && !matchingAsks(row).length) ?? []);
+  const waitingWork = $derived(workRead ? waitingQuestions(workRead, row => matchingAsks(row).length > 0) : []);
+  const unassigned = $derived(waitingWork.filter(row => row.standalone && row.state === 'idle'));
+  const otherWaiting = $derived(waitingWork.length - unassigned.length);
   const stoppedWork = $derived(workRead?.work.some(row => row.standalone && row.ownerId === workRead?.scope.ownerId &&
     row.state === 'error' && Date.parse(row.finishedAt ?? row.updatedAt) >= now - 7 * 86400000 &&
     !asks.some(a => a.sources.some(s => s.thread === row.id && s.stop === (row.finishedAt ?? `error:${row.updatedAt}`)))));
@@ -986,7 +987,7 @@
     <div class="quiet-state">
       {#if workError}<p class="quiet-h">Work status is unavailable</p>
       {:else if !workRead}<p class="quiet-h">Checking work status…</p>
-      {:else if waitingWork.length}<p class="quiet-h">Work is waiting for input</p><p class="quiet-sub">Check the original chat before answering.</p>
+      {:else if waitingWork.length}<p class="quiet-h">Work is waiting for input</p><p class="quiet-sub">Check the original conversation before answering.</p>
       {:else if finished.length}<p class="quiet-h">No open decisions for you</p><p class="quiet-sub">{finished.length} new {finished.length === 1 ? 'report' : 'reports'} to review</p>
       {:else}<p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here.</p>{/if}
       <button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button>
@@ -1115,13 +1116,18 @@
         <p role="status" class="detail">{choice.name} {choice.mode === 'only' ? `only · ${hidden.length} hidden (${hidden.filter(pressing).length} urgent)` : 'first within each urgency level'} · <button class="text-btn" onclick={() => { choice = null; field?.focus(); }}>Reset Order and Filter</button></p>
       {/if}
       {#if snapshot.unavailable.asks.length}<p role="status">Some asks are unavailable. Check access in Work.</p>{/if}
-      {#if waitingWork.length}
+      {#if otherWaiting}
+        <button class="text-btn delivery-notice" onclick={() => openPane('overview')}>
+          {otherWaiting} {otherWaiting === 1 ? 'conversation is' : 'conversations are'} waiting for input · <u>See What's in Play</u>
+        </button>
+      {/if}
+      {#if unassigned.length}
         <section class="hs" aria-label="Questions to check">
           <h2>Who should answer?</h2>
           <p class="detail">Cue couldn’t confirm who these questions are for.</p>
-          {#each waitingWork as row (row.id)}
+          {#each unassigned as row (row.id)}
             <button class="text-btn delivery-notice" onclick={() => openThread(row.id)}>
-              <strong>{row.title}</strong> · {row.asking} <u>Open Original Chat</u>
+              <strong>{workName(row.id)}</strong> · {row.asking} <u>Open Original Chat</u>
             </button>
           {/each}
         </section>
@@ -1298,7 +1304,7 @@
         </details>
       {/if}
       {#if workError}<p role="status" class="cov">Work status is unavailable: {workError}. Saved asks remain separate.</p>{/if}
-      {#if workRead}<p class="cov detail">In Progress comes from Amp: {workRead.coverage.loaded} conversations loaded · Limit {workRead.coverage.limit} · Partial account view · Observed {new Date(workRead.observedAt).toLocaleTimeString()} · <button class="text-btn" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}>Browse in Work</button></p>{/if}
+      {#if workRead}<p class="cov detail">In Progress comes from Amp: {workRead.coverage.loaded} {workRead.coverage.loaded === 1 ? 'conversation' : 'conversations'} loaded · Limit {workRead.coverage.limit} · Partial account view · Observed {new Date(workRead.observedAt).toLocaleTimeString()} · <button class="text-btn" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}>Browse in Work</button></p>{/if}
       {#if snapshot?.unavailable.subjects.length}<p role="status" class="cov">{snapshot.unavailable.subjects.length} saved subjects are unavailable under current source access. Their private history remains stored.</p>{/if}
     </div>
     {:else}{@const es = showReport && shownReport ? workOf(shownReport.thread) : current ? subject(current.subject) : null}<header class="sheet-head" style={cueProjectStyle(es?.project?.id)}>{#if narrow}<button class="sh-back" onclick={closePane}>‹ Back to {current ? subject(current.subject)?.title : 'Home'}</button>{/if}<span class="spacer"></span>{#if !narrow}<button class="text-btn sh-wide" aria-pressed={wide} onclick={() => wide = !wide}>{wide ? 'Collapse' : 'Expand'}</button>{/if}<button class="sh-x" aria-label={narrow ? 'Close Details' : 'Close'} onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></header>

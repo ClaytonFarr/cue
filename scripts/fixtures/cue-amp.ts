@@ -66,6 +66,10 @@ globalThis.fetch = async (url, init) => {
   if (/^https:\/\/ampcode\.com\/puck\/avatars\/[\w-]+\/image$/.test(String(url)) && !init?.body) return new Response(null, { status: 404 });
   if (new Headers(init?.headers).get('authorization') !== 'Bearer fake-cue-only' || init?.redirect !== 'error') fail('unverified request');
   const body = JSON.parse(String(init?.body));
+  if (fs.existsSync(path.join(home, 'inspection'))) {
+    if (!['getUserInfo', 'listThreads', 'listSidebarRecentThreads'].includes(body.method)) fail('unexpected inspection request');
+    fs.appendFileSync(path.join(home, 'inspection'), body.method + '\n');
+  }
   if (url === 'https://ampcode.com/api/thread-actors') {
     if (body.executorType === 'virtual' && body.agentMode === 'puck') {
       if (fs.existsSync(path.join(home, 'no-model'))) {
@@ -102,7 +106,7 @@ globalThis.fetch = async (url, init) => {
     case 'listSidebarRecentThreads': return ok({ recentThreads: candidates.map(id => ({ ...thread, id,
       ...(fs.existsSync(path.join(home, 'linked')) && { origin: { sourceThreadID: 'T-outside-list' } }),
       statusMessage: { waitingOnInput: true, updatedAt, text: submitted ? next : question },
-      meta: { lastUserMessageAt: iso(messages.at(-2)!.meta.sentAt), lastUserMessageBy: owner,
+      meta: { lastUserMessageAt: messages.at(-2)!.createdAt, lastUserMessageBy: owner,
         lastKnownAgentState: { state: 'idle', messageID: messages.at(-1)!.protocolMessageID, updatedAt } },
       ...(fs.existsSync(override) && JSON.parse(fs.readFileSync(override, 'utf8'))),
     })), recentThreadsHasMore: false });

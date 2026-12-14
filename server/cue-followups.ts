@@ -5,10 +5,11 @@ import type { Operation } from './coordinator-journal.ts';
 import { cueMessageMatch } from './coordinator-operations.ts';
 import type { CueReport } from './cue-producer.ts';
 import type { CueDirection } from './cue-store.ts';
+import { matchesWorkerPrompt, workerReceipt } from './cue-worker.ts';
 
 type Work = { id: string; title: string; updatedAt: string; finished?: string | null; projectId: string | null; projectName: string | null;
   ownerId?: string; kind?: string; model?: string | null; startedBy?: string | null; standalone?: boolean };
-type Parent = { operation: string; messageId: string; text: string };
+type Parent = { operation: string; messageId: string; text: string } | NonNullable<ReturnType<typeof workerReceipt>>;
 const special = (mode: string) => ['puck', 'project-puck', 'subagent'].includes(mode);
 
 // A journal destination can outlive the bounded sidebar. Recheck authority before
@@ -26,13 +27,16 @@ export async function outsideSidebar(owner: string, id: string): Promise<Work | 
 }
 
 // Like lastReply, follow a prompt through tool and subagent results, not through another prompt.
-async function replies(owner: string, work: Work, parents: Parent[], found: Set<string>): Promise<CueReport[]> {
+async function replies(owner: string, work: Work, parents: Parent[], found: Set<string>, operations: Map<string, Operation>): Promise<CueReport[]> {
   const out: CueReport[] = [];
   let parent: string | null | undefined;
   const messages = await history(work.id);
   const first = messages.values().next().value;
   if (first?.meta?.fromExecutorThreadID || first?.meta?.fromToolUseID || first?.meta?.fromSubagentToolUseID) return [];
+  let previous: string | undefined;
   for (const [message, m] of messages) {
+    const source = previous;
+    if (m.role !== 'info') previous = m.role === 'assistant' && m.state?.type === 'complete' ? message : undefined;
     const blocks = m.content ?? [];
     const meta = m.meta;
     if (meta?.fromAutomation || meta?.fromPuck || meta?.generatedByPlugin || meta?.fromExecutorThreadID || meta?.fromToolUseID) {
@@ -43,11 +47,18 @@ async function replies(owner: string, work: Work, parents: Parent[], found: Set<
       if (meta?.fromSubagentToolUseID || (blocks.length && blocks.every((b: any) => b.type === 'tool_result'))) continue;
       parent = undefined;
       for (const p of parents) {
+        if (p.messageId !== message) continue;
+        if ('hash' in p) {
+          const text = blocks[0]?.text;
+          if (typeof text === 'string' && cueMessageMatch(m, owner, p.messageId, text) === 'present' &&
+              matchesWorkerPrompt(p, text, m === first, source)) parent = p.operation;
+          continue;
+        }
         const match = cueMessageMatch(m, owner, p.messageId, p.text);
         if (!match) continue;
         found.add(p.operation);
         // Keep the source report without crediting an unidentified author.
-        parent = match === 'present' ? p.operation : null;
+        parent = match === 'present' || operations.get(p.operation)?.state === 'received' ? p.operation : null;
         break;
       }
       continue;
@@ -84,6 +95,15 @@ export async function followups(ownerId: string, directions: CueDirection[], ope
   }
   const out: CueReport[] = [];
   const listed = new Map(work.map(w => [w.id, w]));
+  for (const op of operations) {
+    const receipt = workerReceipt(op);
+    if (!receipt) continue;
+    const item = listed.get(receipt.destination);
+    if (item && (!item.standalone || item.ownerId !== ownerId)) continue;
+    const parents = affected.get(receipt.destination) ?? [];
+    parents.push(receipt);
+    affected.set(receipt.destination, parents);
+  }
   for (const [thread, parents] of affected) {
     try {
       const item = listed.get(thread) ?? await outsideSidebar(ownerId, thread);
@@ -95,7 +115,7 @@ export async function followups(ownerId: string, directions: CueDirection[], ope
       let hit = cache.get(key);
       if (!item.updatedAt || hit?.signal !== signal || hit.awaiting.some(id => byId.get(id)?.state === 'received')) {
         const found = new Set<string>();
-        const reports = await replies(ownerId, item, parents, found);
+        const reports = await replies(ownerId, item, parents, found, byId);
         // A late receipt can supply missing author evidence without a new sidebar signal.
         const awaiting = parents.map(p => p.operation).filter(id => byId.get(id)?.state !== 'received' && !reports.some(r => r.replyTo === id));
         hit = { signal, found, reports, awaiting };

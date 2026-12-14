@@ -183,10 +183,15 @@ export class CueStore {
       }
       const identity = db.prepare('SELECT generation FROM identity').get() as { generation: string };
       if (!identity || !/^[a-f0-9-]{36}$/.test(identity.generation) || JSON.parse(fs.readFileSync(manifest, 'utf8')).generation !== identity.generation) unavailable();
+      // Main and early trials have no format marker. Even a record with no
+      // reports becomes unreadable by main on the first rewrite-only write.
+      const format = db.pragma('user_version', { simple: true });
+      if (format !== 1 && (format !== 0 || (!fresh && process.env.CUE_UPGRADE_RECORD !== identity.generation))) unavailable();
       fs.chmodSync(manifest, 0o600);
       // The database is shared. A stale window must not write to another scope with the same revision.
       this.generation = cueSourceHash(JSON.stringify([identity.generation, this.scope]));
       const empty: CueRecord = { revision: 0, subjects: [], asks: [], priorities: [], visits: [], directions: [] };
+      this.db = db;
       db.transaction(() => {
         const registered = Boolean(db!.prepare('SELECT 1 FROM cue_scopes WHERE scope = ?').get(this.scope));
         const exists = Boolean(db!.prepare('SELECT 1 FROM cue_records WHERE scope = ?').get(this.scope));
@@ -195,10 +200,9 @@ export class CueStore {
           db!.prepare('INSERT INTO cue_scopes VALUES (?)').run(this.scope);
           db!.prepare('INSERT INTO cue_records VALUES (?, 0, ?)').run(this.scope, JSON.stringify(empty));
         }
+        this.load(true);
+        if (!format) db!.pragma('user_version = 1');
       }).immediate();
-      this.db = db;
-      // Upgrade only this scope, atomically and without changing a user's revision.
-      db.transaction(() => this.load(true)).immediate();
     } catch { db?.close(); throw unavailable(); }
   }
   close() { this.db.close(); }

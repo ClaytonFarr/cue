@@ -4,14 +4,32 @@ import path from 'node:path';
 import { privateOrbStart } from './amp/cli.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import { PATHS } from './config.ts';
-import type { CoordinatorJournal } from './coordinator-journal.ts';
+import type { CoordinatorJournal, Operation } from './coordinator-journal.ts';
 import type { CoordinatorOperations } from './coordinator-operations.ts';
 import { cueSourceHash } from './cue-store.ts';
 import { history, type cueTransport } from './cue-transport.ts';
 import { privateWorker } from './sidebar.ts';
 
 const threadID = /^T-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const workerID = /^cli-[a-f0-9-]+-(start|message)$/;
 const blocked = () => Object.assign(new Error('Review the exact words and a private, idle destination again.'), { status: 409 });
+
+// Discovery redacts terminal payloads and the journal eventually drops them. Compare
+// the exact history turn to the retained reservation digest, never to infer a receipt.
+export function workerReceipt(op: Operation) {
+  if (op.state !== 'received' || !workerID.test(op.id) || op.topic !== op.id || !op.recipient ||
+      !threadID.test(op.recipient) || !/^M-[\w-]+$/.test(op.messageId)) return;
+  return { operation: op.id, destination: op.recipient, messageId: op.messageId, hash: op.hash, start: op.id.endsWith('-start') };
+}
+
+export function matchesWorkerPrompt(receipt: NonNullable<ReturnType<typeof workerReceipt>>, text: string, first: boolean, previous?: string) {
+  const { operation: topic, destination: thread, start } = receipt;
+  if (start ? !first : !previous) return false;
+  // Same field order as CoordinatorJournal.reserve. A continuation was reviewed
+  // against the last complete assistant message in this destination.
+  return receipt.hash === cueSourceHash(JSON.stringify({ topic, recipient: start ? null : thread, text,
+    source: start ? null : { thread, message: previous } }));
+}
 
 async function destination(owner: string, thread: string) {
   const item = await privateWorker(thread, owner);
@@ -35,7 +53,7 @@ export class CueWorker {
   view() {
     this.check();
     this.journal.expire();
-    return this.journal.list().filter(o => /^cli-[a-f0-9-]+-(start|message)$/.test(o.id)).reverse().map(o => ({
+    return this.journal.list().filter(o => workerID.test(o.id)).reverse().map(o => ({
       id: o.id, start: o.id.endsWith('-start'), thread: o.recipient, text: o.payload && JSON.parse(o.payload).text as string,
       state: o.state, created: o.created, message: o.messageId.startsWith('pending:') ? null : o.messageId,
       queued: !!o.queued, notSent: !!o.notSent, notice: o.notice === 'pending',

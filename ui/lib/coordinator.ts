@@ -54,6 +54,14 @@ export type CoordinatorRead = {
   observedAt: string;
 };
 
+/** A flag is useful for navigation even when it cannot establish responsibility. */
+export function waitingQuestions(read: Pick<CoordinatorRead, 'scope' | 'work'>, matched: (row: Item) => boolean) {
+  const mine = read.work.filter(w => !w.archived && w.ownerId === read.scope.ownerId);
+  const titles = new Map(mine.map(w => [w.id, w.title]));
+  return orderedWork(mine.filter(w => w.asking && !matched(w)))
+    .map(w => ({ ...w, parentTitle: w.startedBy && w.startedBy !== w.id ? titles.get(w.startedBy) : undefined }));
+}
+
 /** A raw waiting flag can outlive a reply. The sidebar dates `asking` against the latest user message. */
 export function workStatus(row: Pick<Item, 'state' | 'asking' | 'status' | 'waitingOnInput'>) {
   if (row.state === 'error') return { label: 'Error', detail: row.status };

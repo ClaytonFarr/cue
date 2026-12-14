@@ -1,11 +1,11 @@
 import { CoordinatorJournal, reservation, type CueBinding, type Operation, type Reservation } from './coordinator-journal.ts';
 
-/** Use only on a page read from the exact authorized destination. An ID collision or
- * unidentifiable author is neither a receipt nor proof that the message is absent. */
+/** Classify the history row. A missing author needs separate journal evidence. */
 export function cueMessageMatch(message: any, owner: string, id: string, text: string) {
   const blocks = message?.content;
   const meta = message?.meta;
   if (message?.role !== 'user' || (message.protocolMessageID ?? message.messageId) !== id ||
+      (message.messageId != null && message.messageId !== id && !Number.isSafeInteger(message.messageId)) ||
       meta?.fromToolUseID || meta?.fromExecutorThreadID || meta?.fromAutomation || meta?.fromSubagentToolUseID ||
       meta?.fromPuck || meta?.generatedByPlugin || !Array.isArray(blocks) || blocks.length !== 1 ||
       blocks[0]?.type !== 'text' || blocks[0].hidden || blocks[0].text !== text) return null;
@@ -136,6 +136,10 @@ export class CoordinatorOperations {
     return linked;
   }
   dismiss(id: string) { this.check(); this.journal.dismiss(id); }
+  claimedDirection(recipient: string, message: string) {
+    this.check();
+    return this.cue ? this.journal.claimedDirection(recipient, message) : undefined;
+  }
   /** Inspect a known direction without reauthorizing every unrelated reservation. */
   delivery(id: string, destination: string) {
     this.check();

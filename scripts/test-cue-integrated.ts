@@ -14,13 +14,13 @@ import { resolveScreenRequest } from '../ui/lib/cue-screen.ts';
 import { preflight, snapshotDigest } from './cue-restore.ts';
 
 const start = String(Date.now());
-async function run<T>(home: string, exercise: (api: (route?: string, body?: unknown, expected?: number) => Promise<any>, origin: string) => Promise<T>) {
+async function run<T>(home: string, exercise: (api: (route?: string, body?: unknown, expected?: number) => Promise<any>, origin: string) => Promise<T>, inspection = false) {
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const { port } = probe.address() as net.AddressInfo;
   await new Promise<void>(resolve => probe.close(() => resolve()));
   // Do not inherit the developer's PATH (security, amp), login, proxy, env files or Node hooks.
-  const child = spawn(process.execPath, ['--import', 'tsx', '--import', './scripts/fixtures/cue-amp.ts', 'server/main.ts'], {
+  const child = spawn(process.execPath, ['--import', 'tsx', '--import', './scripts/fixtures/cue-amp.ts', inspection ? 'server/inspection.ts' : 'server/main.ts'], {
     env: { HOME: home, PATH: home, TMPDIR: home, PORT: String(port), CUE_UI_DIR: home, FIXTURE_START: start,
       CUE_LOCAL_AUTH: '1', CUE_KEYCHAIN_SERVICE: 'cue-test-only', AMP_API_KEY: 'fake-cue-only',
       CUE_AMP_BIN: path.join(home, 'amp'), CUE_RUNNER_ID: 'fake-runner', CUE_PK_KEY: 'fake-publishable' },
@@ -32,7 +32,7 @@ async function run<T>(home: string, exercise: (api: (route?: string, body?: unkn
   child.stderr.on('data', d => logs += d);
   try {
     const origin = `http://127.0.0.1:${port}`;
-    for (let i = 0; !logs.includes(`Cue dev on ${origin}/`); i++) {
+    for (let i = 0; !logs.includes(`Cue ${inspection ? 'inspection' : 'dev'} on ${origin}/`); i++) {
       assert(i < 200 && child.exitCode === null && child.signalCode === null, 'helper failed to start');
       await wait(50);
     }
@@ -75,6 +75,43 @@ esac
 `, { mode: 0o700 });
   return home;
 }
+
+test('inspection accepts only work status with an existing login and never starts a chat', async t => {
+  const home = fixture(t);
+  for (const name of ['linked', 'space', 'inspection']) fs.writeFileSync(path.join(home, name), '');
+  const secrets = path.join(home, '.local/share/amp');
+  fs.mkdirSync(secrets, { recursive: true });
+  for (const signedIn of [false, true]) {
+    if (signedIn) fs.writeFileSync(path.join(secrets, 'secrets.json'), JSON.stringify({ 'apiKey@https://ampcode.com/': 'fake-cue-only' }));
+    await run(home, async (_, origin) => {
+      const get = (url: string) => fetch(origin + '/api/' + url);
+      assert.equal((await (await get('health')).json()).inspection, true);
+      for (const url of ['events', 'coordinator', 'coordinator?workOnly=1&workOnly=0', 'cue', 'cue/discussion', 'sign-in']) {
+        assert.equal((await get(url)).status, 403);
+      }
+      for (const url of ['cue/worker/confirm', 'cue/direction', 'cue/catch-up', 'chats/T-comments/send', 'coordinator?workOnly=1']) {
+        assert.equal((await fetch(`${origin}/api/${url}`, { method: 'POST' })).status, 403);
+      }
+      const { host, port } = new URL(origin);
+      const socket = net.connect(Number(port), '127.0.0.1');
+      await once(socket, 'connect');
+      socket.setTimeout(2000, () => socket.destroy(new Error('Upgrade stayed open')));
+      socket.write(`GET /ws?thread=T-comments HTTP/1.1\r\nHost: ${host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
+      socket.resume();
+      await once(socket, 'close');
+      assert.equal(socket.bytesRead, 0, 'inspection must drop the upgrade without a handshake');
+      const response = await get('coordinator?workOnly=1');
+      assert.equal(response.status, signedIn ? 200 : 503);
+      if (signedIn) {
+        const row = (await response.json()).work.find((w: any) => w.id === thread);
+        assert.equal(row.asking, 'Which comments should I export?');
+        assert.equal(row.standalone, false);
+      }
+    }, true);
+    assert.equal(fs.readFileSync(path.join(home, 'inspection'), 'utf8'), signedIn ? 'getUserInfo\nlistThreads\nlistSidebarRecentThreads\n' : '');
+    assert(!fs.existsSync(path.join(home, 'amp.unexpected')));
+  }
+});
 
 test('verified helper: unopened working chat needs a current owner-triggered dialog; context is read-only', async t => {
   const request = { requestId: 'r1', status: 'pending', method: 'ui.select', params: { options: {
@@ -183,7 +220,7 @@ test('verified helper: visits and delivery changes invalidate both windows witho
   });
 });
 
-test('verified helper: same question and waiting tool loop, only the attributed prompt becomes a personal ask', async t => {
+test('verified helper: both private waits surface but only the attributed prompt queues a reading', async t => {
   const ids = [`T-${randomUUID()}`, `T-${randomUUID()}`];
   for (const attributed of ids) {
     const home = fixture(t);
@@ -201,7 +238,9 @@ test('verified helper: same question and waiting tool loop, only the attributed 
       assert.equal(status.waiting, 1);
       const { record }: { record: CueRecord } = await api();
       assert.deepEqual(record.reports?.map(r => r.thread).sort(), [...ids].sort());
-      assert.deepEqual(record.asks.map(a => a.sources.map(s => s.thread)), [[attributed]]);
+      assert.deepEqual(record.asks.map(a => a.sources[0].thread).sort(), [...ids].sort());
+      const watch = JSON.parse(fs.readFileSync(path.join(home, '.cue/state/cue-producer-user_fixture-watch.json'), 'utf8'));
+      assert.deepEqual(watch.pending.map((r: any) => r.thread), [attributed]);
       assert(!fs.existsSync(path.join(home, 'puck.log')));
       assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
     });
@@ -239,8 +278,8 @@ test('verified helper: only a current flag on the matching finished turn raises 
   });
 });
 
-test('verified helper: the sidebar author cannot override a missing, foreign, relayed or scheduled prompt', async t => {
-  const triggers = [{ fromUserID: 'someone-else' }, {}, { fromUserID: 'user_fixture', fromExecutorThreadID: 'T-parent' },
+test('verified helper: the sidebar author cannot override a mismatched time, foreign, relayed or scheduled prompt', async t => {
+  const triggers = [{ fromUserID: 'someone-else' }, { sentAt: Number(start) - 120001 }, { fromUserID: 'user_fixture', fromExecutorThreadID: 'T-parent' },
     { fromUserID: 'user_fixture', fromAutomation: true, automationType: 'schedule' }];
   for (const trigger of triggers) for (const deferred of [false, true]) {
     const home = fixture(t);
@@ -372,36 +411,46 @@ test('verified helper: review a newer reply before answering the other decision 
   assert.deepEqual(writes(), ['Export public comments only.', 'Use CSV for the export.']);
 });
 
-test('missing sender: keep the next question visible for review without attributing it or replaying the answer', async t => {
+test('missing sender: exact claimed direction proves delivery, next decision survives restart and accepts a separate answer', async t => {
   const home = fixture(t);
   fs.writeFileSync(path.join(home, 'missing-sender'), '');
+  fs.writeFileSync(path.join(home, 'trigger.json'), '{}');
   await run(home, async api => {
     await api('/catch-up', { now: true });
+    assert(!fs.existsSync(path.join(home, 'puck.log')), 'a local flag does not authorize model reading');
     const { generation, record } = await api();
     const request = { generation, revision: record.revision, ask: record.asks[0].id, text: 'Export public comments only.' };
     const { legs, evidence } = await api('/direction/plan', request);
     await api('/direction', { ...request, id: `d-${randomUUID()}`, legs, evidence, corrects: null });
-    for (let i = 0; !(await api('/directions')).directions[0].legs[0].unattributed; i++) {
-      assert(i < 80, 'missing author must not grant a receipt');
+    for (let i = 0; (await api('/directions')).directions[0].legs[0].state !== 'received'; i++) {
+      assert(i < 80, 'the scoped random ID and exact words must match');
       await wait(100);
     }
   });
   await run(home, async (api, origin) => {
     await api('/catch-up', { now: true });
-    const { record } = await api();
+    const { record, generation } = await api();
     const [leg] = (await api('/directions')).directions[0].legs;
-    assert.equal(leg.state, 'unconfirmed');
-    assert.equal(leg.unattributed, true);
-    assert.deepEqual(record.asks.map((a: any) => a.state), ['open']);
+    assert.equal(leg.state, 'received');
+    assert.equal(leg.unattributed, false);
+    assert.deepEqual(record.asks.map((a: any) => a.state), ['resolved', 'open']);
     const report = record.reports.find((r: any) => r.message === 'M-file');
-    assert.equal(report.ask, undefined);
+    assert.equal(report.ask, record.asks[0].id);
     assert.equal(report.seen, false);
     assert.match(report.text, /Should I send the file\?/);
     const { work } = await (await fetch(`${origin}/api/coordinator?workOnly=1`, { headers: { Origin: origin } })).json();
     assert.equal(work.find((w: any) => w.id === thread).asking, 'Should I send the file?');
+    assert.equal(record.asks[1].question, 'Should I send the file?');
+    const request = { generation, revision: record.revision, ask: record.asks[1].id, text: 'Keep the file private.' };
+    const { legs, evidence } = await api('/direction/plan', request);
+    await api('/direction', { ...request, id: `d-${randomUUID()}`, legs, evidence, corrects: null });
+    for (let i = 0; (await api('/directions')).directions[1].legs[0].state !== 'received'; i++) {
+      assert(i < 50, 'new, independent direction should reach the same worker');
+      await wait(100);
+    }
   });
-  assert.equal(fs.readFileSync(path.join(home, 'worker.jsonl'), 'utf8').trim().split('\n').length, 1);
-  assert.equal(fs.readFileSync(path.join(home, 'puck.log'), 'utf8'), 'reading\n');
+  assert.deepEqual(fs.readFileSync(path.join(home, 'worker.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).content[0].text),
+    ['Export public comments only.', 'Keep the file private.']);
 });
 
 test('verified helper: discuss without sending, give one answer, recover transcript, receipt and attributed follow-up', async t => {

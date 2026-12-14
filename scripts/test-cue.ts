@@ -84,7 +84,31 @@ if (process.argv[2] === '--crash-after-write') {
     } finally { service.close(); }
   });
 
-  test('legacy reports upgrade on disk without a user edit; damaged indexes and substituted sources fail closed', () => {
+  test('a main record without reports stays byte-identical until its own generation is approved', t => {
+    const dir = directory(), file = path.join(dir, 'cue-record-v1.sqlite');
+    t.after(() => { delete process.env.CUE_UPGRADE_RECORD; fs.rmSync(dir, { recursive: true, force: true }); });
+    const store = new CueStore(dir, scope);
+    seed(store);
+    const record = store.read();
+    store.close();
+    const db = new Database(file);
+    db.pragma('user_version = 0');
+    db.close();
+    const before = fs.readFileSync(file);
+    delete process.env.CUE_UPGRADE_RECORD;
+    assert.throws(() => new CueStore(dir, scope), { status: 503 });
+    process.env.CUE_UPGRADE_RECORD = crypto.randomUUID();
+    assert.throws(() => new CueStore(dir, { ...scope, helperId: 'different' }), { status: 503 });
+    assert.deepEqual(fs.readFileSync(file), before);
+    process.env.CUE_UPGRADE_RECORD = JSON.parse(fs.readFileSync(path.join(dir, 'cue-record-v1.json'), 'utf8')).generation;
+    new CueStore(dir, scope).close();
+    delete process.env.CUE_UPGRADE_RECORD;
+    const reopened = new CueStore(dir, scope);
+    assert.deepEqual(reopened.read(), record);
+    reopened.close();
+  });
+
+  test('legacy reports upgrade on disk without a user edit; damaged indexes and substituted sources fail closed', t => {
     const dir = directory(), store = new CueStore(dir, scope);
     seed(store);
     const old = { ...store.read(), reports: [{ ...content().sources[0], text: 'Checkout charges $249.', title: 'Checkout', at: 10, seen: true }] };
@@ -94,8 +118,13 @@ if (process.argv[2] === '--crash-after-write') {
       const save = (record: unknown) => db.prepare('UPDATE cue_records SET body = ?').run(JSON.stringify(record));
       const read = () => JSON.parse(db.prepare('SELECT body FROM cue_records').pluck().get() as string);
       save(old);
+      db.pragma('user_version = 0');
+      assert.throws(() => new CueStore(dir, scope), { status: 503 });
+      process.env.CUE_UPGRADE_RECORD = JSON.parse(fs.readFileSync(path.join(dir, 'cue-record-v1.json'), 'utf8')).generation;
+      t.after(() => { delete process.env.CUE_UPGRADE_RECORD; });
       db.exec(`CREATE TRIGGER interrupt BEFORE UPDATE ON cue_records BEGIN SELECT RAISE(ABORT, 'interrupt'); END`);
       assert.throws(() => new CueStore(dir, scope), { status: 503 });
+      assert.equal(db.pragma('user_version', { simple: true }), 0);
       assert.deepEqual(read(), old);
       assert(!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='cue_reports'").get());
       db.exec('DROP TRIGGER interrupt');

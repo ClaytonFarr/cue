@@ -47,6 +47,7 @@ export type Item = {
   startedBy?: string | null;
   /** Metadata only. Dispatch also requires an owner start and unchanged history. */
   standalone?: boolean;
+  privateVisibility?: boolean;
   /** The Space a pinned child thread belongs to, for Pinned's hover card. */
   spaceName?: string;
   /** In a Space's Chats: 1 when the row belongs under the nearest row above it with depth 0, which started it. */
@@ -175,6 +176,7 @@ function toItem(t: any, side: any | undefined): Item {
   return {
     id: t.id,
     ownerId: t.creatorUserID,
+    privateVisibility: (t.visibility ?? t.meta?.visibility) === 'private' && !sharingConflict(t),
     kind: mode === 'project-puck' ? 'space' : 'chat',
     title: t.title || 'Untitled',
     updatedAt: at,
@@ -232,7 +234,7 @@ export async function privateWorker(id: string, ownerId: string, stage?: (code: 
   if (thread.multiplayerExpiresAt != null || thread.meta?.multiplayerExpiresAt != null) return reject('multiplayer-set');
   if (sharingConflict(thread)) return reject('privacy-conflict');
   const bound = explicitStart(ownerId, id);
-  if (bound) {
+  if (bound || thread.multiplayerExpiresAt === undefined) {
     // Amp only permits multiplayer on non-private work. Require independent
     // current confirmation, not the visibility requested at creation.
     stage?.('privacy-read');
@@ -242,7 +244,7 @@ export async function privateWorker(id: string, ownerId: string, stage?: (code: 
         meta.parentThreadID != null || meta.joinedSpaceThreadID != null || meta.createdByThreadID != null ||
         meta.origin?.sourceThreadID != null || meta.origin?.sourceToolUseID != null || meta.parentSetByUser ||
         meta.startedBy != null || meta.meta?.deleted) return reject('privacy-conflict');
-  } else if (thread.multiplayerExpiresAt !== null) return reject('multiplayer-missing');
+  }
   stage?.('sidebar-read');
   const { recent, ancestors, spaces } = await amp.sidebar().then(side => {
     if (side.recentThreadsHasMore !== false) {
@@ -332,9 +334,9 @@ export function sidebar() {
 }
 export function sidebarChanged() { reading = null; }
 
-async function readSidebar() {
+export async function readSidebar(inspection = false) {
   me ??= await currentUserId();
-  const [{ threads }, side, projs] = await Promise.all([amp.threads({ limit: 200 }), amp.sidebar(), projects()]);
+  const [{ threads }, side, projs] = await Promise.all([amp.threads({ limit: 200 }), amp.sidebar(), inspection ? [] : projects()]);
   noteThreads(side.recentThreads);
   const sideById = new Map(side.recentThreads.map((t: any) => [t.id, t]));
   const fam = family(side);
@@ -346,8 +348,8 @@ async function readSidebar() {
   });
   const items = mine.map((t) => toItem(t, sideById.get(t.id)));
   const spaces = items.filter((i) => i.kind === 'space');
-  let complete = true;
-  const kids = await Promise.all(spaces.map(s => children(s.id).catch(() => { complete = false; return []; })));
+  let complete = !inspection;
+  const kids = inspection ? [] : await Promise.all(spaces.map(s => children(s.id).catch(() => { complete = false; return []; })));
   const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);
   lastSpaceIds = spaceIds;
   // Work another thread or a Space started reports there, however Amp links it.

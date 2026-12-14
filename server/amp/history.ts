@@ -27,6 +27,15 @@ function turnOrigin(owner: string, m: any) {
   return promptOrigin(owner, m);
 }
 
+/** An ordinary, timestamped turn without an author can explain a private wait.
+ * Never use this predicate to credit outside words or authorize a model call. */
+export function plainTurn(m: any) {
+  return m?.role === 'user' && m.state?.type === 'complete' && Number.isSafeInteger(m.meta?.sentAt) && m.meta.sentAt > 0 &&
+    Object.keys(m.meta).every(k => k === 'sentAt') && Array.isArray(m.content) && m.content.length === 1 &&
+    m.content[0]?.type === 'text' && !m.content[0].hidden && typeof m.content[0].text === 'string' &&
+    !!m.content[0].text.trim() && !generatedCuePrompt(m.content[0].text);
+}
+
 /** Polling a reused Puck chat must not consume a previous turn or a tool preamble. */
 export function puckReply(messages: readonly any[], promptId: string, owner: string, submittedText?: string) {
   const id = (m: any) => m.protocolMessageID ?? m.messageId;
@@ -47,7 +56,8 @@ export function puckReply(messages: readonly any[], promptId: string, owner: str
   return cueReply([last]);
 }
 
-export function ownerPrompted(owner: string, messages: readonly any[], message: string, stopped = false, current = false) {
+export function ownerPrompted(owner: string, messages: readonly any[], message: string, stopped = false, current = false,
+  delivered?: (prompt: any) => boolean) {
   const index = messages.findIndex(m => (m.protocolMessageID ?? m.messageId) === message);
   const report = messages[index];
   if (report?.role !== 'assistant' || report.state?.type !== (stopped ? 'error' : 'complete')) return false;
@@ -56,7 +66,7 @@ export function ownerPrompted(owner: string, messages: readonly any[], message: 
   if ((current || stopped) && messages.slice(index + 1).some(m => m.role !== 'info')) return false;
   for (let i = index - 1; i >= 0; i--) {
     const origin = turnOrigin(owner, messages[i]);
-    if (origin !== 'result') return origin === 'owner';
+    if (origin !== 'result') return origin === 'owner' || (origin === 'unknown' && delivered?.(messages[i]) === true);
   }
   return false;
 }
