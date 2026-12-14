@@ -16,6 +16,10 @@ export type Operation = { id: string; topic: string; recipient: string | null; m
   sentAt?: number | null; nextCheck?: number | null; absentAt?: number | null; notice?: 'pending' | 'dismissed' | null; notSent?: number; queued?: number; unattributed?: number };
 const columns = 'id, topic, recipient, messageId, state, payload, hash, created, updated, sentAt, nextCheck, absentAt, notice, notSent, queued, unattributed';
 const retention = 7 * 24 * 60 * 60 * 1000;
+export function workerPromptHash(topic: string, recipient: string | null, text: string, previous?: string) {
+  const source = recipient ? { thread: recipient, message: previous } : null;
+  return crypto.createHash('sha256').update(JSON.stringify({ topic, recipient, text, source })).digest('hex');
+}
 const unavailable = () => new Error('Coordinator recovery storage is unavailable; sending is blocked');
 const conflict = () => Object.assign(new Error('Coordinator operation conflicts with its durable reservation'), {status:409});
 const threadId = (v: unknown): v is string => typeof v === 'string' && /^T-[\w-]+$/.test(v);

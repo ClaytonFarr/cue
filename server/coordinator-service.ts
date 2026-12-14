@@ -394,20 +394,22 @@ async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
     // The person's own words in every thread they wrote in since then, archived too: Amp's thread list leaves out Puck
     // chats, where answers are often given (O 2026-12-09), so they come from Puck search. Cue's readings are left out.
     said: async since => {
+      const delivery = cueSending();
+      if (!delivery) return [];
       const [{ threads }, pucks] = await Promise.all([amp.threads({ limit: 100, includeArchived: true }),
         cli(['threads', 'search', 'puck:true', '--json', '--limit', '100']).then(o => JSON.parse(o) as { id: string; title: string; updatedAt: string }[])]);
       const found = new Map<string, { title: string; activity: number }>();
       for (const t of threads) if (t.creatorUserID === ownerId && t.userLastInteractedAt > since) found.set(t.id, { title: t.title || 'Untitled', activity: t.userLastInteractedAt });
       for (const t of pucks) if (Date.parse(t.updatedAt) > since) found.set(t.id, { title: t.title || 'Puck', activity: Date.parse(t.updatedAt) });
-      const own = new Set((await cueSending()?.discover())?.operations.map(o => o.messageId));
       for (const id of found.keys()) if (excludedDiscussion(id)) found.delete(id);
       const newest = [...found].sort((a, b) => b[1].activity - a[1].activity);
-      const out: CueSaid[] = [];
+      const out: (CueSaid & { first: boolean; previous?: string })[] = [];
       for (let i = 0; i < newest.length; i += 6) {
         const part = newest.slice(i, i + 6);
         (await Promise.all(part.map(([id, t]) => ownWords(id, ownerId, since, t.activity)))).forEach((ws, k) => out.push(...ws.map(w => ({ thread: part[k][0], title: part[k][1].title, ...w }))));
       }
-      return out.filter(w => !own.has(w.message));
+      return delivery.outsideAnswers(out).map(({ thread, title, message, at, text }) =>
+        ({ thread, title, message, at, text: text.trim() }));
     },
     report: async (thread, stopped) => {
       const reply = cueReply(await turns(thread), stopped);

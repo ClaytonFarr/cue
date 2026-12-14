@@ -20,6 +20,37 @@ function setup() {
   return {dir,journal,operations,access,transport,effects, auth:(v:boolean)=>allowed=v, recipient:(v:boolean)=>recipientAllowed=v, source:(v:boolean)=>sourceAllowed=v, found:(v:boolean)=>found=v};
 }
 
+test('a CLI claim without an ID cannot answer another decision, even after restart or payload expiry', () => {
+  const s = setup();
+  const now = Date.now();
+  s.journal.acknowledgeBoundary();
+  const thread = 'T-original';
+  const text = '  Keep private comments excluded. ';
+  const previous = 'M-source';
+  const id = `cli-${crypto.randomUUID()}-message`;
+  s.journal.reserve({ id, topic: id, recipient: thread, text, source: { thread, message: previous } }, now, undefined, true);
+  assert(s.journal.claim(id, now));
+  const start = `cli-${crypto.randomUUID()}-start`;
+  s.journal.reserve({ id: start, topic: start, recipient: null, text: 'Start here', source: null }, now, undefined, true);
+  assert(s.journal.claim(start, now));
+  s.operations.close();
+  const journal = new CoordinatorJournal(s.dir, scope);
+  const ops = new CoordinatorOperations(journal, s.access, s.transport, { profile: 'cue-direction' });
+  const word = { thread, message: 'M-actual', at: now, text, previous, first: false };
+  const opening = { ...word, thread: 'T-unknown', first: true, previous: undefined, text: 'Start here' };
+  const genuine = [{ ...word, thread: 'T-elsewhere' }, { ...word, text: 'Different answer' },
+    { ...word, at: now - 61_000 }, { ...opening, first: false }];
+  const candidates = [word, opening, ...genuine];
+  for (const expired of [false, true]) {
+    if (expired) journal.expire(now + 8 * 86_400_000);
+    assert.deepEqual(ops.outsideAnswers(candidates), genuine);
+    assert.equal(journal.get(id)?.state, 'unconfirmed');
+    assert.equal(journal.get(start)?.recipient, null);
+  }
+  assert.deepEqual(s.effects, []);
+  ops.close();
+});
+
 test('history proof requires exact ID, owner and unmodified words, not a relay or lookalike', () => {
   const m = { role: 'user', protocolMessageID: 'M-1', meta: { fromUserID: scope.ownerId }, content: [{ type: 'text', text: ' Yes.' }] };
   const matches = (message: unknown) => cueMessageMatch(message, scope.ownerId, 'M-1', ' Yes.') === 'present';

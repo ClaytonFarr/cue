@@ -51,7 +51,18 @@ test('only personal messages can answer a decision in another thread', async t =
   const messages = [{}, { fromAutomation: true }, { fromPuck: true }, { generatedByPlugin: true }, { fromSubagentToolUseID: 'tool' }]
     .map((origin, i) => ({ ...parent, protocolMessageID: `M-${i}`, meta: { ...parent.meta, sentAt: 50, ...origin } }));
   t.mock.method(amp, 'messagesPage', async (_id: string, from: number) => ({ messages: messages.slice(from), nextMessageIndex: null }));
-  assert.deepEqual(await ownWords('T-personal', 'owner', 0, 51), [{ message: 'M-0', at: 50, text: 'Public only' }]);
+  assert.deepEqual(await ownWords('T-personal', 'owner', 0, 51), [{ message: 'M-0', at: 50, text: 'Public only', first: true, previous: undefined }]);
+});
+
+test('the outside check keeps raw worker words and the preceding protocol ID across info rows', async t => {
+  const prompt = { ...parent, meta: { ...parent.meta, sentAt: 50 }, content: [{ type: 'text', text: '  Public only ' }] };
+  const messages = [{ role: 'info' }, prompt, { ...reply, messageId: 18, protocolMessageID: 'M-source' }, { role: 'info' },
+    { ...prompt, protocolMessageID: 'M-next' }];
+  t.mock.method(amp, 'messagesPage', async (_id: string, from: number) => ({ messages: messages.slice(from), nextMessageIndex: null }));
+  assert.deepEqual(await ownWords('T-worker', 'owner', 0, 51), [
+    { message: 'parent', at: 50, text: '  Public only ', first: true, previous: undefined },
+    { message: 'M-next', at: 50, text: '  Public only ', first: false, previous: 'M-source' },
+  ]);
 });
 
 test('a shared thread cannot reuse another account’s answer or a replaced prompt', async t => {

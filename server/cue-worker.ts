@@ -4,7 +4,7 @@ import path from 'node:path';
 import { privateOrbStart, workerSubmission } from './amp/cli.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import { PATHS } from './config.ts';
-import type { CoordinatorJournal, Operation } from './coordinator-journal.ts';
+import { workerPromptHash, type CoordinatorJournal, type Operation } from './coordinator-journal.ts';
 import type { CoordinatorOperations } from './coordinator-operations.ts';
 import { cueSourceHash } from './cue-store.ts';
 import { history, type cueTransport } from './cue-transport.ts';
@@ -25,10 +25,7 @@ export function workerReceipt(op: Operation) {
 export function matchesWorkerPrompt(receipt: NonNullable<ReturnType<typeof workerReceipt>>, text: string, first: boolean, previous?: string) {
   const { operation: topic, destination: thread, start } = receipt;
   if (start ? !first : !previous) return false;
-  // Same field order as CoordinatorJournal.reserve. A continuation was reviewed
-  // against the last complete assistant message in this destination.
-  return receipt.hash === cueSourceHash(JSON.stringify({ topic, recipient: start ? null : thread, text,
-    source: start ? null : { thread, message: previous } }));
+  return receipt.hash === workerPromptHash(topic, start ? null : thread, text, previous);
 }
 
 async function destination(owner: string, thread: string) {

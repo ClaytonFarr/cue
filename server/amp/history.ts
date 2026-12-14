@@ -167,7 +167,7 @@ export async function findHistoryMessage(id: string, messageId: string) {
  * end only as far as `since`, at most WORDS_BACK messages. A changed thread can replace an earlier answer,
  * so reuse only an unchanged snapshot for the same account.
  */
-export type OwnWords = { message: string; at: number; text: string };
+export type OwnWords = { message: string; at: number; text: string; first: boolean; previous?: string };
 const WORDS_BACK = 1_000;
 const words = new Map<string, { owner: string; activity: number; version?: number; since: number; out: OwnWords[] }>();
 export async function ownWords(id: string, owner: string, since: number, activity: number): Promise<OwnWords[]> {
@@ -183,12 +183,19 @@ export async function ownWords(id: string, owner: string, since: number, activit
     if (first && Date.parse(first.createdAt) <= since) break;
   }
   const read = await rest(id, from);
-  const out = read
-    .filter(m => promptOrigin(owner, m) === 'owner' && typeof m.meta.sentAt === 'number')
-    .map((m) => ({ message: (m.protocolMessageID ?? m.messageId) as string, at: m.meta.sentAt as number,
-      text: (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim() }))
-    // Cue's own prompts go out under the person's name; a reading whose title change failed must not count as their words.
-    .filter((w) => w.text && !generatedCuePrompt(w.text));
+  const out: OwnWords[] = [];
+  let previous: string | undefined;
+  let first = from === 0;
+  for (const m of read) {
+    if (m.role === 'info') continue;
+    const message = m.protocolMessageID ?? m.messageId;
+    if (promptOrigin(owner, m) === 'owner' && typeof m.meta.sentAt === 'number') {
+      const text = (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n');
+      if (text.trim() && !generatedCuePrompt(text.trim())) out.push({ message, at: m.meta.sentAt, text, first, previous });
+    }
+    first = false;
+    previous = m.role === 'assistant' && m.state?.type === 'complete' ? message : undefined;
+  }
   words.set(id, { owner, activity, version: hint?.version, since, out });
   return out.filter((w) => w.at > since);
 }

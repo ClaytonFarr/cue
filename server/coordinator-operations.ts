@@ -1,4 +1,5 @@
-import { CoordinatorJournal, reservation, type ReservationBinding, type Operation, type Reservation } from './coordinator-journal.ts';
+import { CoordinatorJournal, reservation, workerPromptHash, type ReservationBinding, type Operation, type Reservation } from './coordinator-journal.ts';
+import type { OwnWords } from './amp/history.ts';
 
 /** Classify the history row. A missing author needs separate journal evidence. */
 export function cueMessageMatch(message: any, owner: string, id: string, text: string) {
@@ -56,6 +57,23 @@ export class CoordinatorOperations {
   private checking = new Map<string, Promise<'received' | 'queued' | 'absent' | 'too-soon'>>();
   private get cue() { return this.opts.profile === 'cue-direction'; }
   belongsTo(ownerId: string) { this.check(); return this.cue && this.journal.ownerId === ownerId; }
+  // Snapshot after reading history: another window can claim a send during that read.
+  // A possible match excludes evidence. It never binds an ID or proves delivery.
+  outsideAnswers<T extends OwnWords & { thread: string }>(words: T[]) {
+    this.check();
+    this.journal.expire();
+    const rows = this.journal.list();
+    const ids = new Set(rows.map(o => o.messageId));
+    const pending = rows.filter(o => o.sentAt != null && o.messageId === `pending:${o.id}`)
+      .map(o => ({ ...o, text: o.payload && JSON.parse(o.payload).text.trim() }));
+    return words.filter(w => !ids.has(w.message) && !pending.some(o => {
+      if (w.at < o.sentAt! - 60_000 || (o.recipient && o.recipient !== w.thread)) return false;
+      const start = o.id.endsWith('-start');
+      if (start && !w.first) return false;
+      if (o.text) return o.text === w.text.trim();
+      return o.hash === workerPromptHash(o.topic, start ? null : w.thread, w.text, w.previous);
+    }));
+  }
   close() { if (this.closed) return; this.closed = true; this.journal.close(); }
   private check() { this.access.check(); if (this.closed) throw unavailable(); }
   private async authorize(input: Pick<Reservation, 'recipient' | 'source'>) {
