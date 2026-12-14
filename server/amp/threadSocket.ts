@@ -29,6 +29,12 @@ export { messageId };
 
 export type ThreadEvent = { method: string; params: any };
 type Listener = (e: ThreadEvent) => void;
+const observers = new Set<(thread: string, event: ThreadEvent) => void>();
+/** Observe existing sockets across reconnects without opening or retaining one. */
+export function observeThreadEvents(listener: (thread: string, event: ThreadEvent) => void) {
+  observers.add(listener);
+  return () => observers.delete(listener);
+}
 
 export class ThreadSocket {
   private ws?: WebSocket;
@@ -185,6 +191,7 @@ export class ThreadSocket {
   private emit(e: ThreadEvent) {
     if (VERIFIED_AUTH) { try { accountToken(); } catch { return; } }
     if (!e.method.startsWith('cue_') || e.method === 'cue_resumed') this.log.push(e);
+    for (const observe of observers) observe(this.threadId, e);
     for (const l of this.listeners) l(e);
   }
 
@@ -302,7 +309,7 @@ export class ThreadSocket {
       } else if (e.method === 'queued_message_added' && idOf(e.params?.message) === messageId) state = 'queued';
       else if (e.method === 'queued_message_dequeued' && e.params?.queuedMessageId === messageId) state = 'moving';
       else if (e.method === 'queued_message_removed' && e.params?.queuedMessageId === messageId) state = 'none';
-      else if (e.method === 'message_added' && (e.params?.message?.messageId ?? e.params?.message?.protocolMessageID) === messageId) state = 'moving';
+      else if (e.method === 'message_added' && (e.params?.message?.protocolMessageID === messageId || e.params?.message?.messageId === messageId)) state = 'moving';
     }
     return snapshot ? state : null;
   }

@@ -21,7 +21,7 @@ import { CueService, discussionReads } from './cue-service.ts';
 import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
 import { CueLoop, CueUrgency, ranked } from './cue-loop.ts';
-import { cueTransport, history } from './cue-transport.ts';
+import { cueTransport, history, watchMovement } from './cue-transport.ts';
 import { agentSettings, directProvider, interactiveJobs, startReading, discussionStatus, endDiscussion, excludedDiscussion, finishReading } from './cue-discussion-service.ts';
 import { followups, outsideSidebar } from './cue-followups.ts';
 import { modelJobs } from './model-jobs.ts';
@@ -247,8 +247,10 @@ function cueSending() {
   }, { profile: 'cue-direction' });
   worker = new CueWorker(ownerId, journal, sending, delivery(), check, () => cueEvents.emit('change'),
     async () => !(await cueKnowledge().read()).record.directions.length, thread => cueKnowledge().hasPendingAsk(thread));
-  onAccountAuthStop(() => sending?.close());
-  process.once('exit', () => sending?.close());
+  const stop = watchMovement(journal, () => cueEvents.emit('change'));
+  const close = () => { stop(); sending?.close(); };
+  onAccountAuthStop(close);
+  process.once('exit', close);
   return sending;
 }
 

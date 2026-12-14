@@ -237,14 +237,15 @@
   const greeting = $derived(new Date(now).getHours() < 12 ? 'Good morning' : new Date(now).getHours() < 18 ? 'Good afternoon' : 'Good evening');
   // What's in Play: one column per project, bands by what the person owes, then Amp's loaded work.
   // Columns are keyed by project id when known, so a rename or two same-named projects stay correct.
-  function column(a: CueAsk) { const p = subject(a.subject)?.project; return p?.id ?? p?.name ?? 'Personal'; }
+  const noProject = 'No project listed';
+  function column(a: CueAsk) { const p = subject(a.subject)?.project; return p?.id ?? p?.name ?? ''; }
   // Loaded Work rows without a project id join the column of a known project with the same name.
   // Both the current name and the name saved in the Cue record (before a rename) identify the project.
   const namedColumns = $derived(new Map([
     ...(snapshot?.record.subjects ?? []).flatMap(s => 'unavailable' in s || !s.project ? [] : [[s.project.name, s.project.id ?? s.project.name] as [string, string]]),
-    ...asks.map(a => [subject(a.subject)?.project?.name ?? 'Personal', column(a)] as [string, string]),
+    ...asks.map(a => [subject(a.subject)?.project?.name ?? '', column(a)] as [string, string]),
   ]));
-  const workColumn = (row: { projectId: string | null; projectName: string | null }) => row.projectId ?? namedColumns.get(row.projectName ?? 'Personal') ?? row.projectName ?? 'Personal';
+  const workColumn = (row: { projectId: string | null; projectName: string | null }) => row.projectId ?? namedColumns.get(row.projectName ?? '') ?? row.projectName ?? '';
   const parkedNow = (a: CueAsk) => a.state === 'parked' && !(a.returnAt !== null && a.returnAt <= now);
   const bands = $derived([
     { title: 'Needs You', rows: open, quiet: false },
@@ -253,8 +254,8 @@
   ]);
   const columns = $derived.by(() => {
     const seen = new Map<string, { key: string; name: string; id: string | null }>();
-    for (const a of asks) { const p = subject(a.subject)?.project; seen.set(column(a), { key: column(a), name: p?.name ?? 'Personal', id: p?.id ?? null }); }
-    for (const row of workRead?.work ?? []) { const key = workColumn(row); if (!seen.has(key)) seen.set(key, { key, name: (row.projectId && projectNames[row.projectId]) || row.projectName || 'Personal', id: row.projectId ?? null }); }
+    for (const a of asks) { const p = subject(a.subject)?.project; seen.set(column(a), { key: column(a), name: p?.name ?? noProject, id: p?.id ?? null }); }
+    for (const row of workRead?.work ?? []) { const key = workColumn(row); if (!seen.has(key)) seen.set(key, { key, name: (row.projectId && projectNames[row.projectId]) || row.projectName || noProject, id: row.projectId ?? null }); }
     return [...seen.values()];
   });
   // What's in Play keeps one column per project while each gets 160px, so titles wrap to two lines at most; otherwise its bands stack.
@@ -939,9 +940,9 @@
   {:else if g.kind === 'note'}<p class="note">Note: {@render rich(g.text)}</p>
   {:else if g.kind !== 'opt'}<p>{@render rich(g.text)}</p>{/if}{/each}
 {/snippet}
-{#snippet tc(a: CueAsk, lead = false)}{@const s = subject(a.subject)}<button class="tc ask-card" data-ask={a.id} class:lead style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="tc-h"><span class="tc-p">{s?.project?.name ?? 'Personal'}</span><span class="tc-t">{s?.title ?? 'Unavailable Subject'}{#if fresh(a)} <span class="new">New</span>{/if}</span><span class="tc-q">{headline(a)}</span></span>{#if waitText(a)}<span class="tc-b"><span class="tc-w">{waitText(a)}</span></span>{/if}</button>{/snippet}
-{#snippet ar(a: CueAsk)}{@const s = subject(a.subject)}<button class="ar ask-row" data-ask={a.id} style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if fresh(a)} <span class="new">New</span>{/if} · {headline(a)}</span>{#if waitText(a)}<span class="w" class:due={pressing(a)} class:age={!a.blocking && a.dueAt === null}>{waitText(a)}</span>{/if}</button>{/snippet}
-{#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? 'Personal'}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if doneNote(a)}{' · '}{doneNote(a)}{/if}</span><span class="when">{dayWord(a.updatedAt)}</span></button>{/snippet}
+{#snippet tc(a: CueAsk, lead = false)}{@const s = subject(a.subject)}<button class="tc ask-card" data-ask={a.id} class:lead style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="tc-h"><span class="tc-p">{s?.project?.name ?? noProject}</span><span class="tc-t">{s?.title ?? 'Unavailable Subject'}{#if fresh(a)} <span class="new">New</span>{/if}</span><span class="tc-q">{headline(a)}</span></span>{#if waitText(a)}<span class="tc-b"><span class="tc-w">{waitText(a)}</span></span>{/if}</button>{/snippet}
+{#snippet ar(a: CueAsk)}{@const s = subject(a.subject)}<button class="ar ask-row" data-ask={a.id} style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? noProject}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if fresh(a)} <span class="new">New</span>{/if} · {headline(a)}</span>{#if waitText(a)}<span class="w" class:due={pressing(a)} class:age={!a.blocking && a.dueAt === null}>{waitText(a)}</span>{/if}</button>{/snippet}
+{#snippet ur(a: CueAsk)}{@const s = subject(a.subject)}<button class="ur outcome" style={cueProjectStyle(s?.project?.id)} onclick={() => choose(a)}><span class="lp">{s?.project?.name ?? noProject}</span><span class="t"><b>{s?.title ?? 'Unavailable Subject'}</b>{#if doneNote(a)}{' · '}{doneNote(a)}{/if}</span><span class="when">{dayWord(a.updatedAt)}</span></button>{/snippet}
 {#snippet puckImage()}<LivePuck src={puck.settings?.avatar.image ?? ''} />{/snippet}
 {#snippet wv()}<span class="wv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
 <!-- No Talk while a call is on; its place stays, so Home does not move (Clayton, 2026-12-09). -->
@@ -993,7 +994,7 @@
 {#snippet fr(w: CueSavedReport)}
   {@const row = workRead?.work.find(x => x.id === w.thread)}
   <button class="ur finished" disabled={busy} data-thread={w.thread} style={cueProjectStyle(row?.projectId)} onclick={() => viewReport(w)}>
-    <span class="lp">{row?.projectName ?? 'Personal'}</span><span class="t"><b>{workName(w.thread)}</b> · {unbold(w.text.split('<suggested-replies>')[0]).replace(/^#+\s+/, '').slice(0, 120)}</span><span class="when">{reportStamp(w)}</span>
+    <span class="lp">{row?.projectName ?? noProject}</span><span class="t"><b>{workName(w.thread)}</b> · {unbold(w.text.split('<suggested-replies>')[0]).replace(/^#+\s+/, '').slice(0, 120)}</span><span class="when">{reportStamp(w)}</span>
   </button>
 {/snippet}
 {#snippet discussion()}
@@ -1050,7 +1051,7 @@
         <article class="subject" style={cueProjectStyle(s.project?.id)}>
           <button class="home-link" onclick={goHome}>‹ Home</button>
           <div class="thing ask">
-          <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Decision Closed</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
+          <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? noProject}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Decision Closed</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
           <h1 bind:this={subjectHeading} tabindex="-1">{current.pending && current.pending.question !== current.question ? 'Previously: ' : ''}{current.question}</h1></header>
           <div class="bd">
           <div class="body summary">{@render sum(current)}</div>
@@ -1304,7 +1305,7 @@
     {:else}{@const es = showReport && shownReport ? workOf(shownReport.thread) : current ? subject(current.subject) : null}<header class="sheet-head" style={cueProjectStyle(es?.project?.id)}>{#if narrow}<button class="sh-back" onclick={closePane}>‹ Back to {current ? subject(current.subject)?.title : 'Home'}</button>{/if}<span class="spacer"></span>{#if !narrow}<button class="text-btn sh-wide" aria-pressed={wide} onclick={() => wide = !wide}>{wide ? 'Collapse' : 'Expand'}</button>{/if}<button class="sh-x" aria-label={narrow ? 'Close Details' : 'Close'} onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></header>
       <!-- Details is the conversation the ask came from, its message marked (decided 2026-12-09: a summary tab repeated the
            card). One line above it says what the card does not: which work asked, what started that work, and when. -->
-      <p class="crumb" style={cueProjectStyle(es?.project?.id)}><span class="mk">{es?.project?.name ?? 'Personal'}</span>{es?.title ?? ''}</p><h2>Details</h2>
+      <p class="crumb" style={cueProjectStyle(es?.project?.id)}><span class="mk">{es?.project?.name ?? noProject}</span>{es?.title ?? ''}</p><h2>Details</h2>
       {#if current?.sources[0] && evidence && !showReport}{@const src = current.sources[0]}{@const by = workRead?.work.find(x => x.id === src.thread)?.startedBy}{@const starter = by ? workRead?.work.find(x => x.id === by) : null}{@const space = by ? (starter?.title ?? titles[by] ?? null) : null}
         <!-- The line names the work that asked, even after a thread link in the transcript opened another chat here. -->
         <p class="asked">Asked by <b>{titles[src.thread] ?? workName(src.thread)}</b>{#if space}{' · '}started from {space}{/if}{' · '}{stamp(current.openedAt)}</p>

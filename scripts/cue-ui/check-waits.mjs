@@ -24,17 +24,17 @@ function narrow(selector) {
     .every(el => el.scrollWidth <= el.clientWidth)`), 'true', `overflow in ${selector}`);
 }
 
-async function rehearse(name, files, exercise, expectedWrites = []) {
+async function rehearse(name, files, exercise, expectedWrites = [], afterRestart) {
   const parent = path.resolve('.amp/in/orb-backup');
   fs.mkdirSync(parent, { recursive: true });
   const home = fs.mkdtempSync(path.join(parent, 'cue-wait-'));
   try {
     for (const [file, value] of Object.entries(files)) fs.writeFileSync(path.join(home, file), value);
-    await withCue(home, origin => {
+    for (const visit of [exercise, afterRestart].filter(Boolean)) await withCue(home, origin => {
       go('open', origin);
       go('set', 'viewport', '1280', '720', '2');
       if (files.linked !== undefined) go('set', 'viewport', '1060', '736', '2');
-      try { exercise(); }
+      try { visit(); }
       catch (error) {
         console.error(go('snapshot'));
         throw error;
@@ -59,6 +59,7 @@ async function normal() {
     wait('.deck .play');
     go('click', '.deck .play');
     wait('.cue-scope summary');
+    assert.match(text('body'), /No project listed/);
     go('click', '.cue-scope summary');
     go('fill', '.cue-scope label:first-child textarea', 'Comments export');
     go('fill', '.cue-scope label:last-child textarea', 'Wait for review.');
@@ -118,7 +119,19 @@ async function normal() {
       if (altered) assert.match(text(row), /Check the thread before sending again/);
       else assert.doesNotMatch(text(row), /Uncertain|couldn’t verify/);
       narrow(row);
-    }, [['T-comments', answer]]);
+    }, [['T-comments', answer]], altered ? () => {
+      wait('.last-reply');
+      go('wait', '--text', 'This message may still arrive', '--timeout', '12000');
+      assert.match(text('.last-reply'), /Uncertain · Queued.*Check the thread before sending again/s);
+      go('focus', '.last-reply');
+      go('press', 'Enter');
+      const row = '[data-leg][data-state=unconfirmed]';
+      wait(row);
+      assert.match(text(row), /This message may still arrive\. Check the thread before sending again/);
+      narrow(row);
+      go('eval', `document.querySelector('[data-leg]').scrollIntoView({block:'center', behavior:'instant'})`);
+      go('screenshot', path.resolve('.amp/in/artifacts', session, 'queued.png'));
+    } : undefined);
   }
 }
 
@@ -144,7 +157,7 @@ try {
       wait('.report');
       assert.equal(text('.report'), `38 public comments and 12 private comments.\n\n${question}`);
       assert.match(text('main'), /Current waiting status unknown.*relayed/s);
-      assert.match(text('main'), /M-counts/);
+      assert.match(text('main'), /Source message: M-counts/);
       assert.doesNotMatch(text('main'), /Waiting for input|No current waiting flags/);
       assert.equal(go('eval', 'document.querySelectorAll("button,input,textarea,a").length'), '0');
       const output = path.resolve('.amp/in/artifacts', session);

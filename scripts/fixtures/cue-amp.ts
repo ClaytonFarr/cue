@@ -121,7 +121,7 @@ globalThis.fetch = async (url, init) => {
       if (pinned === 'foreign') return { ...thread, creatorUserID: 'user_elsewhere' };
       if (pinned === 'different') return { ...thread, id: 'T-other' };
       if (pinned === 'archived') return { ...thread, archived: true };
-      if (id === 'T-space') return { ...thread, id, agentMode: 'project-puck' };
+      if (id === 'T-space') return { ...thread, id, agentMode: 'project-puck', visibility: 'workspace', parentThreadID: 'T-hub' };
       if (!histories.has(id)) fail('unknown thread');
       return candidates.includes(id) ? { ...thread, id } : { id, creatorUserID: owner, agentMode: 'puck', archived: false, v: 0 };
     }) });

@@ -1,6 +1,7 @@
 import { amp } from './amp/internal.ts';
 import { plainTurn, type DirectionEvidence } from './amp/history.ts';
-import { threadSocket, type ThreadSocket } from './amp/threadSocket.ts';
+import { observeThreadEvents, threadSocket, type ThreadEvent, type ThreadSocket } from './amp/threadSocket.ts';
+import type { CoordinatorJournal } from './coordinator-journal.ts';
 import { cueMessageMatch, type OperationTransport } from './coordinator-operations.ts';
 import type { CueAsk } from './cue-store.ts';
 import { promptOrigin } from './cue-family.ts';
@@ -15,6 +16,24 @@ const incomplete = () => Object.assign(new Error('Cue could not verify this work
 const idOf = (m: any) => m?.protocolMessageID ?? m?.messageId;
 const queueId = (m: any) => (m?.queuedMessage ?? m)?.messageId ?? m?.batchId;
 const id = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
+
+function sightings({ method, params: p }: ThreadEvent): unknown[] {
+  if (method === 'queued_messages' && Array.isArray(p?.messages)) return p.messages.map(queueId);
+  if (method === 'queued_message_added') return [queueId(p?.message)];
+  if (method === 'queued_message_dequeued') return [p?.queuedMessageId];
+  if (method === 'message_added') return [p?.message?.protocolMessageID, p?.message?.messageId];
+  return [];
+}
+
+// Idle sockets can disappear before the second absence check. Persist positive
+// evidence at arrival, never absence or a receipt from the socket alone.
+export function watchMovement(journal: CoordinatorJournal, changed: () => void) {
+  return observeThreadEvents((thread, event) => {
+    for (const message of new Set(sightings(event))) {
+      if (id(message) && journal.observeMovement(thread, message)) changed();
+    }
+  });
+}
 
 // Unlike a display lookup, an absence needs every page through an explicit end,
 // with no gaps, unidentified messages, or duplicate protocol identities.
@@ -52,6 +71,7 @@ function snapshot(socket: ThreadSocket) {
   const add = (m: any) => {
     const key = queueId(m);
     if (!id(key)) throw incomplete();
+    if (queued.has(key)) queueKnown = false; // One removal cannot account for both entries.
     queued.add(key);
   };
   const addDialog = (r: any) => {
@@ -77,9 +97,9 @@ function snapshot(socket: ThreadSocket) {
       if (!Array.isArray(p?.messages)) throw incomplete();
       const previous = [...queued];
       queued.clear();
+      queueKnown = true;
       p.messages.forEach(add);
       for (const key of previous) if (!queued.has(key)) moving.add(key);
-      queueKnown = true;
       batch = p.openConversationBatchId != null;
     } else if (method === 'queued_message_added') add(p?.message);
     else if (method === 'queued_message_removed' || method === 'queued_message_dequeued') {
@@ -111,6 +131,9 @@ function snapshot(socket: ThreadSocket) {
 export function cueTransport(ownerId: string, direction?: (thread: string, row: any) => DirectionEvidence): Checks {
   type Approval = { socket: ThreadSocket; log: ThreadSocket['log']; length: number; mode: string };
   const approvals = new Map<string, { grant?: Approval }>();
+  // The helper reuses this transport across looks. Each resume replaces the log;
+  // each message must independently see intervening movement exactly once.
+  const observed = new WeakMap<ThreadSocket['log'], Map<string, number>>();
 
   function present(thread: string, messages: Map<string, any>, messageId: string, text: string) {
     if (!id(ownerId) || !id(messageId) || !id(text)) throw incomplete();
@@ -223,17 +246,15 @@ export function cueTransport(ownerId: string, direction?: (thread: string, row: 
           snapshot(socket);
           const before = socket.queueState(messageId);
           moving = before === 'moving' || before === 'queued';
+          let cursors = observed.get(log);
+          if (!cursors) observed.set(log, cursors = new Map());
           try {
             const found = present(thread, await messages(), messageId, text);
             if (found) return found;
           } finally {
-            // A removal can erase a sighting from queueState even while a page fails.
-            moving ||= log.slice(start).some(({ method, params: p }) => {
-              if (method === 'queued_messages') return Array.isArray(p?.messages) && p.messages.some((m: any) => queueId(m) === messageId);
-              if (method === 'queued_message_added') return queueId(p?.message) === messageId;
-              if (method === 'queued_message_dequeued') return p?.queuedMessageId === messageId;
-              return method === 'message_added' && idOf(p?.message) === messageId;
-            });
+            // A removal can erase a sighting before the look or while a page fails.
+            moving ||= log.slice(cursors.get(messageId) ?? 0).some(e => sightings(e).includes(messageId));
+            cursors.set(messageId, log.length);
           }
           if (socket.log !== log) throw incomplete();
           snapshot(socket);

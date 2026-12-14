@@ -195,6 +195,22 @@ test('resumed owned chats hand off distinct pending requests without reading a r
   assert.deepEqual((await run()).asks.map(a => a.id), [record.asks[0].id]);
   assert.match((await service.read()).record.asks[0].pending!.summary, /Which region/);
   assert.equal((await run()).asks.length, 0);
+  for (const conflict of [
+    [event('snapshot', { requests: [changed, changed] })],
+    [event('snapshot', { requests: [changed, changed] }), event('snapshot', { requests: [null] })],
+    [event('snapshot', { requests: [request('one')] }), event('snapshot', { requests: [null] }), event('request_added', { request: changed })],
+    [event('snapshot', { requests: [changed, changed] }), event('snapshot', { requests: [request('two'), request('two')] })],
+    [event('snapshot', { requests: [changed] }), event('request_added', { request: changed })],
+    [event('request_removed', { requestId: 'one', request: request('two') })],
+  ]) {
+    socket.log.push(...conflict, event('request_settled', { requestId: 'one' }));
+    assert.deepEqual(cueDialogs(socket).closedDialogs, []);
+    assert.equal(cueDialogSource(socket, first), undefined);
+    await run();
+    assert.ok((await service.read()).unavailable.asks.includes(record.asks[0].id));
+    socket.log.push(event('snapshot', { requests: [changed, request('two')] }));
+    assert.equal((await service.read()).record.asks[0].state, 'open');
+  }
   socket.log.push(event('snapshot', { requests: [] }));
   assert.deepEqual(cueDialogs(socket).closedDialogs, []);
   assert.equal(cueDialogSource(socket, first), undefined);

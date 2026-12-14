@@ -6,7 +6,7 @@ import { ThreadSocket, threadSocket } from '../server/amp/threadSocket.ts';
 import { CoordinatorJournal } from '../server/coordinator-journal.ts';
 import { CoordinatorOperations } from '../server/coordinator-operations.ts';
 import { cueSourceHash, type CueAsk } from '../server/cue-store.ts';
-import { cueTransport, history } from '../server/cue-transport.ts';
+import { cueTransport, history, watchMovement } from '../server/cue-transport.ts';
 
 const thread = 'T-work', owner = 'owner', mid = 'M-send', text = '  Publish A.\n';
 const answer = { role: 'user', protocolMessageID: mid, meta: { fromUserID: owner }, content: [{ type: 'text', text }] };
@@ -123,6 +123,51 @@ test('queue-only, moving and late arrivals prevent absence; unrelated entries do
   assert.equal(await absence(), 'queued');
 });
 
+test('between-look sightings count once per target and resume, including before the first look', async t => {
+  const { socket } = offline(t);
+  const other = 'M-other';
+  const remove = (queuedMessageId: string) => event('queued_message_removed', { queuedMessageId });
+  assert.equal(await absence(), 'absent');
+  socket.log.push(queue(mid, other), remove(mid), remove(other));
+  assert.equal(await absence(), 'queued');
+  assert.equal(await absence(), 'absent');
+  assert.equal(await transport.absence(thread, other, text), 'queued');
+  assert.equal(await transport.absence(thread, other, text), 'absent');
+  socket.log.push(queue(other), remove(other));
+  assert.equal(await absence(), 'absent');
+  socket.log = [queue(mid), remove(mid)];
+  assert.equal(await absence(), 'queued');
+  assert.equal(await absence(), 'absent');
+});
+
+test('a numeric socket row key cannot hide a moving protocol ID while HTTP lags', async t => {
+  const { socket, rows } = offline(t);
+  const message = { ...answer, messageId: 54 };
+  socket.log.push(event('message_added', { message }));
+  assert.equal(socket.queueState(mid), 'moving');
+  assert.equal(socket.queueState('54'), 'none');
+  assert.equal(await absence(), 'queued');
+  assert.equal(await absence(), 'queued', 'still moving, not a removed sighting');
+  rows.push(message);
+  assert.equal(await absence(), 'present');
+});
+
+test('one removal cannot clear duplicate queue identities without a fresh snapshot', async t => {
+  const { socket } = offline(t);
+  const add = event('queued_message_added', { message: { batchId: mid } });
+  const remove = event('queued_message_removed', { queuedMessageId: mid });
+  for (const events of [[queue(mid, mid)], [queue(mid), add], [queue(), add, add]]) {
+    socket.log = [replay, idle, dialogs, ...events, remove];
+    assert.equal(await ready(), false);
+    assert.throws(() => transport.checkAppend(socket, operation));
+    await assert.rejects(absence());
+    socket.log.push(queue());
+    assert.equal(await ready(), true);
+  }
+  socket.log = [replay, idle, dialogs, queue(mid), queue(mid), remove];
+  assert.equal(await ready(), true, 'repeating a valid snapshot is not a duplicate within it');
+});
+
 test('transient target movement during a successful or failed page resets silence, not unrelated churn', async t => {
   const { socket, read } = offline(t);
   for (const failed of [false, true]) for (const sighting of [queue(mid),
@@ -146,6 +191,63 @@ test('transient target movement during a successful or failed page resets silenc
     return { messages: [answer], nextMessageIndex: null };
   });
   assert.equal(await absence(), 'present');
+});
+
+for (const turnover of ['resume', 'close', 'CLI close']) test(`a queue sighting survives socket ${turnover} and journal restart`, async t => {
+  const { socket } = offline(t);
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const home = mkdtempSync('.amp/in/orb-backup/turnover-');
+  const scope = { ownerId: 'user_turnover', kind: 'personal' as const, helperId: 'turnover', base: '/' };
+  let journal = new CoordinatorJournal(home, scope);
+  const sent: string[] = [];
+  const open = () => new CoordinatorOperations(journal, { check() {}, recipient: async () => true, source: async () => true }, {
+    ...cueTransport(scope.ownerId), create: async () => assert.fail(), send: async (_, id) => { sent.push(id); },
+  }, { profile: 'cue-direction' });
+  let ops = open();
+  const stop = watchMovement(journal, () => {});
+  t.after(() => { stop(); ops.close(); rmSync(home, { recursive: true }); });
+  ops.acknowledge(journal.generation);
+  const cli = turnover === 'CLI close';
+  const id = cli ? `cli-${crypto.randomUUID()}-message` : crypto.randomUUID();
+  const input = { id, topic: crypto.randomUUID(), recipient: thread, text, source: null };
+  if (cli) {
+    journal.reserve(input, start, undefined, true);
+    assert.ok(journal.claim(id));
+    journal.bindCliMessage(id, thread, mid);
+    journal.unconfirmed(id);
+    assert.equal(journal.claimedDirection(thread, mid), undefined);
+  } else {
+    await ops.reserve(input);
+    await ops.dispatch(id);
+  }
+  const { messageId } = journal.get(id)!;
+  const settle = async (ms: number) => {
+    t.mock.timers.setTime(start + ms);
+    return ops.settle(id, text, true);
+  };
+  await settle(600000);
+  t.mock.timers.setTime(start + 630000);
+  new ThreadSocket('T-other')['emit'](queue(messageId));
+  socket['emit'](queue('M-unrelated'));
+  assert.equal(journal.get(id)?.absentAt, start + 600000);
+  socket['emit'](queue(messageId));
+  socket['emit'](event('queued_message_removed', { queuedMessageId: messageId }));
+  if (turnover !== 'resume') socket.close();
+  const next = threadSocket(thread);
+  next.resumed = true;
+  next.log = [queue()];
+  stop();
+  ops.close();
+  journal = new CoordinatorJournal(home, scope);
+  ops = open();
+  assert.equal(await settle(720000), 'too-soon');
+  assert.equal(journal.get(id)?.absentAt, null);
+  assert.equal(journal.get(id)?.notSent, 0);
+  assert.equal(await settle(1230000), 'too-soon');
+  next.log = [queue()];
+  assert.equal(await settle(1350000), 'absent');
+  assert.deepEqual(sent, cli ? [] : [messageId]);
 });
 
 test('transient movement restarts the real journal margin and two-absence window without replay', async t => {
@@ -179,12 +281,21 @@ test('transient movement restarts the real journal margin and two-absence window
   assert.equal(journal.get(id)?.absentAt, null);
   assert.equal(await settle(1320000), 'too-soon');
   assert.equal(journal.get(id)?.absentAt, start + 1320000);
-  assert.equal(await settle(1439999), 'too-soon');
-  assert.equal(await settle(1440000), 'absent');
+  // Both events happen before the next HTTP read, which would otherwise finalize Not Sent.
+  socket.log.push(queue(messageId), event('queued_message_removed', { queuedMessageId: messageId }));
+  assert.equal(await settle(1440000), 'queued');
+  assert.equal(journal.get(id)?.notSent, 0);
+  assert.equal(journal.get(id)?.absentAt, null);
+  assert.equal(await settle(2039999), 'too-soon');
+  assert.equal(journal.get(id)?.absentAt, null);
+  assert.equal(await settle(2040000), 'too-soon');
+  assert.equal(journal.get(id)?.absentAt, start + 2040000);
+  assert.equal(await settle(2159999), 'too-soon');
+  assert.equal(await settle(2160000), 'absent');
   assert.equal(journal.get(id)?.notSent, 1);
   await ops.dispatch(id);
   rows.push({ ...answer, protocolMessageID: messageId, meta: { fromUserID: ownerId } });
-  assert.equal(await settle(1440001), 'received');
+  assert.equal(await settle(2160001), 'received');
   assert.deepEqual(sent, [messageId]);
 });
 

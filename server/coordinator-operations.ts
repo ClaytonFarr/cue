@@ -6,7 +6,7 @@ export function cueMessageMatch(message: any, owner: string, id: string, text: s
   const meta = message?.meta;
   if (message?.role !== 'user' || (message.protocolMessageID ?? message.messageId) !== id ||
       (message.messageId != null && message.messageId !== id && !Number.isSafeInteger(message.messageId)) ||
-      meta?.fromToolUseID || meta?.fromExecutorThreadID || meta?.fromAutomation || meta?.fromSubagentToolUseID ||
+      meta?.fromToolUseID || meta?.fromExecutorThreadID || meta?.fromAutomation || meta?.automationType != null || meta?.fromSubagentToolUseID ||
       meta?.fromPuck || meta?.generatedByPlugin || !Array.isArray(blocks) || blocks.length !== 1 ||
       blocks[0]?.type !== 'text' || blocks[0].hidden || blocks[0].text !== text) return null;
   if (meta?.fromUserID === owner) return 'present';

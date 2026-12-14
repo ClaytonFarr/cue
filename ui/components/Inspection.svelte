@@ -25,7 +25,7 @@
         <p>Current waiting status unknown. {snapshot.report.relayedOpening ? 'Another thread relayed the opening request.' : ''}</p>
         <h2>Latest Report</h2>
         <article class="report">{snapshot.report.text}</article>
-        <p>{snapshot.report.message}</p>
+        <p>Source message: {snapshot.report.message}</p>
       {:else}
         <h1>What’s in play</h1>
         <p>Recent work at {snapshot.at.toLocaleTimeString()}. Older work may be missing.</p>

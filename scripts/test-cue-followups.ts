@@ -136,7 +136,7 @@ test('a later time is not proof: require owner, exact leg and destination, no in
       .map(meta => ({ ...parent, meta: { ...parent.meta, ...meta } }))];
   const cases = [...invalid.map(m => [m, reply]), [parent, invalid[0], reply],
     ...['error', 'cancelled', 'streaming'].map(type => [parent, { ...reply, state: { type } }]),
-    [parent, { ...reply, meta: { fromAutomation: true } }]];
+    [parent, { ...reply, meta: { fromAutomation: true } }], [parent, { ...reply, meta: { automationType: 'event' } }]];
   let messages = cases[0];
   const page = t.mock.method(amp, 'messagesPage', async () => ({ messages, nextMessageIndex: null }));
   const run = (owner: string, operation: Operation) => followups(owner, [direction], [operation], [{ ...work, updatedAt: String(cases.indexOf(messages)) }]);

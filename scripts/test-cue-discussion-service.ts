@@ -44,6 +44,7 @@ test('helper binds and retires chats by evidence, recovers exclusions before fir
         export const privateOrbStart = () => { throw Error('Discussion cannot start work'); };
         export const workerSubmission = () => { throw Error('Discussion cannot accept a worker submission'); };
         export const threadCommands = {archive: async id => fixture.archives.push(id)};
+        export const observeThreadEvents = () => { throw Error('Discussion cannot start delivery recovery'); };
         export const threadSocket = id => ({call: fn => { fixture.onOpen?.(); return fn({sendBlocks: blocks => {
           fixture.prompts.push(JSON.parse(blocks[0].text.split('\\n')[1])); fixture.sent.push(id);
         }}); }});

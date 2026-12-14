@@ -66,6 +66,9 @@ type LiveThread = Pick<ThreadSocket, 'threadId' | 'resumed' | 'log'>;
 export function cueDialogs(socket?: LiveThread) {
   const pending = new Map<string, { question: string; detail: string; content: unknown[] }>();
   const closed = new Set<string>();
+  // A changed question may still need review, but a closure cannot identify
+  // which version it settled until a fresh snapshot resolves the conflict.
+  const ambiguous = new Set<string>();
   const valid = (id: unknown): id is string => typeof id === 'string' && !!id.trim() && id.length <= 300;
   let preceding: { message: string; text: string } | undefined;
   const add = (r: any, context?: typeof preceding) => {
@@ -100,22 +103,31 @@ export function cueDialogs(socket?: LiveThread) {
     if (method !== 'plugin_message') continue;
     const { event, data } = params?.message ?? {};
     if (event === 'plugin.ui.snapshot') {
+      const requests = Array.isArray(data?.requests) ? data.requests : [];
+      const ids = new Set(requests.map((r: any) => r?.requestId));
+      if (Array.isArray(data?.requests) && ids.size === requests.length &&
+          requests.every((r: any) => valid(r?.requestId) && r.status === 'pending')) ambiguous.clear();
+      else for (const key of pending.keys()) ambiguous.add(key);
       pending.clear();
-      const ids = new Set<string>();
-      if (Array.isArray(data?.requests)) for (const r of data.requests) {
-        if (ids.has(r?.requestId)) pending.delete(r.requestId);
-        else { ids.add(r?.requestId); add(r); }
+      for (const r of requests) {
+        if (!valid(r?.requestId)) continue;
+        if (pending.has(r.requestId) || r.status !== 'pending') ambiguous.add(r.requestId);
+        if (ambiguous.has(r.requestId)) { pending.delete(r.requestId); closed.delete(r.requestId); }
+        else add(r);
       }
-    } else if (event === 'plugin.ui.request_added') add(data?.request, preceding);
-    else if (event === 'plugin.ui.request_removed' || event === 'plugin.ui.request_settled') {
+    } else if (event === 'plugin.ui.request_added') {
+      const r = data?.request;
+      if (valid(r?.requestId) && (pending.has(r.requestId) || r.status !== 'pending')) ambiguous.add(r.requestId);
+      add(r, preceding);
+    } else if (event === 'plugin.ui.request_removed' || event === 'plugin.ui.request_settled') {
       const id = data?.requestId ?? data?.request?.requestId;
       if (data?.request?.requestId != null && data.request.requestId !== id) {
-        for (const key of [id, data.request.requestId]) { pending.delete(key); closed.delete(key); }
+        for (const key of [id, data.request.requestId]) { ambiguous.add(key); pending.delete(key); closed.delete(key); }
         continue;
       }
       if (!valid(id)) continue;
       pending.delete(id);
-      closed.add(id);
+      if (!ambiguous.has(id)) closed.add(id);
     }
   }
   return { pending, closedDialogs: [...closed] };
@@ -368,9 +380,8 @@ export async function readSidebar(inspection = false) {
   lastSpaceIds = spaceIds;
   // Work another thread or a Space started reports there, however Amp links it.
   items.forEach((item, index) => {
-    if (item.kind !== 'chat') return;
     const { id } = item;
-    item.startedBy ??= fam.parent.get(id) ?? spaceIds.get(id) ?? null;
+    if (item.kind === 'chat') item.startedBy ??= fam.parent.get(id) ?? spaceIds.get(id) ?? null;
     const facts = collectFamilyFacts({ ownerId: me ?? '', id, item, thread: mine[index], recent: sideById.get(id),
       ancestors: [...(side.sourceThreadAncestors?.[id] ?? []), ...spaces.filter((_, n) => kids[n]?.includes(id)).map(s => s.id)] });
     item.standalone = complete && facts.standalone;

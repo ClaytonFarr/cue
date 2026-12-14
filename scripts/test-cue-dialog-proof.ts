@@ -66,7 +66,8 @@ test('missing, reversed, repeated, conflicting or incomplete calls and results f
   for (const bad of [undefined, { status: 'done' }, { ...run, status: 'running' }, { ...run, error: 'failed' }]) {
     assert.equal(dialogProof(claim, evidence(use, { ...answer, content: [{ ...block, run: bad }] })), undefined);
   }
-  for (const meta of [{ fromUserID: 'other' }, { fromExecutorThreadID: 'T-relay' }, { fromAutomation: true }, { fromSubagentToolUseID: 'TU-child' }]) {
+  for (const meta of [{ fromUserID: 'other' }, { fromExecutorThreadID: 'T-relay' }, { fromAutomation: true },
+    { automationType: 'schedule' }, { fromSubagentToolUseID: 'TU-child' }]) {
     assert.equal(dialogProof(claim, evidence(use, { ...answer, meta })), undefined);
   }
 });

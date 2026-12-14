@@ -23,7 +23,7 @@ export function matchesOpening(start: Start, row: any) {
   return row?.role === 'user' && (row.protocolMessageID ?? row.messageId) === start.message &&
     (row.messageId == null || row.messageId === start.message || Number.isSafeInteger(row.messageId)) &&
     (meta?.fromUserID == null || meta.fromUserID === start.owner) && meta?.fromExecutorThreadID == null &&
-    meta?.fromToolUseID == null && meta?.fromSubagentToolUseID == null && !meta?.fromAutomation &&
+    meta?.fromToolUseID == null && meta?.fromSubagentToolUseID == null && !meta?.fromAutomation && meta?.automationType == null &&
     !meta?.fromPuck && !meta?.generatedByPlugin && Array.isArray(row.content) && row.content.length === 1 &&
     row.content[0]?.type === 'text' && !row.content[0].hidden && row.content[0].text === start.text;
 }

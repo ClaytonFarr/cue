@@ -41,6 +41,8 @@ node scripts/cue-ui/check-waits.mjs --thread
 
 ## Keep launch results separate
 
+O: At `cfdb142`, an archived fixture returned no eligible row. After restoration, two fresh signed Mac launches matched the latest report ID and text against live history and each other. A passive WebKit observer saw the report, relay attribution, unknown current waiting status and no reply controls. Each launch made one identity read, one exact-ID lookup (limit 1) and one history page for that ID. No send, read marker or wider request. Both quits removed the job, listener and ownership file. The daily copy stayed unchanged. This proves the scoped report check on that revision only. It does not establish a current wait, personal responsibility or normal Home recovery.
+
 O: At `5f96f5d`, two guarded Mac launches verified the saved owner with Amp. Both work lists were intercepted. WebKit showed one current waiting question, put a stale flag in other work and excluded another owner. Each quit removed the job, listener and ownership file. The daily copy stayed unchanged. [Acceptance evidence](rewrite-coverage.md) records other builds separately.
 
 I: Live list accuracy remains unverified. Opening a normal trial reads account-wide metadata via [unpublished Amp calls](amp-routes.md). It is not a single-thread check. Do not open it on a test-only grant. A native repeat needs separate authorization, a disposable profile and a guard in place before launch. Intercept both `listThreads` and `listSidebarRecentThreads`, block other external calls except any explicitly approved identity read, and verify cleanup after each quit. Never use the live mode for this check.

@@ -66,7 +66,7 @@ echo 'https://ampcode.com/threads/${id}'
       meta.visibility='workspace'; assert.equal(await privateWorker(id,owner),undefined);
       meta.visibility='private';meta.multiplayerExpiresAt=1;assert.equal(await privateWorker(id,owner),undefined);
       assert.equal(sidebar,1);
-      for(const bad of [{fromUserID:'other'},{fromExecutorThreadID:'T-other'},{fromAutomation:true}]){
+      for(const bad of [{fromUserID:'other'},{fromExecutorThreadID:'T-other'},{fromAutomation:true},{automationType:'schedule'}]){
         replay.meta=bad; assert.equal(await ready(),false); replay.meta={};
         first.meta=bad; assert.equal(await ready(),false); first.meta={};
       }

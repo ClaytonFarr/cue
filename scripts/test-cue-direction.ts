@@ -737,6 +737,7 @@ test('Mark Not Sent never marks words that arrived, are not listed yet, are too 
     v = await t.directions.leg('d-late-look-00000000001-1', 'abandon');
     assert.equal(look(v, 'd-late-look-00000000001', 'T-price').state, 'unconfirmed', 'arrived but not listed: not marked');
     assert.equal(look(v, 'd-late-look-00000000001', 'T-price').look, 'queued');
+    assert.match(receiptSummary(v.directions[0], () => 'Checkout'), /Queued. This message may still arrive\. Check the thread before sending again/);
     t.reveal();
     v = await t.directions.leg('d-late-look-00000000001-1', 'abandon');
     assert.equal(look(v, 'd-late-look-00000000001', 'T-price').state, 'received', 'a listed message records the receipt instead');

@@ -158,6 +158,17 @@ export class CoordinatorJournal {
       AND sentAt IS NOT NULL AND id NOT GLOB 'cli-*' AND (state IN ('dispatching','unconfirmed','received') OR notSent = 1)`)
       .get(this.scope, recipient, message) as Pick<Operation, 'id' | 'state'> | undefined;
   }
+  /** A bound CLI ID can disprove absence without proving who sent the message. */
+  observeMovement(recipient: string, message: string) {
+    if (!/^M-[\w-]+$/.test(message)) return false;
+    const op = this.db.prepare(`SELECT id FROM operations WHERE scope = ? AND recipient = ? AND messageId = ?
+      AND sentAt IS NOT NULL AND (state IN ('dispatching','unconfirmed') OR notSent = 1)`)
+      .get(this.scope, recipient, message) as { id: string } | undefined;
+    if (!op) return false;
+    this.unconfirmed(op.id);
+    this.observe(op.id, 'queued', false);
+    return true;
+  }
   list(): Operation[] {
     return this.db.prepare(`SELECT ${columns} FROM operations WHERE scope = ? ORDER BY created, id`).all(this.scope) as Operation[];
   }

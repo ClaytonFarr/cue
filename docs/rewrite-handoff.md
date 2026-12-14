@@ -12,6 +12,8 @@ cd cue
 git rev-parse HEAD
 bash .agents/setup
 pnpm exec tsx scripts/review-cue-profile.ts
+pnpm build --read-only --thread T-00000000-0000-0000-0000-000000000001
+node scripts/cue-ui/check-waits.mjs --thread
 pnpm build --read-only
 node scripts/cue-ui/check-waits.mjs --read-only
 bash scripts/check-rewrite.sh
@@ -33,7 +35,7 @@ The browser scripts use disposable accounts, loopback helpers and synthetic Amp 
 
 ## Continue from the first unproven step
 
-At `848f163` the Linux suite passed 427 checks. In `scripts/test-cue-integrated.ts`, follow the verified helper test through catch-up, discussion without sending, one answer, restart, receipt, report and a distinct follow-up. Use `scripts/fixtures/cue-amp.ts` for unexpected events. Keep checks that count actual intercepted submissions, not only displayed state. For changes to shared delivery logic repeat the full suite and review failure paths independently.
+In `scripts/test-cue-integrated.ts`, follow the verified helper test through catch-up, discussion without sending, one answer, restart, receipt, report and a distinct follow-up. Use `scripts/fixtures/cue-amp.ts` for unexpected events. The all-zero-prefix thread above is synthetic. It does not need an owner login. For changes to delivery, repeat the full suite and review failure paths independently. Require one intercepted write after restart, not just the expected label. `test-cue-transport.ts` checks socket turnover against the real journal. `check-waits.mjs` also restarts the helper to check the warning on Home and in the decision.
 
 - Start with the [remaining gates](rewrite-coverage.md#what-remains-by-implementation-state). Keep the normal app and helper as the integration target. Verify unresolved questions, corrections, account changes and interrupted work before expanding authority. A queued message is not a missing message. Read history for a claim; never repeat it to discover what happened.
 - Private socket proof needs the claimed ID, destination and exact words without contrary evidence. External words and CLI history still need positive attribution. Keep uncertain sends blocked. The six family cases, private group dispatch and dialog proof have synthetic coverage only. Require verified responsibility, complete audience including Slack, post IDs and a request-specific answer codec before enabling related actions. Use the original dialog meanwhile.

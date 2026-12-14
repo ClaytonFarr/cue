@@ -368,7 +368,12 @@ test('verified helper: temporary Space membership failure retains the unflagged 
   });
   fs.writeFileSync(path.join(home, 'space'), '');
   fs.writeFileSync(path.join(home, 'missing-members'), '');
-  await run(home, async api => {
+  await run(home, async (api, origin) => {
+    const response = await fetch(`${origin}/api/coordinator?workOnly=1`, { headers: { Origin: origin } });
+    const space = (await response.json()).work.find((w: any) => w.id === 'T-space');
+    assert.equal(space.sharing, true);
+    assert.deepEqual(space.related, ['T-hub']);
+    assert.equal(space.standalone, false);
     await api('/catch-up', { now: true }, 503);
     assert.equal((await api()).check.ok, false);
     assert(!fs.existsSync(path.join(home, 'puck.log')));
@@ -456,6 +461,8 @@ for (const [reason, echo] of Object.entries({
   'another author': { meta: { fromUserID: 'user_other' } },
   'a relay': { meta: { fromExecutorThreadID: 'T-parent' } },
   'automation': { meta: { fromAutomation: true } },
+  'a scheduled trigger': { meta: { automationType: 'schedule' } },
+  'an owner-labelled event': { meta: { fromUserID: 'user_fixture', automationType: 'event' } },
 })) test(`a claimed ID with ${reason} cannot trigger a new personal ask after restart`, async t => {
   const home = fixture(t);
   fs.writeFileSync(path.join(home, 'missing-sender'), '');

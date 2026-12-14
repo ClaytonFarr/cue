@@ -46,7 +46,7 @@ export function dialogProof(claim: Scope & Request & { result: Answer }, evidenc
       const { meta, content } = message;
       if (!tool || resultMessage || !/^M-[\w-]+$/.test(id) || message.role !== 'user' || message.state?.type !== 'complete' ||
           !content.every((b: any) => b?.type === 'tool_result') || meta?.fromExecutorThreadID != null ||
-          meta?.fromToolUseID != null || meta?.fromSubagentToolUseID != null || meta?.fromAutomation ||
+          meta?.fromToolUseID != null || meta?.fromSubagentToolUseID != null || meta?.fromAutomation || meta?.automationType != null ||
           meta?.fromPuck || meta?.generatedByPlugin || (meta?.fromUserID != null && meta.fromUserID !== ownerId) ||
           block.run?.status !== 'done' || block.run.error != null || block.run.result == null) return;
       resultMessage = id;

@@ -39,7 +39,7 @@ async function replies(owner: string, work: Work, parents: Parent[], found: Set<
     if (m.role !== 'info') previous = m.role === 'assistant' && m.state?.type === 'complete' ? message : undefined;
     const blocks = m.content ?? [];
     const meta = m.meta;
-    if (meta?.fromAutomation || meta?.fromPuck || meta?.generatedByPlugin || meta?.fromExecutorThreadID || meta?.fromToolUseID) {
+    if (meta?.fromAutomation || meta?.automationType != null || meta?.fromPuck || meta?.generatedByPlugin || meta?.fromExecutorThreadID || meta?.fromToolUseID) {
       parent = undefined;
       continue;
     }
