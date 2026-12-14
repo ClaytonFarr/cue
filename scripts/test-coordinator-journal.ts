@@ -35,6 +35,27 @@ if (process.argv[2] === '--crash-journal') {
     parentPort!.postMessage({blocked:false});j.close();
   } catch { parentPort!.postMessage({blocked:true}); }
 } else {
+  test('a CLI sighting without an author holds that destination until a receipt, even after dismissal', () => {
+    const j = new CoordinatorJournal(directory(), scope);
+    const first = { ...input(), id: `cli-${crypto.randomUUID()}-message` };
+    const next = input(), other = input('T-other');
+    const now = Date.now();
+    j.acknowledgeBoundary();
+    j.reserve(first, now, undefined, true);
+    assert(j.claim(first.id, now));
+    j.bindCliMessage(first.id, 'T-original', 'M-cli');
+    j.unconfirmed(first.id, now);
+    j.observe(first.id, 'unattributed', true, 600000, 120000, now + 700000);
+    j.dismiss(first.id);
+    j.reserve(next); j.reserve(other);
+    assert.equal(j.claim(next.id), null);
+    assert(j.claim(other.id));
+    assert(j.recordReceipt(first.id, 'T-original', 'M-cli'));
+    assert(j.claim(next.id));
+    assert.equal(j.claim(first.id), null);
+    j.close();
+  });
+
   test('durable reservations preserve immutable identity, scope and seven-day safety tombstones', () => {
     const dir = directory();
     const j = new CoordinatorJournal(dir,scope);

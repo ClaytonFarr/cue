@@ -56,8 +56,9 @@ export function puckReply(messages: readonly any[], promptId: string, owner: str
   return cueReply([last]);
 }
 
+export type DirectionEvidence = 'claimed' | 'received' | 'conflict' | undefined;
 export function ownerPrompted(owner: string, messages: readonly any[], message: string, stopped = false, current = false,
-  delivered?: (prompt: any) => boolean) {
+  delivery?: (prompt: any) => DirectionEvidence, flagTime?: number) {
   const index = messages.findIndex(m => (m.protocolMessageID ?? m.messageId) === message);
   const report = messages[index];
   if (report?.role !== 'assistant' || report.state?.type !== (stopped ? 'error' : 'complete')) return false;
@@ -65,8 +66,11 @@ export function ownerPrompted(owner: string, messages: readonly any[], message: 
   // displaced by later turns before the deferred writer reads them.
   if ((current || stopped) && messages.slice(index + 1).some(m => m.role !== 'info')) return false;
   for (let i = index - 1; i >= 0; i--) {
-    const origin = turnOrigin(owner, messages[i]);
-    if (origin !== 'result') return origin === 'owner' || (origin === 'unknown' && delivered?.(messages[i]) === true);
+    const row = messages[i];
+    const claim = delivery?.(row);
+    if (claim) return claim === 'received';
+    const origin = turnOrigin(owner, row);
+    if (origin !== 'result') return origin === 'owner' || (flagTime !== undefined && plainTurn(row) && row.meta.sentAt === flagTime);
   }
   return false;
 }

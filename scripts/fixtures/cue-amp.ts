@@ -19,6 +19,7 @@ net.Socket.prototype.connect = () => fail('outbound socket');
 
 const submitted = fs.existsSync(log);
 const missingSender = fs.existsSync(path.join(home, 'missing-sender'));
+const echo = (text: string) => fs.existsSync(path.join(home, 'altered')) ? 'Different instruction.' : text;
 const at = Number(process.env.FIXTURE_START);
 const iso = (time: number) => new Date(time).toISOString();
 const question = 'Which comments should I export?';
@@ -36,7 +37,7 @@ const trigger = path.join(home, 'trigger.json');
 if (fs.existsSync(trigger)) messages[0].meta = { sentAt: messages[0].meta.sentAt, ...JSON.parse(fs.readFileSync(trigger, 'utf8')) };
 if (submitted) {
   const { messageId, content, sentAt } = JSON.parse(fs.readFileSync(log, 'utf8'));
-  messages.push(message('user', messageId, content[0].text, sentAt),
+  messages.push(message('user', messageId, echo(content[0].text), sentAt),
     message('assistant', 'M-file', `${result} ${next}`, sentAt + 1));
   if (missingSender) delete messages[2].meta.fromUserID;
 }
@@ -155,6 +156,7 @@ export default class Actor extends EventEmitter {
       const text = params.content[0].text;
       history.push(message('user', params.messageId, text, sentAt));
       if (this.thread === work) {
+        history.at(-1)!.content[0].text = echo(text);
         if (missingSender) delete history.at(-1)!.meta.fromUserID;
         fs.appendFileSync(log, JSON.stringify({ thread: this.thread, ...params, sentAt }) + '\n');
       } else if (params.agentMode === 'puck' && text.startsWith('Cue discussion. Answer just the question in text.')) {
@@ -171,6 +173,12 @@ export default class Actor extends EventEmitter {
         const asks = sibling && !submitted ? [question, sibling].map(question => ({ report: 1, subject: 'Export', question, summary })) : [];
         history.push(message('assistant', 'M-reading', JSON.stringify({ asks }), sentAt));
       }
+    } else if (method === 'executor_plugin_message' && this.thread === work && fs.existsSync(dialog)) {
+      assert.equal(params.message.method, 'plugin.ui.respond');
+      fs.appendFileSync(path.join(home, 'dialog-replies'), JSON.stringify(params.message.params) + '\n');
+      this.emit('message', JSON.stringify({ method: 'plugin_message', params: { message: {
+        event: 'plugin.ui.request_settled', data: { requestId: params.message.params.requestId },
+      } } }));
     } else if (method !== 'client_resume') fail(method);
     else if (this.thread !== work && fs.existsSync(path.join(home, 'edit-on-resume'))) {
       messages[1].content[0].text = 'Corrected: no public comments.';

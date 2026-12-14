@@ -8,7 +8,7 @@ import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CUE_BACKGROUND, discoverDialogs, cueDialogs, cueDialogSource, privateWorker, puckConversation, sidebar } from './sidebar.ts';
-import { allMessages, cueReply, findHistoryMessage, puckReply, ownerDialog, ownerPrompted, ownWords, plainTurn } from './amp/history.ts';
+import { allMessages, cueReply, findHistoryMessage, puckReply, ownerDialog, ownerPrompted, ownWords, type DirectionEvidence } from './amp/history.ts';
 import { amp as cli } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
@@ -165,13 +165,14 @@ let sending: CoordinatorOperations | null | undefined;
 let transport: ReturnType<typeof cueTransport> | undefined;
 // This binds a Cue delivery, never an outside author's words. The scoped
 // journal owns the random ID and the immutable decision leg owns the text.
-function knownDirection(thread: string, row: any, received: boolean) {
+function knownDirection(thread: string, row: any): DirectionEvidence {
   const id = row?.protocolMessageID ?? row?.messageId;
-  if (row?.role !== 'user' || !/^M-[A-Za-z0-9]{22}$/.test(id)) return false;
+  if (row?.role !== 'user' || !/^M-[A-Za-z0-9]{22}$/.test(id)) return;
   const op = cueSending()?.claimedDirection(thread, id);
-  if (!op || (received && op.state !== 'received')) return false;
+  if (!op) return;
   const words = cueKnowledge().directionText(op.id, thread);
-  return !!words && cueMessageMatch(row, accountUserId(), id, words) === 'unattributed';
+  if (!words || !cueMessageMatch(row, accountUserId(), id, words)) return 'conflict';
+  return op.state === 'received' ? 'received' : 'claimed';
 }
 const delivery = () => transport ??= cueTransport(accountUserId(), knownDirection);
 export function cueDirections() {
@@ -333,13 +334,13 @@ async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
       const messages = await turns(source.thread);
       const m = messages.find(m => (m.protocolMessageID ?? m.messageId) === source.message);
       if (!Array.isArray(m?.content) || cueSourceHash(JSON.stringify(m.content)) !== source.hash) return false;
-      if (ownerPrompted(ownerId, messages, source.message, !!source.stop, latest, row => knownDirection(source.thread, row, true))) return true;
+      const delivery = (row: any) => knownDirection(source.thread, row);
+      if (ownerPrompted(ownerId, messages, source.message, !!source.stop, latest, delivery)) return true;
       if (!statusOnly || !latest || source.stop) return false;
       const item = (await items()).work.find(w => w.id === source.thread);
       if (!item?.standalone || !item.privateVisibility || !item.asking || !item.answeredAt || item.finished !== source.message) return false;
       // A current private wait can be shown locally without assigning authorship.
-      return ownerPrompted(ownerId, messages, source.message, false, true,
-        row => plainTurn(row) && row.meta.sentAt === Date.parse(item.answeredAt!)) ? 'flag' : false;
+      return ownerPrompted(ownerId, messages, source.message, false, true, delivery, Date.parse(item.answeredAt)) ? 'flag' : false;
     },
     dialogs: async () => discoverDialogs((await items()).work, ownerId, existingThreadSocket,
       id => threadSocket(id).call(async () => {})),

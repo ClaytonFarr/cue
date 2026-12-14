@@ -12,7 +12,7 @@ Guidance for agents working in this repository. Start with the [README](README.m
 
 ## Working method
 
-- For the rewrite, use the normal app and helper entry points. Check [acceptance](docs/rewrite-coverage.md) against the [plan](docs/rewrite-plan.md). Keep delivery in the account-scoped journal. Recover a claimed operation by reading evidence, never by replaying it. A worker report cannot prove who sent the answer.
+- For the rewrite, use the normal app and helper entry points. Check [acceptance](docs/rewrite-coverage.md) against the [plan](docs/rewrite-plan.md). Keep delivery in the account-scoped journal. Recover a claimed operation by reading evidence, never by replaying it. A worker report is not a receipt or a completion verdict.
 - Before starting, define what success looks like: concrete criteria, and how each one will be checked.
 - Build checks that fail when the work is wrong or incomplete: tests, evaluations or review loops. Keep iterating until they pass.
 - Audit the work before reporting it. Nothing counts as done until it has been checked, and say what could not be verified and why.

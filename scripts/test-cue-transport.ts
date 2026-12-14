@@ -42,6 +42,16 @@ function offline(t: TestContext) {
   return { socket, rows, read };
 }
 
+test('a contradictory claim overrides matching ordinary turns on both feeds', async t => {
+  const { rows, socket } = offline(t);
+  const prior = { ...prompt, state: { type: 'complete' }, meta: { sentAt: 123 } };
+  rows[0] = prior;
+  socket.log.unshift(event('message_added', { message: prior }));
+  assert.equal(await ready(), true);
+  const guarded = cueTransport(owner, (_, row) => row.protocolMessageID === 'M-start' ? 'conflict' : undefined);
+  assert.equal(await guarded.ready(thread, ask, null, operation), false);
+});
+
 test('the exact authorized history row wins even if the socket says moving or has no queue', async t => {
   const { rows, read, socket } = offline(t);
   rows.push(answer);

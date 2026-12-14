@@ -14,6 +14,8 @@ Cue currently runs on [Amp](https://ampcode.com/), so you need an Amp account (a
 
 Both commands build `HEAD` in a new `~/.cue-trial-<id>` folder and print the app path. They do not open the app, load jobs or replace the daily copy. Updates are off. Quit the trial to stop its jobs and keep the folder for recovery. Never point the daily app at trial data. [Trial limits and rollback](docs/rewrite-coverage.md).
 
+In the full trial, **Start or Message Work** uses the Amp CLI. If Amp omits the submission ID or author, Cue can leave the attempt Uncertain and block further sends to that conversation indefinitely. Open the original in Work to check what arrived. Dismissing the warning does not release the hold. Avoid sending the same message again.
+
 **To install Cue as a Mac app,** paste this line in Terminal. It downloads what Cue needs, builds the app and opens it. Cue keeps its own copy of the code, so you don't clone the repo. See [what it installs](#install-the-mac-app).
 
 ```sh copy Copy Install Command

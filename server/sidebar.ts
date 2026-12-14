@@ -71,7 +71,11 @@ export function cueDialogs(socket?: LiveThread) {
     if (r.status !== 'pending') return;
     const options = r.params?.options;
     const question = [options?.title, options?.message].find(t => typeof t === 'string' && t.trim());
+    const labels = r.method === 'ui.confirm' ? ['Yes', 'No'] : r.method === 'ui.select' ? options?.options : null;
+    const choices = Array.isArray(labels) && labels.length && labels.every(label => typeof label === 'string' && label.trim())
+      ? `Choices: ${labels.map(label => `“${label}”`).join(', ')}` : '';
     const detail = [typeof options?.message === 'string' && options.message !== question && options.message.trim(),
+      choices, r.method === 'ui.select' && options?.allowOther === true && 'You can also write another answer.',
       context && `Before the dialog: ${context.text}`].filter(Boolean).join('\n');
     pending.set(r.requestId, { question: question?.trim() || 'Review the dialog in the original chat.', detail,
       content: [r.requestId, r.method, options, ...(context ? [context] : [])] });

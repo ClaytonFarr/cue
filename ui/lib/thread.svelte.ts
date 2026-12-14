@@ -10,7 +10,7 @@ export type Block = { type: string; text?: string; thinking?: string; id?: strin
  * meta: Amp's message meta, which says what sent it (fromPuck, fromSubagentToolUseID, automationType, generatedByPlugin).
  */
 export type Message = { id: string; role: 'user' | 'assistant'; content: Block[]; streaming?: boolean; createdAt?: string; interrupted?: boolean; from?: string; auto?: boolean; meta?: Record<string, any> };
-export type Dialog = { requestId: string; method: string; title: string; message?: string; options: string[]; allowOther: boolean; requireHuman: boolean };
+export type Dialog = { requestId: string; revision: string; method: string; title: string; message?: string; options: string[]; allowOther: boolean; requireHuman: boolean };
 /** A queued message. steer: Amp sends it into the running turn at the next step. textOnly: safe to edit as text. */
 export type Queued = { id: string; text: string; steer: boolean; textOnly: boolean };
 /** One post in a Space's chat feed (Amp's `space_chat`): the agent's `post` tool posts and people's own posts. */
@@ -193,6 +193,7 @@ export class ThreadState {
       }
       // An earlier message was edited: Amp drops it and everything after it, then adds the new one.
       case 'thread_truncated': {
+        this.dialogs = [];
         const i = this.messages.findIndex((x) => x.id === p.truncateFromMessage);
         if (i >= 0) this.messages = this.messages.slice(0, i);
         return;
@@ -239,7 +240,9 @@ export class ThreadState {
         if (ev === 'plugin.ui.snapshot') this.dialogs = (data?.requests ?? []).filter((r: any) => r.status === 'pending').map(dialogOf);
         else if (ev === 'plugin.ui.request_added' && data?.request?.status === 'pending') {
           const d = dialogOf(data.request);
-          if (!this.dialogs.some((x) => x.requestId === d.requestId)) this.dialogs.push(d);
+          const index = this.dialogs.findIndex(x => x.requestId === d.requestId);
+          if (index < 0) this.dialogs.push(d);
+          else this.dialogs[index] = d;
         } else if (ev === 'plugin.ui.request_settled' || ev === 'plugin.ui.request_removed') {
           const rid = data?.requestId ?? data?.request?.requestId;
           this.dialogs = this.dialogs.filter((x) => x.requestId !== rid);
@@ -295,6 +298,7 @@ function dialogOf(r: any): Dialog {
   const o = r.params?.options ?? {};
   return {
     requestId: r.requestId,
+    revision: JSON.stringify([r.method, r.params?.options]),
     method: r.method,
     title: o.title ?? o.message ?? 'Question',
     message: o.title ? o.message : undefined,

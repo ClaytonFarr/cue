@@ -8,7 +8,7 @@ import { amp as cli, currentUserId, newOrbChat, newRunnerChat, runner, threadCom
 import { amp, internal, startPuck } from './amp/internal.ts';
 import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
-import { archived, projects, puckConversation, puckConversations, sidebar, sidebarChanged, spaceIds, spaceThreads } from './sidebar.ts';
+import { archived, cueDialogs, projects, puckConversation, puckConversations, sidebar, sidebarChanged, spaceIds, spaceThreads } from './sidebar.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID, UPDATES } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
@@ -574,8 +574,18 @@ route('POST', '/puck', async (req) => {
 });
 route('POST', '/chats/(T-[\\w-]+)/cancel', async (_q, _r, m) => threadSocket(m[1]).call((s) => s.cancel()));
 route('POST', '/chats/(T-[\\w-]+)/dialog', async (req, _r, m) => {
-  const b = await readJSON<{ requestId: string; result: unknown }>(req);
-  return threadSocket(m[1]).call((s) => s.respondDialog(b.requestId, b.result));
+  const { requestId, revision, result } = await readJSON<{ requestId: string; revision: string; result: unknown }>(req);
+  return threadSocket(m[1]).call(s => {
+    const request = cueDialogs(s).pending.get(requestId);
+    if (!request || JSON.stringify(request.content.slice(1, 3)) !== revision) throw httpError(409, 'The dialog changed or closed. Check the current question.');
+    const [, method, options] = request.content;
+    const choices = options as { options?: unknown; allowOther?: boolean } | undefined;
+    const valid = method === 'ui.confirm' ? typeof result === 'boolean' : typeof result === 'string' &&
+      (method === 'ui.input' || (method === 'ui.select' && (choices?.allowOther === true ||
+        (Array.isArray(choices?.options) && choices.options.includes(result)))));
+    if (!valid) throw httpError(400, 'Choose an answer offered by the dialog.');
+    return s.respondDialog(requestId, result);
+  });
 });
 route('POST', '/chats/(T-[\\w-]+)/queued/([\\w-]+)/steer', (_q, _r, m) => threadSocket(m[1]).call((s) => s.steerQueued(m[2])));
 route('POST', '/chats/(T-[\\w-]+)/queued/reorder', async (req, _r, m) => {

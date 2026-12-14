@@ -655,13 +655,17 @@
     await api(`chats/${id}/cancel`, {}).catch((e) => (error = e.message));
   }
 
-  let other = $state<Record<string, string>>({});
+  let answering = $state(false);
   async function answer(d: Dialog, result: unknown) {
+    if (answering) return;
+    answering = true;
     error = null;
     try {
-      await api(`chats/${id}/dialog`, { requestId: d.requestId, result });
+      await api(`chats/${id}/dialog`, { requestId: d.requestId, revision: d.revision, result });
     } catch (e: any) {
       error = e.message;
+    } finally {
+      answering = false;
     }
   }
 
@@ -912,11 +916,11 @@
         <p class="notice reader-error" role="status"><span>{t.error}</span><button class="link" onclick={() => { t?.close(); t?.connect(); }}>Retry Read</button></p>
       {/if}
       {#if !readOnly}
-      {#each t.dialogs as d (d.requestId)}
+      {#each t.dialogs as d (JSON.stringify([d.requestId, d.revision]))}
         <div class="dialog">
           <p class="q">{d.title}{#if d.requireHuman}<span class="human">Needs you</span>{/if}</p>
           {#if d.message}<div class="md">{@html markdown(d.message)}</div>{/if}
-          <div class="choices" inert={sendLocked}>
+          <div class="choices" inert={sendLocked || answering}>
             {#if d.method === 'ui.confirm'}
               <button class="primary" onclick={() => answer(d, true)}>Yes</button>
               <button onclick={() => answer(d, false)}>No</button>
@@ -924,8 +928,10 @@
               {#each d.options as o}<button onclick={() => answer(d, o)}>{o}</button>{/each}
             {/if}
             {#if d.method === 'ui.input' || d.allowOther}
-              <input bind:value={other[d.requestId]} placeholder={d.method === 'ui.input' ? 'Answer' : 'Other answer'} onkeydown={(e) => e.key === 'Enter' && answer(d, other[d.requestId] ?? '')} />
-              <button class="primary" onclick={() => answer(d, other[d.requestId] ?? '')}>Send</button>
+              <form onsubmit={e => { e.preventDefault(); answer(d, new FormData(e.currentTarget).get('answer')); }}>
+                <input name="answer" placeholder={d.method === 'ui.input' ? 'Answer' : 'Other answer'} />
+                <button class="primary" type="submit">Send</button>
+              </form>
             {/if}
           </div>
         </div>
@@ -1122,6 +1128,7 @@
   .dialog .md :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
   .human { margin-left: var(--sp-2); padding: 1px 6px; border-radius: 4px; font-weight: var(--weight-medium); font-size: var(--text-xs); color: var(--accent); background: var(--accent-soft); }
   .choices { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .choices form { display: contents; }
   .choices input { flex: 1; min-width: 200px; }
   .queued { list-style: none; padding: 0; margin-bottom: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-1); }
   .queued li { display: flex; align-items: center; gap: var(--sp-2); padding: 2px 2px 2px var(--sp-3); border: 1px dashed var(--rule-strong); border-radius: var(--radius-m); font-size: var(--text-s); }

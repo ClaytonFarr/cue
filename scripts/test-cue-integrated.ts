@@ -115,7 +115,7 @@ test('inspection accepts only work status with an existing login and never start
 
 test('verified helper: unopened working chat needs a current owner-triggered dialog; context is read-only', async t => {
   const request = { requestId: 'r1', status: 'pending', method: 'ui.select', params: { options: {
-    title: 'Export now?', message: 'Public comments only.', requireHuman: true,
+    title: 'Export now?', message: 'Public comments only.', requireHuman: true, options: ['Export CSV', 'Wait'],
   } } };
   const event = (name: string, data: unknown) => ({ method: 'plugin_message', params: { message: { event: `plugin.ui.${name}`, data } } });
   const added = event('request_added', { request });
@@ -130,7 +130,7 @@ test('verified helper: unopened working chat needs a current owner-triggered dia
     fs.writeFileSync(path.join(home, 'sidebar.json'), JSON.stringify({ meta: { lastKnownAgentState: { state: 'running_tools' } } }));
     fs.writeFileSync(path.join(home, 'dialog.json'), JSON.stringify(events));
     if (scenario === 'relay') fs.writeFileSync(path.join(home, 'trigger.json'), JSON.stringify({ fromExecutorThreadID: 'T-parent' }));
-    await run(home, async api => {
+    await run(home, async (api, origin) => {
       await api('/catch-up', {});
       await api('/catch-up', {});
       const { record }: { record: CueRecord } = await api();
@@ -138,9 +138,24 @@ test('verified helper: unopened working chat needs a current owner-triggered dia
       if (scenario === 'open') {
         const [ask] = record.asks;
         assert.equal(ask.question, 'Export now?');
-        assert.equal(ask.summary, 'Answer in the original chat.\nPublic comments only.\nBefore the dialog: The export has 38 public comments.');
+        assert.equal(ask.summary, 'Answer in the original chat.\nPublic comments only.\nChoices: “Export CSV”, “Wait”\nBefore the dialog: The export has 38 public comments.');
         assert.deepEqual(ask.sources.map(s => [s.thread, s.message, s.dialog]), [[thread, '', 'r1']]);
         assert.equal(ask.provisional, true);
+        const answer = async (result: unknown, options = request.params.options, requestId = 'r1') =>
+          (await fetch(`${origin}/api/chats/${thread}/dialog`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ requestId, revision: JSON.stringify([request.method, options]), result }) })).status;
+        assert.equal(await answer('Wait', { ...request.params.options, title: 'Publish now?' }), 409);
+        assert.equal(await answer('Wait', request.params.options, 'r2'), 409);
+        assert.equal(await answer('wait'), 400);
+        assert.equal(await answer(false), 400);
+        assert(!fs.existsSync(path.join(home, 'dialog-replies')));
+        assert.equal(await answer('Wait'), 200);
+        assert.equal(await answer('Wait'), 409);
+        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'dialog-replies'), 'utf8')), { requestId: 'r1', result: 'Wait' });
+        await api('/catch-up', {});
+        const after = (await api()).record;
+        assert.equal(after.asks[0].state, 'resolved');
+        assert.equal(after.directions.length, 0, 'dialog closure is not a delivery receipt');
       }
       assert.equal(record.directions.length, 0);
       assert.equal(record.reports?.length ?? 0, 0);
@@ -409,6 +424,30 @@ test('verified helper: review a newer reply before answering the other decision 
     });
   }
   assert.deepEqual(writes(), ['Export public comments only.', 'Use CSV for the export.']);
+});
+
+test('a claimed ID with altered words cannot trigger a new personal ask after restart', async t => {
+  const home = fixture(t);
+  for (const name of ['missing-sender', 'altered']) fs.writeFileSync(path.join(home, name), '');
+  await run(home, async api => {
+    await api('/catch-up', {});
+    const { generation, record } = await api();
+    const request = { generation, revision: record.revision, ask: record.asks[0].id, text: 'Export public comments only.' };
+    const { legs, evidence } = await api('/direction/plan', request);
+    await api('/direction', { ...request, id: `d-${randomUUID()}`, legs, evidence, corrects: null });
+    for (let i = 0; !fs.existsSync(path.join(home, 'worker.jsonl')); i++) {
+      assert(i < 40);
+      await wait(100);
+    }
+  });
+  await run(home, async api => {
+    await api('/catch-up', { now: true });
+    const { record } = await api();
+    assert.deepEqual(record.asks.map((a: any) => a.state), ['open']);
+    assert.equal((await api('/directions')).directions[0].legs[0].state, 'unconfirmed');
+    assert(!record.reports.find((r: any) => r.message === 'M-file').ask);
+    assert.equal(fs.readFileSync(path.join(home, 'worker.jsonl'), 'utf8').trim().split('\n').length, 1);
+  });
 });
 
 test('missing sender: exact claimed direction proves delivery, next decision survives restart and accepts a separate answer', async t => {

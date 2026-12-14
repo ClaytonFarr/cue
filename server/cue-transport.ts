@@ -1,5 +1,5 @@
 import { amp } from './amp/internal.ts';
-import { plainTurn } from './amp/history.ts';
+import { plainTurn, type DirectionEvidence } from './amp/history.ts';
 import { threadSocket, type ThreadSocket } from './amp/threadSocket.ts';
 import { cueMessageMatch, type OperationTransport } from './coordinator-operations.ts';
 import type { CueAsk } from './cue-store.ts';
@@ -107,7 +107,7 @@ function snapshot(socket: ThreadSocket) {
 
 /** The coordinator checks account and destination authority around these reads.
  * No mutation, retry or sleep for receipts: the journal owns the 5s/20s looks. */
-export function cueTransport(ownerId: string, direction?: (thread: string, row: any, received: boolean) => boolean): Checks {
+export function cueTransport(ownerId: string, direction?: (thread: string, row: any) => DirectionEvidence): Checks {
   type Approval = { socket: ThreadSocket; log: ThreadSocket['log']; length: number; mode: string };
   const approvals = new Map<string, { grant?: Approval }>();
 
@@ -117,7 +117,9 @@ export function cueTransport(ownerId: string, direction?: (thread: string, row: 
     if (!m) return false;
     const match = cueMessageMatch(m, ownerId, messageId, text);
     if (!match) throw incomplete();
-    if (match === 'unattributed' && direction?.(thread, m, false)) return 'present';
+    const claim = direction?.(thread, m);
+    if (claim === 'conflict') throw incomplete();
+    if (claim) return 'present';
     return match;
   }
 
@@ -166,8 +168,12 @@ export function cueTransport(ownerId: string, direction?: (thread: string, row: 
             if (plainTurn(row) && plainTurn(original) && row.meta.sentAt === original.meta.sentAt &&
                 row.content[0].text === original.content[0].text) ordinary.add(idOf(row));
           }
-          const conflict = (m: any) => m?.role === 'user' && !['owner', 'result'].includes(promptOrigin(ownerId, m)) &&
-            !(plainTurn(m) && ordinary.has(idOf(m))) && !direction?.(thread, m, true);
+          const conflict = (m: any) => {
+            if (m?.role !== 'user') return false;
+            const claim = direction?.(thread, m);
+            if (claim) return claim === 'conflict';
+            return !['owner', 'result'].includes(promptOrigin(ownerId, m)) && !(plainTurn(m) && ordinary.has(idOf(m)));
+          };
           if ((promptOrigin(ownerId, order[0]) !== 'owner' && !ordinary.has(idOf(order[0]))) || order.some(conflict) ||
               log.some(e => e.method === 'message_added' && conflict(e.params?.message))) return false;
         }
@@ -179,7 +185,7 @@ export function cueTransport(ownerId: string, direction?: (thread: string, row: 
         if (later.length !== (predecessor ? 1 : 0) || after.length !== later.length) return false;
         if (predecessor && [...later, ...after].some(m =>
           cueMessageMatch(m, ownerId, predecessor.messageId, predecessor.text) !== 'present' &&
-          !(idOf(m) === predecessor.messageId && m.content?.[0]?.text === predecessor.text && direction?.(thread, m, true)))) return false;
+          !(idOf(m) === predecessor.messageId && m.content?.[0]?.text === predecessor.text && direction?.(thread, m) === 'received'))) return false;
         if (messages.has(operationMessageId) || socket.queueState(operationMessageId) !== 'none' || approvals.get(operationMessageId) !== attempt) return false;
         attempt.grant = { socket, log, length: log.length, mode };
         return true;
