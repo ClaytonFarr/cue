@@ -3,6 +3,7 @@
 These files are the source of truth for Cue's decisions and for what Amp exposes. Keep them current when decisions change. To install or run a copy, see the [README](../README.md).
 
 - [Rewrite acceptance](rewrite-coverage.md) - local implementation, limitations and rollback against the [rewrite plan](rewrite-plan.md). Compare [main and the candidate](rewrite-parity.md) and see [why automatic routing stays off](router-qualification.md). These changes are not in the public installer.
+- [Mac trial verification](mac-trial-verification.md) - rebuild the inspection helper in a fresh orb and check Mac packaging without opening the app.
 - [Worker reports](worker-reports.md) - evidence formats, examples and optional guidance to review before use.
 - [Intent and direction](intent-and-direction.md) - what Cue is for and the decisions behind it: the Cue design (attention, direction and receipts, evidence, producing asks, continuity, themes, voice), how work maps to Amp, using it day to day, the Mac shell, the lifecycle (the app runs the helper only while it is open, updates), Shaper set aside, and the architecture.
 - [Capability map](capability-map.md) - per capability: how Amp exposes it, whether Amp's app has it, whether the client has it, and what has been verified with proof. `pnpm check:map` keeps it honest.
