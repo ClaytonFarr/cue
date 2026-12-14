@@ -1,7 +1,7 @@
 <script module lang="ts">
   import type { CueSource } from '../../server/cue-store.ts';
 
-  type Drawer = { pane: 'overview' | 'evidence'; source: CueSource | null; report: boolean };
+  type Drawer = { pane: 'overview' | 'evidence'; source: CueSource | null; report: boolean; waiting?: 'all' | 'others' };
   /** Commands temporarily cover the user's drawer. A manual choice takes ownership again. */
   export class CueDrawers {
     manual = $state.raw<Drawer>();
@@ -209,6 +209,8 @@
   let callChoice = $state(false);
   $effect(() => { if (!coordinator && callChoice) { choice = null; callChoice = false; } });
   const fullDeck = $derived(ranked.flatMap(row => asks.find(a => a.id === row.id) ?? []));
+  const waiting = $derived(drawers.visible?.waiting);
+  const waitingRows = $derived(fullDeck.filter(a => subject(a.subject) && (waiting !== 'others' || a.id !== selected)));
   const ordered = $derived(sessionDeck(fullDeck, choice, column, pressing));
   const nextAsk = $derived.by(() => {
     const deck = ordered.filter(a => subject(a.subject));
@@ -225,6 +227,7 @@
   const newSince = sampleOn() ? Date.now() - 3 * 3600000 : Number(store.get('cue:new-since')) || (store.set('cue:new-since', String(Date.now())), Date.now());
   const fresh = (a: CueAsk) => !a.touched && a.openedAt > newSince && a.openedAt > now - 86400000 && !opened.includes(a.id);
   const headline = (a: CueAsk) => a.pending ? `Review update: ${a.pending.question}` : questionFor(a);
+  const waitingHeadline = (a: CueAsk) => stale(a) ? 'Review updated evidence' : headline(a);
   const markOpened = (id: string) => { if (opened.includes(id)) return; opened = [...opened, id].slice(-300); store.set('cue:opened', JSON.stringify(opened)); };
   const reports = $derived(snapshot?.record.reports ?? []);
   const reportKey = (r: CueSource) => JSON.stringify([r.thread, r.message, r.hash]);
@@ -665,12 +668,16 @@
     if (!r.seen) void change({ kind: 'seen', thread: r.thread, message: r.message, hash: r.hash });
   }
   // Details opens on the conversation an ask came from, its message marked.
-  async function openPane(next: 'overview' | 'evidence', source: CueSource | null = null, automatic = false, report = false) {
+  async function openPane(next: 'overview' | 'evidence', source: CueSource | null = null, automatic = false, report = false, query?: Drawer['waiting']) {
     if (!automatic || !report) move = undefined;
     if (!pane) returnFocus = document.activeElement as HTMLElement;
     if (automatic && drawers.command === undefined) manualScroll = side?.querySelector('.overview, .report')?.scrollTop ?? 0;
-    drawers.open({ pane: next, source: next === 'evidence' ? source : null, report }, automatic);
+    drawers.open({ pane: next, source: next === 'evidence' ? source : null, report, waiting: query }, automatic);
     await tick();
+    if (query && waiting === query) {
+      side?.querySelector('.overview')?.scrollTo({ top: 0, behavior: 'instant' });
+      field?.focus({ preventScroll: true });
+    }
     if (automatic || pane !== next) return;
     // The overview covers the page, so focus moves to the sheet itself (no ring until Tab, as in the Work drawer);
     // narrow evidence also covers the page, so focus moves to its first control.
@@ -682,7 +689,7 @@
   async function proposePriority(line: Line) {
     if (context || !binding || busy || sending || discussing || pretending() || !priorityRequest(line) || !lines.includes(line)) return;
     const bound = session;
-    if (pane !== 'overview') await openPane('overview');
+    if (pane !== 'overview' || waiting) await openPane('overview');
     if (bound === session && pane === 'overview' && lines.includes(line)) priorityEditor?.describePriority(line);
   }
   function resetPane() { drawers.open(); move = undefined; }
@@ -713,7 +720,7 @@
     const origin = composer;
     if (!active || gone || work || !snapshot) return false;
     toast = '';
-    const request = deckRequest(text);
+    const request = navigationRequest(text) ? undefined : deckRequest(text);
     if (request) {
       if (request.mode === 'reset') choice = null;
       else {
@@ -726,7 +733,7 @@
           const project = matches[0];
           const rows = fullDeck.filter(a => column(a) === project.key && (!request.others || a.id !== context));
           const count = rows.length;
-          say(count ? `${project.name}: ${count} open ${count === 1 ? 'ask' : 'asks'}. ${count > 1 ? 'First: ' : ''}${rows[0].question}`
+          say(count ? `${project.name}: ${count} open ${count === 1 ? 'ask' : 'asks'}. ${count > 1 ? 'First: ' : ''}${waitingHeadline(rows[0])}`
             : `No other open asks for ${project.name}.`);
           return true;
         }
@@ -782,14 +789,14 @@
           { generation, revision, ask: selected, choice, text: command });
         if (!valid()) return false;
         if (target.action !== expected.action || target.ask !== expected.ask ||
-            (target.action === 'drawer' && (expected.action !== 'drawer' || target.drawer !== expected.drawer))) {
+            (target.action === 'drawer' && (expected.action !== 'drawer' || target.drawer !== expected.drawer || target.waiting !== expected.waiting))) {
           say('The deck changed. Review it again.'); return false;
         }
         if (target.action === 'drawer') {
           if (coordinator) call.focus = false;
           const primary = screenAsk?.sources[0];
-          if (target.drawer !== pane || (target.drawer === 'evidence' && primary &&
-              (showReport || !evidence || reportKey(evidence) !== reportKey(primary)))) await openPane(target.drawer, primary, true);
+          if (target.waiting || waiting || target.drawer !== pane || (target.drawer === 'evidence' && primary &&
+              (showReport || !evidence || reportKey(evidence) !== reportKey(primary)))) await openPane(target.drawer, primary, true, false, target.waiting);
         } else {
           if (coordinator && /^show me$/i.test(text)) call.focus = false;
           if (selected !== target.ask) await choose(asks.find(a => a.id === target.ask)!, false);
@@ -1047,6 +1054,19 @@
 {#snippet pri()}{#if !choice}<span class="pri">{priorityLine} · <button class="text-btn" onclick={() => openPane('overview')}>Change</button></span>{/if}{/snippet}
 {#snippet unopened()}<div class="boot now" role="alert"><h1>Couldn't Open This</h1><p>This part of the page didn't load.</p><div class="actions"><button class="primary" onclick={() => location.reload()}>Reload</button></div></div>{/snippet}
 {#snippet pulse()}<span class="pulse small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{/snippet}
+{#snippet unassigned()}
+  {#if waitingWork.length}
+    <section class="hs waits" aria-label="Questions to check">
+      <h2>Waiting for Input</h2>
+      <p class="detail">Cue couldn’t confirm who should answer.</p>
+      {#each waitingWork as row (row.id)}
+        <button class="text-btn delivery-notice" onclick={() => openThread(row.id, row.kind === 'space')}>
+          <strong>{row.parentTitle ? `${row.parentTitle} / ` : ''}{workName(row.id)}</strong> · {row.asking} <u>Open in Work</u>
+        </button>
+      {/each}
+    </section>
+  {/if}
+{/snippet}
 <!-- Home's status line, in one place under Talk (Agenda: in the header, under the day) whatever it says, so nothing moves when it changes: getting the saved
      record, a check for updates while one runs (after a check that worked, nothing), a failed check until one works, or
      finished work still to be read. It carries every caveat (README, No false all-clears), so the area below can say
@@ -1257,17 +1277,7 @@
           {#if done.length}<section class="hs done"><h2><span>Closed Decisions</span></h2>{@render doneRows()}</section>{/if}
         </section>
       {/if}
-      {#if waitingWork.length}
-        <section class="hs waits" aria-label="Questions to check">
-          <h2>Waiting for Input</h2>
-          <p class="detail">Cue couldn’t confirm who should answer.</p>
-          {#each waitingWork as row (row.id)}
-            <button class="text-btn delivery-notice" onclick={() => openThread(row.id, row.kind === 'space')}>
-              <strong>{row.parentTitle ? `${row.parentTitle} / ` : ''}{workName(row.id)}</strong> · {row.asking} <u>Open in Work</u>
-            </button>
-          {/each}
-        </section>
-      {/if}
+      {#if !waiting}{@render unassigned()}{/if}
       {#if latest}{@const prior = asks.find(a => a.id === latest?.ask)}
         {#if prior}<button class="text-btn last-reply" onclick={() => choose(prior)}>{lastAnswer(latest)}</button>{/if}
       {/if}
@@ -1349,7 +1359,29 @@
     {#if pane === 'overview'}<div class="overview">
       <!-- The prototype's map: Current Priorities, then one column per project, bands by what is yours, running, completed and parked. -->
       <div class="sheet-head"><h2>What's in Play</h2><span class="spacer"></span><button class="sh-x" aria-label="Close" title="Close" onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></div>
+      {#if waiting}
+        <section class="waiting-results" aria-label="Open decisions">
+          <p class="band" role="status">{waiting === 'others' ? 'Other open decisions' : 'Open decisions'} · {waitingRows.length} across all projects in Cue</p>
+          {#if choice}<p class="detail">Home and Next still use {choice.name} {choice.mode === 'only' ? 'only' : 'first'}.</p>{/if}
+          {#if workError}<p role="status">Work status is unavailable: {workError}</p>{:else if !workRead}<p>Checking work status…</p>{/if}
+          {#if sync?.ok === false || snapshot?.historyGaps || snapshot?.modelNotice || sync?.waiting || !sync || reading}
+            <p role="status">Cue hasn’t checked all recent work. More questions may be waiting.</p>
+          {/if}
+          {#if outdated || snapshot?.unavailable.asks.length}<p>Some decisions may be missing. Check access in Work.</p>{/if}
+          {#each waitingRows as a (a.id)}
+            {@const s = subject(a.subject)!}
+            <button class="orow" style={cueProjectStyle(s.project?.id)} onclick={() => choose(a)}>
+              <em>{s.project?.name ?? noProject} · {s.title}</em>
+              <b>{waitingHeadline(a)}</b>
+              {#if !a.pending && !stale(a) && waitText(a)}<small>{waitText(a)}</small>{/if}
+            </button>
+          {:else}<p>No {waiting === 'others' ? 'other ' : ''}open decisions in Cue.</p>{/each}
+          {@render unassigned()}
+          <button class="text-btn" onclick={async () => { clearMove(); await tick(); field?.focus({ preventScroll: true }); }}>Clear Results</button>
+        </section>
+      {/if}
       {@render discussion()}
+      <div hidden={!!waiting}>
       <section class="matters"><h2 class="band">Current Priorities</h2>
         <CuePriorities bind:this={priorityEditor} {priorities} {columns} {change} {busy} {now} editable={!!snapshot && !pretending()}
           assistance={snapshot?.assistance?.priority && !pretending() ? { generation: snapshot.generation, revision: snapshot.record.revision } : undefined} />
@@ -1401,6 +1433,7 @@
       {#if workError}<p role="status" class="cov">Work status is unavailable: {workError}. Saved asks remain separate.</p>{/if}
       {#if workRead}<p class="cov detail">In Progress comes from Amp: {workRead.coverage.loaded} {workRead.coverage.loaded === 1 ? 'conversation' : 'conversations'} loaded · Limit {workRead.coverage.limit} · Partial account view · Observed {new Date(workRead.observedAt).toLocaleTimeString()} · <button class="text-btn" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}>Browse in Work</button></p>{/if}
       {#if snapshot?.unavailable.subjects.length}<p role="status" class="cov">{snapshot.unavailable.subjects.length} saved subjects are unavailable under current source access. Their private history remains stored.</p>{/if}
+      </div>
     </div>
     {:else}{@const es = showReport && shownReport ? workOf(shownReport.thread) : current ? subject(current.subject) : null}<header class="sheet-head" style={cueProjectStyle(es?.project?.id)}>{#if narrow}<button class="sh-back" onclick={closePane}>‹ Back to {current ? subject(current.subject)?.title : 'Home'}</button>{/if}<span class="spacer"></span>{#if !narrow}<button class="text-btn sh-wide" aria-pressed={wide} onclick={() => wide = !wide}>{wide ? 'Collapse' : 'Expand'}</button>{/if}<button class="sh-x" aria-label={narrow ? 'Close Details' : 'Close'} onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></header>
       <!-- Details is the conversation the ask came from, its message marked (decided 2026-12-09: a summary tab repeated the
@@ -1524,6 +1557,8 @@
   /* The list scrolls only above the deck, so no row sits under the What's in Play button or the composer. */
   .side.over .overview { flex:1; min-height:0; overflow:auto; margin-bottom:calc(var(--dock-h) - 36px); padding:22px 36px 28px; mask-image:linear-gradient(var(--fg) calc(100% - 28px),transparent); }
   .side.over .overview > * { max-width:1240px; margin-inline:auto; }
+  .waiting-results { overflow-wrap:anywhere; }
+  .waiting-results .text-btn { margin-top:12px; }
   @keyframes over-in { from { opacity:0; transform:translateY(-14px); } }
   @media (prefers-reduced-motion:reduce) { .side.over { animation:none; } }
   @media(max-width:850px) { .side.over .overview { padding:16px 16px 28px; } }

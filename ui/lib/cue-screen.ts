@@ -114,8 +114,9 @@ export function resolveDrawerRequest(text: string, available: readonly Drawer[])
 
 const targetRequest = /^(show|focus|details|highlight|scroll)(?: me| on| to)? (?:the )?(?:"([^"\r\n]+)"(?: in (?=\w)|$))?(?:(row|cell|header|line|image|link)[ -]([1-9]\d*(?:[ -][1-9]\d*)?)(?: in (?=\w)|$))?(?:block ([1-9]\d*)|([a-z]+))?$/i;
 const nextRequest = /^(?:next|show (?:me )?(?:the )?next ask)$/i;
+const waitingRequest = /^what( else)?(?: is|['’]s) waiting(?: on me| for me)?\??$/i;
 export function navigationRequest(text: string) {
-  return nextRequest.test(text) || /^show me$/i.test(text) || !!resolveDrawerRequest(text, ['overview', 'evidence']);
+  return waitingRequest.test(text) || nextRequest.test(text) || /^show me$/i.test(text) || !!resolveDrawerRequest(text, ['overview', 'evidence']);
 }
 
 type View = Awaited<ReturnType<CueService['read']>> & { deck: { id: string; urgent: boolean }[] };
@@ -123,6 +124,8 @@ export function navigation(view: View, ask: string | null, text: string, choice:
   const subjects = new Map(view.record.subjects.flatMap(s => 'unavailable' in s ? [] : [[s.id, s] as const]));
   const current = view.record.asks.find(a => a.id === ask);
   if (ask !== null && (!current || !subjects.has(current.subject))) return;
+  const waiting = waitingRequest.exec(text);
+  if (waiting) return { action: 'drawer' as const, drawer: 'overview' as const, ask, waiting: waiting[1] && ask ? 'others' as const : 'all' as const };
   const drawer = resolveDrawerRequest(text, current ? ['overview', 'evidence'] : ['overview']);
   if (drawer) return { action: 'drawer' as const, drawer, ask };
   if (/^show me$/i.test(text) && current) return { action: 'ask' as const, ask: current.id };

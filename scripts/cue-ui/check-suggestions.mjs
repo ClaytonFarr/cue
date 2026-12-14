@@ -68,8 +68,12 @@ try {
     go('eval', `document.querySelector('.discussion button').scrollIntoView({ block: 'center' })`);
     assert.equal(go('get', 'text', '.discussion .words'), words);
     capture('home');
+    go('fill', '#cue-home', 'What is waiting on me?');
+    go('press', 'Enter');
+    go('wait', '.waiting-results');
     button('Use as Priority Draft');
     go('wait', '.matters input[maxlength]:focus');
+    assert.equal(go('get', 'count', '.waiting-results'), '0');
     assert.deepEqual(values(), [words]);
     capture('prefill');
     button('Review Priority');

@@ -54,8 +54,8 @@ async function rehearse(name, files, exercise, expectedWrites = [], afterRestart
 }
 
 async function normal() {
-  await rehearse('scope review keeps multiple links without offering a send', { linked: '',
-    'sidebar.json': JSON.stringify({ parentThreadID: 'T-project', parentSetByUser: true, sharedUserIDs: ['user_other'] }) }, () => {
+  await rehearse('scope review keeps multiple links without offering a send', { linked: '', space: '',
+    'sidebar.json': JSON.stringify({ parentThreadID: 'T-project', joinedSpaceThreadID: 'T-space', parentSetByUser: true, sharedUserIDs: ['user_other'] }) }, () => {
     wait('.deck .play');
     go('click', '.deck .play');
     wait('.cue-scope summary');
@@ -67,10 +67,18 @@ async function normal() {
     wait('.cue-scope section');
     const review = text('.cue-scope');
     for (const label of ['Manually linked', 'Sharing detected', 'T-project', 'T-outside-list', 'Outside this view', 'No verified recipients']) assert(review.includes(label));
+    assert.match(review, /2 matched.*0 archived or unavailable · 2 with unknown reachability/s);
+    go('fill', '.cue-scope label:first-child textarea', 'T-comments');
+    assert.match(text('.cue-scope section'), /Review again/);
+    go('click', '.cue-scope button');
+    assert.match(text('.cue-scope'), /1 matched · 1 outside scope.*No verified recipients/s);
+    assert.equal(go('eval', `document.querySelectorAll('.cue-scope [data-work-id]').length`), '1');
+    assert.match(text('.cue-scope [aria-label="Linked work outside selection"]'),
+      /Comments export.*T-space.*Space.*Reachability unknown.*Effective visibility unverified.*Responsibility unknown.*Members unknown.*Slack channels unknown/s);
     assert.equal(go('eval', `document.querySelectorAll('.cue-scope button').length`), '1');
     const output = path.resolve('.amp/in/artifacts', session);
     fs.mkdirSync(output, { recursive: true });
-    go('set', 'viewport', '1060', '960', '2');
+    go('set', 'viewport', '1060', '1140', '2');
     go('eval', `document.querySelector('.cue-scope').scrollIntoView({block:'start', behavior:'instant'})`);
     go('eval', 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     go('screenshot', path.join(output, 'scope.png'));
@@ -83,7 +91,14 @@ async function normal() {
     assert.doesNotMatch(text('body'), /You're all set/);
     assert.equal(go('eval', 'document.querySelectorAll("[data-ask]").length'), '0');
     narrow('.waits');
-    go('click', '.waits button');
+    go('fill', '#cue-home', 'What is waiting on me?');
+    go('press', 'Enter');
+    wait('.waiting-results .waits button');
+    assert.match(text('.waiting-results'), /No open decisions in Cue.*couldn’t confirm who should answer.*Which comments should I export\?/s);
+    assert.equal(go('get', 'count', '.waiting-results .orow'), '0');
+    go('eval', `Promise.all(document.querySelector('.side.over').getAnimations().map(a => a.finished)).then(() => true)`);
+    go('screenshot', path.resolve('.amp/in/artifacts', `${session}-unassigned.png`));
+    go('click', '.waiting-results .waits button');
     wait('.transcript');
     assert.match(go('get', 'url'), /T-comments/);
     assert(text('.transcript').includes(question));

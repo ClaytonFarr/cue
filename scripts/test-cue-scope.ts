@@ -19,6 +19,30 @@ test('links group through unmatched work without adding it, even with a cycle or
   const result = reviewScope(work, 'child\nparent\nb\nc\na\nd');
   assert.deepEqual([...result.groups.values()].map(group => group.map(row => row.id)), [['child', 'parent'], ['b', 'c', 'a'], ['d']]);
   assert.equal(result.excluded, 1);
+  assert.deepEqual([...result.outside], [['child', [work[1]]]]);
+});
+
+test('only matched archives count as unavailable; linked work stays outside the selection', () => {
+  const work = [chat('a'), { ...chat('b', 'a'), archived: true }, { ...chat('c', 'b'), title: 'Linked review', archived: true }];
+  const result = reviewScope(work, 'Review\nb\nMissing');
+  assert.equal(result.count, 2);
+  assert.equal(result.unavailable, 1);
+  assert.deepEqual(result.missing, ['Missing']);
+  assert.deepEqual([...result.outside], [['a', [work[2]]]]);
+  assert.deepEqual(reviewScope(work, 'a').outside.get('a'), work.slice(1));
+  assert.equal(reviewScope(work, 'a').unavailable, 0);
+});
+
+test('unknown and foreign owners cannot match, supply names or bridge groups', () => {
+  const mine = (id: string) => ({ ...chat(id, 'foreign'), ownerId: 'owner' });
+  const work = [mine('a'), mine('b'), { ...chat('foreign'), ownerId: 'other' }, chat('unknown', 'a')];
+  const result = reviewScope(work, 'Review', 'owner');
+  assert.deepEqual([...result.groups.keys()], ['a', 'b']);
+  assert.equal(result.outside.size, 0);
+  assert.equal(result.excluded, 0);
+  const draft = localRecipientReview(work, 'a', 'Wait.', 'owner');
+  assert.deepEqual(draft?.observed.map(row => row.id), ['a']);
+  assert.equal(draft?.eligible, false);
 });
 
 test('review tracks the linked chain without treating unrelated rows as recipients', () => {
@@ -38,7 +62,7 @@ test('multiple observed links group matches and invalidate review when the relat
   const review = (change: object) => localRecipientReview([{ ...child, ...change }, ...work.slice(1)], scope, 'Wait.');
   const before = review({});
   assert.equal(before?.eligible, false);
-  for (const change of [{ related: ['one'] }, { handAdded: true }, { privateVisibility: false }, { sharing: true }]) {
+  for (const change of [{ related: ['one'] }, { handAdded: true }, { privateVisibility: false }, { sharing: true }, { asking: 'New question?' }]) {
     assert.notDeepEqual(review(change), before);
   }
 });

@@ -66,7 +66,7 @@ if (fs.existsSync(dialog)) histories.set(work, [messages[0], { ...messages[1], c
   { type: 'tool_use', id: 'TU-export', name: 'export', input: { text: 'not visible' } },
 ] }]);
 const pair = path.join(home, 'paired.json');
-const paired: { ids: string[]; attributed: string } | undefined = fs.existsSync(pair) ? JSON.parse(fs.readFileSync(pair, 'utf8')) : undefined;
+const paired: { ids: string[]; attributed: string; projects?: Record<string, string> } | undefined = fs.existsSync(pair) ? JSON.parse(fs.readFileSync(pair, 'utf8')) : undefined;
 const candidates = paired?.ids ?? [work];
 if (paired) {
   for (const id of paired.ids) {
@@ -114,6 +114,8 @@ globalThis.fetch = async (url, init) => {
     ...(suggestions && { project: { id: 'atlas', name: 'Atlas' } }),
     visibility: 'private', multiplayerExpiresAt: null,
     created: at - 120000, updatedAt, v: paired ? 4 : messages.length, messageCount: paired ? 4 : messages.length };
+  const candidate = (id: string) => ({ ...thread, id,
+    ...(paired?.projects?.[id] && { project: { id: paired.projects[id].toLowerCase(), name: paired.projects[id] } }) });
   switch (method) {
     case 'listAgentModes': return ok([]);
     case 'markThreadRead': assert.equal(params.threadID, work); return ok({});
@@ -130,9 +132,9 @@ globalThis.fetch = async (url, init) => {
       if (pinned === 'archived') return { ...thread, archived: true };
       if (id === 'T-space') return { ...thread, id, agentMode: 'project-puck', visibility: 'workspace', parentThreadID: 'T-hub' };
       if (!histories.has(id)) fail('unknown thread');
-      return candidates.includes(id) ? { ...thread, id } : { id, creatorUserID: owner, agentMode: 'puck', archived: false, v: 0 };
+      return candidates.includes(id) ? candidate(id) : { id, creatorUserID: owner, agentMode: 'puck', archived: false, v: 0 };
     }) });
-    case 'listSidebarRecentThreads': return ok({ recentThreads: candidates.map(id => ({ ...thread, id,
+    case 'listSidebarRecentThreads': return ok({ recentThreads: candidates.map(id => ({ ...candidate(id),
       ...(fs.existsSync(path.join(home, 'linked')) && { origin: { sourceThreadID: 'T-outside-list' } }),
       statusMessage: { waitingOnInput: true, updatedAt, text: submitted ? next : question },
       meta: { lastUserMessageAt: messages.at(-2)!.createdAt, lastUserMessageBy: owner,

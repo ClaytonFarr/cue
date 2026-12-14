@@ -105,9 +105,26 @@ function exercise(origin) {
   assert.equal(ev(`matchMedia('(prefers-reduced-motion: reduce)').matches`), 'true');
   syntheticVoice();
   go('wait', '[data-ask]');
+  run('What’s waiting on me?', '#cue-home');
+  go('wait', '.waiting-results .orow');
+  assert.equal(ev(`document.activeElement.id === 'cue-home'`), 'true');
+  assert.match(go('get', 'text', '.waiting-results .orow'), /Comments export.*Which comments should I export\?/s);
+  shot('waiting');
+  go('keyboard', 'type', 'clear');
+  go('press', 'Enter');
+  wait(`!document.querySelector('.waiting-results')`);
   go('fill', '#cue-home', 'show me');
   go('press', 'Enter');
   go('wait', draft);
+  go('fill', draft, 'What else is waiting on me?');
+  go('press', 'Enter');
+  go('wait', '.waiting-results');
+  assert.equal(go('get', 'count', '.waiting-results .orow'), '0');
+  assert.match(go('get', 'text', '.waiting-results'), /No other open decisions/);
+  shot('waiting-empty');
+  button('Clear Results');
+  go('wait', draft);
+  assert.equal(ev(`document.activeElement.id === 'cue-draft'`), 'true');
   assert.equal(ev(`fetch('/api/cue').then(r => r.json()).then(s => !!s.record.asks[0].touched)`), 'false');
   assert.equal(go('get', 'count', '.side'), '0');
   run(highlight);
@@ -144,6 +161,7 @@ function exercise(origin) {
   button('Details');
   button('View Report');
   go('wait', '.report article');
+  wait(`!document.querySelector('.thing .later')?.disabled`);
   run('show me');
   go('wait', '.report article');
   run('open details');
@@ -252,6 +270,41 @@ try {
     catch (error) { console.error(go('snapshot').slice(-1800)); throw error; }
     finally { go('close'); }
   });
+  const paired = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/waiting-deck-'));
+  try {
+    const projects = { 'T-comments': 'Atlas', 'T-review': 'Meridian' };
+    fs.writeFileSync(path.join(paired, 'paired.json'), JSON.stringify({ ids: Object.keys(projects), attributed: 'T-comments', projects }));
+    await withCue(paired, origin => {
+      try {
+        go('open', origin);
+        go('set', 'viewport', '390', '844', '2');
+        wait(`document.querySelectorAll('.home-scroll [data-ask]').length === 2`);
+        run('Show Atlas asks', '#cue-home');
+        go('wait', '.home-scroll.filtered');
+        run('What is waiting on me?', '#cue-home');
+        go('wait', '.waiting-results .orow');
+        assert.equal(go('get', 'count', '.waiting-results .orow'), '2');
+        const result = go('get', 'text', '.waiting-results');
+        assert.match(result, /Home and Next still use Atlas only/);
+        for (const name of Object.values(projects)) assert(result.includes(name), result);
+        assert.equal(ev(`document.querySelector('.overview').scrollWidth <= document.querySelector('.overview').clientWidth`), 'true');
+        shot('projects');
+        button('Clear Results');
+        assert.equal(go('get', 'count', '.home-scroll.filtered [data-ask]'), '1');
+        run('What is waiting on me?', '#cue-home');
+        go('click', '.waiting-results .orow:first-of-type');
+        go('wait', draft);
+        const selectedProject = go('get', 'text', '.thing .proj');
+        go('fill', draft, 'What else is waiting?');
+        go('press', 'Enter');
+        go('wait', '.waiting-results .orow');
+        assert.equal(go('get', 'count', '.waiting-results .orow'), '1');
+        assert(!go('get', 'text', '.waiting-results .orow').includes(selectedProject));
+      } catch (error) { console.error(go('snapshot').slice(0, 2000)); throw error; }
+      finally { go('close'); }
+    });
+    assert(!fs.existsSync(path.join(paired, 'worker.jsonl')) && !fs.existsSync(path.join(paired, 'puck.log')));
+  } finally { fs.rmSync(paired, { recursive: true }); }
   const dialogHome = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/spoken-dialog-'));
   try {
     fs.writeFileSync(path.join(dialogHome, 'sidebar.json'), JSON.stringify({ meta: { lastKnownAgentState: { state: 'running_tools' } } }));

@@ -613,6 +613,9 @@ test('verified helper: discuss without sending, give one answer, recover transcr
     assert.deepEqual(await api('/screen', { ...nav, text: 'next' }), { action: 'ask', ask: ask.id });
     assert.deepEqual(await api('/screen', { ...nav, ask: ask.id, text: 'open details' }), { action: 'drawer', drawer: 'evidence', ask: ask.id });
     assert.deepEqual(await api('/screen', { ...nav, text: "open what's in play" }), { action: 'drawer', drawer: 'overview', ask: null });
+    assert.deepEqual(await api('/screen', { ...nav, text: 'What’s waiting on me?' }), { action: 'drawer', drawer: 'overview', ask: null, waiting: 'all' });
+    assert.deepEqual(await api('/screen', { ...nav, ask: ask.id, text: 'What else is waiting?' }), { action: 'drawer', drawer: 'overview', ask: ask.id, waiting: 'others' });
+    await api('/screen', { ...nav, text: 'What is waiting on me? Send it.' }, 409);
     for (const invalid of [{ text: 'open details' }, { text: 'approve' }, { ask: 'missing' }, { revision: record.revision - 1 },
       { choice: { mode: 'only', project: 'missing', name: 'Missing' } }, { ask: ask.id, text: 'next' }]) {
       await api('/screen', { ...nav, ...invalid }, 409);

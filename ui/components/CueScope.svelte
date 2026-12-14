@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CoordinatorRead } from '../lib/coordinator.ts';
-  import { localRecipientReview, reviewScope } from '../lib/cue-scope.ts';
+  import { localRecipientReview, reviewScope, type Work } from '../lib/cue-scope.ts';
 
   let { read }: { read: CoordinatorRead & { coverage: { excludedForeign?: number; excludedUnknown?: number } } } = $props();
   let scope = $state('');
@@ -11,6 +11,14 @@
   const hint = $props.id();
 </script>
 
+{#snippet evidence(row: Work, linked: boolean)}
+  <b>{row.title || 'Untitled'}</b> · {row.projectName || 'No project listed'} · <code>{row.id}</code>
+  <span>Owned by you · {row.kind === 'space' ? 'Space' : review.plainParents.has(row.id) ? 'Plain parent chat' : linked ? 'Linked chat' : row.standalone ? 'Appears standalone · Independence unverified' : 'Relationship unknown'}</span>
+  <span>{row.archived ? 'Archived or unavailable' : 'Reachability unknown'}</span>
+  <span>Listed visibility: {row.family?.visibility ?? 'unknown'}{row.sharing ? ' · Sharing detected' : ''}{row.family?.multiplayer ? ' · Multiplayer marker' : ''} · Effective visibility unverified</span>
+  <span>Responsibility unknown · Members unknown · Slack channels unknown</span>
+{/snippet}
+
 <details class="cue-scope">
   <summary>Review scope · Local only</summary>
   <p>Nothing is sent or saved. Matches are not recipients.</p>
@@ -19,6 +27,9 @@
     <p>Excluded from review: {read.coverage.excludedForeign ?? 0} owned by others or conflicting · {read.coverage.excludedUnknown ?? 0} with unknown ownership</p>
   {/if}
   <p role="status">{scope.trim() ? `${review.count} matched · ${review.excluded} outside scope · ${review.missing.length} unmatched lines` : 'Enter a scope to review loaded work.'}</p>
+  {#if review.count}
+    <p>Matches: {review.unavailable} archived or unavailable · {review.count - review.unavailable} with unknown reachability</p>
+  {/if}
   <div class="fields">
     <label>Scope<textarea rows="3" bind:value={scope} aria-describedby={hint} autocomplete="off" spellcheck="false"></textarea></label>
     <label>Exact wording (local draft)<textarea rows="3" bind:value={instruction} autocomplete="off" spellcheck="false"></textarea></label>
@@ -42,25 +53,31 @@
     <ul>{#each review.missing as term}<li>{term}</li>{/each}</ul>
   {/if}
   {#each review.groups as [key, group] (key)}
+    {@const outside = review.outside.get(key)}
     <div class="match-group">
-      {#if group.length > 1}<strong>Linked work · Review together, responsibility unresolved</strong>{/if}
+      {#if group.length > 1 || outside}<strong>Linked work · Review together, responsibility unresolved</strong>{/if}
       <ul>
         {#each group as row (row.id)}
           {@const links = row.related ?? (row.startedBy ? [row.startedBy] : [])}
           <li data-work-id={row.id}>
-            <b>{row.title || 'Untitled'}</b> · {row.projectName || 'No project listed'} · <code>{row.id}</code>
-            <span>{row.ownerId === read.scope.ownerId ? 'Owned by you' : 'Owner unknown'} · {row.kind === 'space' ? 'Space' : review.plainParents.has(row.id) ? 'Plain parent chat' : links.length || group.length > 1 ? 'Linked chat' : row.standalone ? 'Appears standalone · Independence unverified' : 'Relationship unknown'}</span>
-            <span>Listed visibility: {row.family?.visibility ?? 'unknown'}{row.sharing ? ' · Sharing detected' : ''}{row.family?.multiplayer ? ' · Multiplayer marker' : ''}</span>
-            <span>Responsibility unknown · Members unknown · Slack channels unknown</span>
-            {#if row.waitingOnInput}<span>Waiting · Addressee unverified</span>{/if}
+            {@render evidence(row, links.length > 0 || group.length > 1 || !!outside)}
+            {#if row.asking}<span>Waiting · Addressee unverified</span>{/if}
             {#if row.handAdded}<span>Manually linked · No assignment implied</span>{/if}
             {#if row.family?.foreignLink}<span>Linked work owned by others or conflicting · Excluded</span>{/if}
             {#each links as id}
-              <span>{row.family?.plainParents.includes(id) ? 'Plain parent' : row.family?.spaceLinks.includes(id) ? 'Space link' : 'Linked to'} <code>{id}</code>{read.work.some(w => w.id === id) ? '' : ' · Outside this view'}</span>
+              <span>{row.family?.plainParents.includes(id) ? 'Plain parent' : row.family?.spaceLinks.includes(id) ? 'Space link' : 'Linked to'} <code>{id}</code>{read.work.some(w => w.id === id && w.ownerId === read.scope.ownerId) ? '' : ' · Outside this view'}</span>
             {/each}
           </li>
         {/each}
       </ul>
+      {#if outside}
+        <p>Outside selection · Check who is responsible. These links add no recipients.</p>
+        <ul aria-label="Linked work outside selection">
+          {#each outside as row (row.id)}
+            <li>{@render evidence(row, true)}</li>
+          {/each}
+        </ul>
+      {/if}
     </div>
   {/each}
 </details>

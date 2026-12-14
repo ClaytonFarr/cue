@@ -1,12 +1,12 @@
 import type { CoordinatorRead } from './coordinator.ts';
 
-type Work = Pick<CoordinatorRead['work'][number], 'id' | 'title' | 'ownerId' | 'archived' | 'projectId' | 'projectName' |
+export type Work = Pick<CoordinatorRead['work'][number], 'id' | 'title' | 'ownerId' | 'archived' | 'projectId' | 'projectName' |
   'startedBy' | 'kind' | 'standalone' | 'related' | 'handAdded' | 'sharing' | 'privateVisibility' | 'family'> &
-  Partial<Pick<CoordinatorRead['work'][number], 'waitingOnInput'>>;
+  Partial<Pick<CoordinatorRead['work'][number], 'asking'>>;
 
 /** Group observed links, never choose a destination. Walk through unmatched rows too. */
 export function reviewScope(work: readonly Work[], scope: string, ownerId?: string) {
-  const rows = new Map(work.filter(row => !ownerId || !row.ownerId || row.ownerId === ownerId).map(row => [row.id, row]));
+  const rows = new Map(work.filter(row => ownerId === undefined || (ownerId && row.ownerId === ownerId)).map(row => [row.id, row]));
   const terms = new Set(scope.split('\n').map(line => line.trim()).filter(Boolean));
   const missing: string[] = [];
   const matched = new Set<string>();
@@ -23,6 +23,8 @@ export function reviewScope(work: readonly Work[], scope: string, ownerId?: stri
   }
 
   const groups = new Map<string, Work[]>();
+  const outside = new Map<string, Work[]>();
+  let unavailable = 0;
   const linked = new Set<Work>();
   const plainParents = new Set<string>();
   const edges = new Map<string, Set<string>>();
@@ -32,7 +34,7 @@ export function reviewScope(work: readonly Work[], scope: string, ownerId?: stri
   }
   for (const row of rows.values()) {
     for (const id of row.family?.plainParents ?? []) plainParents.add(id);
-    for (const id of [row.startedBy, ...row.related ?? []]) if (id) {
+    for (const id of [row.startedBy, ...row.related ?? []]) if (id && rows.has(id)) {
       connect(row.id, id);
       connect(id, row.id);
     }
@@ -45,15 +47,19 @@ export function reviewScope(work: readonly Work[], scope: string, ownerId?: stri
       const next = pending.pop()!;
       if (component.has(next)) continue;
       component.set(next, key);
-      const row = rows.get(next);
-      if (row) linked.add(row);
+      const row = rows.get(next)!;
+      linked.add(row);
+      if (!matched.has(next)) {
+        if (!outside.has(key)) outside.set(key, []);
+        outside.get(key)!.push(row);
+      } else if (row.archived) unavailable++;
       for (const neighbor of edges.get(next) ?? []) pending.push(neighbor);
     }
     const group = groups.get(key) ?? [];
     group.push(rows.get(id)!);
     groups.set(key, group);
   }
-  return { groups, linked, plainParents, missing, count: matched.size, excluded: rows.size - matched.size };
+  return { groups, outside, linked, plainParents, missing, count: matched.size, unavailable, excluded: rows.size - matched.size };
 }
 
 /** Loaded rows only support inspection. Even a unique exact ID and a standalone
@@ -62,8 +68,8 @@ export function localRecipientReview(work: readonly Work[], scope: string, wordi
   if (!scope.trim() || !wording.trim()) return null;
   const { linked, missing } = reviewScope(work, scope, ownerId);
   const observed = [...linked].map(
-    ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility, family, waitingOnInput }) =>
-      ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility, family, waitingOnInput }),
+    ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility, family, asking }) =>
+      ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility, family, asking }),
   );
   return { ownerId, scope, wording, missing, observed, eligible: false as const };
 }
