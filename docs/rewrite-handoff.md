@@ -33,7 +33,9 @@ The browser scripts use disposable accounts, loopback helpers and synthetic Amp 
 
 `check-direct.mjs` exercises a disposable tools-off provider through the normal app. Require two partial frames, one committed answer, the exact visible passage, restored attribution without a repeat move and an editable Home proposal. The proposal must leave the destination blank. Review and Edit must produce one review request and no confirmation. `check-screen.mjs` also compares a simulated direct explanation with the passage visible at playback. `check-dialog.mjs` exercises the original chat with synthetic and native button activation. Neither a trusted browser event nor a closed dialog proves who acted upstream.
 
-In the dialog case, `check-screen.mjs` compares the options with the synthetic opening and opens the exact question without submitting. A simulated reset must hide cached buttons. Replacing CSV with PDF under the same ID must remove the match and show a warning. The helper test also checks that closure removes the speaking source before settlement.
+In the dialog case, `check-screen.mjs` compares the title, separate question, choices and free-text option with the synthetic opening. It must omit the preamble. Replacing CSV with PDF under the same ID removes the match. Removing the live question before Talk prevents playback. Both original chat routes must hide cached buttons until fresh history arrives. `test-thread-state.mjs` covers duplicate IDs, conflicting closures and disconnects. The helper test checks that closure removes the speaking source before settlement.
+
+For direct citations, `check-direct.mjs` must mark only the second cell of the second data row. `test-cue-transcript.ts` distinguishes 12 from 120 and rejects repeated words, even in the same paragraph or a media title. These checks prove location only. They cannot prove the explanation is correct.
 
 ## Where the decisions live
 

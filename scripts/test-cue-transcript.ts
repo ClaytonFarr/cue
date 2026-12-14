@@ -261,6 +261,17 @@ test('direct citations are single-use; neither side of a private turn goes to Pu
   assert.equal(f.calls.length, 5);
 });
 
+test('a direct citation identifies one visible object, never a repeated amount or label', async t => {
+  const f = fixture(t), source = f.content.sources[0];
+  const text = '| Status | Count |\n| --- | --- |\n| Public | 120 |\n| Private | 12 |\n| Private | 15 |\n\nAgain and Again.\n\n[Details](https://example.org "Public")';
+  f.write({ kind: 'report', report: { ...source, text, title: 'Comments', at: 1, seen: false } });
+  let answer = 'It says “12”.';
+  const c = f.open(async () => answer);
+  const cite = async () => (await c.submit({ ...f.input(), provider: 'cue' })).at(-1)?.citation;
+  assert.equal((await cite())?.part, 'cell-2-2');
+  for (answer of ['“Private”', '“Again”', '“10”', '“Public”']) assert.equal(await cite(), undefined, answer);
+});
+
 test('each provider sees only its own prior discussion and Talk topics', async t => {
   const f = fixture(t), c = f.open(), call = randomUUID();
   await c.submit({ ...f.input(), call });

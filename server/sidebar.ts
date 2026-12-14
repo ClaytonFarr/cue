@@ -65,7 +65,7 @@ type LiveThread = Pick<ThreadSocket, 'threadId' | 'resumed' | 'log'>;
 
 /** Neither a waiting flag nor an absent snapshot proves an opening or closure. */
 export function cueDialogs(socket?: LiveThread) {
-  const pending = new Map<string, { question: string; detail: string; choices: string; content: unknown[] }>();
+  const pending = new Map<string, { question: string; detail: string; spokenDetail: string; content: unknown[] }>();
   const closed = new Set<string>();
   // A changed question may still need review, but a closure cannot identify
   // which version it settled until a fresh snapshot resolves the conflict.
@@ -82,10 +82,10 @@ export function cueDialogs(socket?: LiveThread) {
     const labels = r.method === 'ui.confirm' ? ['Yes', 'No'] : r.method === 'ui.select' ? options?.options : null;
     const choices = Array.isArray(labels) && labels.length && labels.every(label => typeof label === 'string' && label.trim())
       ? `Choices: ${labels.map(label => `“${label}”`).join(', ')}` : '';
-    const detail = [typeof options?.message === 'string' && options.message !== question && options.message.trim(),
-      choices, r.method === 'ui.select' && options?.allowOther === true && 'You can also write another answer.',
-      context && `Before the dialog: ${context.text}`].filter(Boolean).join('\n');
-    pending.set(r.requestId, { question: question?.trim() || 'Review the dialog in the original chat.', detail, choices,
+    const parts = [typeof options?.message === 'string' && options.message !== question && options.message.trim(),
+      choices, r.method === 'ui.select' && options?.allowOther === true && 'You can also write another answer.'].filter(Boolean);
+    const detail = [...parts, context && `Before the dialog: ${context.text}`].filter(Boolean).join('\n');
+    pending.set(r.requestId, { question: question?.trim() || 'Review the dialog in the original chat.', detail, spokenDetail: parts.join(' '),
       content: [r.requestId, r.method, options, ...(context ? [context] : [])] });
   };
   if (socket?.resumed) for (const { method, params } of socket.log) {

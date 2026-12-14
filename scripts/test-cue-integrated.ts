@@ -164,7 +164,7 @@ test('verified helper: unopened working chat needs a current owner-triggered dia
       if (scenario === 'open') {
         const [ask] = record.asks;
         assert.deepEqual(dialogs[0], { ask: ask.id, requestId: 'r1', hash: ask.sources[0].hash, question: 'Export now?',
-          choices: 'Choices: “Export CSV”, “Wait”', revision: JSON.stringify([request.method, request.params.options]),
+          spokenDetail: 'Public comments only. Choices: “Export CSV”, “Wait”', revision: JSON.stringify([request.method, request.params.options]),
           detail: 'Public comments only.\nChoices: “Export CSV”, “Wait”\nBefore the dialog: The export has 38 public comments.' });
         assert.equal(ask.question, 'Export now?');
         assert.equal(ask.summary, 'Answer in the original chat.\nPublic comments only.\nChoices: “Export CSV”, “Wait”\nBefore the dialog: The export has 38 public comments.');

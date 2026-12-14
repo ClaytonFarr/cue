@@ -138,7 +138,7 @@
   let childId = $state<string | null>(params.get('child'));
   let puckId = $state<string | null>(params.get('puck') || null);
   let sourceMessage = $state<string | undefined>(params.get('message') || undefined);
-  let sourceDialog = $state<{ requestId: string; revision: string }>();
+  let sourceDialog = $state<{ requestId: string; revision?: string }>();
   let coordinatorTopic = $state<string | null>(params.get('topic'));
   let coordinatorSeen = $state(viewOf(params) === 'coordinator');
   let cueSeen = $state(viewOf(params) === 'cue');

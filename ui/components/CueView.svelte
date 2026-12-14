@@ -134,19 +134,25 @@
     if (FAKE_PREVIEW || pretending()) return say('Voice is off in this preview.');
     const id = context, initial = binding;
     const selection = () => onAsk ? current : pane === 'overview' ? undefined : ordered[0];
-    const selectedKey = sessionKey(selection());
+    const initialTarget = selection(), selectedKey = sessionKey(initialTarget);
     await requestVoice('talk', async () => {
       if (gone || !active || work || context !== id) return;
-      if (selection()?.sources.some(s => s.dialog) && !await refresh()) return;
+      const reviewing = initialTarget && initialTarget.sources.some(s => s.dialog);
+      const refreshed = !reviewing || await refresh();
       const target = selection();
-      if (gone || !active || work || initial !== binding || context !== id || !snapshot || (onAsk && !current) || selectedKey !== sessionKey(target)) return;
+      if (gone || !active || work || context !== id || !snapshot) return;
+      if (!refreshed || initial !== binding || selectedKey !== sessionKey(target)) {
+        if (reviewing && (!target || target.id === initialTarget.id)) say('Check the current question in the original chat.');
+        return;
+      }
+      if (onAsk && !current) return;
       if (!binding || target && (target.pending || stale(target))) return say('Review the updated evidence before starting Talk.');
       const request = target && requestFor(target);
       if (target?.sources.some(s => s.dialog) && !request) return say('Check the current question in the original chat.');
       if (target && !onAsk) void choose(target, false);
       const ask = target ? askInfo(target) : null;
       const opening = !ask ? 'What would you like to discuss?' : request
-        ? [`${ask.title}.`, request.question, request.choices, 'Answer in the original chat.'].filter(Boolean).join(' ')
+        ? [`${ask.title}.`, request.question, request.spokenDetail, 'Answer in the original chat.'].filter(Boolean).join(' ')
         : `${ask.title}. ${ask.question}`;
       return startCall({ kind: 'coordinator', thread: null, title: 'Cue', binding: sessionKey(target), ask, asks: ordered.map(askInfo), opening, onDraft: voiceDraft });
     }, from);
@@ -426,7 +432,7 @@
   const liveDialog = $derived(current && !current.pending && !stale(current) && requestFor(current));
   function openDialog() {
     if (!dialog) return;
-    const target = liveDialog && { requestId: liveDialog.requestId, revision: liveDialog.revision };
+    const target = { requestId: dialog.dialog, revision: liveDialog ? liveDialog.revision : undefined };
     window.dispatchEvent(new CustomEvent('cue-open', { detail: { id: dialog.thread, dialog: target } }));
   }
   const canDirect = $derived(current && !dialog && current.state !== 'resolved' && !current.pending && !stale(current) && dirView?.enabled && !split);

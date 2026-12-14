@@ -31,7 +31,7 @@ function checkTranscript() {
 }
 
 try {
-  for (const marker of ['screen', 'direct']) fs.writeFileSync(path.join(home, marker), '');
+  for (const marker of ['screen', 'direct', 'review-table']) fs.writeFileSync(path.join(home, marker), '');
   await withCue(home, origin => {
     try {
       go('open', origin);
@@ -88,6 +88,14 @@ try {
       assert.equal(saved[1].direct, true);
       assert.equal(saved[1].text, answer);
       assert.equal(saved[1].citation, undefined);
+      go('fill', '#cue-draft', 'What is the private review status?');
+      go('find', 'role', 'button', 'click', '--name', 'Cue · No Tools', '--exact');
+      const cell = '.report td[data-part="cell-2-2"][data-target] mark';
+      go('wait', cell);
+      assert.equal(go('get', 'text', cell), 'Withheld');
+      assert.equal(go('get', 'count', '.report mark'), '1');
+      go('screenshot', path.resolve(`.amp/in/artifacts/${session}-cell.png`));
+      go('click', '.side .sh-x');
       go('click', '.home-link');
       go('wait', '.worker');
       go('fill', '#cue-home', 'Draft a private export check.');

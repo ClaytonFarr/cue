@@ -24,10 +24,10 @@ export function screenIndex({ text, message, revision }: ScreenReport) {
 }
 
 /** Literal, case-sensitive words. Don't mark `12` in `120` or `paid` in `unpaid`. */
-export function exactWords(text: string, words: string) {
+export function exactWords(text: string, words: string, from = 0) {
   if (!words.trim()) return -1;
   const word = /[\p{L}\p{M}\p{N}_]/u;
-  for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
+  for (let at = text.indexOf(words, from); at >= 0; at = text.indexOf(words, at + 1)) {
     if (word.test(words[0]) && word.test(text[at - 1] ?? '')) continue;
     if (word.test(words.at(-1)!) && word.test(text[at + words.length] ?? '')) continue;
     return at;
@@ -55,11 +55,29 @@ function* parts(block: EvidenceBlock): Generator<[string, string]> {
     case 'link':
       for (const [i, link] of block.links.entries()) {
         yield [`link-${i + 1}`, link.label];
-        yield [`link-${i + 1}`, link.href];
+        if (link.href !== link.label) yield [`link-${i + 1}`, link.href];
       }
       break;
     default: yield ['', block.text];
   }
+}
+
+/** A direct reply has no user-selected position to resolve repeated words. */
+export function citationTarget(report: ScreenReport, words: string): ScreenMove | undefined {
+  const index = screenIndex(report);
+  let target: ScreenMove | undefined;
+  for (const block of index.blocks) {
+    // Titles are visible but the renderer cannot mark them.
+    const media = block.kind === 'link' ? block.links : block.kind === 'image' ? block.images : [];
+    if (media.some(item => item.title && exactWords(item.title, words) >= 0)) return;
+    for (const [part, value] of parts(block)) {
+      const at = exactWords(value, words);
+      if (at < 0) continue;
+      if (target || exactWords(value, words, at + 1) >= 0) return;
+      target = { action: 'highlight', blockId: block.id, revision: index.revision, words, ...(part && { part }) };
+    }
+  }
+  return validMove(index, target);
 }
 
 function contains(block: EvidenceBlock, part?: string, words?: string) {

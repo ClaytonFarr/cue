@@ -6,7 +6,7 @@ import type { CueService } from './cue-service.ts';
 import { activePriorities } from './cue-ranking.ts';
 import { cueSourceHash, cueSourceKey, type CueAsk, type CueSavedReport, type CueSource } from './cue-store.ts';
 import { evidenceCopy } from '../ui/lib/cue-evidence.ts';
-import { resolveScreenRequest, screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
+import { citationTarget, exactWords, screenIndex, validMove, type ScreenMove } from '../ui/lib/cue-screen.ts';
 
 type ReportRef = Pick<CueSource, 'thread' | 'message' | 'hash'>;
 type Line = { role: 'user' | 'agent'; text: string; at: number; report?: ReportRef; shown?: ScreenMove; selection?: string; spoken?: string; direct?: boolean; citation?: ScreenMove };
@@ -299,9 +299,9 @@ export class CueTranscript {
       if (provider === 'cue' && before.saved && context && !shown) {
         const quotes = [...answer.matchAll(/“([^“”"\r\n]{1,300})”|"([^“”"\r\n]{1,300})"/g)];
         const words = quotes.length === 1 && (quotes[0][1] ?? quotes[0][2]);
-        if (words && context.includes(words) && spoken.includes(words)) {
-          const target = resolveScreenRequest({ ...before.saved, revision: before.saved.hash }, `highlight "${words}"`);
-          if (target?.words === words) lines.at(-1)!.citation = target;
+        if (words && exactWords(context, words) >= 0 && exactWords(spoken, words) >= 0) {
+          const target = citationTarget({ ...before.saved, revision: before.saved.hash }, words);
+          if (target) lines.at(-1)!.citation = target;
         }
       }
       return lines;

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { transform, build } from 'esbuild';
 import { compileModule } from 'svelte/compiler';
 
@@ -79,8 +80,21 @@ const source = (await readFile(new URL('../ui/lib/thread.svelte.ts', import.meta
   .replace("import { BASE, wsUrl } from './api.ts';", "const BASE = '/'; const wsUrl = path => 'ws://fixture.test/' + path;");
 const js = await transform(source, { loader: 'ts' });
 const compiled = compileModule(js.code, { filename: 'thread.svelte.js', generate: 'client' });
-const bundle = await build({ stdin: { contents: compiled.js.code, resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', platform: 'browser' });
+const bundle = await build({ stdin: { contents: compiled.js.code, resolveDir: fileURLToPath(new URL('../ui/lib/', import.meta.url)) }, bundle: true, write: false, format: 'esm', platform: 'browser' });
 const { ThreadState } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+
+test('a conflicting snapshot or closure cannot present an ambiguous dialog', () => {
+  const state = new ThreadState('T-dialog');
+  const send = (event, data) => state.apply('plugin_message', { message: { event: `plugin.ui.${event}`, data } });
+  const a = { requestId: 'a', method: 'ui.confirm', status: 'pending' };
+  const b = { ...a, requestId: 'b' };
+  send('snapshot', { requests: [null, a, b, { ...a, method: 'ui.input' }] });
+  assert.deepEqual(state.dialogs.map(d => d.requestId), ['b']);
+  send('snapshot', { requests: [a, b] });
+  assert.equal(state.dialogs.length, 2);
+  send('request_removed', { requestId: 'b', request: a });
+  assert.equal(state.dialogs.length, 0);
+});
 
 test('closing a reader cancels reconnection and rejects late events from its old subscription', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -124,7 +138,9 @@ test('closing a reader cancels reconnection and rejects late events from its old
   current.onmessage({ data: JSON.stringify({ type: 'events', events: [] }) });
   assert.equal(state.error, null);
   assert.equal(state.errorStatus, null, 'a successful refresh clears the old error classification');
+  assert.equal(state.complete, true);
   current.onclose();
+  assert.equal(state.complete, false, 'cached controls are not fresh history');
   t.mock.timers.tick(1501);
   assert.equal(sockets.length, 3, 'an open reader still reconnects after an ordinary disconnect');
   state.close();

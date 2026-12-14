@@ -23,6 +23,11 @@ export function cueConversation(io: ConversationIO) {
         yield 'Check the export for private comments. Report the count without publishing.';
         return;
       }
+      if (question === 'What is the private review status?') {
+        assert.match(context, /Private \| Withheld/);
+        yield 'The review status is “Withheld”.';
+        return;
+      }
       assert.equal(question, 'Why exclude private comments?');
       assert.match(context, /38 public comments and 12 private comments\./);
       yield 'The “12 private comments”';

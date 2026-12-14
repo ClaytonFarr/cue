@@ -49,7 +49,7 @@
     workOpen = false,
     heading,
     routed = false,
-  }: { id: string; fallbackTitle?: string; onactivity?: () => void; compact?: boolean; pinned?: boolean; kind?: string; onchange?: () => void; onremoved?: () => void; readOnly?: boolean; sendLocked?: boolean; memoryOnly?: boolean; active?: boolean; sourceMessage?: string; sourceDialog?: Pick<Dialog, 'requestId' | 'revision'>; oninspect?: (message: string) => void; onopenthread?: (id: string, title: string, message?: string) => void; onunavailable?: (error: string, status: number | null) => void; recovery?: CoordinatorRecovery | null; onprepare?: (text: string, attachments: boolean, edits: number) => void; preparing?: boolean; operationRecovery?: Snippet<[string, number]>; /** App's own chat or Space view: its schedules view is kept in the URL. */ routed?: boolean; onwork?: (keyboard: boolean) => void; workOpen?: boolean; heading?: string } = $props();
+  }: { id: string; fallbackTitle?: string; onactivity?: () => void; compact?: boolean; pinned?: boolean; kind?: string; onchange?: () => void; onremoved?: () => void; readOnly?: boolean; sendLocked?: boolean; memoryOnly?: boolean; active?: boolean; sourceMessage?: string; sourceDialog?: { requestId: string; revision?: string }; oninspect?: (message: string) => void; onopenthread?: (id: string, title: string, message?: string) => void; onunavailable?: (error: string, status: number | null) => void; recovery?: CoordinatorRecovery | null; onprepare?: (text: string, attachments: boolean, edits: number) => void; preparing?: boolean; operationRecovery?: Snippet<[string, number]>; /** App's own chat or Space view: its schedules view is kept in the URL. */ routed?: boolean; onwork?: (keyboard: boolean) => void; workOpen?: boolean; heading?: string } = $props();
 
   let files = $state<Attachment[]>([]);
   let model = $state<{ model: string; effort: string; fast: boolean } | null>(null);
@@ -920,7 +920,9 @@
         <p class="notice reader-error" role="status"><span>{t.error}</span><button class="link" onclick={() => { t?.close(); t?.connect(); }}>Retry Read</button></p>
       {/if}
       {#if !readOnly}
-      {#if checkingDialog}<p class="notice" role="status">Checking the original question…</p>
+      {#if checkingDialog && t.error}<p class="notice" role="status">Could not check the question. <button class="link" onclick={() => { t?.close(); t?.connect(); }}>Retry Read</button></p>
+      {:else if checkingDialog}<p class="notice" role="status">Checking the original question…</p>
+      {:else if sourceDialog && !sourceDialog.revision}<p class="notice" role="status">Check the current question before answering. Cue could not match the saved version.</p>
       {:else if sourceDialog && !requested}<p class="notice" role="status">The question you opened changed or closed.</p>{/if}
       {#each checkingDialog ? [] : t.dialogs as d (JSON.stringify([d.requestId, d.revision]))}
         <div class="dialog" class:requested={requested === d}>

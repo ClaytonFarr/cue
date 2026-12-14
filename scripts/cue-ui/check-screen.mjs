@@ -256,7 +256,7 @@ try {
   try {
     fs.writeFileSync(path.join(dialogHome, 'sidebar.json'), JSON.stringify({ meta: { lastKnownAgentState: { state: 'running_tools' } } }));
     const request = { requestId: 'r1', status: 'pending', method: 'ui.select', params: { options: {
-      title: 'Export now?', message: 'Public comments only.', requireHuman: true, options: ['Export CSV', 'Wait'],
+      title: 'Export now?', message: 'Include public comments only?', requireHuman: true, options: ['Export CSV', 'Wait'], allowOther: true,
     } } };
     fs.writeFileSync(path.join(dialogHome, 'dialog.json'), JSON.stringify([{ method: 'plugin_message', params: {
       message: { event: 'plugin.ui.request_added', data: { request } },
@@ -277,7 +277,7 @@ try {
         button('Talk');
         wait('!!window.grant');
         ev('window.grant(1)');
-        assert.match(JSON.parse(ev('window.offers'))[0][0], /Export now\? Choices: “Export CSV”, “Wait” Answer in the original chat\./);
+        assert.equal(JSON.parse(ev('window.offers'))[0][0], 'Comments export. Export now? Include public comments only? Choices: “Export CSV”, “Wait” You can also write another answer. Answer in the original chat.');
         assert.equal(go('get', 'count', '.talk-mode .send-work'), '0');
         button('End');
         ev(`window.WebSocket = class extends WebSocket {
@@ -304,6 +304,39 @@ try {
         assert.match(go('get', 'text', '.chat .dialog'), /Export PDF/);
         assert.equal(go('get', 'count', '.chat .dialog.requested'), '0');
         shot('changed');
+        go('back');
+        go('wait', '.dialog-evidence');
+        // The question disappears on the refresh that precedes Talk. The
+        // old chat is cached, but even review without a match needs history.
+        ev(`(() => {
+          const fetch = window.fetch;
+          window.fetch = async (...args) => {
+            const response = await fetch(...args);
+            if (new URL(args[0], location.href).pathname !== '/api/cue' || args[1]?.method === 'POST') return response;
+            return Response.json({ ...await response.json(), dialogs: [] }, { headers: response.headers });
+          };
+        })()`);
+        button('Talk');
+        go('wait', '--text', 'Check the current question in the original chat.');
+        assert.equal(go('get', 'count', '.talk-mode'), '0');
+        ev(`window.WebSocket = class extends WebSocket {
+          constructor(url, ...args) {
+            super(url, ...args);
+            if (new URL(url).searchParams.has('thread')) this.addEventListener('message', event => {
+              if (JSON.parse(event.data).type !== 'events') return;
+              event.stopImmediatePropagation();
+              window.resumeChat = () => this.onmessage(event);
+            });
+          }
+        }`);
+        button('Check Original Chat');
+        wait('!!window.resumeChat');
+        assert.equal(go('get', 'count', '.chat .dialog'), '0');
+        ev('window.resumeChat()');
+        go('wait', '--text', 'Cue could not match the saved version.');
+        assert.equal(go('get', 'count', '.chat .dialog.requested'), '0');
+        assert.match(go('get', 'text', '.chat .dialog'), /Export CSV/);
+        shot('unmatched');
         assert(!fs.existsSync(path.join(dialogHome, 'dialog-replies')));
       } catch (error) { console.error(go('snapshot').slice(-1500)); throw error; }
       finally { go('close'); }

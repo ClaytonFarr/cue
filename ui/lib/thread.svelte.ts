@@ -238,15 +238,21 @@ export class ThreadState {
       case 'plugin_message': {
         const ev = p.message?.event;
         const data = p.message?.data;
-        if (ev === 'plugin.ui.snapshot') this.dialogs = (data?.requests ?? []).filter((r: any) => r.status === 'pending').map(dialogOf);
-        else if (ev === 'plugin.ui.request_added' && data?.request?.status === 'pending') {
+        if (ev === 'plugin.ui.snapshot') {
+          const requests = Array.isArray(data?.requests) ? data.requests : [];
+          const unique = new Map<string, Dialog | null>();
+          for (const r of requests) {
+            if (!r?.requestId) continue;
+            unique.set(r.requestId, unique.has(r.requestId) || r.status !== 'pending' ? null : dialogOf(r));
+          }
+          this.dialogs = [...unique.values()].filter(d => d !== null);
+        } else if (ev === 'plugin.ui.request_added' && data?.request?.status === 'pending') {
           const d = dialogOf(data.request);
           const index = this.dialogs.findIndex(x => x.requestId === d.requestId);
           if (index < 0) this.dialogs.push(d);
           else this.dialogs[index] = d;
         } else if (ev === 'plugin.ui.request_settled' || ev === 'plugin.ui.request_removed') {
-          const rid = data?.requestId ?? data?.request?.requestId;
-          this.dialogs = this.dialogs.filter((x) => x.requestId !== rid);
+          this.dialogs = this.dialogs.filter(x => x.requestId !== data?.requestId && x.requestId !== data?.request?.requestId);
         }
         return;
       }

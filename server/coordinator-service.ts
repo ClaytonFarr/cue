@@ -309,7 +309,7 @@ export async function cueDeck() {
     const request = cueDialogs(socket).pending.get(source.dialog!);
     if (!request || cueSourceHash(JSON.stringify(request.content)) !== source.hash) return [];
     return [{ ask: ask.id, requestId: source.dialog!, revision: JSON.stringify(request.content.slice(1, 3)),
-      question: request.question, detail: request.detail, choices: request.choices, hash: source.hash }];
+      question: request.question, detail: request.detail, spokenDetail: request.spokenDetail, hash: source.hash }];
   });
   return { ...ranked(read, pins, Date.now(), cancelled), dialogs, historyGaps: historyGaps.size, check, cleanup, modelNotice, directAgent: directAgentAvailable(),
     assistance: { evidence: interactive.available('evidence', 'owner'), priority: interactive.available('priority', 'owner') } };

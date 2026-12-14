@@ -34,6 +34,7 @@ const summary = screen ? [
   'Review the public comments before export.',
   Array.from({ length: 32 }, (_, i) => `- Batch ${i + 1}: checked permissions.`).join('\n'),
   '38 public comments and 12 private comments.',
+  ...(fs.existsSync(path.join(home, 'review-table')) ? ['| Group | Review |\n| --- | --- |\n| Public | Approved |\n| Private | Withheld |'] : []),
 ].join('\n\n') : sibling || '38 public comments and 12 private comments.';
 const next = 'Should I send the file?';
 const result = 'Exported 38 public comments.';
