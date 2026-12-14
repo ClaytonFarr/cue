@@ -38,6 +38,7 @@ swift build -c release --product Cue
 rm -rf "$OUT"
 mkdir -p "$C/MacOS" "$C/Resources"
 cp .build/release/Cue "$C/MacOS/Cue"
+cp ../../.agents/skills/reporting-cue-decisions/SKILL.md "$C/Resources/WorkerSkill.md"
 
 cat > "$C/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

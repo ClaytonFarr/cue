@@ -1,12 +1,13 @@
 import { amp } from './amp/internal.ts';
 import { threadSocket, type ThreadSocket } from './amp/threadSocket.ts';
 import { cueMessageMatch, type OperationTransport } from './coordinator-operations.ts';
-import type { CueDirectionPorts } from './cue-direction.ts';
+import type { CueAsk } from './cue-store.ts';
 import { promptOrigin } from './cue-family.ts';
 import { explicitStart, matchesOpening } from './cue-start.ts';
 import { cueSourceHash } from './cue-store.ts';
 
-type Checks = Required<Pick<CueDirectionPorts, 'ready'> & Pick<OperationTransport, 'receipt' | 'absence'>> & {
+type Checks = Required<Pick<OperationTransport, 'receipt' | 'absence'>> & {
+  ready(thread: string, ask: Pick<CueAsk, 'state' | 'pending' | 'sources'>, predecessor: { messageId: string; text: string } | null, operationMessageId: string): Promise<boolean>;
   checkAppend(socket: ThreadSocket, messageId: string): void;
 };
 const incomplete = () => Object.assign(new Error('Cue could not verify this work. Nothing was sent again.'), { status: 503, code: 'CUE_INCOMPLETE_WORK' });

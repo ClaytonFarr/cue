@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+// Two fresh normal coordinator instances share only the disposable account's
+// journal and CLI log. No network, inherited auth, provider, or installed CLI.
+test('Home CLI grants are one-shot; only exact history can recover starts and messages', t => {
+  fs.mkdirSync(path.resolve('.amp/in/orb-backup'), { recursive: true });
+  const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/worker-cli-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const thread = 'T-00000000-0000-0000-0000-000000000001';
+  const other = 'T-00000000-0000-0000-0000-000000000003';
+  const created = 'T-00000000-0000-0000-0000-000000000002';
+  fs.writeFileSync(path.join(home, 'amp'), `#!/bin/sh
+set -eu
+echo "$*" >> "$0.log"
+case "$*" in
+  '--visibility private -ox Start here --no-archive-after-execute') echo 'https://ampcode.com/threads/${created}' ;;
+  '--visibility private -ox Unknown --no-archive-after-execute') echo '${created} ${thread}' ;;
+  'threads continue ${thread} -ox Hello') echo '{"threadID":"${thread}","messageID":"M-delivered"}' ;;
+  'threads continue ${other} -ox No ID') echo '${other}' ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o700 });
+  for (const restart of [false, true]) {
+    const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import net from 'node:net';
+      import fs from 'node:fs';
+      import {initializeLocalAuth} from './server/token.ts';
+      import {cueWorker, cueDirections} from './server/coordinator-service.ts';
+      import {threadSocket} from './server/amp/threadSocket.ts';
+      const owner='user_fixture', thread='${thread}', created='${created}', restart=${restart};
+      net.Socket.prototype.connect=()=>process.exit(2);
+      let title='Comments', visibility='private';
+      const message=(id,text,actor)=>({role:'user',protocolMessageID:id,content:[{type:'text',text}],meta:{fromUserID:actor}});
+      const first=message('M-first','Prepare comments',owner);
+      const report={role:'assistant',protocolMessageID:'M-report',content:[{type:'text',text:'Ready'}],state:{type:'complete'}};
+      const rows=[first,report];
+      const opening=message('M-opening','Start here',owner);
+      const row=id=>({id,title,creatorUserID:owner,agentMode:'smart',archived:false,visibility,multiplayerExpiresAt:null,created:1,
+        meta:{lastKnownAgentState:{state:'idle',messageID:'M-report'}}});
+      globalThis.fetch=async (url,init)=>{
+        const {method,params}=JSON.parse(init.body);
+        const ok=result=>Response.json({ok:true,result});
+        if(method==='getUserInfo')return ok({id:owner});
+        if(method==='listThreads')return ok({threads:params.threadIDs.map(row)});
+        if(method==='listSidebarRecentThreads')return ok({recentThreads:[row(thread),row('${other}')],recentThreadsHasMore:false});
+        if(method!=='getThreadMessagesPage')process.exit(3);
+        const messages=params.thread!==created?rows:restart?[opening]:[];
+        return ok({messages,nextMessageIndex:null});
+      };
+      await initializeLocalAuth();
+      for(const id of [thread,created,'${other}']) {
+        const s=threadSocket(id);s.call=fn=>fn(s);s.resumed=true;
+        s.log=[...rows.map(message=>({method:'message_added',params:{message}})),
+          {method:'agent_state',params:{state:'idle',agentMode:'smart'}},{method:'queued_messages',params:{messages:[]}},
+          {method:'plugin_message',params:{message:{event:'plugin.ui.snapshot',data:{requests:[]}}}}];
+      }
+      const worker=cueWorker(), directions=cueDirections();
+      const review=(text='Hello',id=thread)=>worker.review({owner,text,thread:id});
+      const confirm=({id})=>worker.confirm({id});
+      const get=text=>worker.view().find(r=>r.text===text);
+      if (!restart) {
+        await assert.rejects(worker.review({owner:'other',thread,text:'Hello'}));
+        await assert.rejects(worker.review({owner,thread,text:'Hello',authority:true}));
+        await assert.rejects(review('--space'));
+        const stale=await review(); title='Changed'; await assert.rejects(confirm(stale));
+        const shared=await review(); visibility='workspace'; await assert.rejects(confirm(shared));visibility='private';
+        const s=threadSocket(thread), requests=s.log.at(-1).params.message.data.requests;
+        requests.push({requestId:'r',status:'pending'});await assert.rejects(confirm(await review()));requests.pop();
+        delete first.meta.fromUserID;await assert.rejects(confirm(await review()));first.meta.fromUserID=owner;
+        assert(!fs.existsSync(process.env.HOME+'/amp.log'));
+        const grant=await review();await assert.rejects(worker.confirm({id:grant.id,thread:created}));
+        const sent=await Promise.allSettled([confirm(grant),confirm(grant)]);
+        if(sent[0].status==='rejected')throw sent[0].reason;
+        assert.equal(sent[1].status,'rejected');
+        assert.equal(get('Hello').message,'M-delivered');assert.equal(get('Hello').state,'unconfirmed');
+        await assert.rejects(confirm(await review('Retry')));
+        assert.equal(get('Retry').state,'cancelled');
+        await confirm(await review('No ID','${other}'));
+        await confirm(await review('Start here',null));
+        assert.equal(get('Start here').thread,created);assert.equal(get('Start here').state,'unconfirmed');
+        await confirm(await review('Unknown',null));assert.equal(get('Unknown').thread,null);
+      } else {
+        assert.equal(worker.view().length,5);
+        for(const op of worker.view())await assert.rejects(confirm(op));
+        rows.push(message('M-other','No ID',owner),message('M-delivered','Hello',undefined));
+        await directions.recover('${other}');
+        await directions.recover(thread);assert.equal(get('Hello').state,'unconfirmed');
+        rows.at(-1).meta.fromUserID=owner;rows.at(-1).content[0].text='Wrong';
+        await directions.recover(thread);assert.equal(get('Hello').state,'unconfirmed');
+        rows.at(-1).content[0].text='Hello';await directions.recover(thread);
+        assert.equal(get('Hello').state,'received');assert.equal(get('No ID').state,'unconfirmed');
+        await directions.recover(created);assert.equal(get('Start here').message,'M-opening');
+        assert.equal(get('Start here').state,'received');assert.equal(get('Unknown').state,'unconfirmed');
+      }
+    `], { encoding:'utf8', env:{ HOME:home, PATH:home, TMPDIR:home, CUE_LOCAL_AUTH:'1', AMP_API_KEY:'fake-cue-only', CUE_AMP_BIN:path.join(home,'amp') } });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(fs.readFileSync(path.join(home, 'amp.log'), 'utf8').trim().split('\n').length, 4);
+  }
+});

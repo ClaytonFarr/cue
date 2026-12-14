@@ -66,15 +66,25 @@ export function ownerPrompted(owner: string, messages: readonly any[], message: 
 export function ownerDialog(owner: string, log: readonly HistoryEvent[], request: string) {
   let mine = false, added = false;
   for (const { method, params } of log) {
+    if (method === 'space_chat' || (method === 'cue_resumed' && params?.archived) ||
+        (method === 'agent_state' && ['puck', 'project-puck', 'subagent'].includes(params?.agentMode))) return false;
     if (method === 'thread_truncated') mine = added = false;
     if (method === 'message_added') {
-      const origin = turnOrigin(owner, params?.message);
+      const m = params?.message;
+      const id = m?.protocolMessageID ?? m?.messageId;
+      if (typeof id !== 'string' || !/^M-[\w-]+$/.test(id) || (m.messageId ?? id) !== id) {
+        mine = added = false;
+        continue;
+      }
+      const origin = turnOrigin(owner, m);
       if (origin !== 'result') { mine = origin === 'owner'; added = false; }
     }
     if (method !== 'plugin_message') continue;
     const { event, data } = params?.message ?? {};
     if (event === 'plugin.ui.snapshot') added = false;
     if (event === 'plugin.ui.request_added' && data?.request?.requestId === request) added = mine;
+    if ((event === 'plugin.ui.request_removed' || event === 'plugin.ui.request_settled') &&
+        (data?.requestId === request || data?.request?.requestId === request)) added = false;
   }
   return added;
 }

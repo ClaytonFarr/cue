@@ -131,7 +131,11 @@ const clip = (t: string, max: number) => t.length <= max ? t : `${t.slice(0, max
 /** An ask from Amp's flag and the reply, with no model: the reply's closing question (else the status) and its opening. */
 export function cueFlaggedAsk(report: CueReport, status: string): Proposal {
   const subject = clip(report.title.trim() || 'Untitled', 80);
-  if (report.dialog) return { report, subject, question: clip(status.trim(), 400), summary: 'Answer in the original chat.', blocking: null, dueAt: null };
+  if (report.dialog) {
+    const detail = report.text.trim() === status.trim() ? '' : report.text.trim();
+    const summary = ['Answer in the original chat.', detail].filter(Boolean).join('\n');
+    return { report, subject, question: clip(status.trim(), 400), summary: clip(summary, 2000), blocking: null, dueAt: null };
+  }
   if (report.stopped) return { report, subject, question: CUE_STOP_QUESTION, summary: clip(status.trim(), 2000), blocking: null, dueAt: null };
   const closing = cueClosingQuestion(report.text);
   const question = clip(closing && closing.length <= 400 ? closing : status.trim(), 400);
@@ -269,7 +273,8 @@ async function writeChoice(service: CueService, p: Proposal, r: Reading, result:
   const lead = base.question.match(/^[^:?]+: /)?.[0];
   const revised = target && i === 0 && lead && p.question.startsWith(lead) && p.question === cueClosingQuestion(r.text) &&
     open.filter(a => evidence(a).some(s => s.thread === r.thread && s.message === r.message)).length === 1;
-  const summary = target ? clip(r.text, 16000) : request ? `The dialog changed: ${p.question} Answer in the original chat.` : base.summary;
+  const summary = target ? clip(r.text, 16000) : request ? `The dialog changed: ${p.question}\n${p.summary}` :
+    r.dialog && existing && r.text !== r.asking ? clip(`${base.summary}\n${p.summary}`, 16000) : base.summary;
   await service.change(read.generation, read.record.revision, { kind: 'ask', id, subject, provisional, content: {
     question: revised ? p.question : existing?.touched ? existing.question : base.question, summary, blocking: base.blocking, dueAt: base.dueAt, sources, ...(!target && base.show ? { show: base.show } : {}),
   } });
@@ -538,7 +543,7 @@ export type CueCatchUpPorts = {
   personal?: (source: CueSource, current: boolean) => Promise<boolean>;
   /** Finished, idle work threads (no Puck conversations) with their cheap change signal. */
   work: () => Promise<CueWork[]>;
-  /** Pending requests from already resumed chats, independent of completion and report cursors. */
+  /** Pending requests from resumed chats, independent of completion and report cursors. */
   dialogs?: () => Promise<CueReport[]>;
   /** The thread's newest completed reply, or for stopped work its newest reply that ended or failed; only called for threads whose signal changed. */
   report: (thread: string, stopped?: boolean) => Promise<Omit<CueReport, 'thread' | 'title' | 'project'> | undefined>;

@@ -34,7 +34,8 @@ Route says whether the call is public (CLI) or private (Unpublished). **Public o
 
 | Call | Route | What Cue uses it for | Where | Public option (2026-12-09) |
 | --- | --- | --- | --- | --- |
-| `amp -ox` | CLI | Start a chat in an orb, with or without a project. The isolated explicit-start check requests `--visibility private` | `server/amp/cli.ts` | Is public (CLI) |
+| `amp -ox` | CLI | Start a chat in an orb, with or without a project. A reviewed Home start requests `--visibility private` with no project. | `server/amp/cli.ts` | Is public (CLI) |
+| `amp threads continue` | CLI | Reviewed Home message to one idle private worker. I: an exact submission ID may be absent. Never infer it from a reply. | `server/amp/cli.ts` | Is public (CLI) |
 | `amp -x` | CLI | Start a chat on the Mac runner, in a chosen folder | `server/amp/cli.ts` | Is public (CLI) |
 | `amp account list` | CLI | The signed-in user's ID | `server/amp/cli.ts` | Is public (CLI) |
 | `amp login` | CLI | Sign In with Amp, while signed out or after Couldn't Reconnect: the device link and code it prints without a terminal; the one-line install, in Terminal, when the CLI is signed out | `server/sign-in.ts`, `scripts/install.sh` | Is public (CLI) |
@@ -71,7 +72,7 @@ Route says whether the call is public (CLI) or private (Unpublished). **Public o
 | `POST /api/thread-actors` | Unpublished | A thread WebSocket's token; a new Puck conversation | `server/amp/internal.ts` | Socket token: none. New Puck conversation: Puck MCP `new_puck_conversation`; v2 `POST /threads` starts orb threads only |
 | `GET /user-content/attachments/` | Unpublished | Images in chats, through Cue's server | `server/api.ts` | None |
 | `GET /puck/avatars/` | Unpublished | Puck's avatar image on Home, through Cue's server so the page can find his eyes; no sign-in | `server/puck-avatar.ts` | None (needs no sign-in) |
-| `client_resume` | Unpublished | Live output from the thread's version; queue and dialog state for dispatch, queue evidence for automatic delivery checks | `server/amp/threadSocket.ts` | None for a personal token: v2 has no live output; its thread-list event stream takes only Sign in with Amp tokens |
+| `client_resume` | Unpublished | Live output from the thread's version; active chat dialog discovery, queue and dialog state for dispatch, queue evidence for automatic delivery checks | `server/amp/threadSocket.ts` | None for a personal token: v2 has no live output; its thread-list event stream takes only Sign in with Amp tokens |
 | `client_reauthorize` | Unpublished | Keep a thread WebSocket open | `server/amp/threadSocket.ts` | None (transport) |
 | `client_append_user_msg` | Unpublished | Send a message, a Cue answer or worker question, or a Puck reading or discussion turn | `server/amp/threadSocket.ts` | Partly: v2 `POST /threads/{id}/messages` for your own orb threads and Spaces; it returns the message ID. Not runner threads, Puck, images or a client-chosen message ID. CLI `amp threads continue <id> -x` sends a turn (no queue control). Puck MCP `puck` sends to Puck, but only to the MCP client's own conversation |
 | `client_steer_queued_msg` | Unpublished | Steer | `server/amp/threadSocket.ts` | Partly: `steer: true` on the v2 post |
@@ -151,7 +152,7 @@ O (synthetic tests only): An exact match without the author clears stale Not Sen
 
 O: `scripts/cue-worker-preflight.ts` uses the saved local login without CLI renewal. With only an owner ID it calls `getUserInfo` once. A named target adds the full metadata checks above and, only on success, the first message from that target. It never starts catch-up or authorizes a write.
 
-**Dialogs (O, code):** Catch-up needs a `plugin.ui.request_added` after an owner prompt on an already resumed, owned chat socket. A snapshot alone does not prove the trigger. Cue does not open a connection or answer the request. Closure is not a receipt. I: discovery before a chat connects remains unverified.
+**Dialogs (O, intercepted):** Catch-up reuses open sockets and resumes up to four eligible standalone chats per check while streaming or running tools. It needs `plugin.ui.request_added` after an owner prompt. A snapshot alone does not prove the trigger. The preceding visible tool preamble supplies context only. Open the original chat to answer. Closure is not a receipt. I: how often live resume includes the addition is unknown.
 
 **Direction:** `POST /api/cue/direction/plan` accepts `{ask,text,generation,revision}` and returns one unchanged leg and an evidence hash. `POST /api/cue/direction` accepts only that work and matching words, checks the displayed generation and revision, reserves a journal operation and records the intent before dispatch. `questionOnly` asks the worker without answering; `corrects` links a new message to its predecessor. `GET /api/cue/directions` joins directions to delivery state and notices. `POST /api/cue/direction/legs/<op>/(cancel|dismiss)` cancels a reservation or dismisses a notice, not a sent message.
 

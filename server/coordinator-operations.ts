@@ -22,6 +22,7 @@ export type OperationAccess = {
 type SavedText = string | (() => string | undefined);
 export type OperationTransport = {
   create(): Promise<string>;
+  opening?(recipient: string, text: string): Promise<string>;
   send(recipient: string, messageId: string, text: string): Promise<void>;
   /** Only true verifies owner, destination, message ID and exact content. */
   receipt(recipient: string, messageId: string, text: string): Promise<boolean | 'unattributed'>;
@@ -165,6 +166,15 @@ export class CoordinatorOperations {
       return this.journal.observe(id, look, finalize, this.opts.settleAfterMs, this.opts.confirmAfterMs);
     };
     try {
+      if (op.messageId === `pending:${id}`) {
+        // Only a new thread has a uniquely addressable first turn. A continuation
+        // without a returned message ID cannot be recovered by matching words.
+        if (!id.endsWith('-start') || !this.transport.opening) return observe('incomplete');
+        const message = await this.transport.opening(op.recipient, this.words(id, savedText));
+        this.check();
+        this.journal.bindCliMessage(id, op.recipient, message);
+        op.messageId = message;
+      }
       if (!await this.access.recipient(op.recipient)) throw missing();
       const text = this.words(id, savedText);
       this.check();

@@ -17,7 +17,7 @@ import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, upd
 import { authFetch, tokenSource } from './token.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
-import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueFirstLook, cueClock, cueEvents, cueInterval, cueDeck, cueUrgency } from './coordinator-service.ts';
+import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueFirstLook, cueClock, cueEvents, cueInterval, cueDeck, cueUrgency, cueWorker } from './coordinator-service.ts';
 import { agentSettings, cueDiscussion, directProvider, excludedDiscussion } from './cue-discussion-service.ts';
 import { speechInstall, launchInstaller, speechCache } from './speech-install.ts';
 import { jobPath } from './supervisor.ts';
@@ -253,7 +253,12 @@ route('POST', '/cue/catch-up', async req => cueCatchUpNow((await readJSON(req, 1
 // Whether the next catch-up is the first look, so Home can say so while it runs.
 route('GET', '/cue/catch-up', () => ({ first: cueFirstLook() }));
 // Direction on an ask. Sending is on unless CUE_SENDING=0 (then planning and sending return 501).
-route('GET', '/cue/directions', () => cueDirections().view());
+route('GET', '/cue/directions', async () => {
+  const view = await cueDirections().view();
+  return { ...view, workers: view.enabled ? cueWorker().view() : [] };
+});
+route('POST', '/cue/worker/review', async req => cueWorker().review(await readJSON(req, 65536)));
+route('POST', '/cue/worker/confirm', async req => cueWorker().confirm(await readJSON(req, 1024)));
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));
 route('POST', '/cue/direction/legs/([\\w-]{16,100})/(cancel|dismiss)', (_q, _r, m) => cueDirections().leg(m[1], m[2] as 'cancel' | 'dismiss'));

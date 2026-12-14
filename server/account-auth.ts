@@ -218,6 +218,13 @@ function isolatedEnv(token: string): NodeJS.ProcessEnv {
   };
 }
 
+/** Worker writes never use the mutable CLI login, even in renewal mode. */
+export function workerEnv() {
+  const env = isolatedEnv(accountToken());
+  if (LOCAL_AUTH && ownLogin) delete env.AMP_API_KEY;
+  return env;
+}
+
 /** Only the explicitly supplied account key enters helper CLI children. */
 export function accountEnv() {
   const t = accountToken();

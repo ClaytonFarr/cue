@@ -186,7 +186,8 @@ export class CueTranscript {
       source: source?.thread, priorities, earlier };
     const excerpt = shown && selection(source ?? changed(), saved?.text ?? current?.show ?? changed(), shown);
     const context = source && text ? discussionContext(report ? undefined : current, saved, text, excerpt) : undefined;
-    const binding = cueSourceHash(JSON.stringify([bound.binding, call, [...bound.allowed].sort(), earlier, priorities, briefing.work, reportKey]));
+    // Mode is briefed on every turn. A call ID controls cancellation, not evidence access.
+    const binding = cueSourceHash(JSON.stringify([bound.binding, [...bound.allowed].sort(), earlier, priorities, briefing.work, reportKey]));
     return { ...bound, binding, context, excerpt, briefing, revision: view.record.revision };
   }
 

@@ -76,6 +76,43 @@ esac
   return home;
 }
 
+test('verified helper: unopened working chat needs a current owner-triggered dialog; context is read-only', async t => {
+  const request = { requestId: 'r1', status: 'pending', method: 'ui.select', params: { options: {
+    title: 'Export now?', message: 'Public comments only.', requireHuman: true,
+  } } };
+  const event = (name: string, data: unknown) => ({ method: 'plugin_message', params: { message: { event: `plugin.ui.${name}`, data } } });
+  const added = event('request_added', { request });
+  for (const [scenario, events] of Object.entries({
+    open: [added], snapshot: [event('snapshot', { requests: [request] })], missing: [],
+    closed: [added, event('request_settled', { requestId: 'r1' })],
+    conflicting: [added, event('request_removed', { requestId: 'r2', request })],
+    stale: [added, { method: 'thread_truncated', params: { truncateFromMessage: 'M-counts' } }],
+    relay: [added],
+  })) {
+    const home = fixture(t);
+    fs.writeFileSync(path.join(home, 'sidebar.json'), JSON.stringify({ meta: { lastKnownAgentState: { state: 'running_tools' } } }));
+    fs.writeFileSync(path.join(home, 'dialog.json'), JSON.stringify(events));
+    if (scenario === 'relay') fs.writeFileSync(path.join(home, 'trigger.json'), JSON.stringify({ fromExecutorThreadID: 'T-parent' }));
+    await run(home, async api => {
+      await api('/catch-up', {});
+      await api('/catch-up', {});
+      const { record }: { record: CueRecord } = await api();
+      assert.equal(record.asks.length, scenario === 'open' ? 1 : 0, scenario);
+      if (scenario === 'open') {
+        const [ask] = record.asks;
+        assert.equal(ask.question, 'Export now?');
+        assert.equal(ask.summary, 'Answer in the original chat.\nPublic comments only.\nBefore the dialog: The export has 38 public comments.');
+        assert.deepEqual(ask.sources.map(s => [s.thread, s.message, s.dialog]), [[thread, '', 'r1']]);
+        assert.equal(ask.provisional, true);
+      }
+      assert.equal(record.directions.length, 0);
+      assert.equal(record.reports?.length ?? 0, 0);
+      assert.equal(fs.readFileSync(path.join(home, 'resumes.log'), 'utf8'), 'resume\n');
+      for (const log of ['worker.jsonl', 'puck.log']) assert.equal(fs.existsSync(path.join(home, log)), false);
+    });
+  }
+});
+
 test('verified helper: import a legacy interval once, then keep the explicit setting across windows and restart', async t => {
   const home = fixture(t);
   await run(home, async api => {
@@ -333,6 +370,38 @@ test('verified helper: review a newer reply before answering the other decision 
     });
   }
   assert.deepEqual(writes(), ['Export public comments only.', 'Use CSV for the export.']);
+});
+
+test('missing sender: keep the next question visible for review without attributing it or replaying the answer', async t => {
+  const home = fixture(t);
+  fs.writeFileSync(path.join(home, 'missing-sender'), '');
+  await run(home, async api => {
+    await api('/catch-up', { now: true });
+    const { generation, record } = await api();
+    const request = { generation, revision: record.revision, ask: record.asks[0].id, text: 'Export public comments only.' };
+    const { legs, evidence } = await api('/direction/plan', request);
+    await api('/direction', { ...request, id: `d-${randomUUID()}`, legs, evidence, corrects: null });
+    for (let i = 0; !(await api('/directions')).directions[0].legs[0].unattributed; i++) {
+      assert(i < 80, 'missing author must not grant a receipt');
+      await wait(100);
+    }
+  });
+  await run(home, async (api, origin) => {
+    await api('/catch-up', { now: true });
+    const { record } = await api();
+    const [leg] = (await api('/directions')).directions[0].legs;
+    assert.equal(leg.state, 'unconfirmed');
+    assert.equal(leg.unattributed, true);
+    assert.deepEqual(record.asks.map((a: any) => a.state), ['open']);
+    const report = record.reports.find((r: any) => r.message === 'M-file');
+    assert.equal(report.ask, undefined);
+    assert.equal(report.seen, false);
+    assert.match(report.text, /Should I send the file\?/);
+    const { work } = await (await fetch(`${origin}/api/coordinator?workOnly=1`, { headers: { Origin: origin } })).json();
+    assert.equal(work.find((w: any) => w.id === thread).asking, 'Should I send the file?');
+  });
+  assert.equal(fs.readFileSync(path.join(home, 'worker.jsonl'), 'utf8').trim().split('\n').length, 1);
+  assert.equal(fs.readFileSync(path.join(home, 'puck.log'), 'utf8'), 'reading\n');
 });
 
 test('verified helper: discuss without sending, give one answer, recover transcript, receipt and attributed follow-up', async t => {

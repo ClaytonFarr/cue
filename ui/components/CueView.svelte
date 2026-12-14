@@ -25,6 +25,8 @@
   import { call, callStatus, coordinatorReply, dock, endCall, flyFrom, inCall, prewarmVoice, setCoordinatorAsk, startCall, suspendCoordinator, toggleMute } from '../lib/voice.svelte.ts';
   import { resolveDrawerRequest, resolveScreenRequest, screenCommand, type ScreenMove } from '../lib/cue-screen.ts';
   import DecisionEvidence from './DecisionEvidence.svelte';
+  import CueWorkerControls from './CueWorker.svelte';
+  import type { CueWorker } from '../../server/cue-worker.ts';
   import WorkerActions from './WorkerActions.svelte';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
@@ -313,7 +315,7 @@
   }
   const failure = (e: any) => e instanceof TypeError ? 'Cue could not reach the helper.' : e.message;
   // Direction (docs/intent-and-direction.md, Direction and receipts). Leg states come from the helper's operation journal.
-  let dirView = $state<{ enabled: boolean; directions: CueDirectionView[] } | null>(null);
+  let dirView = $state<{ enabled: boolean; directions: CueDirectionView[]; workers?: ReturnType<CueWorker['view']> } | null>(null);
   let split = $state<CueSplit | null>(null);
   let correcting = $state<string | null>(null);
   let sending = $state(false);
@@ -701,6 +703,19 @@
     if (query) {
       if (!dirView) { say('Delivery status is unavailable.'); return false; }
       const record = receiptFor(query, context, dirView.directions, workOf);
+      if (!context && record !== 'ambiguous') {
+        const matches = dirView.workers?.filter(w => !query.name || (w.thread &&
+          [w.thread, workOf(w.thread).title].some(name => name.toLowerCase() === query.name))) ?? [];
+        const worker = matches[0];
+        if (query.name && worker && (matches.some(w => w.thread !== worker.thread) || (record && record.legs[0].destination !== worker.thread))) {
+          say('Several conversations match. Use the full thread ID.'); return false;
+        }
+        if (worker && (!record || worker.created > record.createdAt)) {
+          const status = worker.state === 'received' ? 'Received' : worker.state === 'cancelled' ? 'Not sent' : 'Delivery uncertain';
+          say(`${status} · ${worker.thread ? workName(worker.thread) : 'New private work'} · ${worker.text ?? 'Message text expired'}`);
+          return true;
+        }
+      }
       if (!record || record === 'ambiguous') {
         say(record === 'ambiguous' ? 'Several conversations match. Use the full thread title or ID.' : 'No matching reply in Cue’s records.');
         return false;
@@ -889,8 +904,8 @@
     if (!row.standalone || !row.finished || row.ownerId !== workRead?.scope.ownerId) return [];
     return asks.filter(a => a.sources.some(s => s.thread === row.id && s.message === row.finished && !staleSource(s)));
   }
-  const waitingWork = $derived(workRead?.work.some(row => row.standalone && row.ownerId === workRead?.scope.ownerId &&
-    row.state === 'idle' && row.asking && !matchingAsks(row).length));
+  const waitingWork = $derived(workRead?.work.filter(row => row.standalone && !row.archived && row.ownerId === workRead?.scope.ownerId &&
+    row.state === 'idle' && row.asking && !matchingAsks(row).length) ?? []);
   const stoppedWork = $derived(workRead?.work.some(row => row.standalone && row.ownerId === workRead?.scope.ownerId &&
     row.state === 'error' && Date.parse(row.finishedAt ?? row.updatedAt) >= now - 7 * 86400000 &&
     !asks.some(a => a.sources.some(s => s.thread === row.id && s.stop === (row.finishedAt ?? `error:${row.updatedAt}`)))));
@@ -971,7 +986,7 @@
     <div class="quiet-state">
       {#if workError}<p class="quiet-h">Work status is unavailable</p>
       {:else if !workRead}<p class="quiet-h">Checking work status…</p>
-      {:else if waitingWork}<p class="quiet-h">Work is waiting for input</p><p class="quiet-sub">Cue couldn’t confirm who should answer.</p>
+      {:else if waitingWork.length}<p class="quiet-h">Work is waiting for input</p><p class="quiet-sub">Check the original chat before answering.</p>
       {:else if finished.length}<p class="quiet-h">No open decisions for you</p><p class="quiet-sub">{finished.length} new {finished.length === 1 ? 'report' : 'reports'} to review</p>
       {:else}<p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here.</p>{/if}
       <button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button>
@@ -1100,6 +1115,20 @@
         <p role="status" class="detail">{choice.name} {choice.mode === 'only' ? `only · ${hidden.length} hidden (${hidden.filter(pressing).length} urgent)` : 'first within each urgency level'} · <button class="text-btn" onclick={() => { choice = null; field?.focus(); }}>Reset Order and Filter</button></p>
       {/if}
       {#if snapshot.unavailable.asks.length}<p role="status">Some asks are unavailable. Check access in Work.</p>{/if}
+      {#if waitingWork.length}
+        <section class="hs" aria-label="Questions to check">
+          <h2>Who should answer?</h2>
+          <p class="detail">Cue couldn’t confirm who these questions are for.</p>
+          {#each waitingWork as row (row.id)}
+            <button class="text-btn delivery-notice" onclick={() => openThread(row.id)}>
+              <strong>{row.title}</strong> · {row.asking} <u>Open Original Chat</u>
+            </button>
+          {/each}
+        </section>
+      {/if}
+      {#if workRead && !workError && dirView?.enabled && dirView.workers && !outdated}
+        {#key workRead.scope.ownerId}<CueWorkerControls read={workRead} receipts={dirView.workers} reload={loadDirections} {openThread} />{/key}
+      {/if}
       {#each notices as d (d.legs[0].operation)}{@const a = asks.find(a => a.id === d.ask)}
         {@const leg = d.legs[0]}
         {#if a}

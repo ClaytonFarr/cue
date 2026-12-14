@@ -49,8 +49,8 @@
     onclose: () => void;
   } = $props();
 
-  /** Version 5 handles wake and active voice turns. The install command or mac:update updates the shell. */
-  const SHELL_VERSION = 5;
+  /** Version 6 can install the reviewed worker skill in a user-selected project. */
+  const SHELL_VERSION = 6;
   const shell = (window as any).cueShell as { version: number } | undefined;
   const macUpdate = $derived(
     [shell && shell.version < SHELL_VERSION ? 'the Mac app' : null, live?.update?.launcherChanged ? 'the launcher' : null].filter(Boolean).join(' and '),

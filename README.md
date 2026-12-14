@@ -10,6 +10,8 @@
 
 Cue currently runs on [Amp](https://ampcode.com/), so you need an Amp account (a free account should work). You can use Cue as a Mac app (preferred) or in a browser. The Mac app needs macOS 26.2 or later.
 
+**Separate rewrite trial:** From a checkout of the committed rewrite with the Amp CLI, Node and pnpm installed, run `pnpm mac:trial`. It builds `HEAD` in a new `~/.cue-trial-<id>` folder and prints the app path. It does not open the app, load jobs or replace the daily copy. Open only that app when ready. It uses a separate profile and runner, but the real Amp account. Catch-up and discussions can use credits. Updates are off. Quit the trial to stop its jobs and keep the folder for recovery. Never point the daily app at trial data. [Trial limits and rollback](docs/rewrite-coverage.md).
+
 **To install Cue as a Mac app,** paste this line in Terminal. It downloads what Cue needs, builds the app and opens it. Cue keeps its own copy of the code, so you don't clone the repo. See [what it installs](#install-the-mac-app).
 
 ```sh copy Copy Install Command

@@ -4,7 +4,8 @@
 
 | Task and owner | Main to candidate (O) | Still to verify (I) |
 | --- | --- | --- |
-| Find a decision · `CueView`, `cue-loop` | Both showed 20 sample asks. Shared ranking changed which urgent ask led. Opening one cleared New across two isolated sessions. | Same live scope and upgraded visits. |
+| Find a decision · `CueView`, `cue-loop` | Both showed 20 sample asks. Shared ranking changed which urgent ask led. Opening one cleared New across two isolated sessions. | Upgraded visits and live attribution. |
+| See waiting work · `coordinator-service`, `CueView` | Main considered owned non-Puck chats. Personal asks now require independent work and an attributable owner prompt. A current standalone flag without a matching ask links to the original chat for review only. Related or shared work stays in Work and What's in Play. | A Space-started request is not a personal ask. Check responsibility and the six family cases before changing this limit. |
 | Browse Work and Details · `App`, `ChatView` | Reload changed Work from 231 to 1,082 px on main. The candidate kept 231 px, focus and a nested Details message at 2,142 px. Restoration requires a reload within two minutes at the same URL and scope. Clear restored the manual drawer. | Visible window activation and keyboard focus with the real helper. |
 | Recover a draft on Mac · `946e744` | Hidden packaged WebKit with unchanged UI preserved the exact multiline draft through close/reopen callbacks, nested Details reload and a fresh process after quit. Reload restored the linked chat and DOM focus on Expand. Another decision stayed empty. | Instrumented shell with read-only fixture transport and synthetic socket events. No Dock activation or helper restart. |
 | Review work · `CueScope` | Both showed 23 sample rows. Candidate distinguishes partial matches from approved recipients. Edited wording invalidates review. | Authoritative audience and responsibility. Never count loaded matches as reachable. |

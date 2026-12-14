@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 import { helperEnvironment } from './account-helper.mjs';
 
 const root = process.cwd();
+fs.mkdirSync(path.join(root, '.amp/in/orb-backup'), { recursive: true });
 const scratch = fs.mkdtempSync(path.join(root, '.amp/in/orb-backup/account-auth-tests-'));
 const fakeCLI = path.join(scratch, 'amp-fake');
 fs.writeFileSync(fakeCLI, `#!${process.execPath}

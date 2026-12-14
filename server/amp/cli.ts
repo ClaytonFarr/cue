@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS, RUNNER_ID } from '../config.ts';
 import { freshToken, tokenSource } from '../token.ts';
-import { LOCAL_AUTH, VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, ownLoginCurrent } from '../account-auth.ts';
+import { LOCAL_AUTH, VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, ownLoginCurrent, workerEnv } from '../account-auth.ts';
 
 /** Supported route: the Amp CLI. */
 export const AMP_BIN = process.env.CUE_AMP_BIN ?? 'amp';
@@ -84,9 +84,14 @@ const THREAD_RE = /T-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 /** The CLI refuses session tokens in AMP_API_KEY. Give this one child a
  * private snapshot, never the mutable login in the user's home. */
-export async function privateOrbStart(text: string, cwd: string) {
+export async function privateOrbStart(text: string, cwd: string, thread?: string, beforeSpawn?: () => void) {
   await ownLoginCurrent();
-  const e = accountEnv();
+  const e = workerEnv();
+  const args = thread ? ['threads', 'continue', thread, '-ox', text] : ['--visibility', 'private', '-ox', text, '--no-archive-after-execute'];
+  if (e.AMP_API_KEY) {
+    beforeSpawn?.();
+    return run(args, { cwd, timeoutMs: 120_000 }, e);
+  }
   if (!LOCAL_AUTH || !e.HOME || e.HOME === process.env.HOME || e.AMP_API_KEY || !e.XDG_DATA_HOME ||
       path.dirname(e.HOME) !== PATHS.state || !path.basename(e.HOME).startsWith('verified-cli-')) throw Error('Expected pinned CLI');
   const dir = path.join(e.XDG_DATA_HOME, 'amp');
@@ -94,7 +99,8 @@ export async function privateOrbStart(text: string, cwd: string) {
   const file = path.join(dir, 'secrets.json');
   fs.writeFileSync(file, JSON.stringify({ 'apiKey@https://ampcode.com/': accountToken() }), { flag: 'wx', mode: 0o600 });
   try {
-    return await run(['--visibility', 'private', '-ox', text, '--no-archive-after-execute'], { cwd, timeoutMs: 120_000 }, e);
+    beforeSpawn?.();
+    return await run(args, { cwd, timeoutMs: 120_000 }, e);
   } finally { fs.rmSync(file, { force: true }); }
 }
 

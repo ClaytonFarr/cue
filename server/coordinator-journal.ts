@@ -105,6 +105,9 @@ export class CoordinatorJournal {
       const identity = db.prepare('SELECT schema, generation FROM identity').get() as { schema: number; generation: string } | undefined;
       const recorded = JSON.parse(fs.readFileSync(manifest, 'utf8'));
       if (!identity || ![1, 2, 3].includes(identity.schema) || recorded.schema !== 1 || identity.generation !== recorded.generation || !/^[0-9a-f-]{36}$/.test(identity.generation)) throw unavailable();
+      // Older helpers cannot reopen schema 3. Require an offline operator to select
+      // the exact backed-up journal, never upgrade on an ordinary app launch.
+      if (!fresh && identity.schema < 3 && process.env.CUE_UPGRADE_JOURNAL !== identity.generation) throw unavailable();
       // Keep the generation fixed and upgrade both versions atomically under the lifecycle lock.
       if (identity.schema < 3) db.transaction(() => {
         if (identity.schema === 1) db!.exec(`
@@ -158,7 +161,7 @@ export class CoordinatorJournal {
     return (this.db.prepare('SELECT recipient FROM topics WHERE scope = ? AND topic = ?').get(this.scope, topic) as {recipient:string | null} | undefined)?.recipient ?? null;
   }
 
-  reserve(input: Reservation, now = Date.now(), binding?: CueBinding): Operation {
+  reserve(input: Reservation, now = Date.now(), binding?: CueBinding, cli = false): Operation {
     reservation(input);
     const payload = JSON.stringify({ topic: input.topic, recipient: input.recipient, text: input.text, source: input.source ? { thread: input.source.thread, message: input.source.message } : null, binding });
     const hash = crypto.createHash('sha256').update(payload).digest('hex');
@@ -169,7 +172,8 @@ export class CoordinatorJournal {
       if (topic && input.recipient !== null && topic.recipient !== input.recipient) throw conflict();
       if (!topic) this.db.prepare('INSERT INTO topics VALUES (?, ?, ?, ?)').run(this.scope, input.topic, input.recipient, input.recipient === null ? input.id : null);
       else if (topic.recipient === null && topic.creator === null) this.db.prepare('UPDATE topics SET creator = ? WHERE scope = ? AND topic = ?').run(input.id, this.scope, input.topic);
-      this.db.prepare("INSERT INTO operations (scope,id,topic,recipient,messageId,state,payload,hash,created,updated) VALUES (?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)").run(this.scope, input.id, input.topic, topic?.recipient ?? input.recipient, messageId(), payload, hash, now, now);
+      // CLI chooses the protocol ID. Never use a locally generated one as proof or to infer absence.
+      this.db.prepare("INSERT INTO operations (scope,id,topic,recipient,messageId,state,payload,hash,created,updated) VALUES (?, ?, ?, ?, ?, 'reserved', ?, ?, ?, ?)").run(this.scope, input.id, input.topic, topic?.recipient ?? input.recipient, cli ? `pending:${input.id}` : messageId(), payload, hash, now, now);
       return this.get(input.id)!;
     }).immediate();
   }
@@ -187,8 +191,11 @@ export class CoordinatorJournal {
         const previous = this.get(binding.predecessor);
         if (previous?.state !== 'received' || previous.recipient !== topic.recipient) return null;
       }
+      // A standalone message gets a new topic on every review. Don't let another
+      // review or a direction switch routes around an uncertain CLI attempt.
       const blocked = this.db.prepare(`SELECT 1 FROM operations WHERE scope = ? AND state IN ('dispatching','unconfirmed') AND
-        (topic = ? OR (? IS NULL AND recipient IS NULL)) LIMIT 1`).get(this.scope, op.topic, topic.recipient);
+        (topic = ? OR (? IS NULL AND recipient IS NULL) OR
+         (recipient = ? AND (id GLOB 'cli-*' OR ? GLOB 'cli-*'))) LIMIT 1`).get(this.scope, op.topic, topic.recipient, topic.recipient, id);
       if (blocked) return null;
       const result = this.db.prepare("UPDATE operations SET state = 'dispatching', recipient = ?, updated = ?, sentAt = ?, nextCheck = ? WHERE scope = ? AND id = ? AND state = 'reserved'").run(topic.recipient, now, now, now + 5000, this.scope, id);
       return result.changes === 1 ? this.get(id) : null;
@@ -206,6 +213,13 @@ export class CoordinatorJournal {
       this.db.prepare('UPDATE topics SET recipient = ?, creator = NULL WHERE scope = ? AND topic = ?').run(recipient, this.scope, op.topic);
       this.db.prepare('UPDATE operations SET recipient = ?, updated = ? WHERE scope = ? AND id = ?').run(recipient, now, this.scope, id);
     }).immediate();
+  }
+
+  bindCliMessage(id: string, recipient: string, message: string) {
+    if (!/^M-[\w-]+$/.test(message) || !this.db.prepare(`UPDATE operations SET messageId = ? WHERE scope = ? AND id = ? AND recipient = ?
+      AND state IN ('dispatching','unconfirmed') AND messageId = ? AND NOT EXISTS
+      (SELECT 1 FROM operations WHERE scope = ? AND recipient = ? AND messageId = ?)`)
+      .run(message, this.scope, id, recipient, `pending:${id}`, this.scope, recipient, message).changes) throw conflict();
   }
 
   /** Caller must have an exact verified actor receipt/reconciliation, not a matching title/body or missing row. */

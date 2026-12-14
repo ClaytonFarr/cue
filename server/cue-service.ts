@@ -35,6 +35,12 @@ function matchesReport(body: string | { hash: string }, text: string) {
 export class CueService {
   constructor(private store: CueStore, private access: Access) {}
   close() { this.store.close(); }
+  // A generic message must not bypass review, even if evidence is hidden from the browser.
+  hasPendingAsk(thread: string) {
+    this.access.check();
+    return this.store.read().asks.some(a => a.state !== 'resolved' &&
+      [...a.sources, ...(a.pending?.sources ?? [])].some(s => s.thread === thread));
+  }
   /** Helper-only delivery recovery. Expired evidence hides the ask from the browser, not the immutable sent words. */
   directionText(operation: string, recipient: string): string | undefined {
     this.access.check();

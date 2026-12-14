@@ -286,6 +286,17 @@ test('resolved discussion requires a related saved report, stays read-only and r
   assert.deepEqual(f.store.read(), original);
 });
 
+test('switching between text and Talk preserves the chat when the evidence is unchanged', async t => {
+  const f = fixture(t), c = f.open(), call = randomUUID();
+  await c.submit(f.input('a'));
+  await c.submit({ ...f.input('a'), call, screen: 'talk' });
+  c.endCall(call);
+  await c.submit(f.input('a'));
+  assert.deepEqual(f.calls.map(x => x.briefing?.mode), ['text', 'voice', 'text']);
+  assert.equal(new Set(f.calls.map(x => x.binding)).size, 1);
+  assert.equal(f.calls[2].history?.length, 4);
+});
+
 test('Talk topics follow completed decisions for one call only, rechecking sources before later use', async t => {
   const f = fixture(t), c = f.open(), call = randomUUID();
   f.bodies.set('M-date', 'Friday');

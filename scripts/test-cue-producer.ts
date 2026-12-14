@@ -8,7 +8,7 @@ import { amp } from '../server/amp/internal.ts';
 import { cueReply, lastReply, ownerDialog, ownerPrompted, puckReply } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
 import { ambiguousAnswer } from '../server/cue-options.ts';
-import { cueDialogReports, cueDialogSource, cueDialogs, type Item } from '../server/sidebar.ts';
+import { cueDialogReports, cueDialogSource, cueDialogs, discoverDialogs, type Item } from '../server/sidebar.ts';
 import { cueBlocks, cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
@@ -842,6 +842,22 @@ test('only the owner prompt through a tool loop can raise a personal flag, unfla
   assert.equal(ownerPrompted(scope.ownerId, [mine, old, triggers[0]], old.messageId, false, true), false);
 });
 
+test('dialog probes are bounded, isolated and never resume ineligible or already connected work', async () => {
+  const row = { id: 'T-active', ownerId: scope.ownerId, standalone: true, kind: 'chat', state: 'running_tools', model: 'smart' } as Item;
+  const skipped = [{ standalone: false }, { ownerId: 'other' }, { archived: true }, { startedBy: 'T-parent' },
+    { model: 'subagent' }, { model: 'puck' }, { state: 'idle', asking: 'Wait?' }, { state: null }];
+  const work = [...skipped.map((changes, i) => ({ ...row, id: `T-skip${i}`, ...changes })), row,
+    ...Array.from({ length: 6 }, (_, i) => ({ ...row, id: `T-${i}`, state: 'streaming' }))];
+  const resumed: string[] = [];
+  const socket = { threadId: row.id, resumed: true, log: [] };
+  const reports = await discoverDialogs(work, scope.ownerId, id => id === row.id ? socket : undefined, async id => {
+    resumed.push(id);
+    if (id === 'T-0') throw new Error('Disconnected');
+  });
+  assert.deepEqual(resumed, ['T-0', 'T-1', 'T-2', 'T-3']);
+  assert.deepEqual(reports, []);
+});
+
 test('personal dialog discovery needs the live addition after an owner prompt, not a snapshot or a different request', async () => {
   const w = watcher([]);
   const dialog = { ...report('T-dialog', '', 'Publish?'), dialog: 'r', asking: 'Publish?' };
@@ -852,6 +868,10 @@ test('personal dialog discovery needs the live addition after an owner prompt, n
   const run = (log: Parameters<typeof ownerDialog>[1]) => cueCatchUp(w.service, { ...w.ports, dialogs: async () => [dialog],
     personal: async s => ownerDialog(scope.ownerId, log, s.dialog!) });
   for (const log of [[added], [turn(mine), snapshot], [turn(mine), added, turn(triggers[0])],
+    [turn({ ...mine, messageId: undefined }), added], [turn({ ...mine, protocolMessageID: 'M-other' }), added],
+    [turn(mine), added, { method: 'space_chat', params: {} }],
+    [turn(mine), added, { method: 'agent_state', params: { agentMode: 'puck' } }],
+    [turn(mine), added, { method: 'plugin_message', params: { message: { event: 'plugin.ui.request_removed', data: { requestId: 'r' } } } }],
     [turn(mine), turn({ role: 'assistant', state: { type: 'complete' } }), added],
     ...triggers.map(trigger => [turn(mine), turn(trigger), added])]) assert.deepEqual((await run(log)).asks, []);
   assert.equal(ownerDialog(scope.ownerId, [turn(mine), added], 'other'), false);

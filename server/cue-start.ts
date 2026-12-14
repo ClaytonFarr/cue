@@ -49,7 +49,7 @@ export async function withPrivateWorker<T>(owner: string, operation: string, tex
   return current.run(start, run, thread);
 }
 
-async function verifiedOpening(owner: string, thread: string, text: string) {
+export async function verifiedOpening(owner: string, thread: string, text: string) {
   const { threads } = await amp.threads({ threadIDs: [thread], limit: 1 });
   const [row] = threads;
   if (threads.length !== 1 || row.id !== thread || row.creatorUserID !== owner || row.archived !== false ||

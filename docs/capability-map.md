@@ -1,10 +1,10 @@
 # Capability map
 
-Counts checked 2026-12-13 on `origin/main` at `f2e4386` and local `cue-integrated` at `6876f9a`. Both have 100 capability rows and 50 distinct [Amp calls](amp-routes.md) across 66 server occurrences: 20 CLI and 30 unpublished call types. Verification applies to each row's named build only. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) and private verification record describe earlier builds. The November 30 record had 93 rows, including 55 built (50 verified and 5 partly). Its proof does not transfer to changed or replaced features.
+O (2026-12-14): Local `cue-integrated` has 101 capability rows and 51 distinct [Amp calls](amp-routes.md) across 67 server occurrences: 21 CLI and 30 unpublished call types. `origin/main` at `f2e4386` had 100 rows and 50 calls across 66 occurrences. Verification applies to each row's named build only. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) and private verification record describe earlier builds. The November 30 record had 93 rows, including 55 built (50 verified and 5 partly). Its proof does not transfer to changed or replaced features.
 
 **Verification scope (O):** The Linux fixture preview needs no credential. In the owner-only account portal, chat creation, follow-up, streaming, reload, interrupt, attachments, queue edits, steer, questions and Space posts passed on throwaway threads (2026-12-08). Browser voice checks used synthetic speech, plus one Chrome dictation on a real Mac. They do not verify Mac app audio. Rows verified before 2026-12-02 refer to the owner's former Mac install. See [Cue design](intent-and-direction.md#cue-design) for current behavior and planned changes.
 
-O: The local rewrite adds [explicit Puck discussion, priority and recipient review, per-destination receipt recall, draft recovery and optional setup](rewrite-coverage.md). It reuses existing Amp calls. Settings and the helper block new ChatGPT sign-in and consent while the qualified catalog is empty. Disconnect remains available. Direct model use and group dispatch are disabled. No simulated result qualifies an Amp row.
+O: The local rewrite adds [explicit Puck discussion, priority and recipient review, per-destination receipt recall, draft recovery and optional setup](rewrite-coverage.md). Reviewed standalone messages add `amp threads continue`. Settings and the helper block new ChatGPT sign-in and consent while the qualified catalog is empty. Disconnect remains available. Direct model use and group dispatch are disabled. No simulated result qualifies an Amp row.
 
 O (December 13, `6876f9a`): The corrected [live Puck discussion](rewrite-coverage.md#what-a-connected-subscription-proves) matched and saved the answer, restored it in a new process and confirmed archive. Chromium displayed the live pair through a test bridge. A separate signed-in HTTP check displayed a seeded pair before and after restart without a bridge. The combined discovery and discussion row remains unverified.
 
@@ -23,10 +23,10 @@ O (December 14): [Device sign-in](rewrite-coverage.md#sign-in-before-confirmatio
 | [Execution](#execution) | 3 | 1 | - | 2 | - |
 | [Automations](#automations) | 1 | 1 | - | - | - |
 | [Account and settings](#account-and-settings) | 5 | 2 | 2 | 1 | - |
-| [Client only](#client-only) | 30 | 15 | - | 15 | - |
-| **Total** | **100** | **55** | **7** | **27** | **11** |
+| [Client only](#client-only) | 31 | 16 | - | 15 | - |
+| **Total** | **101** | **56** | **7** | **27** | **11** |
 
-- **In the client:** Built; 39 verified end to end with proof, 3 partly, 13 No.
+- **In the client:** Built; 39 verified end to end with proof, 3 partly, 14 No.
 - **Done another way:** 3 Ask in chat (an agent does the work), 4 Open in Amp (Amp's page does it).
 - **Not yet:** 2 Planned, 25 Idea (no decision to build).
 - **No:** 10 Not planned (Amp has a route; no plan uses it), 1 Not possible (no route in Amp).
@@ -477,7 +477,8 @@ Cue is the home: it turns finished work into asks and sends the person's directi
 
 | Capability | Exposure | Amp's app | Client | Verified | Note |
 | --- | --- | --- | --- | --- | --- |
-| Provisional asks, ranked deck, report readings and scoped discussion | **Unpublished `listSidebarRecentThreads`, `listThreads`, `getThreadMessagesPage`, `client_resume`, `POST /api/thread-actors`, `updateThread`, `client_append_user_msg`**; **CLI `amp threads search`, `amp threads archive`** | ? | Built | No | Helper checks status separately from Puck readings. Waiting flags, errors and dialogs on already connected chats can raise asks first. Answer dialogs in the original chat. Urgency precedes editable priorities, pins and age. Local scope review lists matches only. No Space-post discovery. Answer checks exclude generated prompts, known discussion chats, automated turns and journal sends. Local agent settings do not change Puck or authorize a provider. |
+| Provisional asks, ranked deck, report readings and scoped discussion | **Unpublished `listSidebarRecentThreads`, `listThreads`, `getThreadMessagesPage`, `client_resume`, `POST /api/thread-actors`, `updateThread`, `client_append_user_msg`**; **CLI `amp threads search`, `amp threads archive`** | ? | Built | No | Helper checks status separately from Puck readings. Waiting flags, errors and owner-triggered dialog additions on active chats can raise asks first, including previously unopened work. Answer dialogs in the original chat. Urgency precedes editable priorities, pins and age. Local scope review lists matches only. No Space-post discovery. Answer checks exclude generated prompts, known discussion chats, automated turns and journal sends. Local character and instructions do not change Puck or authorize a provider. |
+| Reviewed private start or message from Home outside an ask | **CLI `amp -ox`, `amp threads continue`**; **Unpublished `listThreads`, `getThreadMessagesPage`, `listSidebarRecentThreads`, `getThreadMetadata`, `client_resume`** | ? | Built | No | Local journal records the claim before invoking the CLI. No automatic retry or matching by title. I: live acknowledgment shape and attribution. |
 | One exact worker answer or question, corrections, automatic delivery checks and dismissible notices | **Unpublished `client_append_user_msg`, `getThreadMessagesPage`, `listThreads`, `listSidebarRecentThreads`, `getThreadMetadata`, `client_resume`** | ? | Built | No | Only to the asking work the account owns. Questions do not settle the ask. M: one exact answer and subsequent report, but no author ID. Local Cue explains this match beside Uncertain without granting a receipt or replay. See [delivery limits](intent-and-direction.md#direction-and-receipts). |
 | Startup, catch-up and reconnect states: opening, reconnecting and signing in again; catch-up status and quiet state | **Own**; **CLI `amp login`** (Sign In with Amp) | ? | Built | No | Signed out, the helper answers `AMP_SIGNED_OUT`; device confirmation passed on Mac, native return remains untested. The helper checks every 30 seconds, 1 minute or 5 minutes while visible; 5 minutes out of view. The quiet state requires a successful check without pending readings, errors, unavailable asks or delivery notices. |
 
@@ -517,8 +518,8 @@ Rows by their first Exposure route, and by the Amp's app value.
 | [Execution](#execution) | 3 | - | - | - | - | - | 2 | - | 1 |
 | [Automations](#automations) | - | - | 1 | - | - | - | 1 | - | - |
 | [Account and settings](#account-and-settings) | - | 2 | 1 | 1 | 1 | - | 5 | - | - |
-| [Client only](#client-only) | - | - | 3 | - | 27 | - | 6 | - | 24 |
-| **Total** | **21** | **4** | **34** | **5** | **35** | **1** | **67** | **1** | **32** |
+| [Client only](#client-only) | 1 | - | 3 | - | 27 | - | 6 | - | 25 |
+| **Total** | **22** | **4** | **34** | **5** | **35** | **1** | **67** | **1** | **33** |
 
 ## Open questions
 

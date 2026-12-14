@@ -96,7 +96,7 @@ if (process.argv[2] === '--crash-journal') {
     } finally { j.close(); }
   });
 
-  for (const version of [1, 2]) test(`upgrade a populated v${version} journal atomically, preserving generation, claim identity and proof`, () => {
+  for (const version of [1, 2]) test(`upgrade a populated v${version} journal atomically, preserving generation, claim identity and proof`, t => {
     const dir = directory(), dbPath = path.join(dir, 'coordinator-operations-v1.sqlite');
     const initial = new CoordinatorJournal(dir, scope);
     initial.acknowledgeBoundary();
@@ -110,11 +110,18 @@ if (process.argv[2] === '--crash-journal') {
     for (const column of added) db.exec(`ALTER TABLE operations DROP COLUMN ${column}`);
     db.exec(`UPDATE identity SET schema=${version}; CREATE TRIGGER interrupt BEFORE UPDATE ON identity BEGIN SELECT RAISE(ABORT,'interrupt'); END`);
     db.close();
+    t.after(() => { delete process.env.CUE_UPGRADE_JOURNAL; });
+    process.env.CUE_UPGRADE_JOURNAL = initial.generation;
     assert.throws(() => new CoordinatorJournal(dir, scope), /storage is unavailable/);
     const failed = new Database(dbPath);
     assert.equal(failed.prepare('SELECT schema FROM identity').pluck().get(), version);
     for (const column of added) assert.throws(() => failed.prepare(`SELECT ${column} FROM operations`), /no such column/);
     failed.exec('DROP TRIGGER interrupt'); failed.close();
+    delete process.env.CUE_UPGRADE_JOURNAL;
+    assert.throws(() => new CoordinatorJournal(dir, scope), /storage is unavailable/);
+    process.env.CUE_UPGRADE_JOURNAL = crypto.randomUUID();
+    assert.throws(() => new CoordinatorJournal(dir, scope), /storage is unavailable/);
+    process.env.CUE_UPGRADE_JOURNAL = initial.generation;
     const upgraded = new CoordinatorJournal(dir, scope);
     try {
       assert.equal(upgraded.generation, initial.generation);

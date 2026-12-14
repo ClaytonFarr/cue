@@ -1,11 +1,13 @@
 import { CoordinatorJournal } from './coordinator-journal.ts';
+import { CueWorker } from './cue-worker.ts';
+import { verifiedOpening } from './cue-start.ts';
 import { CoordinatorOperations } from './coordinator-operations.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CUE_BACKGROUND, cueDialogReports, cueDialogs, cueDialogSource, privateWorker, puckConversation, sidebar } from './sidebar.ts';
+import { CUE_BACKGROUND, discoverDialogs, cueDialogs, cueDialogSource, privateWorker, puckConversation, sidebar } from './sidebar.ts';
 import { allMessages, cueReply, findHistoryMessage, puckReply, ownerDialog, ownerPrompted, ownWords } from './amp/history.ts';
 import { amp as cli } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
@@ -108,7 +110,11 @@ export function cueKnowledge() {
   knowledge = new CueService(new CueStore(PATHS.state, { ownerId, kind: 'personal', helperId: coordinatorIdentity(PATHS.state), base: BASE }), {
     check: () => { accountToken(); if (accountUserId() !== ownerId) throw Object.assign(new Error('Cue scope changed'), { status: 403 }); },
     source: async (source, fresh) => {
-      if (source.dialog && !source.message) return cueDialogSource(existingThreadSocket(source.thread), source, fresh);
+      if (source.dialog && !source.message) {
+        const socket = existingThreadSocket(source.thread);
+        if (fresh && (!socket?.resumed || !ownerDialog(ownerId, socket.log, source.dialog))) return;
+        return cueDialogSource(socket, source, fresh);
+      }
       // Every Cue read checks every saved source: a source never checked waits for Amp; a checked one (in this run or,
       // through the saved checks, an earlier one) answers from its last good check, re-checked behind the read once it is a minute old. A failed re-check (Amp
       // sometimes rejects bursts of page reads) keeps the last good one, so one bad call cannot fail the whole page
@@ -191,6 +197,12 @@ function workThread(id: string, ownerId: string) {
   found.catch(() => works.delete(key));
   return found;
 }
+let worker: CueWorker | undefined;
+export function cueWorker() {
+  const ops = cueSending();
+  if (!ops || !worker) throw Object.assign(new Error('Worker delivery is unavailable.'), { status: 503 });
+  return worker;
+}
 function cueSending() {
   if (sending !== undefined) return sending;
   if ((process.env.CUE_SENDING ?? process.env.CUE_CUE_SENDING) === '0') return sending = null;
@@ -207,6 +219,7 @@ function cueSending() {
     source: async source => Boolean(await sourceMessage(source.thread, source.message)),
   }, {
     create: async () => { throw new Error('Directions never create conversations'); },
+    opening: async (id, text) => (await verifiedOpening(ownerId, id, text)).message,
     // No new lookup here: the recipient was authorized just before the claim, and any failure from now on leaves the
     // leg unconfirmed. The agent mode is the one that lookup found.
     send: async (id, messageId, text) => {
@@ -221,6 +234,8 @@ function cueSending() {
     receipt: delivery().receipt,
     absence: delivery().absence,
   }, { profile: 'cue-direction' });
+  worker = new CueWorker(ownerId, journal, sending, delivery(), check, () => cueEvents.emit('change'),
+    async () => !(await cueKnowledge().read()).record.directions.length, thread => cueKnowledge().hasPendingAsk(thread));
   onAccountAuthStop(() => sending?.close());
   process.once('exit', () => sending?.close());
   return sending;
@@ -310,7 +325,8 @@ async function phase(statusOnly: boolean, now = false): Promise<CueCaughtUp> {
       return ownerPrompted(ownerId, messages, source.message, !!source.stop, latest) &&
         Array.isArray(m.content) && cueSourceHash(JSON.stringify(m.content)) === source.hash;
     },
-    dialogs: async () => cueDialogReports((await items()).work, ownerId, existingThreadSocket),
+    dialogs: async () => discoverDialogs((await items()).work, ownerId, existingThreadSocket,
+      id => threadSocket(id).call(async () => {})),
     look: async threads => {
       const { work } = await items();
       const { threads: found } = await amp.threads({ limit: threads.length, threadIDs: threads, includeArchived: true });

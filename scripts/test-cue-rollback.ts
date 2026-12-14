@@ -47,7 +47,7 @@ function identity(store: CueStore, journal: CoordinatorJournal) {
     recipient: journal.topicRecipient(topic), operations: journal.list() };
 }
 
-test('closed scoped snapshot survives interrupted migration; restore only before later effects', () => {
+test('closed scoped snapshot survives interrupted migration; restore only before later effects', t => {
   const parent = path.resolve('.amp/in/orb-backup');
   fs.mkdirSync(parent, { recursive: true });
   const root = fs.mkdtempSync(path.join(parent, 'cue-rollback-'));
@@ -75,6 +75,8 @@ test('closed scoped snapshot survives interrupted migration; restore only before
     assert.deepEqual(hashes(snapshot), digest);
     const before = effects(snapshot);
     fs.cpSync(snapshot, working, { recursive: true });
+    process.env.CUE_UPGRADE_JOURNAL = JSON.parse(fs.readFileSync(path.join(snapshot, 'cue-directions/coordinator-operations-v1.json'), 'utf8')).generation;
+    t.after(() => { delete process.env.CUE_UPGRADE_JOURNAL; });
     const checkScopes = (dir: string) => assert.deepEqual(scopes.map(s => withScope(dir, s, identity)), expected);
 
     // Abort the real transaction at its last write, after all ALTERs.

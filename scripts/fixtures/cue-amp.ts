@@ -18,6 +18,7 @@ const fail = (what: string): never => {
 net.Socket.prototype.connect = () => fail('outbound socket');
 
 const submitted = fs.existsSync(log);
+const missingSender = fs.existsSync(path.join(home, 'missing-sender'));
 const at = Number(process.env.FIXTURE_START);
 const iso = (time: number) => new Date(time).toISOString();
 const question = 'Which comments should I export?';
@@ -37,9 +38,15 @@ if (submitted) {
   const { messageId, content, sentAt } = JSON.parse(fs.readFileSync(log, 'utf8'));
   messages.push(message('user', messageId, content[0].text, sentAt),
     message('assistant', 'M-file', `${result} ${next}`, sentAt + 1));
+  if (missingSender) delete messages[2].meta.fromUserID;
 }
 type HistoryRow = Omit<ReturnType<typeof message>, 'content'> & { content: Record<string, unknown>[] };
 const histories = new Map<string, HistoryRow[]>([[work, messages]]);
+const dialog = path.join(home, 'dialog.json');
+if (fs.existsSync(dialog)) histories.set(work, [messages[0], { ...messages[1], content: [
+  { type: 'text', text: 'The export has 38 public comments.' }, { type: 'text', hidden: true, text: 'hidden' },
+  { type: 'tool_use', id: 'TU-export', name: 'export', input: { text: 'not visible' } },
+] }]);
 const pair = path.join(home, 'paired.json');
 const paired: { ids: string[]; attributed: string } | undefined = fs.existsSync(pair) ? JSON.parse(fs.readFileSync(pair, 'utf8')) : undefined;
 const candidates = paired?.ids ?? [work];
@@ -144,6 +151,7 @@ export default class Actor extends EventEmitter {
       const text = params.content[0].text;
       history.push(message('user', params.messageId, text, sentAt));
       if (this.thread === work) {
+        if (missingSender) delete history.at(-1)!.meta.fromUserID;
         fs.appendFileSync(log, JSON.stringify({ thread: this.thread, ...params, sentAt }) + '\n');
       } else if (params.agentMode === 'puck' && text.startsWith('Cue discussion. Answer just the question in text.')) {
         delete history.at(-1)!.meta.fromUserID;
@@ -170,6 +178,10 @@ export default class Actor extends EventEmitter {
         this.emit('message', JSON.stringify({ method: 'agent_state', params: { state: 'idle', agentMode: this.thread === work ? 'smart' : 'puck' } }));
         this.emit('message', JSON.stringify({ method: 'queued_messages', params: { messages: [] } }));
         this.emit('message', JSON.stringify({ method: 'plugin_message', params: { message: { event: 'plugin.ui.snapshot', data: { requests: [] } } } }));
+        if (this.thread === work && fs.existsSync(dialog)) {
+          fs.appendFileSync(path.join(home, 'resumes.log'), 'resume\n');
+          for (const event of JSON.parse(fs.readFileSync(dialog, 'utf8'))) this.emit('message', JSON.stringify(event));
+        }
       }
     });
   }

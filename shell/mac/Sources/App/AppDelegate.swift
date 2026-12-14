@@ -25,8 +25,9 @@ let contractJS = """
 (() => {
   const post = (m) => window.webkit.messageHandlers.cueShell.postMessage(m);
   window.cueShell = Object.freeze({
-    version: 5,
+    version: 6,
     platform: 'mac',
+    installWorkerSkill: (preview) => post({ op: 'installWorkerSkill', preview }),
     setVoiceState: (kind, state) => post({ op: 'voiceTurn', active: kind === 'coordinator' && ['hearing', 'working', 'speaking'].includes(state) }),
     openExternal: (url) => post({ op: 'openExternal', url: String(url) }),
     openWindow: (url) => post({ op: 'openWindow', url: String(new URL(url, location.href)) }),
@@ -308,6 +309,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     guard m.frameInfo.isMainFrame, o.protocol == appURL.scheme, o.host == appURL.host, o.port == (appURL.port ?? 0),
       let b = m.body as? [String: Any], let op = b["op"] as? String else { return }
     switch op {
+    case "installWorkerSkill":
+      guard let window = m.webView?.window, window.attachedSheet == nil,
+        let preview = b["preview"] as? String else { return }
+      chooseWorkerProject(window, preview: preview)
     case "voiceTurn":
       guard let view = m.webView, view === mainView || extra.contains(where: { $0.contentView === view }),
         let active = b["active"] as? Bool else { return }

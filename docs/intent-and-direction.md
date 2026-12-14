@@ -106,7 +106,7 @@ How what the client builds maps to Amp (the Amp facts are in the [capability map
 
 ## Using it day to day
 
-- 39 of the 55 built rows are verified on the builds named in the [capability map](capability-map.md#at-a-glance). The 3 partly verified rows cover the model picker, the Mac app and a box's page. The other 13 lack end-to-end proof. A fixture check does not establish that the current app works against a live account.
+- 39 of the 56 built rows are verified on the builds named in the [capability map](capability-map.md#at-a-glance). The 3 partly verified rows cover the model picker, the Mac app and a box's page. The other 14 lack end-to-end proof. A fixture check does not establish that the current app works against a live account.
 - **Updates.** The page reloads only when the built UI changed, and keeps the open view, typed text, folds and scroll. A deploy runs the type check, the read-only smoke test and a start check of the new build before it switches; a failing check keeps the current build. When a new build fails to start twice, the launcher runs the build that most recently started cleanly.
 - Private Amp calls can change when Amp updates. Run `pnpm smoke --full` after each CLI update.
 - **Keep Amp's app for:** notifications, search, tabs, Import Threads, Desktop, Huddle, settings pages, Space settings, the phone and diffs.

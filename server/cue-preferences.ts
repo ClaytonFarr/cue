@@ -11,7 +11,8 @@ export const defaultInstructions = `In voice, name the project or thread first. 
 In text, use short paragraphs. Link each thread you mention and avoid repeating the page.
 Use the report's words for facts. Identify your inferences. If intent is unclear, ask before treating a turn as an answer.`;
 
-type Saved = { revision: number; instructions: string | null; choices: Partial<Record<Role, string>> };
+// Missing on older profiles. Null follows Amp's Puck rather than copying today's selection.
+type Saved = { revision: number; instructions: string | null; character?: string | null; choices: Partial<Record<Role, string>> };
 export function cuePreferences(directory: string, catalog = qualified) {
   const file = join(directory, 'agent-settings.json');
   const generation = createHash('sha256').update(directory).digest('hex');
@@ -22,7 +23,8 @@ export function cuePreferences(directory: string, catalog = qualified) {
       const options = catalog[role], choice = record.choices[role] ?? null;
       return { role, options, choice, selected: choice === null ? options[0] ?? null : options.includes(choice) ? choice : null };
     });
-    return { generation, revision: record.revision, instructions: record.instructions ?? defaultInstructions, defaults: defaultInstructions, models };
+    return { generation, revision: record.revision, instructions: record.instructions ?? defaultInstructions, defaults: defaultInstructions,
+      character: record.character ?? null, models };
   }
   function update(input: unknown) {
     const record = saved();
@@ -30,10 +32,11 @@ export function cuePreferences(directory: string, catalog = qualified) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid();
     const patch = input as Record<string, unknown>;
     if (patch.generation !== generation || patch.revision !== record.revision) throw Object.assign(Error('Settings changed. Reopen Settings to review them.'), { status: 409 });
-    if ('instructions' in patch && Object.keys(patch).length === 3) {
-      const value = patch.instructions;
+    if (('instructions' in patch || 'character' in patch) && Object.keys(patch).length === 3) {
+      const key = 'instructions' in patch ? 'instructions' : 'character';
+      const value = patch[key];
       if (value !== null && (typeof value !== 'string' || !value.trim() || value.length > 4000)) return invalid();
-      record.instructions = value === defaultInstructions ? null : value;
+      record[key] = key === 'instructions' && value === defaultInstructions ? null : value;
     } else if ('role' in patch && 'model' in patch && Object.keys(patch).length === 4) {
       if (typeof patch.role !== 'string' || !Object.hasOwn(catalog, patch.role)) return invalid();
       const role = patch.role as Role;

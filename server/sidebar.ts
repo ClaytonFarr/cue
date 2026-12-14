@@ -57,31 +57,53 @@ export type Project = { id: string; name: string; namespace: string; repo: strin
 
 type LiveThread = Pick<ThreadSocket, 'threadId' | 'resumed' | 'log'>;
 
-/** Only a resumed, account-scoped log identifies requests. Neither the sidebar flag nor
- * a missing snapshot proves that a particular dialog opened or closed. Never open a socket here. */
+/** Neither a waiting flag nor an absent snapshot proves an opening or closure. */
 export function cueDialogs(socket?: LiveThread) {
-  const pending = new Map<string, { question: string; content: unknown[] }>();
+  const pending = new Map<string, { question: string; detail: string; content: unknown[] }>();
   const closed = new Set<string>();
   const valid = (id: unknown): id is string => typeof id === 'string' && !!id.trim() && id.length <= 300;
-  const add = (r: any) => {
+  let preceding: { message: string; text: string } | undefined;
+  const add = (r: any, context?: typeof preceding) => {
     if (!valid(r?.requestId)) return;
     closed.delete(r.requestId);
     pending.delete(r.requestId);
     if (r.status !== 'pending') return;
     const options = r.params?.options;
     const question = [options?.title, options?.message].find(t => typeof t === 'string' && t.trim());
-    pending.set(r.requestId, { question: question?.trim() || 'Review the dialog in the original chat.',
-      content: [r.requestId, r.method, options] });
+    const detail = [typeof options?.message === 'string' && options.message !== question && options.message.trim(),
+      context && `Before the dialog: ${context.text}`].filter(Boolean).join('\n');
+    pending.set(r.requestId, { question: question?.trim() || 'Review the dialog in the original chat.', detail,
+      content: [r.requestId, r.method, options, ...(context ? [context] : [])] });
   };
   if (socket?.resumed) for (const { method, params } of socket.log) {
+    if (method === 'thread_truncated') { pending.clear(); closed.clear(); preceding = undefined; }
+    if (method === 'delta' || method === 'tool_progress') preceding = undefined;
+    if (method === 'message_added') {
+      // Context only: the last visible preamble, never a tool/request identity or an answer.
+      preceding = undefined;
+      const m = params?.message, message = m?.protocolMessageID ?? m?.messageId;
+      if (m?.role === 'assistant' && m.state?.type === 'complete' && valid(message) && /^M-[\w-]+$/.test(message) &&
+          (m.messageId ?? message) === message && Array.isArray(m.content) && m.content.some((b: any) => b?.type === 'tool_use')) {
+        const text = m.content.filter((b: any) => b?.type === 'text' && !b.hidden && typeof b.text === 'string').map((b: any) => b.text).join('\n').trim();
+        if (text) preceding = { message, text };
+      }
+    }
     if (method !== 'plugin_message') continue;
     const { event, data } = params?.message ?? {};
     if (event === 'plugin.ui.snapshot') {
       pending.clear();
-      if (Array.isArray(data?.requests)) data.requests.forEach(add);
-    } else if (event === 'plugin.ui.request_added') add(data?.request);
+      const ids = new Set<string>();
+      if (Array.isArray(data?.requests)) for (const r of data.requests) {
+        if (ids.has(r?.requestId)) pending.delete(r.requestId);
+        else { ids.add(r?.requestId); add(r); }
+      }
+    } else if (event === 'plugin.ui.request_added') add(data?.request, preceding);
     else if (event === 'plugin.ui.request_removed' || event === 'plugin.ui.request_settled') {
       const id = data?.requestId ?? data?.request?.requestId;
+      if (data?.request?.requestId != null && data.request.requestId !== id) {
+        for (const key of [id, data.request.requestId]) { pending.delete(key); closed.delete(key); }
+        continue;
+      }
       if (!valid(id)) continue;
       pending.delete(id);
       closed.add(id);
@@ -99,16 +121,27 @@ export function cueDialogSource(socket: LiveThread | undefined, source: CueSourc
   if (!fresh && closedDialogs.includes(source.dialog)) return { hash: source.hash };
 }
 
+const dialogWork = (w: Item, owner: string) => owner && w.standalone && w.ownerId === owner && w.kind === 'chat' &&
+  w.model && !['puck', 'project-puck', 'subagent'].includes(w.model) && !w.startedBy && !w.archived;
+
+/** Reuse the chat's read path, not a subscription, mark-read or response. Bound new history loads per check. */
+export async function discoverDialogs(work: Item[], owner: string, peek: (thread: string) => LiveThread | undefined,
+  resume: (thread: string) => Promise<void>) {
+  const candidates = work.filter(w => dialogWork(w, owner) && (w.state === 'running_tools' || w.state === 'streaming') && !peek(w.id));
+  await Promise.allSettled(candidates.slice(0, 4).map(w => resume(w.id)));
+  return cueDialogReports(work, owner, peek);
+}
+
 /** Independent of finished turns: a dialog may be the very first thing a running chat asks. */
 export function cueDialogReports(work: Item[], owner: string, peek: (thread: string) => LiveThread | undefined): CueReport[] {
   const reports: CueReport[] = [];
   for (const w of work) {
-    if (!owner || !w.standalone || w.ownerId !== owner || w.kind !== 'chat' || !w.model || ['puck', 'subagent'].includes(w.model) || w.startedBy || w.archived) continue;
+    if (!dialogWork(w, owner)) continue;
     const socket = peek(w.id);
     if (socket?.threadId !== w.id) continue;
-    for (const [dialog, { question, content }] of cueDialogs(socket).pending) {
+    for (const [dialog, { question, detail, content }] of cueDialogs(socket).pending) {
       reports.push({ thread: w.id, title: w.title, project: w.projectName ? { id: w.projectId, name: w.projectName } : null,
-        dialog, message: '', content, asking: question, text: question });
+        dialog, message: '', content, asking: question, text: detail || question });
     }
   }
   return reports;
