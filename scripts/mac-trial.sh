@@ -4,8 +4,9 @@ set -eu
 umask 077
 case "$#:${1-}" in
   0:|1:--read-only) mode=--read-only ;;
+  2:--thread) mode=--read-only ;;
   1:--live) mode=--live ;;
-  *) echo 'Usage: pnpm mac:trial [--read-only|--live]' >&2; exit 1 ;;
+  *) echo 'Usage: pnpm mac:trial [--read-only|--thread T-<uuid>|--live]' >&2; exit 1 ;;
 esac
 [ "$(uname -s)" = Darwin ] || { echo 'Cue trials require macOS.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
@@ -25,7 +26,9 @@ git remote remove origin
 bash .agents/setup
 node -e 'new (require("better-sqlite3"))(":memory:").close()'
 export CUE_BUILD_OUT="$CUE_HOME/builds/$sha"
-if [ "$mode" = --read-only ]; then pnpm build --read-only; else pnpm build; fi
+if [ "$#" = 2 ]; then node scripts/build.mjs --read-only --thread "$2"
+elif [ "$mode" = --read-only ]; then pnpm build --read-only
+else pnpm build; fi
 # This recovery command targets the daily profile. A trial uses its own app instead.
 rm "$CUE_BUILD_OUT/launch-last-good.command"
 ln -s "$sha" "$CUE_HOME/builds/current"
@@ -34,7 +37,9 @@ port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{
 export CUE_LIVE_PORT="$port"
 pnpm exec tsx scripts/trial-jobs.ts "$amp_bin" "$mode"
 pnpm shell:mac
-if [ "$mode" = --read-only ]; then
+if [ "$#" = 2 ]; then
+  echo "Prepared $sha. Read-only: opening checks only the selected thread with your saved login."
+elif [ "$mode" = --read-only ]; then
   echo "Prepared $sha. Read-only: opening reads your Amp work list using your saved CLI login."
 else
   echo "Prepared $sha. Opening this app uses your real Amp account and may use credits."

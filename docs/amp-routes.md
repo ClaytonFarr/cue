@@ -145,7 +145,7 @@ D: [Amp permits multiplayer only on non-private threads](https://ampcode.com/doc
 
 O: `getThreadMessagesPage` returned both an integer `messageId` and a distinct `M-` `protocolMessageID` on the original disposable worker. Discovery, discussion and delivery use the protocol ID and reject duplicate integer keys, missing protocol identity and conflicting string IDs. The intercepted helper reproduced a 503 before this change. The rewrite can match a missing sender to an account-scoped socket claim and exact words in destination history under the [receipt rules](rewrite-plan.md#rule-review---december-14). This does not identify words written elsewhere.
 
-O: the optional read-only trial uses only `getUserInfo`, `listThreads` and `listSidebarRecentThreads` with a saved login. It exposes a work snapshot and health check, without the normal helper dispatcher or credential renewal.
+O: the default read-only trial uses only `getUserInfo`, `listThreads` and `listSidebarRecentThreads` with a saved login. The [single-thread build](mac-trial-verification.md#inspect-one-approved-thread-without-listing-the-account) instead calls `getUserInfo`, `listThreads` restricted to one ID, and `getThreadMessagesPage` only for that owned thread. No account-wide sidebar, normal dispatcher or credential renewal. I: targeted history cannot prove a current waiting flag.
 
 O (2026-12-13): The replacement worker's complete history showed one exact socket answer with the journal protocol ID and a completed report confirming blue. The answer lacked `meta.fromUserID`. Two fresh Mac processes reopened a copy of the real journal with dispatch disabled. The receipt stayed unconfirmed with zero transport calls. No raw history remained for a report recovery test.
 

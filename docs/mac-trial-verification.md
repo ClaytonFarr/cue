@@ -25,6 +25,20 @@ sh scripts/test-mac-trial.sh
 
 The [packaging check](../scripts/test-mac-trial.sh) runs `pnpm mac:trial` with no flags, a disposable home and an inert `amp` executable. It checks the signature, build pin, inspection entry points, matching app and helper configuration, one server definition and no loaded trial jobs. Wait for `PASS` and the commit. The printed app path is temporary. The test removes the build and profile on exit. It neither starts Cue nor proves native rendering.
 
+## Inspect one approved thread without listing the account
+
+In an isolated checkout, use `pnpm mac:trial --thread "$APPROVED_THREAD_ID"` only with permission for that thread's metadata and history. An empty or malformed ID fails the build. Do not omit the option: the ordinary read-only trial lists recent work. The selected ID is part of the private server bundle. Keep the trial folder off Git.
+
+O (offline): the pinned build verifies the saved login, requests `listThreads` with only that ID and limit 1, then reads only that history if the exact row belongs to the account and is active. It shares one read per launch, including failures. The request URL cannot select a different thread. A newer user turn or unfinished reply prevents display. No sidebar, membership lookup, socket, read marker, model or worker call. Compare the report ID and displayed text on two independent launches. A relay is not a personal decision. This cannot verify current waiting status, which the targeted reads lack.
+
+Repeat with a synthetic ID and intercepted services on Linux:
+
+```sh
+pnpm exec tsx --test --test-name-pattern='pinned inspection' scripts/test-cue-integrated.ts
+pnpm build --read-only --thread T-00000000-0000-0000-0000-000000000001
+node scripts/cue-ui/check-waits.mjs --thread
+```
+
 ## Keep launch results separate
 
 O: At `5f96f5d`, two guarded Mac launches verified the saved owner with Amp. Both work lists were intercepted. WebKit showed one current waiting question, put a stale flag in other work and excluded another owner. Each quit removed the job, listener and ownership file. The daily copy stayed unchanged. [Acceptance evidence](rewrite-coverage.md) records other builds separately.

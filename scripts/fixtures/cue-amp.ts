@@ -10,7 +10,9 @@ const home = process.env.HOME!;
 assert.equal(process.env.AMP_API_KEY, 'fake-cue-only');
 assert.equal(process.env.PATH, home);
 const log = path.join(home, 'worker.jsonl');
-const owner = 'user_fixture', work = 'T-comments';
+const pin = path.join(home, 'pinned');
+const pinned = fs.existsSync(pin) && fs.readFileSync(pin, 'utf8');
+const owner = 'user_fixture', work = pinned === 'bundle' ? 'T-00000000-0000-0000-0000-000000000001' : 'T-comments';
 const fail = (what: string): never => {
   console.error(`Unexpected external call: ${what}`);
   process.exit(2); // A caught error in a background task must still fail the test.
@@ -41,6 +43,7 @@ function workerAnswer(id: string, text: string, sentAt: number) {
 }
 const messages = [message('user', 'M-start', 'Prepare an export.', at - 120000),
   message('assistant', 'M-counts', `${summary}\n\n${question}`, at - 90000)];
+if (pinned === 'unfinished') messages.push(message('user', 'M-later', 'Wait.', at));
 const trigger = path.join(home, 'trigger.json');
 if (fs.existsSync(trigger)) messages[0].meta = { sentAt: messages[0].meta.sentAt, ...JSON.parse(fs.readFileSync(trigger, 'utf8')) };
 if (submitted) {
@@ -75,7 +78,11 @@ globalThis.fetch = async (url, init) => {
   if (new Headers(init?.headers).get('authorization') !== 'Bearer fake-cue-only' || init?.redirect !== 'error') fail('unverified request');
   const body = JSON.parse(String(init?.body));
   if (fs.existsSync(path.join(home, 'inspection'))) {
-    if (!['getUserInfo', 'listThreads', 'listSidebarRecentThreads'].includes(body.method)) fail('unexpected inspection request');
+    if (pinned) {
+      if (body.method === 'listThreads') assert.deepEqual(body.params, { threadIDs: [work], limit: 1, offset: 0, includeArchived: false });
+      else if (body.method === 'getThreadMessagesPage') assert.deepEqual(body.params, { thread: work, fromIndex: 0, limit: 500 });
+      else if (body.method !== 'getUserInfo') fail('unexpected pinned request');
+    } else if (!['getUserInfo', 'listThreads', 'listSidebarRecentThreads'].includes(body.method)) fail('unexpected inspection request');
     fs.appendFileSync(path.join(home, 'inspection'), body.method + '\n');
   }
   if (url === 'https://ampcode.com/api/thread-actors') {
@@ -111,6 +118,9 @@ globalThis.fetch = async (url, init) => {
       if (params.thread !== 'T-space' || !params.includeStartedThreads) return fail('unexpected Space check');
       return ok(fs.existsSync(path.join(home, 'missing-members')) ? {} : { startedThreads: [] });
     case 'listThreads': return ok({ threads: (params.threadIDs ?? (fs.existsSync(path.join(home, 'space')) ? [...candidates, 'T-space'] : candidates)).map((id: string) => {
+      if (pinned === 'foreign') return { ...thread, creatorUserID: 'user_elsewhere' };
+      if (pinned === 'different') return { ...thread, id: 'T-other' };
+      if (pinned === 'archived') return { ...thread, archived: true };
       if (id === 'T-space') return { ...thread, id, agentMode: 'project-puck' };
       if (!histories.has(id)) fail('unknown thread');
       return candidates.includes(id) ? { ...thread, id } : { id, creatorUserID: owner, agentMode: 'puck', archived: false, v: 0 };

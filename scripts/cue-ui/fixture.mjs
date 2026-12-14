@@ -29,7 +29,7 @@ esac
   await new Promise(resolve => probe.close(resolve));
   const origin = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['--import', 'tsx', '--import', './scripts/fixtures/cue-amp.ts',
-    inspection ? 'server/inspection.ts' : 'server/main.ts'], {
+    inspection ? 'dist/server.mjs' : 'server/main.ts'], {
     env: { HOME: home, PATH: home, TMPDIR: home, PORT: String(port), CUE_UI_DIR: path.resolve('dist/ui'),
       FIXTURE_START: String(Date.now()), CUE_LOCAL_AUTH: '1', CUE_KEYCHAIN_SERVICE: 'cue-test-only',
       AMP_API_KEY: 'fake-cue-only', CUE_AMP_BIN: cli, CUE_RUNNER_ID: 'fake-runner', CUE_PK_KEY: 'fake-publishable' },

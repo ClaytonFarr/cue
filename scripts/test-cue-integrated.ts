@@ -14,7 +14,7 @@ import { resolveScreenRequest } from '../ui/lib/cue-screen.ts';
 import { preflight, snapshotDigest } from './cue-restore.ts';
 
 const start = String(Date.now());
-async function run<T>(home: string, exercise: (api: (route?: string, body?: unknown, expected?: number) => Promise<any>, origin: string) => Promise<T>, inspection = false) {
+async function run<T>(home: string, exercise: (api: (route?: string, body?: unknown, expected?: number) => Promise<any>, origin: string) => Promise<T>, inspection: boolean | string = false) {
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const { port } = probe.address() as net.AddressInfo;
@@ -22,6 +22,7 @@ async function run<T>(home: string, exercise: (api: (route?: string, body?: unkn
   // Do not inherit the developer's PATH (security, amp), login, proxy, env files or Node hooks.
   const child = spawn(process.execPath, ['--import', 'tsx', '--import', './scripts/fixtures/cue-amp.ts', inspection ? 'server/inspection.ts' : 'server/main.ts'], {
     env: { HOME: home, PATH: home, TMPDIR: home, PORT: String(port), CUE_UI_DIR: home, FIXTURE_START: start,
+      CUE_INSPECTION_SCOPE: inspection === true ? 'recent' : inspection || undefined,
       CUE_LOCAL_AUTH: '1', CUE_KEYCHAIN_SERVICE: 'cue-test-only', AMP_API_KEY: 'fake-cue-only',
       CUE_AMP_BIN: path.join(home, 'amp'), CUE_RUNNER_ID: 'fake-runner', CUE_PK_KEY: 'fake-publishable' },
     stdio: ['ignore', 'pipe', 'pipe'], timeout: 45000,
@@ -110,6 +111,30 @@ test('inspection accepts only work status with an existing login and never start
     }, true);
     assert.equal(fs.readFileSync(path.join(home, 'inspection'), 'utf8'), signedIn ? 'getUserInfo\nlistThreads\nlistSidebarRecentThreads\n' : '');
     assert(!fs.existsSync(path.join(home, 'amp.unexpected')));
+  }
+});
+
+test('pinned inspection reads only its target, reopens the same relay and never infers a waiting flag', async t => {
+  const home = fixture(t);
+  const secrets = path.join(home, '.local/share/amp');
+  fs.mkdirSync(secrets, { recursive: true });
+  fs.writeFileSync(path.join(secrets, 'secrets.json'), JSON.stringify({ 'apiKey@https://ampcode.com/': 'fake-cue-only' }));
+  fs.writeFileSync(path.join(home, 'trigger.json'), JSON.stringify({ fromExecutorThreadID: 'T-parent', fromToolUseID: 'tool' }));
+  for (const scenario of ['open', 'reopen', 'foreign', 'different', 'archived', 'unfinished', 'invalid']) {
+    fs.writeFileSync(path.join(home, 'inspection'), '');
+    fs.writeFileSync(path.join(home, 'pinned'), scenario);
+    const valid = ['open', 'reopen'].includes(scenario);
+    await run(home, async (_, origin) => {
+      const url = `${origin}/api/coordinator?workOnly=1`;
+      assert.equal((await fetch(`${url}&thread=T-other`)).status, 403);
+      for (const response of await Promise.all([fetch(url), fetch(url)])) {
+        assert.equal(response.status, valid ? 200 : 503);
+        if (valid) assert.deepEqual(await response.json(), { report: { title: 'Comments export', message: 'M-counts',
+          text: '38 public comments and 12 private comments.\n\nWhich comments should I export?', relayedOpening: true } });
+      }
+    }, scenario === 'invalid' ? ' ' : thread);
+    assert.equal(fs.readFileSync(path.join(home, 'inspection'), 'utf8'), scenario === 'invalid' ? '' :
+      'getUserInfo\nlistThreads\n' + (valid || scenario === 'unfinished' ? 'getThreadMessagesPage\n' : ''));
   }
 });
 

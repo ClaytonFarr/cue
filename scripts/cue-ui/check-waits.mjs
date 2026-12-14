@@ -116,7 +116,23 @@ async function inspection() {
 }
 
 try {
-  if (process.argv.includes('--read-only')) await inspection();
+  if (process.argv.includes('--thread')) {
+    await rehearse('one pinned report, no current status or actions', { inspection: '', login: '', pinned: 'bundle',
+      'trigger.json': JSON.stringify({ fromExecutorThreadID: 'T-parent' }) }, () => {
+      wait('.report');
+      assert.equal(text('.report'), `38 public comments and 12 private comments.\n\n${question}`);
+      assert.match(text('main'), /Current waiting status unknown.*relayed/s);
+      assert.match(text('main'), /M-counts/);
+      assert.doesNotMatch(text('main'), /Waiting for input|No current waiting flags/);
+      assert.equal(go('eval', 'document.querySelectorAll("button,input,textarea,a").length'), '0');
+      const output = path.resolve('.amp/in/artifacts', session);
+      fs.mkdirSync(output, { recursive: true });
+      go('screenshot', path.join(output, 'report.png'));
+      narrow('main');
+      go('screenshot', path.join(output, 'narrow.png'));
+      console.log(output);
+    });
+  } else if (process.argv.includes('--read-only')) await inspection();
   else await normal();
 } finally {
   go('close');

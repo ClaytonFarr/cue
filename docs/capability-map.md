@@ -14,6 +14,8 @@ O (December 14): [Device sign-in](rewrite-coverage.md#sign-in-before-confirmatio
 
 ## At a glance
 
+O (offline): the [pinned read-only trial](mac-trial-verification.md#inspect-one-approved-thread-without-listing-the-account) reuses existing identity, thread lookup and history calls. It shows the selected report without inferring a live wait or assigning responsibility. No new call type or verified row.
+
 | Area | Capabilities | In the client | Done another way | Not yet | No |
 | --- | --- | --- | --- | --- | --- |
 | [Threads](#threads) | 28 | 22 | - | 2 | 4 |

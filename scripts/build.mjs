@@ -12,7 +12,12 @@ import { build as viteBuild } from 'vite';
 // name is unset, as in server/env.ts.
 for (const [k, v] of Object.entries(process.env)) if (k.startsWith('AMC_') && process.env[`CUE_${k.slice(4)}`] === undefined) process.env[`CUE_${k.slice(4)}`] = v;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const inspection = process.argv.includes('--read-only');
+const args = process.argv.slice(2);
+const inspection = args[0] === '--read-only';
+if (args.length && !(inspection && (args.length === 1 || (args.length === 3 && args[1] === '--thread' &&
+    /^T-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(args[2]))))) {
+  throw Error('Expected pnpm build [--read-only [--thread T-<uuid>]]');
+}
 const out = path.resolve(root, process.env.CUE_BUILD_OUT ?? 'dist');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
@@ -32,6 +37,8 @@ await viteBuild({
 
 await esbuild({
   entryPoints: [path.join(root, inspection ? 'server/inspection.ts' : 'server/main.ts')],
+  // A scoped trial must not fall back to an account list if its launch environment changes.
+  ...(inspection && { define: { 'process.env.CUE_INSPECTION_SCOPE': JSON.stringify(args[2] ?? 'recent') } }),
   outfile: path.join(out, 'server.mjs'),
   bundle: true,
   platform: 'node',
