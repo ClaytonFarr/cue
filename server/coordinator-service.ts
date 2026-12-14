@@ -160,6 +160,7 @@ let transport: ReturnType<typeof cueTransport> | undefined;
 const delivery = () => transport ??= cueTransport(accountUserId());
 export function cueDirections() {
   return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
+    changed: () => cueEvents.emit('change'),
     ready: delivery().ready,
     open: async (id, fresh) => {
       const owner = accountUserId();

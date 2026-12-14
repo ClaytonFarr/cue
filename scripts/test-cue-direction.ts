@@ -341,6 +341,33 @@ test('a correction is a new direction, held behind an unconfirmed one to the sam
   } finally { t.close(); }
 });
 
+test('discarding a held reply breaks its correction chain without releasing or silently discarding descendants', async () => {
+  const t = await setup(async () => false);
+  try {
+    const send = (id: string, corrects: string | null) => t.directions.send({ id, ask: 'ask-copy', corrects,
+      text: 'Hold publication.', legs: [{ destination: 'T-copy', text: 'Hold publication.' }] });
+    const second = 'd-copy-correction-000002', third = 'd-copy-correction-000003';
+    await send(D1, null);
+    await send(second, D1);
+    await send(third, second);
+    await t.settle();
+    await t.directions.leg(`${D1}-1`, 'cancel');
+    t.restart();
+    await t.directions.resume();
+    const view = await t.settle();
+    for (const id of [second, third]) {
+      const leg = look(view, id, 'T-copy');
+      assert.equal(leg.state, 'reserved');
+      assert.equal(leg.review, true);
+    }
+    await assert.rejects(send('d-copy-correction-000004', third), /Discard/);
+    await t.directions.leg(`${third}-1`, 'cancel');
+    await t.directions.leg(`${second}-1`, 'cancel');
+    assert.deepEqual((await t.rows()).map(o => o.state), ['cancelled', 'cancelled', 'cancelled']);
+    assert.deepEqual(t.sends, []);
+  } finally { t.close(); }
+});
+
 test('changed evidence holds direction; the browser record route cannot write directions', async () => {
   const t = await setup();
   try {

@@ -89,7 +89,7 @@ test('verified helper: import a legacy interval once, then keep the explicit set
   });
 });
 
-test('verified helper: opening an ask invalidates both window views without disclosing content in events', async t => {
+test('verified helper: visits and delivery changes invalidate both windows without disclosing content in events', async t => {
   const home = fixture(t);
   await run(home, async (api, origin) => {
     await api('/catch-up', {});
@@ -130,6 +130,18 @@ test('verified helper: opening an ask invalidates both window views without disc
         assert.equal((await api()).record.asks[0].touched, true);
       }
       assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
+      const request = { generation, revision: (await api()).record.revision, ask: ask.id, text: 'Why exclude private comments?' };
+      const { legs, evidence } = await api('/direction/plan', request);
+      const id = `d-${randomUUID()}`;
+      await api('/direction', { ...request, id, legs, evidence, questionOnly: true, corrects: null });
+      for (const next of [first, second]) {
+        // The reservation and the transport result can land on either side of a window read.
+        assert.equal(await next('cue'), 'event: cue\ndata: {}');
+        assert.equal(await next('cue'), 'event: cue\ndata: {}');
+        assert.equal((await api('/directions')).directions[0].legs[0].state, 'received');
+      }
+      await api(`/direction/legs/${id}-1/cancel`, {}, 409);
+      assert.equal((await api('/directions')).directions[0].legs[0].state, 'received');
     } finally { stop.abort(); }
   });
 });

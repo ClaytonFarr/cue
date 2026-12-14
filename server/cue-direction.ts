@@ -15,6 +15,7 @@ export type CueLegView = CueLeg & {
 export type CueDirectionView = Omit<CueDirection, 'legs'> & { legs: CueLegView[] };
 export type CueDirectionPorts = {
   operations: () => CoordinatorOperations | null;
+  changed?: () => void;
   open?: (thread: string, fresh?: boolean) => Promise<boolean>;
   /** Fresh per-work check immediately before claim: later replies, queue order and live dialogs.
    * False or an incomplete read leaves the original reservation cancellable. Never steer. */
@@ -101,8 +102,10 @@ export class CueDirections {
     const live = new Map(discovered.operations.map(o => [o.id, o]));
     const previous = predecessor && live.get(predecessor);
     if (predecessor && (!previous || previous.recipient !== destination)) fail(409, 'Delivery record unavailable for this destination.');
-    if (earlier && previous && previous.state === 'reserved' && !this.valid(read, earlier, previous))
+    if (previous && previous.state === 'reserved' && this.needsReview(read, live).has(previous.id))
       fail(409, 'Discard the unsent reply before writing a new one.');
+    if (earlier?.questionOnly && read.record.reports?.some(r => r.ask === earlier.ask && r.at > earlier.createdAt))
+      fail(409, 'The worker replied. Ask a new question instead.');
     const active = read.record.directions.filter(d => d.ask === ask.id && d.legs.some(l => deliveryFor(live, l)?.state !== 'cancelled'));
     if (earlier ? active.at(-1)?.id !== earlier.id : !b.questionOnly && active.some(d => !d.questionOnly))
       fail(409, 'Already answered. Correct the newest direction instead.');
@@ -118,6 +121,7 @@ export class CueDirections {
       ...(b.questionOnly === undefined ? {} : { questionOnly: b.questionOnly }) };
     // Commit against the revision checked above. Never carry a stale correction through a concurrent edit.
     await this.service.change(read.generation, read.record.revision, { kind: 'direction', direction });
+    this.ports.changed?.();
     this.start(ops, leg.operation);
     return this.view();
   }
@@ -129,6 +133,22 @@ export class CueDirections {
     const { binding, text }: { binding?: CueBinding; text: string } = JSON.parse(op.payload);
     return binding?.ask === d.ask && binding.evidence === evidence(a) && binding.questionOnly === !!d.questionOnly &&
       op.recipient === a.sources[0].thread && d.legs[0].destination === op.recipient && text === d.legs[0].text && text === d.text;
+  }
+
+  /** Directions are appended after their predecessors. A discarded ancestor cannot release a correction. */
+  private needsReview(read: CueRead, rows: Map<string, Operation>) {
+    const review = new Set<string>();
+    for (const d of read.record.directions) for (const leg of d.legs) {
+      const op = deliveryFor(rows, leg);
+      if (op?.state !== 'reserved') continue;
+      if (!this.valid(read, d, op)) { review.add(op.id); continue; }
+      const { predecessor } = JSON.parse(op.payload!).binding as CueBinding;
+      if (!predecessor) continue;
+      const previous = rows.get(predecessor);
+      if (previous?.recipient !== leg.destination || review.has(predecessor) || (previous.state === 'cancelled' && !previous.notSent))
+        review.add(op.id);
+    }
+    return review;
   }
 
   private start(ops: CoordinatorOperations, id: string) {
@@ -155,7 +175,7 @@ export class CueDirections {
       return this.valid(latest, d, op);
     }).then(done => {
       if (done.state === 'received') return this.resume(id);
-    }).catch(() => this.blocked.add(id));
+    }).catch(() => this.blocked.add(id)).finally(() => this.ports.changed?.());
   }
 
   /** Start only never-claimed, recorded intents. Call on startup and when work becomes available. */
@@ -183,11 +203,13 @@ export class CueDirections {
     // Source visibility gates new writes, not receipt reads. Finish all due reads before
     // revalidating any held correction, which may need a now-unavailable source.
     const received: string[] = [];
-    for (const op of ops.due(thread)) {
+    const due = ops.due(thread);
+    for (const op of due) {
       this.looks.delete(op.id);
       const result = await ops.settle(op.id, () => this.service.directionText(op.id, op.recipient), true).catch(() => null);
       if (result === 'received') received.push(op.id);
     }
+    if (due.length) this.ports.changed?.();
     for (const id of received) await this.resume(id).catch(() => { /* Still held; resume rechecks on the next work refresh. */ });
   }
 
@@ -197,6 +219,7 @@ export class CueDirections {
     const read = await this.service.read();
     const all = (await ops.discover()).operations;
     const rows = new Map(all.map(o => [o.id, o]));
+    const reviews = this.needsReview(read, rows);
     const closed = new Set<string>();
     if (this.ports.open) for (const o of all) if (o.state === 'reserved' && o.recipient && !await this.ports.open(o.recipient)) closed.add(o.recipient);
     const directions = read.record.directions.map(d => ({ ...d, legs: d.legs.map(l => {
@@ -204,7 +227,7 @@ export class CueDirections {
       const reserved = op?.state === 'reserved';
       const previous = d.corrects && read.record.directions.find(p => p.id === d.corrects)?.legs.find(x => x.destination === l.destination);
       const held = reserved && (this.blocked.has(l.operation) || (d.corrects !== null && (!previous || deliveryFor(rows, previous)?.state !== 'received')));
-      const review = reserved && !this.valid(read, d, op);
+      const review = reviews.has(l.operation);
       const archived = reserved && (!!op.unavailable || closed.has(l.destination));
       const notice = op?.notice === 'pending' && !read.record.asks.some(a => a.id === d.ask && a.state === 'resolved');
       return { ...l, state: op?.state ?? 'missing' as CueLegState, held, review, archived, notice, notSent: !!op?.notSent, queued: !!op?.queued,
@@ -221,7 +244,10 @@ export class CueDirections {
     const leg = read.record.directions.flatMap(d => d.legs).find(l => l.operation === operation) ?? fail(404, 'This direction is unavailable');
     const op = ops.delivery(operation, leg.destination);
     if (!op) return fail(409, 'Delivery record unavailable for this destination.');
-    if (action === 'cancel') await ops.cancel(operation);
+    if (action === 'cancel') {
+      const result = await ops.cancel(operation);
+      if (result.state !== 'cancelled' || result.notSent) fail(409, 'Too late to cancel. Check the delivery status before sending again.');
+    }
     else if (action === 'dismiss') ops.dismiss(operation);
     else {
       if (action === 'abandon' || op.state === 'unconfirmed' || op.notSent) {
@@ -231,6 +257,7 @@ export class CueDirections {
         else this.looks.set(operation, found);
       }
     }
+    this.ports.changed?.();
     return this.view();
   }
 }

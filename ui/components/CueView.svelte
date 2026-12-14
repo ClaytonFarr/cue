@@ -326,6 +326,13 @@
     } catch { if (id === directionRead) { dirView = null; error = 'Delivery status is unavailable. Sending is on hold.'; } }
   }
   const askDirections = $derived(dirView?.directions.filter(d => d.ask === selected) ?? []);
+  const correctionTarget = $derived.by(() => {
+    const d = askDirections.filter(d => d.legs.some(l => l.state !== 'cancelled')).at(-1);
+    if (!d || d.legs.length !== 1 || d.legs[0].state === 'missing' || d.legs[0].review || d.legs[0].archived) return null;
+    if (d.questionOnly && reports.some(r => r.ask === d.ask && r.at > d.createdAt)) return null;
+    return d.id;
+  });
+  $effect(() => { if (correcting && correcting !== correctionTarget) correcting = null; });
   const correctingQuestion = $derived(Boolean(askDirections.find(d => d.id === correcting)?.questionOnly));
   // A split is kept per ask with its ID, so a reload or a repeated Send uses the same record and cannot send twice.
   $effect(() => { if (selected) store.set(`cue:split:${selected}`, split && split.ask === selected ? JSON.stringify(split) : null); });
@@ -341,7 +348,8 @@
   }
   const legSummary = (d: CueDirectionView) => receiptSummary(d, workName);
   const lastAnswer = (d: CueDirectionView) => `Last answer to ${legSummary(d)}${d.legs.length === 1 ? ` · “${d.text}”` : ''}`;
-  const notices = $derived(dirView?.directions.filter(d => d.legs.some(l => l.notice || deliveryHold(l))) ?? []);
+  const notices = $derived(dirView?.directions.flatMap(d => d.legs.filter(l => l.notice || deliveryHold(l))
+    .map(leg => ({ ...d, legs: [leg] }))) ?? []);
   const latest = $derived(dirView?.directions.filter(d => !d.questionOnly && d.legs.some(l => l.state !== 'cancelled')).at(-1));
   /**
    * An ask's summary, read as the reading writes it (decided 2026-12-09): "Work recommends: name. why." (or "Puck
@@ -481,9 +489,17 @@
     try {
       dirView = await api(`cue/direction/legs/${operation}/${action}`, {}); error = '';
       await refresh();
-    } catch (e: any) { error = failure(e); } finally { sending = false; }
+    } catch (e: any) { await refresh(); say(failure(e)); } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.
     await tick(); (document.querySelector(`[data-leg="${operation}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
+  }
+  async function reviewDelivery(a: CueAsk, operation: string) {
+    if (coordinator) call.focus = false;
+    await choose(a, false);
+    if (selected !== a.id) return;
+    const row = document.querySelector<HTMLElement>(`[data-leg="${CSS.escape(operation)}"]`);
+    row?.scrollIntoView({ block: 'center' });
+    row?.focus({ preventScroll: true });
   }
   async function correct(id: string) {
     correcting = id;
@@ -690,10 +706,7 @@
       }
       const target = asks.find(a => a.id === record.ask);
       if (!target) { say('This reply is unavailable.'); return false; }
-      if (coordinator) call.focus = false;
-      void choose(target, false).then(() => {
-        if (selected === target.id) document.querySelector(`[data-leg="${CSS.escape(record.legs[0].operation)}"]`)?.scrollIntoView({ block: 'nearest' });
-      });
+      void reviewDelivery(target, record.legs[0].operation);
       say(legSummary(record));
       return true;
     }
@@ -1063,7 +1076,7 @@
           </div>
           {#if !answered && parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
           <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending}
-            canCorrect={active && !work && context === current.id && !!canDirect && !busy && !discussing}
+            canCorrect={active && !work && context === current.id && canDirect && !busy && !discussing ? correctionTarget : null}
             preview={active && !work && context === current.id && !dialog && screenAsk && dirView?.enabled && snapshot
               ? { generation: snapshot.generation, revision: snapshot.record.revision, ask: current.id, destination: current.sources[0].thread, draft: draft(current.id) } : null}
             pending={busy || discussing} work={thread => ({ ...workOf(thread), title: workName(thread) })} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
@@ -1086,8 +1099,16 @@
         <p role="status" class="detail">{choice.name} {choice.mode === 'only' ? `only · ${hidden.length} hidden (${hidden.filter(pressing).length} urgent)` : 'first within each urgency level'} · <button class="text-btn" onclick={() => { choice = null; field?.focus(); }}>Reset Order and Filter</button></p>
       {/if}
       {#if snapshot.unavailable.asks.length}<p role="status">Some asks are unavailable. Check access in Work.</p>{/if}
-      {#each notices as d (d.id)}{@const a = asks.find(a => a.id === d.ask)}
-        {#if a}<p><button class="text-btn delivery-notice" onclick={() => choose(a)}>{legSummary(d)} · {a.question} {#if d.legs.some(l => l.notice)}Sending again could create a duplicate. {/if}Review Delivery</button></p>{/if}
+      {#each notices as d (d.legs[0].operation)}{@const a = asks.find(a => a.id === d.ask)}
+        {@const leg = d.legs[0]}
+        {#if a}
+          <button class="text-btn delivery-notice" onclick={() => reviewDelivery(a, leg.operation)}>
+            {legSummary(d)} · {a.question}<br />
+            “{leg.text.length > 80 ? leg.text.slice(0, 80) + '…' : leg.text}”
+            {#if leg.notice} Sending again could create a duplicate. {/if}
+            <u>Review Delivery</u>
+          </button>
+        {/if}
       {/each}
       {#if look.frame === 'board'}
         <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if open.length}{@render pri()}{/if}</div>
@@ -1320,7 +1341,8 @@
   .evidence-view,.work-view { flex:1; min-height:0; }
   .report { overflow:auto; padding:8px; }
   .discussion, .last-reply { margin-top:20px; overflow-wrap:anywhere; }
-  .text-btn.delivery-notice { white-space:normal; text-align:left; overflow-wrap:anywhere; }
+  .text-btn.delivery-notice { display:block; margin-bottom:12px; white-space:normal; text-align:left; overflow-wrap:anywhere; }
+  .delivery-notice u { white-space:nowrap; }
   .text-btn.last-reply { white-space:pre-wrap; text-align:left; max-width:100%; max-height:6em; overflow:auto; }
   .discussion .detail { margin:12px 0 4px; }
   .words { white-space:pre-wrap; margin:0; }
