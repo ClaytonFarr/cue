@@ -91,6 +91,7 @@ export class ThreadState {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.connected = false;
+      this.complete = false;
       if (!this.stopped) setTimeout(() => { if (!this.stopped && this.ws === ws) this.connect(); }, 1500);
     };
   }

@@ -298,7 +298,20 @@ export async function cueDeck() {
   const modelNotice = jobs.notice() ?? (watch?.failures || watch?.heard?.failed
     ? 'Some readings are unavailable. Cue will check again.' : null);
   const interactive = interactiveJobs();
-  return { ...ranked(read, pins, Date.now(), cancelled), historyGaps: historyGaps.size, check, cleanup, modelNotice, directAgent: directAgentAvailable(),
+  // Keep the live question separate from the clipped summary. A matching title
+  // alone cannot select a dialog, even within a single thread.
+  const dialogs = read.record.asks.flatMap(ask => {
+    if (ask.pending || ask.state === 'resolved') return [];
+    const sources = ask.sources.filter(s => s.dialog);
+    if (sources.length !== 1) return [];
+    const source = sources[0], socket = existingThreadSocket(source.thread);
+    if (!socket?.resumed || socket.threadId !== source.thread || !ownerDialog(accountUserId(), socket.log, source.dialog!)) return [];
+    const request = cueDialogs(socket).pending.get(source.dialog!);
+    if (!request || cueSourceHash(JSON.stringify(request.content)) !== source.hash) return [];
+    return [{ ask: ask.id, requestId: source.dialog!, revision: JSON.stringify(request.content.slice(1, 3)),
+      question: request.question, detail: request.detail, choices: request.choices, hash: source.hash }];
+  });
+  return { ...ranked(read, pins, Date.now(), cancelled), dialogs, historyGaps: historyGaps.size, check, cleanup, modelNotice, directAgent: directAgentAvailable(),
     assistance: { evidence: interactive.available('evidence', 'owner'), priority: interactive.available('priority', 'owner') } };
 }
 export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }

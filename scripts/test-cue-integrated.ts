@@ -158,10 +158,14 @@ test('verified helper: unopened working chat needs a current owner-triggered dia
     await run(home, async (api, origin) => {
       await api('/catch-up', {});
       await api('/catch-up', {});
-      const { record }: { record: CueRecord } = await api();
+      const { record, dialogs }: Awaited<ReturnType<typeof import('../server/coordinator-service.ts').cueDeck>> = await api();
       assert.equal(record.asks.length, scenario === 'open' ? 1 : 0, scenario);
+      assert.equal(dialogs.length, scenario === 'open' ? 1 : 0, scenario);
       if (scenario === 'open') {
         const [ask] = record.asks;
+        assert.deepEqual(dialogs[0], { ask: ask.id, requestId: 'r1', hash: ask.sources[0].hash, question: 'Export now?',
+          choices: 'Choices: “Export CSV”, “Wait”', revision: JSON.stringify([request.method, request.params.options]),
+          detail: 'Public comments only.\nChoices: “Export CSV”, “Wait”\nBefore the dialog: The export has 38 public comments.' });
         assert.equal(ask.question, 'Export now?');
         assert.equal(ask.summary, 'Answer in the original chat.\nPublic comments only.\nChoices: “Export CSV”, “Wait”\nBefore the dialog: The export has 38 public comments.');
         assert.deepEqual(ask.sources.map(s => [s.thread, s.message, s.dialog]), [[thread, '', 'r1']]);
@@ -177,6 +181,7 @@ test('verified helper: unopened working chat needs a current owner-triggered dia
         assert(!fs.existsSync(path.join(home, 'dialog-replies')));
         assert.equal(await answer('Wait'), 200);
         assert.equal(await answer('Wait'), 409);
+        assert.deepEqual((await api()).dialogs, [], 'a closed question cannot be spoken while settlement is still pending');
         assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'dialog-replies'), 'utf8')), { requestId: 'r1', result: 'Wait' });
         await api('/catch-up', {});
         const after = (await api()).record;

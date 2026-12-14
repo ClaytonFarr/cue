@@ -32,7 +32,7 @@
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
   import type { CueChange, CueAsk, CueSavedReport } from '../../server/cue-store.ts';
-  import type { CueService } from '../../server/cue-service.ts';
+  import type { cueDeck } from '../../server/coordinator-service.ts';
   import { activePriorities, deckRequest, sessionDeck, type DeckChoice } from '../../server/cue-ranking.ts';
   import CuePriorities from './CuePriorities.svelte';
   import { priorityRequest } from '../lib/cue-priority.ts';
@@ -51,7 +51,7 @@
   import { pretending } from '../lib/demo-states.ts';
 
   let { active = true, version = 0, workOpen = false, projectNames = {}, titles = {}, onwork, onpuck }: { active?: boolean; version?: number; workOpen?: boolean; projectNames?: Record<string, string>; titles?: Record<string, string>; onwork: (keyboard: boolean) => void; onpuck: () => void } = $props();
-  type Snapshot = Awaited<ReturnType<CueService['read']>> & { deck: { id: string; urgent: boolean }[]; historyGaps?: number; cleanup?: number; modelNotice?: string | null; directAgent?: boolean; assistance?: { priority: boolean; evidence: boolean }; check?: { ok: boolean; waiting: boolean; at: number } };
+  type Snapshot = Awaited<ReturnType<typeof cueDeck>>;
   let snapshot = $state<Snapshot | null>(null);
   let workRead = $state<CoordinatorRead | null>(null);
   let workError = $state('');
@@ -116,9 +116,13 @@
   // Controls shown for parity whose function comes later say so, as the prototype's toast does.
   let toast = $state(''); let toastTimer = 0;
   function say(text: string) { toast = text; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => (toast = ''), 7000); }
+  const requestFor = (a: CueAsk) => snapshot?.dialogs?.find(d => d.ask === a.id &&
+    a.sources.some(s => s.dialog === d.requestId && s.hash === d.hash));
   const sessionKey = (a?: CueAsk | null) => JSON.stringify([snapshot?.generation, a?.id ?? null,
-    ...(a ? [a.sources, a.question, a.summary, a.show, a.state, a.blocking, a.dueAt] : [])]);
-  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question,
+    ...(a ? [a.sources, a.question, a.summary, a.show, a.state, a.blocking, a.dueAt] : []),
+    ...(a?.sources.some(s => s.dialog) ? [requestFor(a)?.hash] : [])]);
+  const questionFor = (a: CueAsk) => requestFor(a)?.question ?? a.question;
+  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: questionFor(a),
     show: reportFor(a.sources[0])?.text ?? a.show, binding: sessionKey(a), message: a.sources[0].message, revision: a.sources[0].hash });
   function voiceDraft(id: string | null, words: string, key: string) {
     if (gone || !active || work || id !== context || key !== binding || (id && !current)) return;
@@ -129,13 +133,21 @@
   async function talkNow(onAsk: boolean, from?: HTMLElement | null) {
     if (FAKE_PREVIEW || pretending()) return say('Voice is off in this preview.');
     const id = context, initial = binding;
-    await requestVoice('talk', () => {
-      if (gone || !active || work || initial !== binding || context !== id || !snapshot || (onAsk && !current)) return;
-      const target = onAsk ? current : pane === 'overview' ? undefined : ordered[0];
+    const selection = () => onAsk ? current : pane === 'overview' ? undefined : ordered[0];
+    const selectedKey = sessionKey(selection());
+    await requestVoice('talk', async () => {
+      if (gone || !active || work || context !== id) return;
+      if (selection()?.sources.some(s => s.dialog) && !await refresh()) return;
+      const target = selection();
+      if (gone || !active || work || initial !== binding || context !== id || !snapshot || (onAsk && !current) || selectedKey !== sessionKey(target)) return;
       if (!binding || target && (target.pending || stale(target))) return say('Review the updated evidence before starting Talk.');
+      const request = target && requestFor(target);
+      if (target?.sources.some(s => s.dialog) && !request) return say('Check the current question in the original chat.');
       if (target && !onAsk) void choose(target, false);
       const ask = target ? askInfo(target) : null;
-      const opening = ask ? `${ask.title}. ${ask.question}` : 'What would you like to discuss?';
+      const opening = !ask ? 'What would you like to discuss?' : request
+        ? [`${ask.title}.`, request.question, request.choices, 'Answer in the original chat.'].filter(Boolean).join(' ')
+        : `${ask.title}. ${ask.question}`;
       return startCall({ kind: 'coordinator', thread: null, title: 'Cue', binding: sessionKey(target), ask, asks: ordered.map(askInfo), opening, onDraft: voiceDraft });
     }, from);
   }
@@ -206,7 +218,7 @@
   // Sample Data keeps no visits, so it shows one 3 hours ago: its newest asks carry the mark until opened.
   const newSince = sampleOn() ? Date.now() - 3 * 3600000 : Number(store.get('cue:new-since')) || (store.set('cue:new-since', String(Date.now())), Date.now());
   const fresh = (a: CueAsk) => !a.touched && a.openedAt > newSince && a.openedAt > now - 86400000 && !opened.includes(a.id);
-  const headline = (a: CueAsk) => a.pending ? `Review update: ${a.pending.question}` : a.question;
+  const headline = (a: CueAsk) => a.pending ? `Review update: ${a.pending.question}` : questionFor(a);
   const markOpened = (id: string) => { if (opened.includes(id)) return; opened = [...opened, id].slice(-300); store.set('cue:opened', JSON.stringify(opened)); };
   const reports = $derived(snapshot?.record.reports ?? []);
   const reportKey = (r: CueSource) => JSON.stringify([r.thread, r.message, r.hash]);
@@ -307,6 +319,7 @@
       if (next.check) sync = next.check;
       error = '';
       await loadDirections();
+      return id === readId && snapshot?.record.revision === next.record.revision;
     }
     catch (e: any) {
       if (id !== readId) return;
@@ -410,6 +423,12 @@
    * that went or may still go), or while a correction is being written; Send a Correction covers a change of mind.
    */
   const dialog = $derived((current?.pending?.sources ?? current?.sources)?.find(s => s.dialog));
+  const liveDialog = $derived(current && !current.pending && !stale(current) && requestFor(current));
+  function openDialog() {
+    if (!dialog) return;
+    const target = liveDialog && { requestId: liveDialog.requestId, revision: liveDialog.revision };
+    window.dispatchEvent(new CustomEvent('cue-open', { detail: { id: dialog.thread, dialog: target } }));
+  }
   const canDirect = $derived(current && !dialog && current.state !== 'resolved' && !current.pending && !stale(current) && dirView?.enabled && !split);
   const answered = $derived(askDirections.some(d => !d.questionOnly && d.legs.some(l => l.state !== 'cancelled')));
   const options = $derived(current ? answers(current.question) : []);
@@ -1122,9 +1141,11 @@
           <button class="home-link" onclick={goHome}>‹ Home</button>
           <div class="thing ask">
           <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? noProject}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Decision Closed</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
-          <h1 bind:this={subjectHeading} tabindex="-1">{current.pending && current.pending.question !== current.question ? 'Previously: ' : ''}{current.question}</h1></header>
+          <h1 bind:this={subjectHeading} tabindex="-1">{current.pending && current.pending.question !== current.question ? 'Previously: ' : ''}{questionFor(current)}</h1></header>
           <div class="bd">
-          <div class="body summary">{@render sum(current)}</div>
+          {#if liveDialog}
+            <div class="body summary dialog-evidence">{liveDialog.detail}</div>
+          {:else}<div class="body summary">{@render sum(current)}</div>{/if}
           <!-- One block of the report, exactly as written, when seeing it helps decide (decided 2026-12-09). -->
           {#if current.show}{@const code = codeOf(current.show)}<figure class="shown md">{@html markdown(current.show)}{#if code !== null}<button class="text-btn copy" onclick={() => copyShown(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
           <!-- A settled ask is read-only: the helper refuses parking or answering it, so the page says how it ended instead. -->
@@ -1143,7 +1164,7 @@
             <p class="choice-effect">Write the full instruction so <b>{workName(current.sources[0].thread)}</b> knows which decision you mean.</p>
           {/if}
           <div class="chips actions">
-            {#if dialog && current.state !== 'resolved'}<button class="btn answer" onclick={() => openThread(dialog!.thread)}>Answer in Original Chat</button>
+            {#if dialog && current.state !== 'resolved'}<button class="btn answer" onclick={openDialog}>{liveDialog ? 'Answer in Original Chat' : 'Check Original Chat'}</button>
             {:else if offered}
               {#each orderedAnswers ?? [] as o (o)}{@const label = o[0].toUpperCase() + o.slice(1)}
                 <button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={busy || sending || discussing}
@@ -1265,8 +1286,8 @@
         <Composer bind:this={composer} bind:field
           bind:text={() => value, (v) => { if (active && !work && context === id && entry.key === binding) edit(id, v); }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
-          attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
-          placeholder={onAsk ? correcting ? 'Correct your direction' : `Reply about ${destination}` : 'Ask Cue a question or type a screen command'}
+          attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? dialog ? 'Discuss with Cue' : `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
+          placeholder={onAsk ? dialog ? 'Discuss with Cue' : correcting ? 'Correct your direction' : `Reply about ${destination}` : 'Ask Cue a question or type a screen command'}
           suggestion={pane ? '' : suggestion} screenCommand={!!value.trim() && isCommand(value.trim())} label="Run Command · No Send" title="Enter runs a screen command only. Choose Discuss or a named destination for a message."
           disabled={locked} onsubmit={localCommand}
           ontalk={from => talkNow(onAsk, from)}
@@ -1461,6 +1482,7 @@
   .summary > p { margin: 0; }
   .summary > * + * { margin-top: 8px; }
   .summary { container-type: inline-size; }
+  .dialog-evidence { white-space:pre-wrap; overflow-wrap:anywhere; }
   .rec .by { color: var(--mute); }
   .summary b { color: var(--ink); font-weight: 600; }
   .actions .rest { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

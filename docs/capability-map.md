@@ -141,7 +141,7 @@ Last checked: 2026-11-30 against the client's code at `9963b08` (model-by-accoun
 
 | Capability | Exposure | Amp's app | Client | Verified | Note |
 | --- | --- | --- | --- | --- | --- |
-| Answer question dialogs (choose, type) | **Unpublished `executor_plugin_message` with `plugin.ui.respond`**; Message (a reply, for dialogs without `requireHuman`) | Yes (D) | Built | Yes · 2026-11-29 · 0595da2 · verification record | Original chat: click or type in Other and press Enter. O: intercepted rewrite rechecks the request and choices before responding. No coordinator receipt from closure. |
+| Answer question dialogs (choose, type) | **Unpublished `executor_plugin_message` with `plugin.ui.respond`**; Message (a reply, for dialogs without `requireHuman`) | Yes (D) | Built | Yes · 2026-11-29 · 0595da2 · verification record | O: intercepted rewrite shows the question, offers the choices to Talk and matches the original chat after full history. Human-only text needs Send. No coordinator receipt from closure. |
 | Answer yes-or-no dialogs (`ui.confirm`) | **Unpublished `executor_plugin_message` with `plugin.ui.respond`** | Yes (D) | Built | Yes · 2026-11-28 · 5a90dd9 · verification record | Yes and No by mouse; the agent got each answer. Section 9, after the UI pass |
 | Answer human-only dialogs | **Unpublished `executor_plugin_message` with `plugin.ui.respond`**; App only | Yes (D) | Built | Yes · 2026-11-28 · 5a90dd9 · verification record | Shows "Needs you". Amp removes tool approvals on 2026-12-04. Section 9 |
 

@@ -252,6 +252,64 @@ try {
     catch (error) { console.error(go('snapshot').slice(-1800)); throw error; }
     finally { go('close'); }
   });
+  const dialogHome = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/spoken-dialog-'));
+  try {
+    fs.writeFileSync(path.join(dialogHome, 'sidebar.json'), JSON.stringify({ meta: { lastKnownAgentState: { state: 'running_tools' } } }));
+    const request = { requestId: 'r1', status: 'pending', method: 'ui.select', params: { options: {
+      title: 'Export now?', message: 'Public comments only.', requireHuman: true, options: ['Export CSV', 'Wait'],
+    } } };
+    fs.writeFileSync(path.join(dialogHome, 'dialog.json'), JSON.stringify([{ method: 'plugin_message', params: {
+      message: { event: 'plugin.ui.request_added', data: { request } },
+    } }]));
+    await withCue(dialogHome, async origin => {
+      try {
+        const catchUp = await fetch(origin + '/api/cue/catch-up', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: '{}' });
+        assert.equal(catchUp.status, 200);
+        go('open', origin);
+        go('set', 'viewport', '1280', '800', '2');
+        go('set', 'media', 'dark', 'reduced-motion');
+        syntheticVoice();
+        go('click', '[data-ask]');
+        go('wait', '.dialog-evidence');
+        assert.match(go('get', 'text', '.dialog-evidence'), /Choices: “Export CSV”, “Wait”[^]*Before the dialog: The export has 38 public comments/);
+        assert.equal(go('get', 'attr', draft, 'placeholder'), 'Discuss with Cue');
+        shot('question');
+        button('Talk');
+        wait('!!window.grant');
+        ev('window.grant(1)');
+        assert.match(JSON.parse(ev('window.offers'))[0][0], /Export now\? Choices: “Export CSV”, “Wait” Answer in the original chat\./);
+        assert.equal(go('get', 'count', '.talk-mode .send-work'), '0');
+        button('End');
+        ev(`window.WebSocket = class extends WebSocket {
+          constructor(url, ...args) {
+            super(url, ...args);
+            if (new URL(url).searchParams.has('thread')) this.addEventListener('message', event => {
+              const frame = JSON.parse(event.data);
+              if (frame.type !== 'events' || frame.partial || window.historyFrame) return;
+              window.historyFrame = frame;
+              window.receive = data => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) }));
+            });
+          }
+        }`);
+        button('Answer in Original Chat');
+        go('wait', '.chat .dialog.requested');
+        assert.match(go('get', 'text', '.chat .dialog.requested'), /Opened from Cue[^]*Export now\?/);
+        assert.doesNotMatch(go('get', 'url'), /r1|Export|dialog/);
+        shot('original');
+        ev(`window.receive({ type: 'reset' })`);
+        wait(`document.body.innerText.includes('Checking the original question')`);
+        assert.equal(go('get', 'count', '.chat .dialog'), '0', 'cached controls while waiting for history');
+        ev(`window.receive(JSON.parse(JSON.stringify(window.historyFrame).replaceAll('Export CSV', 'Export PDF')))`);
+        wait(`document.body.innerText.includes('The question you opened changed or closed.')`);
+        assert.match(go('get', 'text', '.chat .dialog'), /Export PDF/);
+        assert.equal(go('get', 'count', '.chat .dialog.requested'), '0');
+        shot('changed');
+        assert(!fs.existsSync(path.join(dialogHome, 'dialog-replies')));
+      } catch (error) { console.error(go('snapshot').slice(-1500)); throw error; }
+      finally { go('close'); }
+    });
+    for (const file of ['worker.jsonl', 'puck.log']) assert(!fs.existsSync(path.join(dialogHome, file)), file);
+  } finally { fs.rmSync(dialogHome, { recursive: true, force: true }); }
   for (const file of ['worker.jsonl', 'puck.log']) assert(!fs.existsSync(path.join(home, file)), file);
   console.log('PASS no worker or Puck submissions');
   assert.doesNotMatch(corrected, /unavailable or ambiguous/, 'Successful correction left a stale rejection');

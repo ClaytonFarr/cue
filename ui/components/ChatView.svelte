@@ -37,6 +37,7 @@
     memoryOnly = false,
     active = true,
     sourceMessage,
+    sourceDialog,
     oninspect,
     onopenthread,
     onunavailable,
@@ -48,7 +49,7 @@
     workOpen = false,
     heading,
     routed = false,
-  }: { id: string; fallbackTitle?: string; onactivity?: () => void; compact?: boolean; pinned?: boolean; kind?: string; onchange?: () => void; onremoved?: () => void; readOnly?: boolean; sendLocked?: boolean; memoryOnly?: boolean; active?: boolean; sourceMessage?: string; oninspect?: (message: string) => void; onopenthread?: (id: string, title: string, message?: string) => void; onunavailable?: (error: string, status: number | null) => void; recovery?: CoordinatorRecovery | null; onprepare?: (text: string, attachments: boolean, edits: number) => void; preparing?: boolean; operationRecovery?: Snippet<[string, number]>; /** App's own chat or Space view: its schedules view is kept in the URL. */ routed?: boolean; onwork?: (keyboard: boolean) => void; workOpen?: boolean; heading?: string } = $props();
+  }: { id: string; fallbackTitle?: string; onactivity?: () => void; compact?: boolean; pinned?: boolean; kind?: string; onchange?: () => void; onremoved?: () => void; readOnly?: boolean; sendLocked?: boolean; memoryOnly?: boolean; active?: boolean; sourceMessage?: string; sourceDialog?: Pick<Dialog, 'requestId' | 'revision'>; oninspect?: (message: string) => void; onopenthread?: (id: string, title: string, message?: string) => void; onunavailable?: (error: string, status: number | null) => void; recovery?: CoordinatorRecovery | null; onprepare?: (text: string, attachments: boolean, edits: number) => void; preparing?: boolean; operationRecovery?: Snippet<[string, number]>; /** App's own chat or Space view: its schedules view is kept in the URL. */ routed?: boolean; onwork?: (keyboard: boolean) => void; workOpen?: boolean; heading?: string } = $props();
 
   let files = $state<Attachment[]>([]);
   let model = $state<{ model: string; effort: string; fast: boolean } | null>(null);
@@ -656,9 +657,11 @@
   }
 
   let answering = $state(false);
+  const checkingDialog = $derived(sourceDialog && !(t?.connected && t.complete && !t.error));
+  const requested = $derived(sourceDialog && !checkingDialog && t?.dialogs.find(d => d.requestId === sourceDialog?.requestId && d.revision === sourceDialog.revision));
   async function answer(d: Dialog, result: unknown, click?: MouseEvent) {
     const clicked = click?.isTrusted === true;
-    if (answering || sendLocked || readOnly || (d.requireHuman && !clicked)) return;
+    if (checkingDialog || answering || sendLocked || readOnly || (d.requireHuman && !clicked)) return;
     answering = true;
     error = null;
     try {
@@ -917,8 +920,11 @@
         <p class="notice reader-error" role="status"><span>{t.error}</span><button class="link" onclick={() => { t?.close(); t?.connect(); }}>Retry Read</button></p>
       {/if}
       {#if !readOnly}
-      {#each t.dialogs as d (JSON.stringify([d.requestId, d.revision]))}
-        <div class="dialog">
+      {#if checkingDialog}<p class="notice" role="status">Checking the original question…</p>
+      {:else if sourceDialog && !requested}<p class="notice" role="status">The question you opened changed or closed.</p>{/if}
+      {#each checkingDialog ? [] : t.dialogs as d (JSON.stringify([d.requestId, d.revision]))}
+        <div class="dialog" class:requested={requested === d}>
+          {#if requested === d}<p class="q" role="status">Opened from Cue</p>{/if}
           <p class="q">{d.title}{#if d.requireHuman}<span class="human">{d.method === 'ui.input' || d.allowOther ? 'Choose Send for typed answers' : 'Needs you'}</span>{/if}</p>
           {#if d.message}<div class="md">{@html markdown(d.message)}</div>{/if}
           <div class="choices" inert={sendLocked || answering}>
@@ -1128,6 +1134,7 @@
   .edited { color: var(--faint); font-size: var(--text-s); font-style: italic; }
   .dock > :global(*) { max-width: var(--content-w); margin-left: auto; margin-right: auto; box-sizing: border-box; }
   .dialog { margin-bottom: var(--sp-2); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--rule-strong); border-radius: var(--radius-l); background: var(--bg-raised); }
+  .dialog.requested { border-color:var(--accent); }
   .dialog .q { margin: 0 0 var(--sp-2); font-weight: var(--weight-strong); }
   .dialog .md { margin-bottom: var(--sp-3); }
   /* Dialog content must be readable without a hidden scrollbar: wrap long lines, cap the height. */

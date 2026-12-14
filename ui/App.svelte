@@ -138,6 +138,7 @@
   let childId = $state<string | null>(params.get('child'));
   let puckId = $state<string | null>(params.get('puck') || null);
   let sourceMessage = $state<string | undefined>(params.get('message') || undefined);
+  let sourceDialog = $state<{ requestId: string; revision: string }>();
   let coordinatorTopic = $state<string | null>(params.get('topic'));
   let coordinatorSeen = $state(viewOf(params) === 'coordinator');
   let cueSeen = $state(viewOf(params) === 'cue');
@@ -345,6 +346,7 @@
   }
   function go(v: View, replace = false, message?: string) {
     if (v === 'settings') offerSetup = false;
+    sourceDialog = undefined;
     sourceMessage = message;
     view = v;
     setUrl(replace);
@@ -359,6 +361,7 @@
       childId = p.get('child');
       puckId = p.get('puck') || null;
       sourceMessage = p.get('message') || undefined;
+      sourceDialog = undefined;
       coordinatorTopic = p.get('topic');
       railItem = p.get('item');
       newProject = null;
@@ -383,6 +386,7 @@
       // A thread inside the open Space opens beside its posts, as from its Chats pane.
       if (d.inSpace && view === 'space' && spaceId === d.inSpace) return ((childId = d.id), (sourceMessage = undefined), setUrl());
       open(d.id, d.space ? 'space' : 'chat', false, d.message);
+      if (d.dialog) sourceDialog = d.dialog;
     };
     window.addEventListener('focus', onFocus);
     window.addEventListener('cue-open', onOpen);
@@ -605,7 +609,7 @@
         {:catch}{@render unopened()}{/await}{/key}
       {:else if view === 'chat' && chatId}
         {#key chatId}
-          {#await views.chat() then { default: ChatView }}<ChatView routed id={chatId} onwork={toggleWork} {workOpen} {sourceMessage} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('cue', true))} />{:catch}{@render unopened()}{/await}
+          {#await views.chat() then { default: ChatView }}<ChatView routed id={chatId} onwork={toggleWork} {workOpen} {sourceMessage} {sourceDialog} fallbackTitle={find(chatId)?.title} pinned={Boolean(find(chatId)?.pinned)} onactivity={refresh} onchange={refresh} onremoved={() => (refresh(), go('cue', true))} />{:catch}{@render unopened()}{/await}
         {/key}
       {:else}
         {#key newProject?.id}

@@ -33,6 +33,8 @@ The browser scripts use disposable accounts, loopback helpers and synthetic Amp 
 
 `check-direct.mjs` exercises a disposable tools-off provider through the normal app. Require two partial frames, one committed answer, the exact visible passage, restored attribution without a repeat move and an editable Home proposal. The proposal must leave the destination blank. Review and Edit must produce one review request and no confirmation. `check-screen.mjs` also compares a simulated direct explanation with the passage visible at playback. `check-dialog.mjs` exercises the original chat with synthetic and native button activation. Neither a trusted browser event nor a closed dialog proves who acted upstream.
 
+In the dialog case, `check-screen.mjs` compares the options with the synthetic opening and opens the exact question without submitting. A simulated reset must hide cached buttons. Replacing CSV with PDF under the same ID must remove the match and show a warning. The helper test also checks that closure removes the speaking source before settlement.
+
 ## Where the decisions live
 
 1. [Plan r26 and rule audit](rewrite-plan.md#rule-review---december-14) record the binding decisions, exceptions and reasons. [Clause audit](rewrite-coverage.md#clause-audit---r106-r14-and-r26) maps architecture r106 and build notes r14 to the implementation and open tests. No private artifact is required to interpret those gates.
