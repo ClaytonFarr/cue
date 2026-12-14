@@ -2,7 +2,8 @@
   import type { CueChange, CuePriority } from '../../server/cue-store.ts';
   import { tick } from 'svelte';
   import { api } from '../lib/api.ts';
-  import { approvedPriority, priorityContext, reviewPriority } from '../lib/cue-priority.ts';
+  import type { DiscussionLine } from '../lib/cue-discussion-stream.ts';
+  import { approvedPriority, priorityContext, priorityRequest, reviewPriority } from '../lib/cue-priority.ts';
   let nameInput = $state<HTMLInputElement>(), add = $state<HTMLButtonElement>();
   let { priorities, columns, change, busy, now, editable, assistance }: {
     assistance?: { generation: string; revision: number };
@@ -59,6 +60,17 @@
     until = end ? new Date(end - new Date(end).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
     void tick().then(() => nameInput?.focus());
   }
+  export function canDescribePriority() {
+    return editable && !busy && editing === null && choices.length > 0;
+  }
+  export function describePriority(line?: DiscussionLine) {
+    if (!canDescribePriority()) return;
+    const initial = line ? priorityRequest(line) : '';
+    if (initial === null) return;
+    request = initial;
+    describing = true;
+    edit();
+  }
   function finish() {
     pending = undefined;
     const wasDescribing = describing;
@@ -107,11 +119,11 @@
     {/if}
     <label>Until (optional)<input type="datetime-local" bind:value={until} disabled={busy} /></label>
     <small>Use exact project names, like “Atlas first, then Beacon”. Review is local. Nothing is sent to a worker.</small>
+    <div><button class="text-btn" disabled={busy || !input.order.trim()}>Review Priority</button><button class="text-btn" type="button" disabled={busy} onclick={finish}>Cancel</button></div>
     {#if assistance && !proposal}
       <small>Suggest Order sends your request and project names and IDs to the model provider. Set expiry here.</small>
       <button class="text-btn" type="button" disabled={busy || !!pending || !request.trim()} onclick={suggest}>{pending ? 'Drafting…' : 'Suggest Order with Model'}</button>
     {/if}
-    <div><button class="text-btn" disabled={busy || !input.order.trim()}>Review Priority</button><button class="text-btn" type="button" disabled={busy} onclick={finish}>Cancel</button></div>
     <div role="status">
       {#if review && 'error' in review}{review.error}
       {:else if ready}
@@ -120,7 +132,7 @@
         {ready.expiresAt === null ? 'No expiry' : `Until ${new Date(ready.expiresAt).toLocaleString()}`} · Ahead of existing priorities.
       {/if}
     </div>
-    {#if ready}<button class="text-btn" type="button" disabled={busy} onclick={approve}>Save Priority</button>{/if}
+    {#if ready}<button class="btn" type="button" disabled={busy} onclick={approve}>Save Priority</button>{/if}
   </form>
 {:else if editable && editing !== null}
   <form onsubmit={e => { e.preventDefault(); void save(); }}>
@@ -135,7 +147,7 @@
     <div><button class="text-btn" type="submit" disabled={!valid}>Save Priority</button><button class="text-btn" type="button" disabled={busy} onclick={finish}>Cancel</button></div>
   </form>
 {:else if editable && choices.length}<button bind:this={add} class="text-btn add" disabled={busy} onclick={() => edit()}>Add Priority</button>
-  <button bind:this={describe} class="text-btn add" disabled={busy} onclick={() => { describing = true; edit(); }}>Describe Priority</button>
+  <button bind:this={describe} class="text-btn add" disabled={busy} onclick={() => describePriority()}>Describe Priority</button>
 {:else if editable}<small>No projects with a known ID in this view.</small>{/if}
 {#if failed}<p role="alert">Could not save. Review the current priorities and try again.</p>{/if}
 

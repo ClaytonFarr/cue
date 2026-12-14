@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { modelJobs } from './model-jobs.ts';
-import { resolveScreenRequest } from '../ui/lib/cue-screen.ts';
+import { navigation, resolveScreenRequest } from '../ui/lib/cue-screen.ts';
+import type { DeckChoice } from './cue-ranking.ts';
 import { CueStore, cueChange, cueSourceHash, cueSourceKey, type CueAsk, type CueRecord, type CueSavedReport, type CueSource } from './cue-store.ts';
 
 /** A discussion inspection must start its own history read for each affected thread,
@@ -156,7 +157,26 @@ export class CueService {
     return refused(409, 'No suggestion available. The original is unchanged.');
   }
   /** Resolve an explicit command against saved evidence, never client markup or a model reply. */
-  async screen(input: unknown) {
+  async screen(input: unknown, deck?: () => Promise<Parameters<typeof navigation>[0]>) {
+    if (deck && input && typeof input === 'object' && 'choice' in input) {
+      const { ask, generation, revision, text, choice } = input as { ask: string | null; generation: string; revision: number; text: string; choice: DeckChoice | null };
+      if (Object.keys(input).some(k => !['ask', 'generation', 'revision', 'text', 'choice'].includes(k)) ||
+          !(ask === null || typeof ask === 'string' && ask) || typeof text !== 'string' || !Number.isSafeInteger(revision) || typeof generation !== 'string' ||
+          (choice !== null && (!choice || typeof choice !== 'object' || Object.keys(choice).some(k => !['project', 'name', 'mode'].includes(k)) ||
+            typeof choice.project !== 'string' || typeof choice.name !== 'string' || !['only', 'first'].includes(choice.mode))))
+        return refused(400, 'Invalid navigation request.');
+      const view = await deck();
+      const target = navigation(view, ask, text, choice);
+      if (!target || generation !== view.generation || revision !== view.record.revision) return refused(409, 'That view is unavailable. Refresh Cue.');
+      if (target.ask !== null) {
+        const fresh = await this.readDiscussion(target.ask);
+        const item = fresh.record.asks.find(a => a.id === target.ask);
+        if (fresh.generation !== generation || fresh.record.revision !== revision || !item || item.pending || fresh.unavailable.subjects.includes(item.subject) ||
+            item.sources.some(s => fresh.staleSources.some(t => cueSourceKey(t) === cueSourceKey(s))))
+          return refused(409, 'That ask changed. Review the update.');
+      }
+      return target;
+    }
     if (!input || typeof input !== 'object' || Object.keys(input).some(k => !['ask', 'source', 'generation', 'revision', 'text'].includes(k)))
       return refused(400, 'Invalid screen command.');
     const { ask, source, generation, revision, text } = input as { ask: string | null; source: CueSource; generation: string; revision: number; text: string };
@@ -175,7 +195,7 @@ export class CueService {
         view.earlierReports?.some(r => cueSourceKey(r) === key)) return changed();
     const body = report?.text ?? current?.show;
     const move = body && resolveScreenRequest({ message: source.message, revision: source.hash, text: body }, text);
-    if (!move || move.action === 'clear') return refused(409, 'That target is unavailable or ambiguous. Try a block number or an exact quote.');
+    if (!move || move.action === 'clear') return refused(409, 'That target is unavailable or ambiguous. Try highlight "exact words" in block 3.');
     return move;
   }
   async readDiscussion(id: string | null, dependencies?: Set<string> | ((generation: string, asks: CueAsk[]) => Set<string>), retry = true): ReturnType<CueService['inspect']> {

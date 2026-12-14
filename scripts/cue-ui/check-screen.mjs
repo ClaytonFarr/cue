@@ -1,0 +1,254 @@
+// Standalone: node scripts/cue-ui/check-screen.mjs against the normal built UI.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { withCue } from './fixture.mjs';
+
+const session = `cue-screen-${process.pid}`;
+const go = (...args) => execFileSync('agent-browser', ['--session', session, ...args], {
+  encoding: 'utf8', timeout: 20000, env: { ...process.env, AGENT_BROWSER_ALLOWED_DOMAINS: '127.0.0.1' },
+}).trim();
+const ev = code => go('eval', `(${code})`);
+const wait = code => go('wait', '--fn', code, '--timeout', '8000');
+const button = name => go('find', 'role', 'button', 'click', '--name', name, '--exact');
+const draft = '#cue-draft';
+const stage = '.talk-draft textarea';
+const highlight = 'highlight "12 private comments"';
+const shot = name => {
+  const file = path.resolve(`.amp/in/artifacts/${session}-${name}.png`);
+  assert.equal(ev('devicePixelRatio'), '2');
+  ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+  go('screenshot', file);
+  assert(fs.statSync(file).size > 0);
+  console.log(file);
+};
+
+// Keep the recorder, composer, coordinator binding and screen API real. Replace
+// only media input, local speech endpoints and the WebRTC transport boundary.
+function syntheticVoice() {
+  const assets = 'dist/ui/assets';
+  const client = fs.readdirSync(assets).find(file => /^index\.module-.*\.js$/.test(file) &&
+    fs.readFileSync(path.join(assets, file), 'utf8').includes('PipecatClient'));
+  assert(client, 'Missing built Pipecat client');
+  ev(`(async () => {
+    const { PipecatClient } = await import('/assets/${client}');
+    const original = window.fetch;
+    window.fetch = async (url, init) => {
+      const route = new URL(url, location.href).pathname;
+      if (window.holdScreen && route.endsWith('/cue/screen')) {
+        const result = await original(url, init);
+        await new Promise(done => window.releaseScreen = done);
+        return result;
+      }
+      if (!route.startsWith('/api/voice/')) return original(url, init);
+      if (route.endsWith('/transcribe')) return Response.json({ text: ${JSON.stringify(highlight)} });
+      return Response.json({ state: 'ready' });
+    };
+    navigator.mediaDevices.enumerateDevices = async () => [];
+    navigator.mediaDevices.getUserMedia = async () => {
+      const audio = new AudioContext();
+      const stream = audio.createMediaStreamDestination();
+      const tone = audio.createOscillator();
+      tone.connect(stream);
+      tone.start();
+      return stream.stream;
+    };
+    let revision = 0; // The first cue-focus arrives only when selection changes.
+    Object.assign(PipecatClient.prototype, {
+      initDevices: async () => {}, disconnect: async () => {},
+      enableMic() {}, tracks: () => ({}),
+      sendClientMessage(type, data) {
+        if (type === 'cue-focus') revision = data.revision;
+        if (type === 'cue-speak') {
+          window.offers.push([data.text, document.querySelector('article[data-screen] mark')?.textContent]);
+          this._options.callbacks.onServerMessage({ type: 'cue-playback', epoch: data.epoch, revision, accepted: true });
+        }
+      },
+      async connect() {
+        window.offers = [];
+        window.grant = epoch => {
+          for (const type of ['cue-state', 'cue-quiet'])
+            this._options.callbacks.onServerMessage({ type, state: 'listening', epoch, revision });
+        };
+        window.speakCommand = text => {
+          for (const type of ['cue-start', 'cue-transcript'])
+            this._options.callbacks.onServerMessage({ type, turn: 1, revision, text });
+        };
+      },
+    });
+  })()`);
+}
+
+function run(command, field = draft) {
+  if (command) go('fill', field, command);
+  if (field === stage) button('Run Command · No Send');
+  else go('press', 'Enter');
+  wait(`document.querySelector('${field}')?.value === ''`);
+}
+
+function revealed(scope) {
+  go('wait', `${scope} article[data-screen=highlight] mark`);
+  assert.equal(go('get', 'count', `${scope} mark`), '1');
+  assert.equal(go('get', 'text', `${scope} mark`), '12 private comments');
+  assert.equal(ev(`(() => {
+    const mark = document.querySelector('${scope} mark');
+    const {left, top, width, height} = mark.getBoundingClientRect();
+    return document.elementFromPoint(left + width / 2, top + height / 2) === mark;
+  })()`), 'true', `${scope} words clipped or covered`);
+}
+
+function exercise(origin) {
+  go('open', origin);
+  go('set', 'viewport', '1280', '720', '2');
+  go('set', 'media', 'dark', 'reduced-motion');
+  assert.equal(ev(`matchMedia('(prefers-reduced-motion: reduce)').matches`), 'true');
+  syntheticVoice();
+  go('wait', '[data-ask]');
+  go('fill', '#cue-home', 'show me');
+  go('press', 'Enter');
+  go('wait', draft);
+  assert.equal(ev(`fetch('/api/cue').then(r => r.json()).then(s => !!s.record.asks[0].touched)`), 'false');
+  assert.equal(go('get', 'count', '.side'), '0');
+  run(highlight);
+  revealed('.report');
+  assert.equal(ev(`document.activeElement.id === 'cue-draft'`), 'true');
+  assert.equal(ev(`(() => {
+    const pane = document.querySelector('.report');
+    return pane.scrollTop + pane.querySelector('mark').getBoundingClientRect().top > pane.getBoundingClientRect().bottom;
+  })()`), 'true', 'target must start below the fold');
+  shot('typed');
+  run('focus block 3');
+  assert.equal(go('get', 'count', '.report article.dim'), '3');
+  run('clear');
+  assert.equal(go('get', 'count', '.side'), '0');
+  // The overview switches to Home's composer until Clear restores the ask.
+  go('fill', draft, "open What's in Play");
+  go('press', 'Enter');
+  go('wait', '.side.over');
+  go('fill', '#cue-home', 'clear');
+  go('press', 'Enter');
+  go('wait', draft);
+  assert.equal(go('get', 'count', '.side'), '0');
+
+  go('click', '.deck .play');
+  go('wait', '.side.over');
+  go('fill', '#cue-home', 'show me');
+  go('press', 'Enter');
+  go('wait', draft);
+  assert.equal(go('get', 'count', '.side'), '0');
+  go('fill', draft, 'clear');
+  go('press', 'Enter');
+  go('wait', '.side.over');
+  go('click', '.side .sh-x');
+  button('Details');
+  button('View Report');
+  go('wait', '.report article');
+  run('show me');
+  go('wait', '.report article');
+  run('open details');
+  go('wait', '.side .asked');
+  run('clear');
+  go('wait', '.report article');
+  ev(`document.querySelector('.report').scrollTop = 80`);
+  run('scroll to block 3');
+  assert.equal(ev(`document.querySelector('.report').scrollTop > 80`), 'true');
+  run('clear');
+  assert.equal(ev(`document.querySelector('.report').scrollTop`), '80');
+  assert.equal(go('get', 'count', '.report [data-screen]'), '0');
+  go('click', '.side .sh-x');
+
+  ev('window.holdScreen = true');
+  go('fill', draft, "open What's in Play");
+  go('press', 'Enter');
+  wait('!!window.releaseScreen');
+  button('Dictate');
+  go('wait', '.dict-stop');
+  ev('window.holdScreen = false, window.releaseScreen()');
+  go('wait', '500'); // Give MediaRecorder a nonempty synthetic take.
+  assert.equal(go('get', 'count', '.side'), '0', 'delayed navigation must not discard dictation');
+  button('Stop dictation');
+  wait(`document.querySelector('#cue-draft').value.endsWith(${JSON.stringify(highlight)})`);
+  assert.match(go('get', 'value', draft), /^open What's in Play/);
+  go('fill', draft, highlight);
+  assert.equal(go('get', 'count', '.side'), '0');
+  go('click', draft);
+  run();
+  revealed('.report');
+  shot('dictated');
+  run('clear');
+  assert.equal(go('get', 'count', '.side'), '0');
+
+  go('fill', draft, highlight);
+  button('Talk');
+  go('wait', stage);
+  wait('!!window.speakCommand');
+  assert.equal(go('get', 'value', stage), highlight);
+  assert.equal(go('get', 'text', '.talk-mode .question'), 'Which comments should I export?');
+  assert.equal(go('get', 'count', '.stage article'), '0');
+  assert.equal(go('get', 'count', '.stage .chips button'), '4');
+  run(null, stage);
+  revealed('.stage');
+  assert.equal(go('get', 'count', '.stage article'), '1');
+  assert.equal(go('get', 'count', '.stage .send-work'), '0');
+  shot('stage');
+  run('clear', stage);
+  assert.equal(go('get', 'count', '.stage article'), '0');
+  run('read "12 private comments"', stage);
+  revealed('.stage');
+  ev('window.grant(1)');
+  assert.deepEqual(JSON.parse(ev('window.offers')), [['12 private comments', '12 private comments']]);
+  run('clear', stage);
+  button('Minimize');
+  wait(`!document.querySelector('.talk-mode')`);
+  ev(`window.speakCommand(${JSON.stringify(highlight)})`);
+  wait(`document.querySelector('#cue-draft')?.value === ${JSON.stringify(highlight)}`);
+  wait(`document.querySelector('.fc-puck')?.naturalWidth > 0`);
+  assert.equal(go('get', 'count', '.side'), '0');
+  go('click', draft);
+  run();
+  revealed('.report');
+  shot('minimized');
+  run('read "12 private comments"');
+  revealed('.report');
+  ev('window.grant(2)');
+  assert.deepEqual(JSON.parse(ev('window.offers')), Array(2).fill(['12 private comments', '12 private comments']));
+  run('read "public comments" in block 3');
+  run('clear');
+  ev('window.grant(3)');
+  assert.equal(ev('window.offers.length'), '2', 'cleared selection must not speak');
+  assert.equal(go('get', 'count', '.side'), '0');
+  button('End');
+
+  const duplicate = 'highlight "public comments"';
+  go('fill', draft, duplicate);
+  go('press', 'Enter');
+  go('wait', '--text', 'unavailable or ambiguous');
+  assert.equal(go('get', 'value', draft), duplicate);
+  assert.equal(go('get', 'count', '.side'), '0');
+  shot('duplicate');
+  run('highlight "public comments" in block 3');
+  assert.equal(go('get', 'text', '.report article[data-screen=highlight] mark'), 'public comments');
+  assert.match(go('get', 'text', '.report article[data-screen=highlight]'), /12 private comments/);
+  shot('corrected');
+  return go('get', 'text', 'body');
+}
+
+fs.mkdirSync('.amp/in/artifacts', { recursive: true });
+fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
+const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/screen-'));
+try {
+  fs.writeFileSync(path.join(home, 'screen'), '');
+  let corrected;
+  await withCue(home, origin => {
+    try { corrected = exercise(origin); }
+    catch (error) { console.error(go('snapshot').slice(-1800)); throw error; }
+    finally { go('close'); }
+  });
+  for (const file of ['worker.jsonl', 'puck.log']) assert(!fs.existsSync(path.join(home, file)), file);
+  console.log('PASS no worker or Puck submissions');
+  assert.doesNotMatch(corrected, /unavailable or ambiguous/, 'Successful correction left a stale rejection');
+  console.log('PASS screen commands, synthetic dictation and Talk');
+} finally {
+  fs.rmSync(home, { recursive: true, force: true });
+}

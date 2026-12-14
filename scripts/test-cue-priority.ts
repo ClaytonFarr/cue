@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { approvedPriority, reviewPriority } from '../ui/lib/cue-priority.ts';
+import { approvedPriority, priorityRequest, reviewPriority } from '../ui/lib/cue-priority.ts';
 
 const columns = [{ name: 'Big Team', id: 'b' }, { name: 'Atlas', id: 'a' }, { name: 'Cue', id: 'c' }];
 const input = { columns, order: 'atlas first, then Big  Team, then Cue', until: '', priorities: [], now: Date.parse('2030-01-01T12:00') };
+
+test('discussion prefill copies only a complete user line and still requires local order validation', () => {
+  const line = { role: 'user' as const, text: input.order, selection: 'Cue first', spoken: 'Atlas first', at: 1 };
+  assert.equal(priorityRequest(line), input.order);
+  assert.equal(priorityRequest({ ...line, role: 'agent' }), null);
+  for (const text of [' ', 'Atlas\r first', 'Atlas\n first', 'a'.repeat(301)]) {
+    assert.equal(priorityRequest({ ...line, text }), null);
+  }
+  const text = 'Send Atlas first';
+  const order = priorityRequest({ ...line, text });
+  assert.equal(order, text);
+  assert.ok('error' in reviewPriority({ ...input, order }));
+});
 
 test('local review preserves requested order and approval returns only canonical priority fields', () => {
   const result = reviewPriority(input);

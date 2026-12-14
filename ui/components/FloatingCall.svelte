@@ -13,7 +13,11 @@
   <div class="floating-call" aria-label="Active call">
     <!-- The title opens Talk mode again; the call's chat is one step further, from Talk mode. -->
     <!-- Talk mode's Puck lands here when minimized and flies back from here (TalkMode.svelte, fly). -->
-    <button class="ghost title" onclick={(e) => { flyFrom.rect = e.currentTarget.querySelector('.fc-puck')?.getBoundingClientRect() ?? null; call.focus = true; }} title="Open Talk mode" aria-label={title ? undefined : 'Open Talk mode'}><img class="fc-puck" src={puck.settings?.avatar.image || puckArt} alt="" />{#if title}<span class="name">{title}</span>{/if}</button>
+    <button class="ghost title" onclick={(e) => { flyFrom.rect = e.currentTarget.querySelector('.fc-puck')?.getBoundingClientRect() ?? null; call.focus = true; }} title="Open Talk mode" aria-label={title ? undefined : 'Open Talk mode'}>
+      <img class="fc-puck" src={puck.settings?.avatar.image || puckArt} alt=""
+        onerror={e => { if (e.currentTarget.getAttribute('src') !== puckArt) e.currentTarget.setAttribute('src', puckArt); }} />
+      {#if title}<span class="name">{title}</span>{/if}
+    </button>
     <span role={call.error ? 'alert' : 'status'}>{callStatus()}</span>
     {#if inCall()}
     <button class="icon" aria-label={call.muted ? 'Unmute' : 'Mute'} aria-pressed={call.muted} onclick={toggleMute}><Icon name={call.muted ? 'mic-off' : 'mic'} /></button>

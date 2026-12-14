@@ -26,12 +26,25 @@ function capture(name) {
 try {
   fs.writeFileSync(path.join(home, 'suggestions'), '');
   await withCue(home, async origin => {
-    const read = async () => (await fetch(`${origin}/api/cue`)).json();
+    // Synchronous browser steps can outlast the helper's keep-alive timeout.
+    const read = async () => (await fetch(`${origin}/api/cue`, { headers: { Connection: 'close' } })).json();
     const check = await fetch(`${origin}/api/cue/catch-up`, { method: 'POST',
-      headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ now: true }) });
+      headers: { Origin: origin, 'Content-Type': 'application/json', Connection: 'close' }, body: JSON.stringify({ now: true }) });
     assert.equal(check.status, 200);
     assert.deepEqual((await read()).assistance, { evidence: true, priority: true });
-    go('open', origin);
+    // Simulate only the Home history read; no discussion or model turn to seed it.
+    const words = 'Atlas  FIRST';
+    const history = path.join(home, 'history.js');
+    fs.writeFileSync(history, `(() => {
+      const original = window.fetch;
+      window.fetch = (url, init) => {
+        if (new URL(url, location.href).href === location.origin + '/api/cue/discussion' && init?.method === 'GET') {
+          return Promise.resolve(Response.json([{ role: 'user', text: ${JSON.stringify(words)}, at: Date.now() }]));
+        }
+        return original(url, init);
+      };
+    })()`);
+    go('--init-script', history, 'open', origin);
     go('set', 'viewport', '1180', '870', '2');
     go('wait', '.finished');
     go('focus', '.finished');
@@ -39,7 +52,7 @@ try {
     go('wait', '.proof > button');
     capture('original');
     button('Arrange by Relevance');
-    go('wait', '--text', 'Source block 2');
+    go('wait', '--fn', `document.querySelector('.proof article:first-of-type')?.textContent.includes('Source block 2')`);
     assert.match(go('get', 'text', '.proof article:first-of-type'), /Source block 2.*Which comments/s);
     capture('arranged');
     go('fill', '.cue textarea.cin', 'focus block 1');
@@ -50,10 +63,35 @@ try {
     button('Original Order');
     assert.match(go('get', 'text', '.proof article:first-of-type'), /38 public/);
     go('click', 'aside .sh-x');
-    go('click', '.deck .play');
+    const values = () => JSON.parse(go('eval', `[...document.querySelectorAll('.matters input[maxlength]')].map(x => x.value)`));
+    go('wait', '.discussion .words', '--timeout', '8000');
+    go('eval', `document.querySelector('.discussion button').scrollIntoView({ block: 'center' })`);
+    assert.equal(go('get', 'text', '.discussion .words'), words);
+    capture('home');
+    button('Use as Priority Draft');
+    go('wait', '.matters input[maxlength]:focus');
+    assert.deepEqual(values(), [words]);
+    capture('prefill');
+    button('Review Priority');
+    go('wait', '--text', 'Save Priority');
+    assert.equal(go('get', 'text', '.matters ol'), 'Atlas (atlas)');
+    assert.deepEqual((await read()).record.priorities, []);
+    capture('local-review');
+    button('Cancel');
+    assert.deepEqual(values(), []);
+    assert.deepEqual((await read()).record.priorities, []);
+
+    go('click', '.cue-scope summary');
+    go('fill', '.cue-scope textarea[aria-describedby]', 'Atlas');
+    go('fill', '.cue-scope textarea:not([aria-describedby])', 'Review the comments export.');
+    button('Review recipients');
+    assert.match(go('get', 'text', '.cue-scope [aria-label="Recipient review"]'), /No verified recipients\. Confirmation unavailable/);
+    assert.match(go('get', 'text', '.cue-scope [data-work-id]'), /Comments export.*Atlas.*Owned by you.*Members unknown.*Slack channels unknown/s);
+    go('eval', `document.querySelector('.cue-scope').scrollIntoView()`);
+    capture('atlas-scope');
+    go('click', '.cue-scope summary');
     button('Describe Priority');
     go('fill', '.matters input[maxlength]', 'Put Atlas first');
-    const values = () => JSON.parse(go('eval', `[...document.querySelectorAll('.matters input[maxlength]')].map(x => x.value)`));
     for (const narrow of [true, false]) {
       go('set', 'viewport', narrow ? '390' : '1180', '844', '2');
       button('Suggest Order with Model');
@@ -72,7 +110,7 @@ try {
     capture('saved');
     assert(!fs.existsSync(path.join(home, 'worker.jsonl')));
   });
-  console.log(`PASS: source numbers, restore, discard and explicit save. Screenshots: ${output}`);
+  console.log(`PASS: source order, exact Home prefill, local discard, Atlas scope and explicit model proposal save. Screenshots: ${output}`);
 } finally {
   fs.rmSync(home, { recursive: true, force: true });
   go('close');

@@ -196,7 +196,7 @@ route('POST', '/cue/suggest', async (req, res) => {
   res.once('close', () => stop.abort());
   return cueKnowledge().suggest(await readJSON(req, 4096), interactiveJobs(stop.signal), async () => (await sidebar()).work);
 });
-route('POST', '/cue/screen', async req => cueKnowledge().screen(await readJSON(req, 32768)));
+route('POST', '/cue/screen', async req => cueKnowledge().screen(await readJSON(req, 32768), cueDeck));
 route('GET', '/cue/preferences', () => agentSettings());
 route('POST', '/cue/preferences', async req => agentSettings(await readJSON(req, 32768)));
 route('GET', '/cue/chatgpt', () => ({ connection: directProvider()?.status() ?? null }));

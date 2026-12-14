@@ -2,12 +2,12 @@
   import type { CoordinatorRead } from '../lib/coordinator.ts';
   import { localRecipientReview, reviewScope } from '../lib/cue-scope.ts';
 
-  let { read }: { read: CoordinatorRead } = $props();
+  let { read }: { read: CoordinatorRead & { coverage: { excludedForeign?: number; excludedUnknown?: number } } } = $props();
   let scope = $state('');
   let instruction = $state('');
-  const review = $derived(reviewScope(read.work, scope));
+  const review = $derived(reviewScope(read.work, scope, read.scope.ownerId));
   let reviewed = $state<string>();
-  const draft = $derived(localRecipientReview(read.work, scope, instruction));
+  const draft = $derived(localRecipientReview(read.work, scope, instruction, read.scope.ownerId));
   const hint = $props.id();
 </script>
 
@@ -15,6 +15,9 @@
   <summary>Review scope · Local only</summary>
   <p>Nothing is sent or saved. Matches are not recipients.</p>
   <p>Partial view · {read.coverage.loaded} loaded · Limit {read.coverage.limit} · Observed {new Date(read.observedAt).toLocaleString()}</p>
+  {#if read.coverage.excludedForeign || read.coverage.excludedUnknown}
+    <p>Excluded from review: {read.coverage.excludedForeign ?? 0} owned by others or conflicting · {read.coverage.excludedUnknown ?? 0} with unknown ownership</p>
+  {/if}
   <p role="status">{scope.trim() ? `${review.count} matched · ${review.excluded} outside scope · ${review.missing.length} unmatched lines` : 'Enter a scope to review loaded work.'}</p>
   <div class="fields">
     <label>Scope<textarea rows="3" bind:value={scope} aria-describedby={hint} autocomplete="off" spellcheck="false"></textarea></label>
@@ -46,11 +49,14 @@
           {@const links = row.related ?? (row.startedBy ? [row.startedBy] : [])}
           <li data-work-id={row.id}>
             <b>{row.title || 'Untitled'}</b> · {row.projectName || 'No project listed'} · <code>{row.id}</code>
-            <span>{row.kind === 'space' ? 'Space' : row.startedBy || row.related?.length || group.length > 1 ? 'Linked chat' : row.standalone ? 'Appears standalone · Independence unverified' : 'Relationship unknown'}</span>
-            {#if row.handAdded}<span>Manually linked</span>{/if}
-            {#if row.sharing}<span>Sharing detected · Audience unknown</span>{/if}
+            <span>{row.ownerId === read.scope.ownerId ? 'Owned by you' : 'Owner unknown'} · {row.kind === 'space' ? 'Space' : review.plainParents.has(row.id) ? 'Plain parent chat' : links.length || group.length > 1 ? 'Linked chat' : row.standalone ? 'Appears standalone · Independence unverified' : 'Relationship unknown'}</span>
+            <span>Listed visibility: {row.family?.visibility ?? 'unknown'}{row.sharing ? ' · Sharing detected' : ''}{row.family?.multiplayer ? ' · Multiplayer marker' : ''}</span>
+            <span>Responsibility unknown · Members unknown · Slack channels unknown</span>
+            {#if row.waitingOnInput}<span>Waiting · Addressee unverified</span>{/if}
+            {#if row.handAdded}<span>Manually linked · No assignment implied</span>{/if}
+            {#if row.family?.foreignLink}<span>Linked work owned by others or conflicting · Excluded</span>{/if}
             {#each links as id}
-              <span>Linked to <code>{id}</code>{read.work.some(w => w.id === id) ? '' : ' · Outside this view'}</span>
+              <span>{row.family?.plainParents.includes(id) ? 'Plain parent' : row.family?.spaceLinks.includes(id) ? 'Space link' : 'Linked to'} <code>{id}</code>{read.work.some(w => w.id === id) ? '' : ' · Outside this view'}</span>
             {/each}
           </li>
         {/each}

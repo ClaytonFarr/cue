@@ -5,11 +5,11 @@
   /** Commands temporarily cover the user's drawer. A manual choice takes ownership again. */
   export class CueDrawers {
     manual = $state.raw<Drawer>();
-    command = $state.raw<Drawer>();
-    get visible() { return this.command ?? this.manual; }
+    command = $state.raw<Drawer | null>();
+    get visible() { return this.command === undefined ? this.manual : this.command; }
     open(drawer?: Drawer, automatic = false) {
       if (!automatic) this.manual = drawer;
-      this.command = automatic ? drawer : undefined;
+      this.command = automatic ? drawer ?? null : undefined;
     }
     clear() { this.command = undefined; }
   }
@@ -23,7 +23,7 @@
   import { readDraft, saveDraft, type Draft } from '../lib/cue-drafts.ts';
   import { readDiscussionStream, type DiscussionLine as Line } from '../lib/cue-discussion-stream.ts';
   import { call, callStatus, coordinatorReply, dock, endCall, flyFrom, inCall, prewarmVoice, setCoordinatorAsk, startCall, suspendCoordinator, toggleMute } from '../lib/voice.svelte.ts';
-  import { resolveDrawerRequest, resolveScreenRequest, screenCommand, type ScreenMove } from '../lib/cue-screen.ts';
+  import { navigation, navigationRequest, readQuote, resolveScreenRequest, screenCommand, type ScreenMove } from '../lib/cue-screen.ts';
   import DecisionEvidence from './DecisionEvidence.svelte';
   import CueWorkerControls from './CueWorker.svelte';
   import type { CueWorker } from '../../server/cue-worker.ts';
@@ -35,6 +35,7 @@
   import type { CueService } from '../../server/cue-service.ts';
   import { activePriorities, deckRequest, sessionDeck, type DeckChoice } from '../../server/cue-ranking.ts';
   import CuePriorities from './CuePriorities.svelte';
+  import { priorityRequest } from '../lib/cue-priority.ts';
   import CueScope from './CueScope.svelte';
   import { deliveryHold, receiptFor, receiptQuery, receiptSummary, waitingQuestions, workStatus, type CoordinatorRead } from '../lib/coordinator.ts';
   import { views } from '../lib/views.ts';
@@ -641,7 +642,7 @@
   async function openPane(next: 'overview' | 'evidence', source: CueSource | null = null, automatic = false, report = false) {
     if (!automatic || !report) move = undefined;
     if (!pane) returnFocus = document.activeElement as HTMLElement;
-    if (automatic && !drawers.command) manualScroll = side?.querySelector('.overview, .report')?.scrollTop ?? 0;
+    if (automatic && drawers.command === undefined) manualScroll = side?.querySelector('.overview, .report')?.scrollTop ?? 0;
     drawers.open({ pane: next, source: next === 'evidence' ? source : null, report }, automatic);
     await tick();
     if (automatic || pane !== next) return;
@@ -650,9 +651,16 @@
     if (next === 'overview') side?.focus({ preventScroll: true });
     else if (narrow) side?.querySelector('button')?.focus();
   }
+  let priorityEditor = $state<ReturnType<typeof CuePriorities>>();
+  async function proposePriority(line: Line) {
+    if (context || !binding || busy || sending || discussing || pretending() || !priorityRequest(line) || !lines.includes(line)) return;
+    const bound = session;
+    if (pane !== 'overview') await openPane('overview');
+    if (bound === session && pane === 'overview' && lines.includes(line)) priorityEditor?.describePriority(line);
+  }
   function resetPane() { drawers.open(); move = undefined; }
   function clearMove() {
-    const original = drawers.command && drawers.manual;
+    const original = drawers.command !== undefined && drawers.manual;
     drawers.clear(); move = undefined;
     if (original) void tick().then(() => {
       if (drawers.visible === original) side?.querySelector('.overview, .report')?.scrollTo({ top: manualScroll, behavior: 'instant' });
@@ -675,7 +683,9 @@
   let commandId = 0;
   async function screen(text: string) {
     const id = ++commandId;
+    const origin = composer;
     if (!active || gone || work || !snapshot) return false;
+    toast = '';
     const request = deckRequest(text);
     if (request) {
       if (request.mode === 'reset') choice = null;
@@ -731,16 +741,38 @@
       clearMove();
       return true;
     }
-    if (/^(?:next|show (?:me )?(?:the )?next ask)$/i.test(text) || (suggestion && text === suggestion)) {
-      const next = nextAsk;
-      if (!next) { say('There’s no next ask on the deck.'); return false; }
-      void choose(next, false);
-      return true;
-    }
-    const drawer = resolveDrawerRequest(text, screenAsk ? ['overview', 'evidence'] : ['overview']);
-    if (drawer) {
-      if (coordinator) call.focus = false;
-      if (drawer !== pane) void openPane(drawer, screenAsk?.sources[0], true);
+    if (navigationRequest(text) || (suggestion && text === suggestion)) {
+      const command = text === suggestion ? 'next' : text;
+      const expected = navigation(snapshot, selected, command, choice);
+      if (!expected) { say('That drawer or ask is unavailable.'); return false; }
+      const { generation, record: { revision } } = snapshot;
+      const bound = session, drawer = drawers.visible, mode = call.focus, callId = discussionCall, order = choice;
+      const valid = () => id === commandId && composer === origin && !composer?.busy() && active && !gone && !work && bound === session && !outdated &&
+        snapshot?.generation === generation && snapshot.record.revision === revision && drawers.visible === drawer &&
+        call.focus === mode && discussionCall === callId && choice === order && draft(context).trim() === text;
+      try {
+        const target = FAKE_PREVIEW || sampleOn() || pretending() ? expected : await api<typeof expected>('cue/screen',
+          { generation, revision, ask: selected, choice, text: command });
+        if (!valid()) return false;
+        if (target.action !== expected.action || target.ask !== expected.ask ||
+            (target.action === 'drawer' && (expected.action !== 'drawer' || target.drawer !== expected.drawer))) {
+          say('The deck changed. Review it again.'); return false;
+        }
+        if (target.action === 'drawer') {
+          if (coordinator) call.focus = false;
+          const primary = screenAsk?.sources[0];
+          if (target.drawer !== pane || (target.drawer === 'evidence' && primary &&
+              (showReport || !evidence || reportKey(evidence) !== reportKey(primary)))) await openPane(target.drawer, primary, true);
+        } else {
+          if (coordinator && /^show me$/i.test(text)) call.focus = false;
+          if (selected !== target.ask) await choose(asks.find(a => a.id === target.ask)!, false);
+          else if (pane === 'overview' || (narrow && pane === 'evidence')) {
+            if (drawers.command === undefined) manualScroll = side?.querySelector('.overview, .report')?.scrollTop ?? 0;
+            drawers.open(undefined, true);
+            move = undefined;
+          }
+        }
+      } catch (e) { if (valid()) say(failure(e)); return false; }
       return true;
     }
     if (!screenCommand(text)) return false;
@@ -755,10 +787,13 @@
     const { thread, message, hash } = source;
     const generation = snapshot.generation, revision = snapshot.record.revision;
     const bound = session, drawerAtStart = drawers.visible, callAtStart = discussionCall;
+    const reading = readQuote(text);
+    if (reading && (!coordinator || !binding)) { say('Start Talk to read a passage aloud.'); return false; }
+    const voice = reading && coordinatorReply(context, binding);
     const stageChoice = () => onStage && binding ? call.stageChoices.get(binding) : undefined;
     const initialChoice = stageChoice();
     const valid = () => id === commandId && !gone && active && !work && bound === session && drawerAtStart === drawers.visible &&
-      stageChoice() === initialChoice &&
+      composer === origin && !composer?.busy() && stageChoice() === initialChoice &&
       discussionCall === callAtStart && onStage === (coordinator && call.focus) && draft(context).trim() === text &&
       snapshot?.generation === generation && snapshot.record.revision === revision && !outdated;
     try {
@@ -779,6 +814,12 @@
         move = undefined;
         say('That part of the report is hidden.');
         return false;
+      }
+      if (voice && target.words) {
+        const mark = article.querySelector('mark');
+        voice.speak(target.words, undefined, () => id === commandId && bound === session && !gone && active && !work &&
+          callAtStart === discussionCall && move === target && onStage === (coordinator && call.focus) &&
+          !!mark?.getClientRects().length && mark.textContent === target.words);
       }
     } catch (e) {
       if (valid()) say(failure(e));
@@ -1003,7 +1044,13 @@
       {#each lines as line}
         <p class="detail">{line.role === 'user' ? 'You' : FAKE_PREVIEW ? 'Cue · Sample reply' : 'Cue via Puck'} · {stamp(line.at)}</p>
         {#if line.selection}<p class="detail">{line.selection}</p>{/if}
-        {#if line.role === 'user'}<p class="words">{line.text}</p>{:else}<div class="md">{@html markdown(line.text)}</div>{/if}
+        {#if line.role === 'user'}
+          <p class="words">{line.text}</p>
+          {#if !context && binding && !pretending() && priorityRequest(line) && columns.some(c => c.id)}
+            <button type="button" class="text-btn" disabled={busy || sending || discussing || (pane === 'overview' && !priorityEditor?.canDescribePriority())}
+              onclick={() => proposePriority(line)}>Use as Priority Draft</button>
+          {/if}
+        {:else}<div class="md">{@html markdown(line.text)}</div>{/if}
       {/each}
       {#if discussing}
         <p role="status">Discussing…</p>
@@ -1251,7 +1298,7 @@
       <div class="sheet-head"><h2>What's in Play</h2><span class="spacer"></span><button class="sh-x" aria-label="Close" title="Close" onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></div>
       {@render discussion()}
       <section class="matters"><h2 class="band">Current Priorities</h2>
-        <CuePriorities {priorities} {columns} {change} {busy} {now} editable={!!snapshot && !pretending()}
+        <CuePriorities bind:this={priorityEditor} {priorities} {columns} {change} {busy} {now} editable={!!snapshot && !pretending()}
           assistance={snapshot?.assistance?.priority && !pretending() ? { generation: snapshot.generation, revision: snapshot.record.revision } : undefined} />
       </section>
       {#if workRead && !workError}{#key workRead.scope.ownerId}<CueScope read={workRead} />{/key}{/if}

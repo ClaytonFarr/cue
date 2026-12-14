@@ -1,11 +1,12 @@
 import type { CoordinatorRead } from './coordinator.ts';
 
 type Work = Pick<CoordinatorRead['work'][number], 'id' | 'title' | 'ownerId' | 'archived' | 'projectId' | 'projectName' |
-  'startedBy' | 'kind' | 'standalone' | 'related' | 'handAdded' | 'sharing' | 'privateVisibility'>;
+  'startedBy' | 'kind' | 'standalone' | 'related' | 'handAdded' | 'sharing' | 'privateVisibility' | 'family'> &
+  Partial<Pick<CoordinatorRead['work'][number], 'waitingOnInput'>>;
 
 /** Group observed links, never choose a destination. Walk through unmatched rows too. */
-export function reviewScope(work: readonly Work[], scope: string) {
-  const rows = new Map(work.map(row => [row.id, row]));
+export function reviewScope(work: readonly Work[], scope: string, ownerId?: string) {
+  const rows = new Map(work.filter(row => !ownerId || !row.ownerId || row.ownerId === ownerId).map(row => [row.id, row]));
   const terms = new Set(scope.split('\n').map(line => line.trim()).filter(Boolean));
   const missing: string[] = [];
   const matched = new Set<string>();
@@ -23,12 +24,14 @@ export function reviewScope(work: readonly Work[], scope: string) {
 
   const groups = new Map<string, Work[]>();
   const linked = new Set<Work>();
+  const plainParents = new Set<string>();
   const edges = new Map<string, Set<string>>();
   function connect(a: string, b: string) {
     if (!edges.has(a)) edges.set(a, new Set());
     edges.get(a)!.add(b);
   }
   for (const row of rows.values()) {
+    for (const id of row.family?.plainParents ?? []) plainParents.add(id);
     for (const id of [row.startedBy, ...row.related ?? []]) if (id) {
       connect(row.id, id);
       connect(id, row.id);
@@ -50,17 +53,17 @@ export function reviewScope(work: readonly Work[], scope: string) {
     group.push(rows.get(id)!);
     groups.set(key, group);
   }
-  return { groups, linked, missing, count: matched.size, excluded: rows.size - matched.size };
+  return { groups, linked, plainParents, missing, count: matched.size, excluded: rows.size - matched.size };
 }
 
 /** Loaded rows only support inspection. Even a unique exact ID and a standalone
  * hint provide no authoritative audience or responsibility evidence. */
-export function localRecipientReview(work: readonly Work[], scope: string, wording: string) {
+export function localRecipientReview(work: readonly Work[], scope: string, wording: string, ownerId?: string) {
   if (!scope.trim() || !wording.trim()) return null;
-  const { linked, missing } = reviewScope(work, scope);
+  const { linked, missing } = reviewScope(work, scope, ownerId);
   const observed = [...linked].map(
-    ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility }) =>
-      ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility }),
+    ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility, family, waitingOnInput }) =>
+      ({ id, title, ownerId, archived, projectId, projectName, kind, startedBy, standalone, related, handAdded, sharing, privateVisibility, family, waitingOnInput }),
   );
-  return { scope, wording, missing, observed, eligible: false as const };
+  return { ownerId, scope, wording, missing, observed, eligible: false as const };
 }

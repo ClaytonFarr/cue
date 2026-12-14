@@ -70,6 +70,23 @@ export function collectFamilyFacts(input: {
 }
 export type FamilyFacts = ReturnType<typeof collectFamilyFacts>;
 
+/** Observations from the loaded lists only. In particular a source ancestor
+ * isn't necessarily a parent, and a parent isn't an assigned recipient. */
+export function inspectFamily(facts: FamilyFacts, rows: readonly (Thread | undefined)[],
+  chats: ReadonlySet<string>, spaces: ReadonlySet<string>, foreign: ReadonlySet<string>) {
+  const visibility = new Set(rows.flatMap(t => [t?.visibility, t?.meta?.visibility]).filter(valid));
+  const parents = unique(rows.map(t => t?.parentThreadID).filter(valid));
+  return {
+    visibility: !visibility.size ? 'unknown' : visibility.size > 1 ? 'conflicting' :
+      visibility.has('private') ? 'private' : 'non-private',
+    multiplayer: facts.multiplayer,
+    plainParents: parents.filter(id => id !== facts.id && chats.has(id)),
+    spaceLinks: facts.related.filter(id => id !== facts.id && (spaces.has(id) || rows.some(t => t?.joinedSpaceThreadID === id))),
+    foreignLink: facts.related.some(id => foreign.has(id)),
+    responsibility: 'unknown', members: 'unknown', slack: 'unknown',
+  } as const;
+}
+
 // I: synthetic correlations, NOT Amp fields. A waiting flag has no addressee.
 // Only an exact, later personal reply in the same Space could settle this post.
 export function spaceAsk(ownerId: string, spaceId: string, postId: string, posts: readonly {

@@ -6,6 +6,7 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
   let playedEpoch = -1;
   let offered = 0;
   let interruption = 0;
+  let stillVisible: (() => boolean) | undefined;
   let playback: 'verbatim' | 'condensed' = 'verbatim', preference = 0;
   let summary: { text: string; preference: number } | undefined;
   let play: ((text: string, epoch: number, revision: number) => void) | undefined;
@@ -13,6 +14,11 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
 
   function flush() {
     if (closed || !binding || !play || !quiet || !pending || offered) return;
+    if (stillVisible && !stillVisible()) {
+      pending = '';
+      stillVisible = undefined;
+      return;
+    }
     // Decide only when playback starts, not when a queued reply arrives.
     if (summary?.preference !== preference) summary = undefined;
     const reply = summary?.text ?? pending;
@@ -36,6 +42,7 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
   function interrupt() {
     interruption++;
     pending = '';
+    stillVisible = undefined;
     summary = undefined;
     offered = 0;
     quiet = false;
@@ -80,8 +87,9 @@ export function coordinatorCall(ask: string | null, binding: string, draft: (ask
     get playback() { return playback; },
     reply(id: string | null, key: string) {
       const captured = interruption, requested = preference;
-      return (text: string, spoken?: string) => {
+      return (text: string, spoken?: string, visible?: () => boolean) => {
         if (closed || !binding || key !== binding || captured !== interruption || id !== ask) return;
+        stillVisible = visible;
         pending = text.trim();
         summary = playback === 'condensed' && typeof spoken === 'string' && spoken.trim() && spoken.length < text.length
           ? { text: spoken.trim(), preference: requested } : undefined;

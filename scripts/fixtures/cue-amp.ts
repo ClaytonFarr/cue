@@ -28,7 +28,12 @@ const at = Number(process.env.FIXTURE_START);
 const iso = (time: number) => new Date(time).toISOString();
 const question = 'Which comments should I export?';
 const sibling = fs.existsSync(path.join(home, 'sibling')) ? 'Format: CSV or JSON?' : '';
-const summary = sibling || '38 public comments and 12 private comments.';
+const screen = fs.existsSync(path.join(home, 'screen'));
+const summary = screen ? [
+  'Review the public comments before export.',
+  Array.from({ length: 32 }, (_, i) => `- Batch ${i + 1}: checked permissions.`).join('\n'),
+  '38 public comments and 12 private comments.',
+].join('\n\n') : sibling || '38 public comments and 12 private comments.';
 const next = 'Should I send the file?';
 const result = 'Exported 38 public comments.';
 const message = (role: string, protocolMessageID: string, text: string, sentAt: number) => ({

@@ -4,7 +4,7 @@ import { amp as cli, currentUserId } from './amp/cli.ts';
 import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { generatedCuePrompt, noteThreads } from './amp/history.ts';
-import { collectFamilyFacts, sharingConflict } from './cue-family.ts';
+import { collectFamilyFacts, inspectFamily, sharingConflict } from './cue-family.ts';
 import { explicitStart } from './cue-start.ts';
 import type { ThreadSocket } from './amp/threadSocket.ts';
 import type { CueReport } from './cue-producer.ts';
@@ -43,7 +43,7 @@ export type Item = {
   archived: boolean;
   /** Commits Amp links to the work (`linkedCommitCount`). Amp's list has no pull request field (O 2026-12-08, 34 threads). */
   commits?: number;
-  /** The thread that started this one (`parentThreadID`); it reports to that thread. */
+  /** Navigation parent, not evidence of reporting or direction authority. */
   startedBy?: string | null;
   /** Metadata only. Dispatch also requires an owner start and unchanged history. */
   standalone?: boolean;
@@ -52,6 +52,7 @@ export type Item = {
   related?: string[];
   handAdded?: boolean;
   sharing?: boolean;
+  family?: ReturnType<typeof inspectFamily>;
   /** The Space a pinned child thread belongs to, for Pinned's hover card. */
   spaceName?: string;
   /** In a Space's Chats: 1 when the row belongs under the nearest row above it with depth 0, which started it. */
@@ -336,7 +337,7 @@ function family(side: { recentThreads: any[]; sourceThreadAncestors?: Record<str
       seen.add(id);
     }
   }
-  return { parent, space, title: (id: string) => byId.get(id)?.title as string | undefined };
+  return { parent, space };
 }
 
 let me: string | null | undefined;
@@ -366,19 +367,35 @@ export async function readSidebar(inspection = false) {
   noteThreads(side.recentThreads);
   const sideById = new Map(side.recentThreads.map((t: any) => [t.id, t]));
   const fam = family(side);
+  // A conflicting creator in either list must not expose the other row's
+  // title, project, status or pinned Space name in the personal snapshot.
+  const foreign = new Set<string>();
+  const owned = new Set<string>(), possibleSpaces = new Set<string>();
+  for (const t of [...threads, ...side.recentThreads]) {
+    if (me && t.creatorUserID != null && t.creatorUserID !== me) foreign.add(t.id);
+    if (me && t.creatorUserID === me) owned.add(t.id);
+    if ([t.agentMode, t.meta?.agentMode].includes('project-puck')) possibleSpaces.add(t.id);
+  }
+  let complete = !inspection && ![...possibleSpaces].some(id => owned.has(id) && foreign.has(id));
+  let excludedForeign = 0, excludedUnknown = 0;
   const mine = threads.filter((t) => {
     const s: any = sideById.get(t.id);
     if (t.archived || s?.meta?.deleted) return false;
     if ((s?.labels ?? []).some((l: any) => (l.name ?? l) === 'shaper')) return false;
-    return !me || !t.creatorUserID || t.creatorUserID === me;
+    // Skipping a potentially owned Space also skips its membership check.
+    if (me && !t.creatorUserID && possibleSpaces.has(t.id)) complete = false;
+    if (foreign.has(t.id)) { excludedForeign++; return false; }
+    if (me && !t.creatorUserID) { excludedUnknown++; return false; }
+    return true;
   });
   const items = mine.map((t) => toItem(t, sideById.get(t.id)));
   const spaces = items.filter((i) => i.kind === 'space');
-  let complete = !inspection;
+  const chatIds = new Set(items.filter(i => i.kind === 'chat' && i.model && !['puck', 'subagent'].includes(i.model)).map(i => i.id));
+  const loadedSpaces = new Set(spaces.map(s => s.id));
   const kids: string[][] = inspection ? [] : await Promise.all(spaces.map(s => children(s.id).catch(() => { complete = false; return []; })));
   const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);
   lastSpaceIds = spaceIds;
-  // Work another thread or a Space started reports there, however Amp links it.
+  // Keep the navigation grouping separate from the observed relationships.
   items.forEach((item, index) => {
     const { id } = item;
     if (item.kind === 'chat') item.startedBy ??= fam.parent.get(id) ?? spaceIds.get(id) ?? null;
@@ -389,9 +406,10 @@ export async function readSidebar(inspection = false) {
       item.related = facts.related;
       item.handAdded = facts.handAdded;
       item.sharing = facts.sharing;
+      item.family = inspectFamily(facts, [mine[index], sideById.get(id)], chatIds, loadedSpaces, foreign);
     }
   });
-  const spaceOf = new Map([...spaceIds].map(([id, s]) => [id, fam.title(s) || spaces.find((x) => x.id === s)?.title || 'Untitled'] as const));
+  const spaceOf = new Map([...spaceIds].map(([id, s]) => [id, spaces.find(x => x.id === s)?.title || 'Untitled'] as const));
   const inSpace = new Set(spaceOf.keys());
   // A pinned chat or Space shows only in Pinned (decided 2026-11-29); its hover card says where it lives.
   const loose = items.filter((i) => i.kind === 'chat' && !inSpace.has(i.id) && !i.pinned);
@@ -412,7 +430,7 @@ export async function readSidebar(inspection = false) {
     // Includes loaded Space children which navigation deliberately nests elsewhere.
     work: items,
     relationshipsComplete: complete,
-    coverage: { loaded: items.length, limit: 200, complete: false },
+    coverage: { loaded: items.length, limit: 200, complete: false, excludedForeign, excludedUnknown },
     pinned: items.filter((i) => i.pinned).map((i) => (spaceOf.has(i.id) ? { ...i, spaceName: spaceOf.get(i.id) } : i)).sort(byTime),
     projects: out,
     spaces: placed.filter((s) => !s.projectId).sort(byTime),

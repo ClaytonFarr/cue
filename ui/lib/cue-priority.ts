@@ -1,10 +1,18 @@
 import type { CuePriority } from '../../server/cue-store.ts';
+import type { DiscussionLine } from './cue-discussion-stream.ts';
 
 type Column = { id: string | null; name: string };
 type Input = { order: string; until: string; columns: Column[]; priorities: CuePriority[]; now: number };
 type Draft = Pick<CuePriority, 'projects' | 'text' | 'expiresAt'> & { context: string };
 
 const normalize = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+// Copy only the user's complete words. A single-line input would silently
+// strip line breaks, potentially turning separate fragments into an order.
+export function priorityRequest(line: DiscussionLine) {
+  return line.role === 'user' && line.text.trim() && line.text.length <= 300 && !/[\r\n]/.test(line.text)
+    ? line.text : null;
+}
 
 // Work can move between reads. Only priority order, not sidebar order, matters.
 export function priorityContext(columns: Column[], priorities: CuePriority[]) {

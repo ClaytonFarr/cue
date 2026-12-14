@@ -1,4 +1,6 @@
 import { evidenceBlocks, type EvidenceBlock } from './cue-evidence.ts';
+import { sessionDeck, type DeckChoice } from '../../server/cue-ranking.ts';
+import type { CueService } from '../../server/cue-service.ts';
 
 export type ScreenReport = { text: string; message: string; revision?: string };
 export type ScreenMove = {
@@ -85,7 +87,7 @@ export function validMove(index: ReturnType<typeof screenIndex>, move?: ScreenMo
 }
 
 type Drawer = 'evidence' | 'overview';
-export function resolveDrawerRequest(text: string, available: readonly Drawer[]) {
+export function resolveDrawerRequest(text: string, available: readonly Drawer[]): Drawer | undefined {
   const match = /^(?:open|show)(?: me)? (?:the )?(details|what['’]s in play)(?: drawer)?$/i.exec(text.trim());
   if (!match) return;
   const drawer = /^details$/i.test(match[1]) ? 'evidence' : 'overview';
@@ -93,9 +95,34 @@ export function resolveDrawerRequest(text: string, available: readonly Drawer[])
 }
 
 const targetRequest = /^(show|focus|details|highlight|scroll)(?: me| on| to)? (?:the )?(?:"([^"\r\n]+)"(?: in (?=\w)|$))?(?:(row|cell|header|line|image|link)[ -]([1-9]\d*(?:[ -][1-9]\d*)?)(?: in (?=\w)|$))?(?:block ([1-9]\d*)|([a-z]+))?$/i;
+const nextRequest = /^(?:next|show (?:me )?(?:the )?next ask)$/i;
+export function navigationRequest(text: string) {
+  return nextRequest.test(text) || /^show me$/i.test(text) || !!resolveDrawerRequest(text, ['overview', 'evidence']);
+}
+
+type View = Awaited<ReturnType<CueService['read']>> & { deck: { id: string; urgent: boolean }[] };
+export function navigation(view: View, ask: string | null, text: string, choice: DeckChoice | null) {
+  const subjects = new Map(view.record.subjects.flatMap(s => 'unavailable' in s ? [] : [[s.id, s] as const]));
+  const current = view.record.asks.find(a => a.id === ask);
+  if (ask !== null && (!current || !subjects.has(current.subject))) return;
+  const drawer = resolveDrawerRequest(text, current ? ['overview', 'evidence'] : ['overview']);
+  if (drawer) return { action: 'drawer' as const, drawer, ask };
+  if (/^show me$/i.test(text) && current) return { action: 'ask' as const, ask: current.id };
+  if (!nextRequest.test(text) && !/^show me$/i.test(text)) return;
+  const rows = view.deck.flatMap(row => {
+    const item = view.record.asks.find(a => a.id === row.id);
+    const subject = item && subjects.get(item.subject);
+    return subject ? [{ ...row, project: subject.project?.id ?? subject.project?.name ?? '' }] : [];
+  });
+  const deck = sessionDeck(rows, choice, row => row.project, row => row.urgent);
+  const index = deck.findIndex(row => row.id === ask);
+  if (deck.length && (index < 0 || deck.length > 1)) return { action: 'ask' as const, ask: deck[(index + 1) % deck.length].id };
+}
+
+export const readQuote = (text: string) => /^read ("[^"\r\n]+"(?: in block [1-9]\d*)?)$/i.exec(text)?.[1];
 export function screenCommand(text: string) {
-  return !!resolveDrawerRequest(text, ['overview', 'evidence']) || targetRequest.test(text) ||
-    /^(?:next|show (?:me )?(?:the )?next ask|clear(?: highlights?)?|(?:show (?:me )?(?:the )?)?(?:details|source report))$/i.test(text);
+  return !!readQuote(text) || navigationRequest(text) || targetRequest.test(text) ||
+    /^(?:clear(?: highlights?)?|(?:show (?:me )?(?:the )?)?(?:details|source report))$/i.test(text);
 }
 
 /** Explicit user/engine commands only, never a discussion reply. One-based,
@@ -106,7 +133,8 @@ export function resolveScreenRequest(report: ScreenReport, text: string): Screen
   const request = text.trim();
   if (/^clear(?: highlights?)?$/i.test(request)) return { action: 'clear', blockId: blocks[0].id, revision };
   if (/^(?:show (?:me )?(?:the )?)?(?:details|source report)$/i.test(request)) return { action: 'details', blockId: blocks[0].id, revision };
-  const command = targetRequest.exec(request);
+  const quote = readQuote(request);
+  const command = targetRequest.exec(quote ? `highlight ${quote}` : request);
   if (!command) return;
   const [, verb, words, object, position, number, kind] = command;
   const action = verb.toLowerCase() as ScreenMove['action'];

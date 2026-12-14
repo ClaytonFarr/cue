@@ -568,6 +568,17 @@ test('verified helper: discuss without sending, give one answer, recover transcr
     await api('/suggest', { generation, revision: record.revision, source: ask.sources[0] }, 409);
     await api('/suggest', { generation, revision: record.revision, request: 'Atlas first' }, 409);
     assert.deepEqual(await api('/screen', command), shown);
+    const nav = { generation, revision: record.revision, ask: null, choice: null, text: 'show me' };
+    assert.deepEqual(await api('/screen', nav), { action: 'ask', ask: ask.id });
+    assert.deepEqual(await api('/screen', { ...nav, text: 'next' }), { action: 'ask', ask: ask.id });
+    assert.deepEqual(await api('/screen', { ...nav, ask: ask.id, text: 'open details' }), { action: 'drawer', drawer: 'evidence', ask: ask.id });
+    assert.deepEqual(await api('/screen', { ...nav, text: "open what's in play" }), { action: 'drawer', drawer: 'overview', ask: null });
+    for (const invalid of [{ text: 'open details' }, { text: 'approve' }, { ask: 'missing' }, { revision: record.revision - 1 },
+      { choice: { mode: 'only', project: 'missing', name: 'Missing' } }, { ask: ask.id, text: 'next' }]) {
+      await api('/screen', { ...nav, ...invalid }, 409);
+    }
+    await api('/screen', { ...nav, selector: 'button' }, 400);
+    await api('/screen', { ...nav, choice: { mode: 'send' } }, 400);
     for (const invalid of [{ revision: record.revision - 1 }, { generation: randomUUID() }, { ask: 'other' },
       { source: { ...command.source, hash: 'old' } }, { text: 'show option 1' }, { text: 'highlight "missing"' }]) {
       await api('/screen', { ...command, ...invalid }, 409);

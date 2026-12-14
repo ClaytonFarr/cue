@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dialogProof, type DialogEvidence } from '../server/cue-dialog-proof.ts';
+import { bindDialog, dialogAnswerAllowed, dialogProof, type DialogEvidence } from '../server/cue-dialog-proof.ts';
 
 const scope = { ownerId: 'owner', thread: 'T-chat' };
 const request = { requestId: 'req', revision: JSON.stringify(['ui.select', { options: ['Ship', 'Wait'] }]) };
-const claim = { ...scope, ...request, result: 'Wait' };
+const proposed = { ...scope, ...request, result: 'Wait', clicked: false };
 const link = { ...request, toolUseID: 'TU-choice', useMessage: 'M-use' };
 const tool = { type: 'tool_use', id: link.toolUseID, name: 'fixture' };
 const run = { status: 'done', result: 'Wait' };
@@ -17,6 +17,45 @@ function evidence(...rows: { messageId: string; role: string; content: unknown[]
   return { ...scope, links: [link], messages: new Map(rows.map(row => [row.messageId, row])),
     decodeAnswer: (call, value) => call === tool && (typeof value === 'string' || typeof value === 'boolean') ? value : undefined };
 }
+
+const claim = bindDialog(proposed, [request], evidence(use))!;
+
+test('claim needs a unique current revision and a call without an existing result', () => {
+  assert.equal(claim.toolUseID, link.toolUseID);
+  for (const pending of [[], [request, request], [{ ...request, revision: 'changed' }], [{ ...request, requestId: 'other' }]]) {
+    assert.equal(bindDialog(proposed, pending, evidence(use)), undefined);
+  }
+  assert.equal(bindDialog(proposed, [request], evidence()), undefined);
+  assert.equal(bindDialog(proposed, [request], evidence(use, answer)), undefined);
+  assert.equal(bindDialog({ ...proposed, result: 'Other' }, [request], evidence(use)), undefined);
+});
+
+test('human-only needs a click, select needs a unique exact choice unless text is allowed', () => {
+  const confirm = JSON.stringify(['ui.confirm', { requireHuman: true }]);
+  assert.equal(dialogAnswerAllowed(confirm, false, false), false);
+  assert.equal(dialogAnswerAllowed(confirm, false, true), true);
+  assert.equal(dialogAnswerAllowed(confirm, 'No', true), false);
+  assert.equal(dialogAnswerAllowed(request.revision, 'wait', true), false);
+  assert.equal(dialogAnswerAllowed(JSON.stringify(['ui.select', { options: ['Wait'], allowOther: true }]), 'Later', false), true);
+  assert.equal(dialogAnswerAllowed(JSON.stringify(['ui.input', {}]), 'Later', false), true);
+  for (const revision of ['bad', '["ui.input",null]', '["ui.select",{"options":["Wait","Wait"]}]',
+    '["ui.input",{"requireHuman":"false"}]', '["ui.unknown",{}]']) {
+    assert.equal(dialogAnswerAllowed(revision, 'Wait', true), false);
+  }
+});
+
+test('later history cannot replace or edit the bound call, contradict a map key or hide a second result', () => {
+  const replacement = { ...use, messageId: 'M-replacement' };
+  const moved = evidence(replacement, answer);
+  moved.links = [{ ...link, useMessage: replacement.messageId }];
+  assert.equal(dialogProof(claim, moved), undefined);
+  const edit = evidence({ ...use, content: [{ ...tool, input: 'different question' }] }, answer);
+  assert.equal(dialogProof(claim, { ...edit, decodeAnswer: () => claim.result }), undefined);
+  const conflict = { ...answer, protocolMessageID: 'M-other' };
+  assert.equal(dialogProof(claim, evidence(use, conflict)), undefined);
+  assert.equal(dialogProof(claim, evidence(use, answer, { ...answer, messageId: 'M-copy', role: 'info' })), undefined);
+  assert.equal(dialogProof(claim, evidence({ ...use, meta: { fromAutomation: true } }, answer)), undefined);
+});
 
 test('one bound call and later exact typed result, even with another identical answer', () => {
   const other = { ...block, toolUseID: 'TU-other' };

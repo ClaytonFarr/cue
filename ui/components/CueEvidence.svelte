@@ -127,7 +127,7 @@
       : block.kind === 'image' && block.images.length > 4 ? `Show All ${block.images.length} Images` : undefined}
     {@const full = expanded[id] ?? (!!words || !!part)}
     <article data-block={id} data-kind={block.format ?? block.kind} aria-label={block.format ?? block.kind} data-screen={action} data-picked={stage && selected?.id === id && !active || undefined} class:dim={active?.action === 'focus' && !action}>
-      {#if arranged.length}<small>Source block {numbers.get(id)}</small>{/if}
+      {#if !stage && index.blocks.length > 1}<small>Source block {numbers.get(id)}</small>{/if}
       {#if block.kind === 'table'}
         {@const count = full ? block.rows.length : Math.min(8, block.rows.length)}
         <div class="md">
@@ -215,7 +215,7 @@
   .dim:not(:focus-within, :hover) { opacity:.55; }
   .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
   .chips [aria-pressed=true] { background:var(--accent-soft); }
-  mark { color:inherit; background:var(--accent-soft); text-decoration:underline var(--accent) 2px; }
+  mark { color:inherit; background:var(--accent-soft); text-decoration:underline var(--accent) 2px; scroll-margin:12px; }
   .proof :global(.md > :last-child) { margin-bottom:0; }
   .proof :global(li:has(> input[type=checkbox])) { list-style:none; margin-left:-22px; }
   .short { max-height:22rem; overflow:auto; }
