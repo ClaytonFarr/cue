@@ -14,6 +14,7 @@ export type CoordinatorControls = {
   discuss?: () => void;
   askWorker?: () => void;
   send?: () => void;
+  ambiguous?: boolean;
   destination?: string;
   correcting?: boolean;
 };

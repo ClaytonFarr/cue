@@ -2,11 +2,15 @@
 
 **Not ready to release.** The [two-decision check](#two-decisions-from-one-worker) used `cue-integrated` at `57ce5ef`, based on `origin/main` at `f2e4386`. On December 13, 2026 the Linux build, TypeScript and Svelte checks passed. All 373 automated checks passed with external services intercepted. Earlier counts overlap. The [live reply and signed-in read checks](#what-a-connected-subscription-proves) were separate. Hidden WebKit checks used `946e744`; [visible Mac checks](#signed-out-mac-desktop) used `03c6604`. Bounded discovery used `c3774dc`; journal reopening used `ca424f7`. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
 
-**Next:** Try the two launch pricing decisions without instructions in the sample preview. Check whether the owner can explain who would receive what, what changed and what still needs attention. This tests comprehension, not delivery. Signed-in native activation and relaunch remain separate device checks. Do not repeat the completed login or live answer.
+**Personal use:** The sample walkthrough is optional. Continue with explicit controls and routing off. Automatic routing, direct providers and group delivery do not gate the single-worker path. Keep visible signed-in activation and relaunch separate from the simulated package check. Do not repeat the completed login or live answer.
 
 O = observed in code or an isolated check. I = untested on Amp or a device. **Passed** applies only to the case named. **Open** means more software or verification is needed. **Blocked** names a missing fact or grant. Synthetic passing results never qualify a provider or a live route. Test names below omit `scripts/test-` and `.ts`.
 
 ## Two decisions from one worker
+
+O (December 14, local rewrite after `1e85841`): Independent UX review found that punctuation replaced a worker action and that a discussion appeared to come from a different agent. Text and Talk now show both worker actions together when both intents apply. A final “?” enables Ask Worker and disables Send Answer. The draft stays local on Enter. Discussion identifies Puck, including its independent tools. The preview uses sample replies. Closing a decision does not verify work completion.
+
+Chromium repeated the normal helper journey below. Separately, Ask Worker left the decision open and removed a stale “Nothing was sent” notice. With no new worker report, the next answer stayed on hold: only the question reached the simulated worker. In a clean run, Talk sent one answer and advanced to format with the exact words, recipient and Received status. Do not bypass the intervening-message check to force a receipt.
 
 O (December 14, `57ce5ef`): Chromium drove the built client and normal `server/main.ts` in an empty profile with routing off. Amp, the worker, Puck and speech were simulated. One report produced separate format and comment-scope decisions. Enter kept the text. Each discussion and draft survived switching decisions without appearing on Home. Talk opened the second-ranked scope decision with its own draft and continued its discussion. No worker writes preceded the explicit answer.
 
@@ -17,6 +21,8 @@ The simulated worker received “Export public comments only.” once. History c
 O (December 14, `03c6604`): The Mac runner verified the bundle and confirmed that the native shell, packaging and launcher had not changed since `946e744`. With simulated CLI and browser handoff, the signed-out helper refused cross-site start and cancel and rejected GET. It parsed a split device code, shared one login across two starts, cancelled it and stopped a fresh login on quit. Separately, the Linux helper ran the real `amp login` in an empty home. Concurrent requests returned the same device link and matching code from one child. Cancel stopped that child and left the helper signed out. Neither run saved a credential or left a listener.
 
 ## Signed-in Mac helper
+
+O (December 14, `57ce5ef`): A separate hidden, instrumented AppKit/WebKit package stayed on Sign In for two signed-out responses. Changing only the local fixture to signed in triggered one automatic reload to Home with an enabled composer. Close and reopen callbacks retained Home without a reload. A new process opened Home on its first load. Both exited cleanly. This check denied network and daily-profile access. It did not exercise the real helper, authentication, visible Dock activation or launchd.
 
 O (December 14, `57ce5ef`): On Mac Studio the owner confirmed one real device login privately. The CLI exited successfully and saved a disposable login. A new helper verified the expected account and served signed-in HTTP. The browser polled and requested the return page. A third process verified the same account without another login. The harness suppressed automatic browser launch and served confirmation instead of Home. It removed the test login and stopped all test processes. I: visual Home, packaged activation and signed-in launchd restart remain untested.
 

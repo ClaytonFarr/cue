@@ -19,6 +19,7 @@
   import { markdown } from '../lib/markdown.ts';
   import LivePuck from './LivePuck.svelte';
   import DecisionEvidence from './DecisionEvidence.svelte';
+  import WorkerActions from './WorkerActions.svelte';
 
   let { project = null }: { project?: { id: string; name: string } | null } = $props();
   if (call.target?.kind !== 'coordinator') loadPuck();
@@ -274,13 +275,14 @@
         <textarea rows="2" aria-label="Talk draft" placeholder="Speak or type a draft" value={c.draft}
           oninput={e => { if (call.controls === c) c.edit(e.currentTarget.value); }}></textarea>
         {#if c.notice}<p class="note" role="status">{c.notice}</p>{/if}
-        {#if c.discuss && c.draft.trim()}<p class="note">Puck can use tools and act outside Cue without asking first.</p>{/if}
+        {#if c.discuss && c.draft.trim()}<p class="note">Discussion sends no worker message through Cue. Puck can use tools and act outside Cue without asking first.</p>{/if}
         <div class="actions">
           {#if c.command}<button disabled={locked} onclick={() => { if (call.controls === c) c.command?.(); }}>Run Command · No Send</button>{/if}
-          {#if c.discuss}<button disabled={locked} onclick={() => { if (call.controls === c) c.discuss?.(); }}>Discuss with Puck</button>{/if}
+          {#if c.discuss}<button disabled={locked} onclick={() => { if (call.controls === c) c.discuss?.(); }}>Discuss with Cue via Puck</button>{/if}
           {#if focus && c.destination}
-            {#if c.askWorker}<button disabled={locked} title={`Ask ${c.destination} without answering`} onclick={() => { if (call.controls === c) c.askWorker?.(); }}>{c.correcting ? 'Correct question for' : 'Ask Worker:'} {c.destination}</button>{/if}
-            {#if c.send}<button class="primary" disabled={locked} onclick={() => { if (call.controls === c) c.send?.(); }}>{c.correcting ? 'Send correction to' : 'Send answer to'} {c.destination}</button>{/if}
+            <WorkerActions destination={c.destination} draft={c.draft} {locked} correcting={!!c.correcting} ambiguous={c.ambiguous}
+              ask={c.askWorker && (() => { if (call.controls === c) c.askWorker?.(); })}
+              answer={c.send && (() => { if (call.controls === c) c.send?.(); })} />
           {/if}
         </div>
       </section>
@@ -367,6 +369,7 @@
   .talk-mode:has(.talk-draft) .now { height: auto; }
   .talk-mode:has(.talk-draft) .stage { overflow: auto; container-type: size; }
   .talk-draft { width: min(640px, 100%); min-width: 0; }
+  .talk-draft [role=status] { white-space:pre-wrap; overflow-wrap:anywhere; max-height:6em; overflow:auto; }
   .talk-draft textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; padding: var(--sp-3); }
   .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-2); }
   .actions button { overflow-wrap: anywhere; white-space: normal; }

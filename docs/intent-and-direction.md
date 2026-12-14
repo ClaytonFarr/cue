@@ -30,7 +30,7 @@ The design source is a private prototype, with its decisions and readout-writing
 - **Work from a chat or Space (decided 2026-12-08):** a quiet Work icon at the right of a chat's header, and at the right of a Space's list header, opens the same drawer.
 - **A Space (decided 2026-12-08):** a Space reads as your conversation with its coordinator, with no label of its own (Amp calls it Posts). The Space's name heads its list of threads, where "Chats" was, and picking it opens that conversation. Picking a thread puts that thread in the main header. The coordinator's full transcript is not a view of its own: **Activity Log** in the ⋯ menu, with the line "Everything the coordinator did behind the conversation: reports from threads, tools it used, notes.", shows it in place of the conversation, with Back to Conversation in the header.
 
-**Home and attention (decided).** The helper ranks asks, not unread activity. Done holds outcomes, not sends or progress. What's in Play shows priorities, running work, open asks, parked concerns and earlier directions. Due parked work returns; age alone never resolves an ask.
+**Home and attention (decided).** The helper ranks asks, not unread activity. Closed Decisions (Done on main) records why a decision left attention. A receipt confirms delivery only. A worker report describes what happened. What's in Play shows priorities, running work, open asks, parked concerns and earlier directions. Due parked work returns; age alone never resolves an ask.
 
 **Words and identity (decided).** Every readout separates project, work item and current question. The same work can raise distinct asks. A waiting flag alone is not proof of a blocker. Dates need an external source. Recommendations need an inspectable reason.
 

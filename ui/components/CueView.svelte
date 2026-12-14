@@ -25,6 +25,7 @@
   import { call, callStatus, coordinatorReply, dock, endCall, flyFrom, inCall, prewarmVoice, setCoordinatorAsk, startCall, suspendCoordinator, toggleMute } from '../lib/voice.svelte.ts';
   import { resolveDrawerRequest, resolveScreenRequest, screenCommand, type ScreenMove } from '../lib/cue-screen.ts';
   import DecisionEvidence from './DecisionEvidence.svelte';
+  import WorkerActions from './WorkerActions.svelte';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
@@ -155,14 +156,15 @@
     setCoordinatorAsk(id && current ? askInfo(current) : null, {
       binding: key, draft: draft(id), busy: sending || busy || discussing,
       edit: text => { if (valid()) edit(id, text); },
-      notice: discussionError || error || toast,
+      notice: discussionError || error || toast || (latest && latest.id === callAnswer ? lastAnswer(latest) : ''),
       move,
       command: command ? () => { if (valid()) localCommand(); } : undefined,
       discuss: !command && canDiscuss ? () => { if (valid()) void discuss(); } : undefined,
       ...(id && current && canDirect && !localOnly(text) ? {
         destination: workName(current.sources[0].thread), correcting: Boolean(correcting),
-        askWorker: (!correcting || correctingQuestion) && draft(id).trim().endsWith('?') ? () => { if (valid()) void direct(true); } : undefined,
-        send: (!answered || correcting) && !correctingQuestion && !draft(id).trim().endsWith('?') ? () => { if (valid()) void direct(); } : undefined,
+        ambiguous: ambiguousAnswer(current, asks, text, reports),
+        askWorker: !correcting || correctingQuestion ? () => { if (valid()) void direct(true); } : undefined,
+        send: (!answered || correcting) && !correctingQuestion ? () => { if (valid()) void direct(); } : undefined,
       } : {}),
     });
     call.target.asks = ordered.map(askInfo);
@@ -245,7 +247,7 @@
   const bands = $derived([
     { title: 'Needs You', rows: open, quiet: false },
     { title: 'Parked', rows: asks.filter(parkedNow), quiet: false },
-    { title: 'Completed', rows: done, quiet: true },
+    { title: 'Closed Decisions', rows: done, quiet: true },
   ]);
   const columns = $derived.by(() => {
     const seen = new Map<string, { key: string; name: string; id: string | null }>();
@@ -338,6 +340,7 @@
     return duplicate ? [row.title, row.project?.name, thread].filter(Boolean).join(' · ') : row.title;
   }
   const legSummary = (d: CueDirectionView) => receiptSummary(d, workName);
+  const lastAnswer = (d: CueDirectionView) => `Last answer to ${legSummary(d)}${d.legs.length === 1 ? ` · “${d.text}”` : ''}`;
   const notices = $derived(dirView?.directions.filter(d => d.legs.some(l => l.notice)) ?? []);
   const latest = $derived(dirView?.directions.filter(d => !d.questionOnly && d.legs.some(l => l.state !== 'cancelled')).at(-1));
   /**
@@ -436,7 +439,7 @@
   }
   async function commit() {
     if (!split || sending || busy || discussing || context !== split.ask || !current) return;
-    const s = split, bound = session;
+    const s = split, bound = session, sendingCall = discussionCall;
     if (!s.preserveDraft && s.text !== draft(s.ask)) {
       split = null;
       return say('The draft changed. Review it before sending.');
@@ -448,6 +451,7 @@
     }
     if (!s.evidence || s.legs.length !== 1 || s.legs[0].destination !== current.sources[0].thread || s.legs[0].text !== s.text) return say('Review the current destination and reply first.');
     store.set(`cue:split:${s.ask}`, JSON.stringify(s));
+    toast = '';
     sending = true;
     try {
       const { id, ask, text, corrects, legs, generation, revision, evidence, questionOnly } = s;
@@ -458,7 +462,8 @@
       if (!s.preserveDraft && draft(ask) === text) edit(ask, '');
       await refresh();
       if (gone || bound !== session || !active || context !== ask || work || pane) return;
-      if (coordinator && !questionOnly && !corrects) {
+      if (coordinator && sendingCall && sendingCall === discussionCall && !questionOnly && !corrects) {
+        callAnswer = id;
         const next = ordered.find(a => a.id !== ask);
         if (next) await choose(next, false); else await goHome();
       } else {
@@ -755,7 +760,7 @@
     const id = context, text = draft(id).trim();
     if (composer?.busy()) return;
     if (isCommand(text)) { if (await screen(text) && draft(id).trim() === text) edit(id, ''); }
-    else say(id ? 'Choose Discuss with Puck, Ask Worker or Send. Your draft is kept.' : 'Choose Discuss with Puck to continue. Your draft is kept.');
+    else say('Draft kept. Nothing was sent.');
   }
   const isCommand = (text: string) => !!deckRequest(text) || !!receiptQuery(text) || screenCommand(text) || text === suggestion;
 
@@ -790,6 +795,7 @@
     call.lines = lines.map(l => ({ who: l.role === 'user' ? 'you' : 'puck', text: l.text, at: l.at }));
   });
   let discussionCall: string | undefined;
+  let callAnswer = $state<string>();
   $effect(() => {
     if (!coordinator) return;
     const id = discussionCall = crypto.randomUUID();
@@ -798,6 +804,7 @@
       if (stageMove && move === stageMove) move = undefined;
       stageMove = undefined;
       discussionCall = undefined;
+      callAnswer = undefined;
       void api('cue/discussion/end-call', { call: id }).catch(() => { /* Never reuse the call ID after disconnect. */ });
     };
   });
@@ -965,7 +972,7 @@
   {#if lines.length || discussing || discussionError}
     <section class="discussion" aria-label="Discussion" aria-live="polite">
       {#each lines as line}
-        <p class="detail">{line.role === 'user' ? 'You' : 'Cue'} · {stamp(line.at)}</p>
+        <p class="detail">{line.role === 'user' ? 'You' : FAKE_PREVIEW ? 'Cue · Sample reply' : 'Cue via Puck'} · {stamp(line.at)}</p>
         {#if line.selection}<p class="detail">{line.selection}</p>{/if}
         {#if line.role === 'user'}<p class="words">{line.text}</p>{:else}<div class="md">{@html markdown(line.text)}</div>{/if}
       {/each}
@@ -1015,14 +1022,14 @@
         <article class="subject" style={cueProjectStyle(s.project?.id)}>
           <button class="home-link" onclick={goHome}>‹ Home</button>
           <div class="thing ask">
-          <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
+          <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Decision Closed</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
           <h1 bind:this={subjectHeading} tabindex="-1">{current.pending && current.pending.question !== current.question ? 'Previously: ' : ''}{current.question}</h1></header>
           <div class="bd">
           <div class="body summary">{@render sum(current)}</div>
           <!-- One block of the report, exactly as written, when seeing it helps decide (decided 2026-12-09). -->
           {#if current.show}{@const code = codeOf(current.show)}<figure class="shown md">{@html markdown(current.show)}{#if code !== null}<button class="text-btn copy" onclick={() => copyShown(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
           <!-- A settled ask is read-only: the helper refuses parking or answering it, so the page says how it ended instead. -->
-          {#if current.state === 'resolved'}<p class="reason">Done {day(current.updatedAt)} · {outcomeText(current)}</p>
+          {#if current.state === 'resolved'}<p class="reason">Closed {day(current.updatedAt)} · {outcomeText(current)}</p>
           {:else}
           {#if current.blocking}<p class="reason">Waiting on this answer: {current.blocking}</p>{/if}
           {#if current.dueAt !== null}<p class="reason">External due date: {stamp(current.dueAt)}</p>{/if}
@@ -1043,7 +1050,7 @@
                 <button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={busy || sending || discussing}
                   aria-describedby="cue-choice-effect" title={`Send “${label}” to ${workName(current.sources[0].thread)}${o === pick ? ' (recommended)' : ''}`}
                   onclick={() => direct(false, label)}>{label}</button>
-              {:else}<button class="btn answer" onclick={async () => { typing = true; await tick(); field?.focus(); }}>Answer</button>{/each}
+              {:else}<button class="btn answer" onclick={async () => { typing = true; await tick(); field?.focus(); }}>Write an Answer</button>{/each}
             {/if}
             <!-- The quiet actions and Details wrap as one group, so they never split across lines. An ask whose return time
                  has passed is back, so it offers Decide Later again, not Bring Back Now. -->
@@ -1067,7 +1074,7 @@
           </div></div>
           {#if nextAsk}{@const n = nextAsk}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
           {#if latest && latest.ask !== current.id}{@const previous = asks.find(a => a.id === latest?.ask)}
-            {#if previous}<button class="text-btn last-reply" onclick={() => choose(previous)}>Last reply to {legSummary(latest)}</button>{/if}
+            {#if previous}<button class="text-btn last-reply" onclick={() => choose(previous)}>{lastAnswer(latest)}</button>{/if}
           {/if}
         </article>
       {:else}<article class="subject"><button class="home-link" onclick={goHome}>‹ Home</button><h1>This subject is unavailable</h1><p>The saved history has not been replaced. Recover source access, then refresh.</p></article>{/if}
@@ -1088,7 +1095,7 @@
           {#each cards as a (a.id)}{@render tc(a)}{/each}
           {#if rows.length}<div class="tile b-asks needs"><h2>{cards.length ? 'Any Time' : 'Needs You'}</h2>{#if extra.length}<p class="also">{extra.length} more for now</p>{/if}<div class="ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if finished.length}<div class="tile b-done since"><h2>Finished Since You Looked</h2>{#each finished as w (reportKey(w))}{@render fr(w)}{/each}</div>{/if}
-          {#if done.length}<div class="tile b-done done"><h2>Done</h2>{@render doneRows()}</div>{/if}
+          {#if done.length}<div class="tile b-done done"><h2>Closed Decisions</h2>{@render doneRows()}</div>{/if}
         </section>
       {:else if look.frame === 'slots'}
         <section class="home f-slots">
@@ -1097,7 +1104,7 @@
           {#if open.some(top)}<div class="slot now needs"><h3>Now</h3><div class="items pressing">{#each ordered.filter(top) as a (a.id)}{#if cards.includes(a)}{@render tc(a)}{:else}{@render ar(a)}{/if}{/each}</div></div>{/if}
           {#if open.some(a => !top(a))}<div class="slot"><h3>Any Time</h3><div class="items ask-rows">{#each ordered.filter(a => !top(a)) as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if finished.length}<div class="slot since"><h3>Finished Since You Looked</h3><div class="items">{#each finished as w (reportKey(w))}{@render fr(w)}{/each}</div></div>{/if}
-          {#if done.length}<div class="slot done"><h3>Done</h3><div class="items">{@render doneRows()}</div></div>{/if}
+          {#if done.length}<div class="slot done"><h3>Closed Decisions</h3><div class="items">{@render doneRows()}</div></div>{/if}
         </section>
       {:else}
         <section class="home">
@@ -1110,11 +1117,11 @@
             {#if rows.length}<div class="asks ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div>{/if}
           </section>{/if}
           {#if finished.length}<section class="hs since"><h2><span>Finished Since You Looked</span></h2>{#each finished as w (reportKey(w))}{@render fr(w)}{/each}</section>{/if}
-          {#if done.length}<section class="hs done"><h2><span>Done</span></h2>{@render doneRows()}</section>{/if}
+          {#if done.length}<section class="hs done"><h2><span>Closed Decisions</span></h2>{@render doneRows()}</section>{/if}
         </section>
       {/if}
       {#if latest}{@const prior = asks.find(a => a.id === latest?.ask)}
-        {#if prior}<button class="text-btn last-reply" onclick={() => choose(prior)}>Last reply to {legSummary(latest)}</button>{/if}
+        {#if prior}<button class="text-btn last-reply" onclick={() => choose(prior)}>{lastAnswer(latest)}</button>{/if}
       {/if}
       {#if pane !== 'overview'}{@render discussion()}{/if}
       </div></div>
@@ -1150,17 +1157,19 @@
               <button type="button" class="text-btn" disabled={discussing} onclick={continueWithPuck}>{store.get('puck:new')?.trim() ? 'Append to Puck draft' : 'Move draft to Puck'}</button>
             {/if}
             {#if onAsk || !homeFiles.length}
-              {#if canDiscuss && !isCommand(value.trim())}<button type="button" class="text-btn" disabled={locked || !binding} onclick={discuss}>{discussing ? 'Discussing…' : 'Discuss with Puck'}</button>{/if}
+              {#if canDiscuss && !isCommand(value.trim())}<button type="button" class="text-btn" disabled={locked || !binding} onclick={discuss}>{discussing ? 'Discussing…' : 'Discuss with Cue via Puck'}</button>{/if}
               {#if onAsk && canDirect && !localOnly(value.trim())}
-                {#if correctingQuestion || (!correcting && value.trim().endsWith('?'))}<button type="button" class="btn send-work" disabled={locked || !value.trim().endsWith('?')} title={`Ask ${destination} a question without answering the ask`} onclick={() => direct(true)}><span>{correctingQuestion ? 'Correct question for' : 'Ask Worker:'} {destination}</span></button>
-                {:else if (!answered || correcting) && !value.trim().endsWith('?')}<button type="button" class="btn send-work" disabled={locked || !!current && ambiguousAnswer(current, asks, value, reports)} onclick={() => direct()}><span>{correcting ? 'Send correction to' : 'Send answer to'} {destination}</span></button>{/if}
+                <WorkerActions {destination} draft={value} {locked} correcting={!!correcting}
+                  ambiguous={!!current && ambiguousAnswer(current, asks, value, reports)}
+                  ask={!correcting || correctingQuestion ? () => direct(true) : undefined}
+                  answer={(!answered || correcting) && !correctingQuestion ? () => direct() : undefined} />
               {/if}
             {/if}
             {#if value.trim() && !inCall()}<button type="button" class="text-btn" onclick={e => composer?.talk(e.currentTarget)}>Talk</button>{/if}
           {/snippet}
         </Composer>
         {#if value.trim() && !isCommand(value.trim()) && canDiscuss}
-          <p class="discussion-risk">{#if visibleReport}Discussing the report from {workName(visibleReport.thread)}. {/if}Puck can use tools and act outside Cue without asking first.</p>
+          <p class="discussion-risk">{#if visibleReport}Discussing the report from {workName(visibleReport.thread)}. {/if}{#if FAKE_PREVIEW}Sample replies only. Nothing leaves this preview.{:else}Discussion sends no worker message through Cue. Puck can use tools and act outside Cue without asking first.{/if}</p>
         {/if}
         {/each}
         {#snippet askMenu(close: () => void)}
@@ -1225,7 +1234,7 @@
             {/if}
           </div>
         {/each}</div>{/each}{/if}
-        {#if done.length}<h4 class="band">Completed</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
+        {#if done.length}<h4 class="band">Closed Decisions</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
         {#if dirView?.directions.length}<h4 class="band">Earlier Directions</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each [...dirView.directions].reverse().filter(d => { const a = asks.find(a => a.id === d.ask); return a && column(a) === c.key; }) as d (d.id)}{@const a = asks.find(a => a.id === d.ask)!}<button class="orow direction-row" style={cueProjectStyle(subject(a.subject)?.project?.id)} onclick={() => choose(a)}><b>{subject(a.subject)?.title ?? 'Unavailable Subject'}</b><small class="detail">“{d.text}” · {legSummary(d)}</small></button>{/each}</div>{/each}{/if}
         {#if asks.some(parkedNow)}<h4 class="band">Parked</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each asks.filter(parkedNow).filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
       </div>
@@ -1311,21 +1320,11 @@
   .evidence-view,.work-view { flex:1; min-height:0; }
   .report { overflow:auto; padding:8px; }
   .discussion, .last-reply { margin-top:20px; overflow-wrap:anywhere; }
-  .text-btn.last-reply { white-space:normal; max-width:100%; }
+  .text-btn.last-reply { white-space:pre-wrap; text-align:left; max-width:100%; max-height:6em; overflow:auto; }
   .discussion .detail { margin:12px 0 4px; }
   .words { white-space:pre-wrap; margin:0; }
   .choice-effect { margin:18px 0 0; color:var(--muted); font-size:var(--text-s); overflow-wrap:anywhere; }
   .choice-effect + .chips.actions { margin-top:8px; }
-  .dock .btn.send-work {
-    flex:0 0 auto;
-    max-width:100%;
-    height:auto;
-    min-height:var(--button-h);
-    padding-block:5px;
-    white-space:normal;
-    overflow-wrap:anywhere;
-  }
-  .send-work span { min-width:0; }
   @media (prefers-reduced-motion: reduce) { .side { animation:none; } }
   /* An ask's summary is lines, one idea each (the recommendation, then one line per option): one block each. */
   .summary > p { margin: 0; }

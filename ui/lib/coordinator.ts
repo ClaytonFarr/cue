@@ -33,7 +33,7 @@ export function receiptExplanation(leg: CueLegView, questionOnly = false) {
 export function receiptSummary(direction: CueDirectionView, name: (id: string) => string) {
   return direction.legs.map(leg => {
     const status = leg.notSent ? 'Not Sent' : ({
-      received: 'Received', unconfirmed: 'Uncertain', reserved: 'Waiting', dispatching: 'Sending…', cancelled: 'Cancelled', missing: 'Record unavailable',
+      received: 'Received', unconfirmed: 'Uncertain', reserved: leg.held ? 'On hold' : 'Waiting', dispatching: 'Sending…', cancelled: 'Cancelled', missing: 'Record unavailable',
     })[leg.state];
     const explanation = receiptExplanation(leg, direction.questionOnly);
     return `${name(leg.destination)} · ${status}${leg.queued ? ' · Queued' : ''}${explanation ? `. ${explanation}` : ''}`;

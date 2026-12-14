@@ -100,7 +100,9 @@ test('an observed answer explains uncertainty across restart without releasing a
     t.restart();
     assert.equal(await summary(), observed);
     await t.directions.send({ ...answer, id: 'd-pricing-0000000000002', corrects: D1, text: 'Use $199.', legs: [{ destination: 'T-price', text: 'Use $199.' }] });
-    assert.equal((await t.settle()).directions[1].legs[0].held, true);
+    const correction = (await t.settle()).directions[1];
+    assert.equal(correction.legs[0].held, true);
+    assert.equal(receiptSummary(correction, () => 'Checkout'), 'Checkout · On hold');
     t.failLooks(true);
     await t.directions.recover('T-price');
     assert.equal(await summary(), 'Checkout · Uncertain. Cue can’t confirm delivery. Check the thread before sending again');
