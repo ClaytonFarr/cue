@@ -8,7 +8,7 @@ O: The local rewrite adds [explicit Puck discussion, priority and recipient revi
 
 O (December 13, `6876f9a`): The corrected [live Puck discussion](rewrite-coverage.md#what-a-connected-subscription-proves) matched and saved the answer, restored it in a new process and confirmed archive. Chromium displayed the live pair through a test bridge. A separate signed-in HTTP check displayed a seeded pair before and after restart without a bridge. The combined discovery and discussion row remains unverified.
 
-O (December 14): [Device sign-in](rewrite-coverage.md#sign-in-before-confirmation) cancelled cleanly on Linux. The [Mac helper](rewrite-coverage.md#signed-in-mac-helper) recovered a saved subject with an existing login on `03c6604`. On `57ce5ef` a fresh confirmed login survived helper restart. I: signed-in native activation remains unverified.
+O (December 14): [Device sign-in](rewrite-coverage.md#sign-in-before-confirmation) cancelled cleanly on Linux. The [Mac helper](rewrite-coverage.md#signed-in-mac-helper) recovered a saved subject with an existing login on `03c6604`. On `57ce5ef` a fresh confirmed login survived helper restart. On `d262cf2` visible signed-in Home passed twice with a local WebKit bridge and instrumented shell. I: stock signed-in launch with live catch-up remains unverified.
 
 ## At a glance
 
