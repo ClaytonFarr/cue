@@ -76,16 +76,21 @@ export function jobPath() {
   return [...new Set(dirs.filter(Boolean))].join(':');
 }
 
+export function writeJob(job: Job) {
+  fs.mkdirSync(PATHS.launchd, { recursive: true });
+  fs.mkdirSync(PATHS.logs, { recursive: true });
+  const file = path.join(PATHS.launchd, `${job.label}.plist`);
+  fs.writeFileSync(file, plist(job));
+  return file;
+}
+
 /**
  * Writes the job's plist and (re)loads it. Replaces a running job with the same label.
  * When an app built before 2026-11-30 owns the job (a login item registered with SMAppService, which runs the
  * command in this plist), it only restarts it, so one registrar starts the job until `pnpm shell:mac` retires it.
  */
 export async function startJob(job: Job) {
-  fs.mkdirSync(PATHS.launchd, { recursive: true });
-  fs.mkdirSync(PATHS.logs, { recursive: true });
-  const file = path.join(PATHS.launchd, `${job.label}.plist`);
-  fs.writeFileSync(file, plist(job));
+  const file = writeJob(job);
   const loaded = await launchctl(['print', `${domain}/${job.label}`]);
   if (loaded.code === 0 && loaded.out.includes('managed_by = com.apple.xpc.ServiceManagement')) {
     await launchctl(['kickstart', '-k', `${domain}/${job.label}`]);

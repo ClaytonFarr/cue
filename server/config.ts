@@ -35,6 +35,8 @@ export const FALLBACK_FROM = process.env.CUE_FALLBACK_FROM || null;
  */
 export const INSTANCE = process.env.CUE_INSTANCE ?? '';
 if (!/^[a-z0-9-]*$/.test(INSTANCE)) throw new Error('CUE_INSTANCE: lowercase letters, digits and dashes only');
+/** A pinned trial keeps its own runner but never follows the live checkout. */
+export const UPDATES = MODE === 'live' && !LAST_GOOD && process.env.CUE_PINNED !== '1';
 /** All client state outside Git: draft folders, live checkout, builds, records, logs. */
 export const HOME = process.env.CUE_HOME ?? path.join(os.homedir(), `.cue${INSTANCE ? `-${INSTANCE}` : ''}`);
 /**

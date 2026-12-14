@@ -21,6 +21,7 @@
     "smoke": "tsx server/amp/smoke.ts",
     "install-app": "tsx server/install.ts",
     "shell:mac": "sh shell/mac/build.sh",
+    "mac:trial": "sh scripts/mac-trial.sh",
     "mac:install": "sh scripts/mac.sh install",
     "mac:update": "sh scripts/mac.sh update",
     "test:mac-install": "sh scripts/test-mac-install.sh"

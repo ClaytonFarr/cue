@@ -10,7 +10,7 @@ import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
 import { archived, projects, puckConversation, puckConversations, sidebar, sidebarChanged, spaceIds, spaceThreads } from './sidebar.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
-import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
+import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID, UPDATES } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
 import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, updateSettingsChanged, updateState, events } from './deploy.ts';
@@ -86,7 +86,7 @@ route('GET', '/account', async () => {
 
 /** What the sidebar's foot says about the live app: a deploy that did not go live, or a fallback build. */
 function liveState() {
-  if (MODE !== 'live' || LAST_GOOD) return null;
+  if (!UPDATES) return null;
   const l = FALLBACK_FROM ? launcherState() : null;
   return {
     deployError: deploy.error ? { sha: deploy.failedSha ?? null, at: deploy.at, message: deploy.error } : null,
@@ -106,7 +106,7 @@ route('POST', '/settings', async (req) => {
 
 /** Updates (server/deploy.ts): Check Now, and Update: apply a ready update, or prepare and apply an available one. Only the live app updates itself. */
 function updatesHere() {
-  if (MODE !== 'live' || LAST_GOOD) throw httpError(409, 'Only the live app updates itself');
+  if (!UPDATES) throw httpError(409, 'Only the live app updates itself');
 }
 route('POST', '/update/check', () => (updatesHere(), checkNow()));
 route('POST', '/update/apply', async (req) => {

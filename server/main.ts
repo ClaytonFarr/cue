@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ViteDevServer } from 'vite';
 import { handleApi, wss } from './api.ts';
 import { cueClock } from './coordinator-service.ts';
-import { APP_ROOT, BASE, LAST_GOOD, MODE, PORT, PORTAL_CHECK, UI_DIR } from './config.ts';
+import { APP_ROOT, BASE, LAST_GOOD, MODE, PORT, PORTAL_CHECK, UI_DIR, UPDATES } from './config.ts';
 import { sendJSON, serveStatic } from './http.ts';
 import { previewAccess, previewTarget } from './preview-access.ts';
 import { uiRoot } from './deploy.ts';
@@ -48,7 +48,7 @@ if (VERIFIED_AUTH) {
     if (held !== 'AMP_SIGNED_OUT') setInterval(() => { if (!signingIn()) restart('retrying the Amp key'); }, 20_000).unref();
     // Deploys need no Amp key. If a pushed build is what holds every start, a fixed one can still arrive; it is
     // applied without asking, because a held Cue can't show the Update button.
-    if (MODE === 'live' && !LAST_GOOD) setTimeout(() => import('./deploy.ts').then(d => d.deployNow()).catch(e => console.error(`deploy while held: ${e.message}`)), 15_000).unref();
+    if (UPDATES) setTimeout(() => import('./deploy.ts').then(d => d.deployNow()).catch(e => console.error(`deploy while held: ${e.message}`)), 15_000).unref();
   });
   else await initializeAccountAuth();
 }
@@ -142,6 +142,6 @@ server.on('upgrade', (req, socket, head) => {
 server.listen(PORT, '127.0.0.1', () => console.log(`Cue ${MODE} on http://127.0.0.1:${PORT}${BASE}`));
 if (VERIFIED_AUTH && !held && MODE !== 'preview') void cueClock().run();
 
-if (MODE === 'live' && !LAST_GOOD && !held) (await import('./deploy.ts')).startDeployWatcher();
+if (UPDATES && !held) (await import('./deploy.ts')).startDeployWatcher();
 // The client's own runner runs while the helper does (server/runner.ts); the Mac app stops both when it quits.
 if (MODE === 'live' && !LAST_GOOD && !held) (await import('./runner.ts')).ensureRunner().catch((e) => console.error('runner:', e.message));
