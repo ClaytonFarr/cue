@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CueDirectionView, CueLegView } from '../../server/cue-direction.ts';
-  import { receiptExplanation } from '../lib/coordinator.ts';
+  import { deliveryHold, receiptExplanation } from '../lib/coordinator.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
 
   /** One exact reply waiting for confirmation. Keep its ID until sent. */
@@ -18,7 +18,7 @@
   } = $props();
 
   const label = (l: CueLegView) => ({
-    reserved: l.archived ? 'Waiting: work archived or unavailable' : l.review ? 'On hold for review' : l.held ? 'On hold' : 'Sending…',
+    reserved: deliveryHold(l) || 'Sending…',
     dispatching: 'Sending…', received: 'Received', unconfirmed: 'Uncertain',
     cancelled: l.notSent ? 'Not Sent' : 'Cancelled', missing: 'Delivery record unavailable',
   })[l.state];
@@ -26,7 +26,7 @@
   /** Only the newest active reply can be corrected. Keep legacy splits as history. */
   const newest = $derived(directions.filter(d => d.legs.some(l => l.state !== 'cancelled')).at(-1)?.id);
   const single = (d: CueDirectionView) => d.legs.length === 1 && d.legs[0].text === d.text;
-  const plain = (l: CueLegView) => l.state === 'reserved' && !l.archived && !l.review && !l.held;
+  const plain = (l: CueLegView) => l.state === 'reserved' && !deliveryHold(l);
 </script>
 
 {#snippet head(thread: string)}{@const w = work(thread)}{#if w.project}<span class="mk">{w.project.name}</span>{/if}<b>{w.title}</b>{/snippet}
@@ -47,7 +47,7 @@
     <p class="leg-res">
       {#if !single(d)}This earlier handoff won’t be forwarded.
       {:else if l.archived}The work is archived or unavailable.
-      {:else if l.review}Cue can’t verify this reply against the current ask and evidence.
+      {:else if l.review}Cue can’t verify this reply against the current evidence. Choose Don’t Send to discard it before writing a new reply.
       {:else if l.held}Cue is waiting to confirm it’s safe to send this message in order.{/if}
       <button class="btn quiet" disabled={busy} onclick={() => onleg(l.operation, 'cancel')}>Don’t Send</button>
     </p>
@@ -62,7 +62,7 @@
         {#if d.question && d.question !== question}<p class="meta">About an earlier version: “{d.question}”</p>{/if}
         {@render resolve(d, l)}
       </div>
-      {#if !done && canCorrect && d.id === newest}
+      {#if !done && canCorrect && !l.review && d.id === newest}
         <p class="ho-more"><button class="text-btn" disabled={busy} title="Write a correction; it goes to the same work as a new message, after this one" onclick={() => oncorrect(d.id)}>Send a Correction</button></p>
       {/if}
     </section>

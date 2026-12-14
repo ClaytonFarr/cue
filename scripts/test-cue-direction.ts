@@ -125,7 +125,7 @@ test('a historical split never borrows another recipient’s status, words or ca
       id: D1, ask: 'ask-copy', question: 'Publish copy?', text: 'Wait and review.', corrects: null, legs: [first, second],
     } });
     const { directions } = await t.directions.view();
-    assert.equal(receiptSummary(directions[0], id => id), 'T-price · Waiting; T-copy · Record unavailable');
+    assert.equal(receiptSummary(directions[0], id => id), 'T-price · On hold for review; T-copy · Record unavailable');
     const work = () => ({ title: 'Checkout', project: null });
     assert.equal(receiptFor(receiptQuery('What did I tell Checkout?')!, null, directions, work), 'ambiguous');
     const match = receiptFor(receiptQuery('What did I tell T-copy?')!, null, directions, work);
@@ -404,6 +404,9 @@ test('a queued correction for stale evidence requires a new decision even after 
     await t.directions.resume();
     v = await t.settle();
     assert.equal(legs(v, D2)['T-price'].review, true);
+    assert.equal(receiptSummary(v.directions.find(d => d.id === D2)!, () => 'Checkout'), 'Checkout · On hold for review');
+    await assert.rejects(t.directions.send({ id: 'd-price-correction-000003', ask: 'ask-pricing', text: 'Keep $290.', corrects: D2,
+      legs: [{ destination: 'T-price', text: 'Keep $290.' }] }), /Discard the unsent reply/);
     await t.directions.leg(`${D2}-1`, 'cancel');
     assert.deepEqual(t.texts('T-price'), ['Check tax first.']);
   } finally { t.close(); }

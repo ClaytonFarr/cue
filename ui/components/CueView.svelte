@@ -34,7 +34,7 @@
   import { activePriorities, deckRequest, sessionDeck, type DeckChoice } from '../../server/cue-ranking.ts';
   import CuePriorities from './CuePriorities.svelte';
   import CueScope from './CueScope.svelte';
-  import { receiptFor, receiptQuery, receiptSummary, workStatus, type CoordinatorRead } from '../lib/coordinator.ts';
+  import { deliveryHold, receiptFor, receiptQuery, receiptSummary, workStatus, type CoordinatorRead } from '../lib/coordinator.ts';
   import { views } from '../lib/views.ts';
   import CueDirections, { type CueSplit } from './CueDirections.svelte';
   import type { CueDirectionView, CuePlan } from '../../server/cue-direction.ts';
@@ -341,7 +341,7 @@
   }
   const legSummary = (d: CueDirectionView) => receiptSummary(d, workName);
   const lastAnswer = (d: CueDirectionView) => `Last answer to ${legSummary(d)}${d.legs.length === 1 ? ` · “${d.text}”` : ''}`;
-  const notices = $derived(dirView?.directions.filter(d => d.legs.some(l => l.notice)) ?? []);
+  const notices = $derived(dirView?.directions.filter(d => d.legs.some(l => l.notice || deliveryHold(l))) ?? []);
   const latest = $derived(dirView?.directions.filter(d => !d.questionOnly && d.legs.some(l => l.state !== 'cancelled')).at(-1));
   /**
    * An ask's summary, read as the reading writes it (decided 2026-12-09): "Work recommends: name. why." (or "Puck
@@ -1087,7 +1087,7 @@
       {/if}
       {#if snapshot.unavailable.asks.length}<p role="status">Some asks are unavailable. Check access in Work.</p>{/if}
       {#each notices as d (d.id)}{@const a = asks.find(a => a.id === d.ask)}
-        {#if a}<button class="text-btn" onclick={() => choose(a)}>{legSummary(d)}. Sending again could create a duplicate. Review delivery</button>{/if}
+        {#if a}<p><button class="text-btn delivery-notice" onclick={() => choose(a)}>{legSummary(d)} · {a.question} {#if d.legs.some(l => l.notice)}Sending again could create a duplicate. {/if}Review Delivery</button></p>{/if}
       {/each}
       {#if look.frame === 'board'}
         <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if open.length}{@render pri()}{/if}</div>
@@ -1320,6 +1320,7 @@
   .evidence-view,.work-view { flex:1; min-height:0; }
   .report { overflow:auto; padding:8px; }
   .discussion, .last-reply { margin-top:20px; overflow-wrap:anywhere; }
+  .text-btn.delivery-notice { white-space:normal; text-align:left; overflow-wrap:anywhere; }
   .text-btn.last-reply { white-space:pre-wrap; text-align:left; max-width:100%; max-height:6em; overflow:auto; }
   .discussion .detail { margin:12px 0 4px; }
   .words { white-space:pre-wrap; margin:0; }

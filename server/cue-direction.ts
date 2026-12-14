@@ -99,7 +99,10 @@ export class CueDirections {
     const predecessor = earlier ? earlier.legs.find(l => l.destination === destination)?.operation ?? fail(409, 'That direction went to different work.') : null;
     const discovered = await ops.discover();
     const live = new Map(discovered.operations.map(o => [o.id, o]));
-    if (predecessor && live.get(predecessor)?.recipient !== destination) fail(409, 'Delivery record unavailable for this destination.');
+    const previous = predecessor && live.get(predecessor);
+    if (predecessor && (!previous || previous.recipient !== destination)) fail(409, 'Delivery record unavailable for this destination.');
+    if (earlier && previous && previous.state === 'reserved' && !this.valid(read, earlier, previous))
+      fail(409, 'Discard the unsent reply before writing a new one.');
     const active = read.record.directions.filter(d => d.ask === ask.id && d.legs.some(l => deliveryFor(live, l)?.state !== 'cancelled'));
     if (earlier ? active.at(-1)?.id !== earlier.id : !b.questionOnly && active.some(d => !d.questionOnly))
       fail(409, 'Already answered. Correct the newest direction instead.');
