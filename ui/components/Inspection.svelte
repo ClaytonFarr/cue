@@ -23,7 +23,8 @@
       {#if snapshot.waiting.length}
         <p>Check who should answer in Amp. Cue hasn’t opened these chats.</p>
         {#each snapshot.waiting as row}
-          <article><strong>{row.parentTitle ?? row.projectName ?? 'Personal'} / {row.title}</strong><div>{row.asking}</div></article>
+          {@const group = row.parentTitle ?? row.projectName}
+          <article><strong>{group ? `${group} / ` : ''}{row.title}</strong><div>{row.asking}</div></article>
         {/each}
       {:else}<p>No current waiting flags in this list.</p>{/if}
       {#if snapshot.other.length}

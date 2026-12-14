@@ -905,8 +905,6 @@
     return asks.filter(a => a.sources.some(s => s.thread === row.id && s.message === row.finished && !staleSource(s)));
   }
   const waitingWork = $derived(workRead ? waitingQuestions(workRead, row => matchingAsks(row).length > 0) : []);
-  const unassigned = $derived(waitingWork.filter(row => row.standalone && row.state === 'idle'));
-  const otherWaiting = $derived(waitingWork.length - unassigned.length);
   const stoppedWork = $derived(workRead?.work.some(row => row.standalone && row.ownerId === workRead?.scope.ownerId &&
     row.state === 'error' && Date.parse(row.finishedAt ?? row.updatedAt) >= now - 7 * 86400000 &&
     !asks.some(a => a.sources.some(s => s.thread === row.id && s.stop === (row.finishedAt ?? `error:${row.updatedAt}`)))));
@@ -983,11 +981,10 @@
       <button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button>
     </div>
   {:else if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
-  {:else if sync?.ok && !sync.waiting && !snapshot?.historyGaps && !snapshot?.modelNotice && !snapshot?.cleanup && !reading && !error && !snapshot?.unavailable.asks.length && !notices.length}
+  {:else if !waitingWork.length && sync?.ok && !sync.waiting && !snapshot?.historyGaps && !snapshot?.modelNotice && !snapshot?.cleanup && !reading && !error && !snapshot?.unavailable.asks.length && !notices.length}
     <div class="quiet-state">
       {#if workError}<p class="quiet-h">Work status is unavailable</p>
       {:else if !workRead}<p class="quiet-h">Checking work status…</p>
-      {:else if waitingWork.length}<p class="quiet-h">Work is waiting for input</p><p class="quiet-sub">Check the original conversation before answering.</p>
       {:else if finished.length}<p class="quiet-h">No open decisions for you</p><p class="quiet-sub">{finished.length} new {finished.length === 1 ? 'report' : 'reports'} to review</p>
       {:else}<p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here.</p>{/if}
       <button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button>
@@ -1116,22 +1113,6 @@
         <p role="status" class="detail">{choice.name} {choice.mode === 'only' ? `only · ${hidden.length} hidden (${hidden.filter(pressing).length} urgent)` : 'first within each urgency level'} · <button class="text-btn" onclick={() => { choice = null; field?.focus(); }}>Reset Order and Filter</button></p>
       {/if}
       {#if snapshot.unavailable.asks.length}<p role="status">Some asks are unavailable. Check access in Work.</p>{/if}
-      {#if otherWaiting}
-        <button class="text-btn delivery-notice" onclick={() => openPane('overview')}>
-          {otherWaiting} {otherWaiting === 1 ? 'conversation is' : 'conversations are'} waiting for input · <u>See What's in Play</u>
-        </button>
-      {/if}
-      {#if unassigned.length}
-        <section class="hs" aria-label="Questions to check">
-          <h2>Who should answer?</h2>
-          <p class="detail">Cue couldn’t confirm who these questions are for.</p>
-          {#each unassigned as row (row.id)}
-            <button class="text-btn delivery-notice" onclick={() => openThread(row.id)}>
-              <strong>{workName(row.id)}</strong> · {row.asking} <u>Open Original Chat</u>
-            </button>
-          {/each}
-        </section>
-      {/if}
       {#if workRead && !workError && dirView?.enabled && dirView.workers && !outdated}
         {#key workRead.scope.ownerId}<CueWorkerControls read={workRead} receipts={dirView.workers} reload={loadDirections} {openThread} />{/key}
       {/if}
@@ -1165,7 +1146,7 @@
         </section>
       {:else}
         <section class="home">
-          <div class="hero" class:hasWork={open.length > 0 || finished.length > 0}>{@render puckImage()}{@render talk()}{@render status()}</div>
+          <div class="hero" class:hasWork={open.length > 0 || finished.length > 0 || waitingWork.length > 0}>{@render puckImage()}{@render talk()}{@render status()}</div>
           {#if !open.length}<section class="quiet-home">{@render quiet()}</section>{/if}
           {#if open.length}<section class="hs needs"><h2><span>Needs You</span>{@render pri()}</h2>
             {#if look.pressing === 'spotlight' && cards.length}<div class="spot pressing">{@render tc(cards[0], true)}{#if cards.length > 1}<div class="spot-side">{#each cards.slice(1) as a (a.id)}{@render tc(a)}{/each}</div>{/if}</div>
@@ -1175,6 +1156,17 @@
           </section>{/if}
           {#if finished.length}<section class="hs since"><h2><span>Finished Since You Looked</span></h2>{#each finished as w (reportKey(w))}{@render fr(w)}{/each}</section>{/if}
           {#if done.length}<section class="hs done"><h2><span>Closed Decisions</span></h2>{@render doneRows()}</section>{/if}
+        </section>
+      {/if}
+      {#if waitingWork.length}
+        <section class="hs waits" aria-label="Questions to check">
+          <h2>Waiting for Input</h2>
+          <p class="detail">Cue couldn’t confirm who should answer.</p>
+          {#each waitingWork as row (row.id)}
+            <button class="text-btn delivery-notice" onclick={() => openThread(row.id, row.kind === 'space')}>
+              <strong>{row.parentTitle ? `${row.parentTitle} / ` : ''}{workName(row.id)}</strong> · {row.asking} <u>Open in Work</u>
+            </button>
+          {/each}
         </section>
       {/if}
       {#if latest}{@const prior = asks.find(a => a.id === latest?.ask)}
@@ -1379,6 +1371,8 @@
   .discussion, .last-reply { margin-top:20px; overflow-wrap:anywhere; }
   .text-btn.delivery-notice { display:block; margin-bottom:12px; white-space:normal; text-align:left; overflow-wrap:anywhere; }
   .delivery-notice u { white-space:nowrap; }
+  .waits { margin-top: var(--sp-4); }
+  .waits .detail { margin-bottom: var(--sp-2); }
   .text-btn.last-reply { white-space:pre-wrap; text-align:left; max-width:100%; max-height:6em; overflow:auto; }
   .discussion .detail { margin:12px 0 4px; }
   .words { white-space:pre-wrap; margin:0; }

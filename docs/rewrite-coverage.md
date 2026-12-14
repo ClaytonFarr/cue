@@ -4,6 +4,8 @@
 
 **Ready for isolated evaluation:** The normal app and helper passed the explicit review, discussion, answer and report journey with simulated services. Automatic routing, direct providers and group delivery remain disabled. The default Mac trial only lists work.
 
+O (intercepted helper, Chromium): Home showed a linked question at 1060 and 390 px without an all-clear or personal decision. Open in Work reached the exact transcript. No worker or Puck submission occurred. The read-only trial showed the same question without inventing a Personal label and offered no actions in waiting, empty or signed-out states.
+
 O: at `88166a1`, independent review reproduced the [rule review](rewrite-plan.md#rule-review---december-14) journey without sender IDs. Cue surfaced a private wait without a model, recovered a receipt and linked report after restart, then accepted a second decision. Two distinct answers produced exactly two writes. The reviewer also found that changed words under the same claimed ID could trigger another ask. The regression test first produced two open asks. The fix leaves only the original ask, one unconfirmed send and a separate report. A conflicting claim also stops delivery when both feeds agree on the changed text.
 
 O: `pnpm mac:trial` at `5f96f5d` passed signature checks and two stock Mac launches with one server job, no runner and real saved-owner verification. With both account lists intercepted, WebKit showed a current wait, kept a stale flag out and excluded another owner. Both launches quit cleanly. The daily copy was unchanged. The isolated helper also refused POSTs and a socket upgrade. I: live list accuracy and the full native decision loop remain open.
