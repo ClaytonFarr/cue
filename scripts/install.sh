@@ -22,6 +22,12 @@ CUE_DIR="${CUE_HOME:-$HOME/.cue${CUE_INSTANCE:+-$CUE_INSTANCE}}"
 LINE='/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ClaytonFarr/cue/main/scripts/install.sh)"'
 die() { printf 'Cue install: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
+case "${CUE_INSTANCE:-}:${CUE_DIR%/}" in trial-*|*:*/.cue-trial-*) die "use mac:trial for a separate trial" ;; esac
+[ -z "${CUE_UPGRADE_RECORD+x}${CUE_UPGRADE_JOURNAL+x}${AMC_UPGRADE_RECORD+x}${AMC_UPGRADE_JOURNAL+x}" ] || die "unset inherited upgrade approvals; see docs/rewrite-review.md"
+if [ "$#" -gt 0 ]; then
+  [ "$#" = 5 ] && [ "$1" = --upgrade-profile ] || die "expected --upgrade-profile SNAPSHOT SHA256 RECORD_GENERATION JOURNAL_GENERATION"
+fi
+[ ! -e "$CUE_DIR/state/.cue-upgrade" ] || die "interrupted profile upgrade; keep both copies offline and reconcile"
 # Where the Amp and uv installers and Homebrew put their tools; a Terminal opened before an install may lack them.
 # Appended, so whatever this shell finds first still wins. Those installers get the PATH you had (ORIG_PATH): they
 # add ~/.local/bin to your shell profile only when it isn't on PATH, and your Terminal needs that for `amp login`.
@@ -145,9 +151,11 @@ if [ -d "$LIVE/.git" ]; then
     for P in $(pgrep -fx "$BIN"); do kill "$P" 2>/dev/null || true; done
     for _ in $(seq 1 40); do pgrep -fx "$BIN" >/dev/null || break; sleep 0.5; done
     ! pgrep -fx "$BIN" >/dev/null || die "Cue did not quit within 20 s; quit it, then run this line again"
-    # A failure from here reopens Cue as it was: here by this trap (exec skips it), later by mac.sh (CUE_REOPEN).
-    trap 'open -n -g "$APP"' EXIT
-    export CUE_REOPEN=1
+    # Never reopen an older writer on an explicit profile upgrade.
+    if [ "$#" = 0 ]; then
+      trap 'open -n -g "$APP"' EXIT
+      export CUE_REOPEN=1
+    fi
   fi
   say "Updating Cue's checkout ($LIVE)…"
   git -C "$LIVE" fetch --quiet origin main || die "could not fetch Cue from $(git -C "$LIVE" remote get-url origin)"
@@ -159,4 +167,4 @@ else
 fi
 
 # 6. The install itself: the same as pnpm mac:install in a clone.
-exec sh "$LIVE/scripts/mac.sh" install
+exec sh "$LIVE/scripts/mac.sh" install "$@"

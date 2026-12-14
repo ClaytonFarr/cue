@@ -1,7 +1,8 @@
 /** Offline rehearsal only. No account, transport, configurable paths or live rollback command. */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -9,6 +10,7 @@ import Database from 'better-sqlite3';
 import { CoordinatorJournal, type JournalScope } from '../server/coordinator-journal.ts';
 import { CueStore } from '../server/cue-store.ts';
 import { preflight, snapshotDigest } from './cue-restore.ts';
+import { prepareProfileUpgrade } from './upgrade-cue-profile.ts';
 
 const scope: JournalScope = { ownerId: 'user_fixture', kind: 'personal', helperId: 'helper', base: '/' };
 const scopes = [scope, { ...scope, ownerId: 'user_other' }, { ...scope, helperId: 'other' }, { ...scope, base: '/other/' }];
@@ -46,6 +48,129 @@ function identity(store: CueStore, journal: CoordinatorJournal) {
   return { store: store.generation, journal: journal.generation, record: store.read(), acknowledged: journal.boundaryAcknowledged,
     recipient: journal.topicRecipient(topic), operations: journal.list() };
 }
+
+test('installer binds both approvals to a closed exact backup and migrates only the paired stores', async t => {
+  const parent = path.resolve('.amp/in/orb-backup');
+  fs.mkdirSync(parent, { recursive: true });
+  const root = fs.mkdtempSync(path.join(parent, 'installer-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const backup = path.join(root, 'snapshot');
+  const expected = scopes.map(s => withScope(backup, s, (store, journal) => {
+    journal.acknowledgeBoundary();
+    journal.reserve({ id, topic, recipient: 'T-work', text: 'Offline', source: null });
+    assert(journal.recordReceipt(id, 'T-work', journal.claim(id)!.messageId));
+    return identity(store, journal);
+  }));
+  sqlite(backup, db => db.exec('ALTER TABLE operations DROP COLUMN unattributed; UPDATE identity SET schema=2'));
+  const digest = snapshotDigest(backup);
+  const generation = JSON.parse(fs.readFileSync(path.join(backup, 'cue-record-v1.json'), 'utf8')).generation;
+  const args = ['--upgrade-profile', backup, digest, generation, expected[0].journal];
+  const fresh = path.join(root, 'fresh');
+  fs.mkdirSync(fresh);
+  assert.equal(prepareProfileUpgrade(fresh, []), undefined);
+  assert.throws(() => prepareProfileUpgrade(fresh, args), /No Cue profile/);
+  assert.deepEqual(fs.readdirSync(fresh), []);
+  const copy = () => {
+    const dir = path.join(root, randomUUID());
+    fs.cpSync(backup, dir, { recursive: true });
+    return dir;
+  };
+  const state = copy();
+  for (const bad of [[], args.slice(0, 4), args.with(1, state), args.with(2, '0'.repeat(64)), args.with(3, randomUUID()), args.with(4, randomUUID())]) {
+    assert.throws(() => prepareProfileUpgrade(state, bad));
+    assert.equal(snapshotDigest(state), digest);
+  }
+  process.env.CUE_UPGRADE_RECORD = generation;
+  process.env.CUE_UPGRADE_JOURNAL = expected[0].journal;
+  try { assert.throws(() => prepareProfileUpgrade(state, args), /inherited/); }
+  finally { delete process.env.CUE_UPGRADE_RECORD; delete process.env.CUE_UPGRADE_JOURNAL; }
+
+  const changed = copy();
+  const stale = prepareProfileUpgrade(changed, args)!;
+  sqlite(changed, db => db.exec('UPDATE operations SET updated=updated+1'));
+  const later = hashes(changed);
+  assert.throws(() => stale(assert.fail), /changed during installation/);
+  assert.throws(() => prepareProfileUpgrade(changed, args), /exact offline backup/);
+  assert.deepEqual(hashes(changed), later);
+  const uncertain = copy();
+  sqlite(uncertain, db => db.exec("UPDATE operations SET state='unconfirmed'"));
+  const paired = path.join(root, 'uncertain');
+  fs.cpSync(uncertain, paired, { recursive: true });
+  assert.throws(() => prepareProfileUpgrade(paired, args.with(1, uncertain).with(2, snapshotDigest(uncertain))), /pending or uncertain/);
+  const damaged = copy();
+  fs.unlinkSync(path.join(damaged, journalFile));
+  assert.throws(() => prepareProfileUpgrade(damaged, []), /closed store/);
+  const busy = copy();
+  sqlite(busy, db => {
+    db.exec('BEGIN EXCLUSIVE');
+    assert.throws(() => prepareProfileUpgrade(busy, args)!(assert.fail), /locked/);
+  }, 'cue-record-v1.sqlite');
+  assert.equal(snapshotDigest(busy), digest);
+
+  await t.test('a separate idle SQLite writer with no transaction blocks replacement', async () => {
+    const idle = copy();
+    const writer = spawn(process.execPath, ['-e', `
+      const db = new (require('better-sqlite3'))(process.argv[1], { fileMustExist: true });
+      db.prepare('SELECT generation FROM identity').get();
+      process.stdout.write('ready');
+      process.stdin.resume().once('end', () => db.close());
+    `, path.join(idle, 'cue-record-v1.sqlite')], { env: { HOME: root }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const exited = once(writer, 'exit');
+    try {
+      const [ready] = await Promise.race([once(writer.stdout, 'data'), exited]);
+      assert.equal(String(ready), 'ready');
+      assert.throws(() => prepareProfileUpgrade(idle, args)!(assert.fail), /exclusive profile access/);
+      assert.equal(snapshotDigest(idle), digest);
+    } finally {
+      writer.stdin.end();
+      await exited;
+    }
+  });
+
+  const interrupted = copy();
+  const rename = fs.renameSync;
+  const mock = t.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to === path.join(interrupted, 'cue-record-v1.sqlite')) throw new Error('interrupted publish');
+    rename(from, to);
+  });
+  try { assert.throws(() => prepareProfileUpgrade(interrupted, args)!(() => {}), /interrupted publish/); }
+  finally { mock.mock.restore(); }
+  assert.throws(() => prepareProfileUpgrade(interrupted, []), /Interrupted/);
+  assert.equal(snapshotDigest(backup), digest);
+
+  await t.test('interrupted publication blocks the launcher, fallback and direct helper', () => {
+    const home = path.join(root, 'blocked');
+    const builds = path.join(home, 'builds');
+    fs.mkdirSync(path.join(builds, 'legacy'), { recursive: true });
+    fs.renameSync(interrupted, path.join(home, 'state'));
+    fs.symlinkSync('legacy', path.join(builds, 'current'));
+    fs.writeFileSync(path.join(builds, 'legacy', 'server.mjs'), `import fs from 'node:fs'; fs.writeFileSync('started', 'yes');`);
+    fs.writeFileSync(path.join(builds, 'legacy', '.start-ok'), 'legacy');
+    for (const entry of ['server/launcher.mjs', 'server/main.ts']) {
+      const result = spawnSync(process.execPath, ['--import', 'tsx', entry], {
+        env: { HOME: home, CUE_HOME: home, CUE_MODE: 'live', CUE_LAST_GOOD: '1', PORT: '0' }, timeout: 10000, encoding: 'utf8',
+      });
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /Interrupted Cue upgrade/);
+      assert(!fs.existsSync(path.join(home, 'started')));
+      assert(!fs.existsSync(path.join(home, 'state', 'launcher.json')));
+    }
+  });
+
+  const other = path.join(state, 'coordinator-operations-v1.sqlite');
+  fs.writeFileSync(other, 'separate store');
+  const apply = prepareProfileUpgrade(state, args)!;
+  let disabled = false;
+  apply(() => { disabled = true; });
+  assert(disabled);
+  assert.equal(process.env.CUE_UPGRADE_RECORD, undefined);
+  assert.equal(process.env.CUE_UPGRADE_JOURNAL, undefined);
+  assert.equal(fs.readFileSync(other, 'utf8'), 'separate store');
+  assert.equal(prepareProfileUpgrade(state, []), undefined);
+  assert.throws(() => prepareProfileUpgrade(state, args), /already current/);
+  assert.deepEqual(scopes.map(s => withScope(state, s, identity)), expected);
+  assert.equal(snapshotDigest(backup), digest);
+});
 
 test('closed scoped snapshot survives interrupted migration; restore only before later effects', t => {
   const parent = path.resolve('.amp/in/orb-backup');

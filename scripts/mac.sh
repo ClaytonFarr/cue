@@ -23,6 +23,12 @@ case "$CMD" in
   *) echo "usage: sh scripts/mac.sh install|update|speech {install|update|verify|repair}" >&2; exit 64 ;;
 esac
 die() { echo "mac:$CMD: $*" >&2; exit 1; }
+shift
+[ -z "${CUE_UPGRADE_RECORD+x}${CUE_UPGRADE_JOURNAL+x}" ] || die "unset inherited upgrade approvals; see docs/rewrite-review.md"
+case "${CUE_INSTANCE:-}:${CUE_HOME:-}" in trial-*|*:*/.cue-trial-*) die "use mac:trial for a separate trial" ;; esac
+if [ "$#" -gt 0 ]; then
+  [ "$#" = 5 ] && [ "$1" = --upgrade-profile ] || die "expected --upgrade-profile SNAPSHOT SHA256 RECORD_GENERATION JOURNAL_GENERATION"
+fi
 
 # A test copy (CUE_INSTANCE) must not share the usual copy's port or runner ID (docs/build-plan.md, Test copies).
 if [ -n "${CUE_INSTANCE:-}" ] && { [ -z "${CUE_LIVE_PORT:-}" ] || [ -z "${CUE_RUNNER_ID:-}" ]; }; then
@@ -60,7 +66,7 @@ if [ "$CMD" = update ]; then
   echo "Pulling main…"
   git pull --ff-only --quiet origin main || die "could not fast-forward main; this checkout has commits that are not on origin/main"
   # The rest runs from the pulled script, so a changed step applies in this update.
-  exec sh scripts/mac.sh install
+  exec sh scripts/mac.sh install "$@"
 fi
 
 # Renamed from amp-malleable-client on 2026-12-08: move an existing install of the usual copy to ~/.cue once.
@@ -134,9 +140,28 @@ for P in $(pgrep -fx "$BIN" || true); do kill "$P" 2>/dev/null || true; QUIT=1; 
 for _ in $(seq 1 40); do pgrep -fx "$BIN" >/dev/null || break; sleep 0.5; done
 # A second app would start the server while the first one still stops it.
 ! pgrep -fx "$BIN" >/dev/null || die "the app did not quit within 20 s; quit it, then run this again"
-# A step that fails after this reopens the app, on the build it had: an update that fails leaves Cue as it was.
-reopen() { RC=$?; if [ "$RC" -ne 0 ] && [ -n "$QUIT" ] && [ -x "$BIN" ]; then open -n -g "$APP" && echo "mac:$CMD: Cue reopened; see $CUE_DIR/logs/server.log" >&2; fi; }
-trap reopen EXIT
+# Ordinary failures can reopen the previous app. An upgrade must instead
+# quiesce this instance, including failures after install-app has returned.
+UPGRADING=""; OPENING=""
+if [ "$#" -gt 0 ]; then UPGRADING=1; fi
+finish_install() {
+  RC=$?
+  [ "$RC" -ne 0 ] || return 0
+  if [ -n "$UPGRADING" ]; then
+    if [ -n "$OPENING" ]; then
+      for P in $(pgrep -fx "$BIN" || true); do kill "$P" 2>/dev/null || true; done
+      for _ in $(seq 1 40); do pgrep -fx "$BIN" >/dev/null || break; sleep 0.5; done
+      if pgrep -fx "$BIN" >/dev/null; then echo "Cue did not quit; quit this copy manually." >&2; fi
+    fi
+    node --import tsx scripts/upgrade-jobs.ts || echo "Could not verify job shutdown. Check this instance's launchd jobs immediately." >&2
+    echo "Upgrade failed. Keep both copies offline; do not launch an older build or restore automatically." >&2
+  elif [ -n "$QUIT" ] && [ -x "$BIN" ] && [ ! -e "$CUE_DIR/state/.cue-upgrade" ]; then
+    open -n -g "$APP" && echo "mac:$CMD: Cue reopened; see $CUE_DIR/logs/server.log" >&2
+  fi
+  exit "$RC"
+}
+trap finish_install EXIT
+if [ -n "$UPGRADING" ]; then trap 'exit 1' HUP INT TERM; fi
 # Test copies installed before 2026-12-09 put their app in <home>/Applications, where Spotlight can't find it. It
 # now lives in ~/Applications: quit and remove the old one, so only one app owns this copy's service.
 OLDTEST="$CUE_DIR/Applications/${APP##*/}"
@@ -147,7 +172,7 @@ if [ -n "${CUE_INSTANCE:-}" ] && [ "$OLDTEST" != "$APP" ] && [ -d "$OLDTEST" ]; 
 fi
 # The launcher marks a build .start-ok once it has run 10 s; only a mark made after this point counts (below).
 mkdir -p "$CUE_DIR/state"; STARTED="$CUE_DIR/state/update-started"; touch "$STARTED"
-step "Setting up Cue's background service…" env CUE_REPO_URL="$ORIGIN" pnpm install-app
+step "Setting up Cue's background service…" env CUE_REPO_URL="$ORIGIN" pnpm install-app "$@"
 step "Building the Mac app…" sh shell/mac/build.sh
 # Only an interactive install can authorize the download. Use the checkout
 # the helper will actually run, which may differ from the invoking clone.
@@ -156,6 +181,7 @@ if [ -t 0 ] && [ -t 1 ] && [ "$(uname -m)" = arm64 ] && command -v uv >/dev/null
     echo "Voice setup did not finish. Cue can still open. Retry in Settings › Voice › Speech Models." >&2
 fi
 echo "Opening Cue…"
+OPENING=1
 open -n -g "$APP"
 QUIT=""
 
@@ -202,6 +228,7 @@ DONE
   sleep 1
 done
 echo "$S"
+[ -z "$UPGRADING" ] || die "the upgraded app did not stabilize; see $CUE_DIR/logs/server.log"
 [ -z "$RUNNING" ] || [ "$RUNNING" = "$WANT" ] || die "the new build ($WANT) did not start, so Cue is running an older one ($RUNNING); see $CUE_DIR/logs/server.log"
 [ "$RUNNING" != "$WANT" ] || die "the new build ($WANT) answers but keeps restarting; see $CUE_DIR/logs/server.log"
 die "Cue's background service does not answer on port $PORT; see $CUE_DIR/logs/server.log"

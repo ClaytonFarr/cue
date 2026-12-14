@@ -23,6 +23,20 @@ O: Amp can omit the sender. I: the exact timestamp match across live feeds and t
 
 O: On `848f163` with the review fixtures, all 68 checks below passed. With no sender on either prompt or answer, both the plain echo and one with extra mode metadata gave two receipts for two distinct answers. The first report stayed linked after restart. The initial flag caused no model read. Inspection made only three simulated reads when signed in and none when signed out. The baseline check preserved every profile file byte for byte with neither approval or either approval alone. This tests refusal and reopening, not a downgrade after migration.
 
+## Existing Mac profile: explicit upgrade only
+
+**Not a trial command or a release authorization.** The normal installer follows `origin/main`, starts jobs and opens the app. Use only after the rewrite ships there, on a separately authorized copy with its own home, instance, port and runner. `mac:trial` still starts fresh. Never set `CUE_UPGRADE_RECORD` or `CUE_UPGRADE_JOURNAL` globally. The installer rejects inherited approvals.
+
+1. Quit Cue and stop all writers, including dev helpers. Keep a private offline copy of the whole profile, including drafts and discussions. Separately, in a new private directory outside the installation, copy just `state/cue-record-v1.json`, `state/cue-record-v1.sqlite` and the entire `state/cue-directions/` directory. Do not substitute the top-level coordinator journal, omit sidecars to force a pass, or create a missing companion. A partial pair requires separate review.
+2. At snapshot time run `pnpm exec tsx scripts/cue-restore.ts digest "$SNAPSHOT"` using the absolute directory path. Retain that SHA256 independently. Review the `generation` in the saved `cue-record-v1.json` and `cue-directions/coordinator-operations-v1.json`, respectively. Never recompute an approval from a suspect copy.
+3. Only if approving **both** generations and that exact snapshot, from the matching release checkout run `pnpm mac:install --upgrade-profile "$SNAPSHOT" "$SHA256" "$RECORD_GENERATION" "$JOURNAL_GENERATION"` with the intended instance settings. No flag is needed for fresh or already-current paired data. Unresolved operations block migration. Keep the backup after success.
+
+The installer holds the app ownership lock across the final job checks and publication. It rechecks the original bytes under SQLite locks, requires `lsof` to see only the installer on the databases and lifecycle file, and retires old builds from automatic fallback. **Stop legacy writers and keep them stopped.** An idle SQLite connection can hold no lock, and `lsof` cannot prevent another process from opening a file later. The upgrade starts neither the runner (including folder migration) nor the launchd helper until publication succeeds.
+
+The two replacements are **not** one atomic transaction. A leftover `state/.cue-upgrade` blocks installation, app helper startup, launcher selection and direct helper startup in this version. On upgrade failure the installer attempts to stop this instance's jobs, checking twice for jobs that appeared during shutdown. If it cannot verify shutdown, check launchd immediately. Keep all copies offline, including staging. Do not launch last-good, delete the marker, replay a send or copy old data over later work. Follow the [rollback preflight](rewrite-coverage.md#verification-and-rollback) on separate offline copies and reconcile by ID. A record format change alone can block rollback. A pass restores nothing and does not authorize a restore. Never restore `chatgpt.sqlite`.
+
+O (Linux, synthetic): `review-cue-profile.ts` migrated the pinned baseline decision and preserved the journal generation. The old journal reader and rollback preflight both refused the upgraded pair. `test-cue-rollback.ts` covers four scopes, changed bytes after approval, active locks, missing companions, pending operations and reopening without approvals. A separate process holding an idle SQLite connection blocked replacement. After a simulated failure between replacements, the launcher and direct helper both refused startup. `test-cue-installer.ts` uses simulated tools for service failure, app build, open and stability timeout, plus successful and routine controls. Simulated launchd lists included a late job and another instance. I: packaged Mac installation, Swift startup, macOS `lsof`, ownership locking, launchd shutdown and actual upgrade-copy parity still need separate verification.
+
 ## Repeat in a fresh checkout
 
 Use Bash and the repository's Node and pnpm versions. The profile check extracts three source files from the pinned Git commit into a disposable directory. If the clone is shallow and lacks that commit, fetch the full history first (`git fetch --unshallow origin main`). No saved account, live work, private bundle or screenshots are needed.
@@ -30,7 +44,7 @@ Use Bash and the repository's Node and pnpm versions. The profile check extracts
 ```sh
 bash .agents/setup
 pnpm exec tsx scripts/review-cue-profile.ts
-pnpm exec tsx --test --test-concurrency=2 scripts/test-{cue-integrated,cue-transport,cue-rollback,coordinator-journal,cue-worker}.ts
+pnpm exec tsx --test --test-concurrency=2 scripts/test-{cue-integrated,cue-transport,cue-rollback,cue-installer,coordinator-journal,cue-worker}.ts
 ```
 
 To regenerate the two build products, use separate empty destinations. The builder deletes its output directory before writing.

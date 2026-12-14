@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ViteDevServer } from 'vite';
 import { handleApi, wss } from './api.ts';
 import { cueClock } from './coordinator-service.ts';
-import { APP_ROOT, BASE, LAST_GOOD, MODE, PORT, PORTAL_CHECK, UI_DIR, UPDATES } from './config.ts';
+import { APP_ROOT, BASE, LAST_GOOD, MODE, PATHS, PORT, PORTAL_CHECK, UI_DIR, UPDATES } from './config.ts';
 import { sendJSON, serveStatic } from './http.ts';
 import { previewAccess, previewTarget } from './preview-access.ts';
 import { uiRoot } from './deploy.ts';
@@ -13,6 +13,11 @@ import { voiceUpgradeAllowed, voiceWss } from './voice.ts';
 import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, initializeAccountAuth, stopAccountAuth } from './account-auth.ts';
 import { cliSignedIn, initializeLocalAuth } from './token.ts';
 import { signIn, signingIn } from './sign-in.ts';
+
+// Direct helper starts (including dev) may bypass the installed launcher.
+if (fs.lstatSync(path.join(PATHS.state, '.cue-upgrade'), { throwIfNoEntry: false })) {
+  throw new Error('Interrupted Cue upgrade. Keep both copies offline and reconcile before starting Cue.');
+}
 
 /** The verified local helper started without a confirmed Amp key: why, as the code the page reads. */
 let held: 'AMP_SIGNED_OUT' | 'ACCOUNT_ACCESS_UNAVAILABLE' | null = null;

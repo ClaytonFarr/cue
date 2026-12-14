@@ -39,6 +39,10 @@ enum Helper {
   static func start() -> [String] {
     guard let fd = ownershipLock() else { return ["could not lock app ownership"] }
     defer { close(fd) }
+    var marker = stat()
+    guard lstat("\(cueHome)/state/.cue-upgrade", &marker) != 0, errno == ENOENT else {
+      return ["Could not confirm a completed Cue upgrade. Keep both copies offline and reconcile before starting Cue."]
+    }
     var notes = retireLoginItems()
     // The launcher compares both values, so a reused pid is not mistaken for this app.
     let ps = Process()

@@ -22,16 +22,23 @@ function requireSafe(condition: unknown, reason: string): asserts condition {
   if (!condition) throw new Error(reason);
 }
 
-function readCopy(dir: string) {
+// The installed state directory also contains unrelated data, including a
+// different coordinator journal. Never include it in a delivery snapshot.
+export function readCopy(dir: string, installed = false, held?: number[]) {
   const directions = path.join(dir, 'cue-directions');
-  requireSafe(fs.lstatSync(dir).isDirectory() && isDeepStrictEqual(fs.readdirSync(dir).sort(), ['cue-directions', ...storeFiles]) &&
+  const names = fs.readdirSync(dir).filter(name => !installed || /^cue-(record|directions)/i.test(name));
+  requireSafe(fs.lstatSync(dir).isDirectory() && isDeepStrictEqual(names.sort(), ['cue-directions', ...storeFiles]) &&
     fs.lstatSync(directions).isDirectory() && isDeepStrictEqual(fs.readdirSync(directions).sort(), journalFiles),
     'expected closed store and cue-directions files (no sidecars)');
   const bytes = Object.fromEntries(files.map(name => {
     const file = path.join(journalFiles.includes(name) ? directions : dir, name);
     const stat = fs.lstatSync(file);
     requireSafe(stat.isFile() && stat.nlink === 1, 'expected independent regular files');
-    return [name, fs.readFileSync(file)];
+    if (!held) return [name, fs.readFileSync(file)];
+    // Closing any descriptor to a locked inode releases process-wide POSIX locks.
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    held.push(fd);
+    return [name, fs.readFileSync(fd)];
   }));
   const hashes = Object.fromEntries(files.map(name => [name, hash(bytes[name])]));
   return { bytes, hashes, digest: hash(JSON.stringify(hashes)) };
@@ -55,7 +62,7 @@ function inspect<T>(bytes: Buffer, wal: boolean, run: (db: Database.Database) =>
   } finally { db.close(); }
 }
 
-function validate(copy: ReturnType<typeof readCopy>) {
+export function validate(copy: ReturnType<typeof readCopy>) {
   const { bytes } = copy;
   requireSafe(bytes[lifecycle].length === 0, 'unexpected lifecycle file');
   function identity(db: Database.Database, name: string) {
@@ -77,9 +84,11 @@ function validate(copy: ReturnType<typeof readCopy>) {
     return schema;
   }
   const scopes = new Set<string>();
+  let needsRecordUpgrade = false;
   const links: { scope: string; operation: string; destination: string }[] = [];
   inspect(bytes[`${store}.sqlite`], false, db => {
     identity(db, store);
+    needsRecordUpgrade = db.pragma('user_version', { simple: true }) === 0;
     const records = db.prepare('SELECT scope, revision, body FROM cue_records ORDER BY scope').all() as { scope: string; revision: number; body: string }[];
     requireSafe(records.length && isDeepStrictEqual(records.map(r => r.scope), db.prepare('SELECT scope FROM cue_scopes ORDER BY scope').pluck().all()), 'missing scoped record');
     for (const row of records) {
@@ -87,7 +96,8 @@ function validate(copy: ReturnType<typeof readCopy>) {
       requireSafe(row.scope === JSON.stringify([owner, kind, helper, base]) && /^user_[A-Za-z0-9]+$/.test(owner) && kind === 'personal' &&
         typeof helper === 'string' && helper.trim() && typeof base === 'string' && base.startsWith('/') && base.endsWith('/'), 'invalid scope');
       scopes.add(row.scope);
-      const { record } = readCueRecord(db, row.scope, row.body);
+      const { record, inline } = readCueRecord(db, row.scope, row.body);
+      needsRecordUpgrade ||= inline;
       requireSafe(record.revision === row.revision && Number.isSafeInteger(row.revision) && row.revision >= 0 &&
         [record.subjects, record.asks, record.priorities, record.visits, record.directions].every(Array.isArray), 'invalid record');
       for (const direction of record.directions) for (const leg of direction.legs) {
@@ -117,7 +127,7 @@ function validate(copy: ReturnType<typeof readCopy>) {
     }
     for (const link of links) requireSafe(operations.get(JSON.stringify([link.scope, link.operation]))?.recipient === link.destination,
       'missing or mismatched direction operation');
-    return { schema, operations, topics, boundaries };
+    return { schema, operations, topics, boundaries, scopes, needsRecordUpgrade };
   });
 }
 
@@ -129,14 +139,18 @@ export function preflight(snapshot: string, current: string, digest: string) {
   const old = validate(before), now = validate(after);
   requireSafe(files.every(f => f === `${journal}.sqlite` || before.hashes[f] === after.hashes[f]), 'store, scope or manifest changed');
   requireSafe(old.schema <= now.schema, 'incompatible downgrade');
+  verifyEffects(old, now);
+  requireSafe(snapshotDigest(snapshot) === digest && snapshotDigest(current) === after.digest, 'copies changed during preflight');
+  return now.operations.size;
+}
+
+export function verifyEffects(old: ReturnType<typeof validate>, now: ReturnType<typeof validate>) {
   requireSafe(isDeepStrictEqual(old.operations, now.operations), 'reconcile later operations before rollback');
   requireSafe(isDeepStrictEqual(old.topics, now.topics) && isDeepStrictEqual(old.boundaries, now.boundaries), 'journal metadata changed');
   for (const op of now.operations.values()) {
     requireSafe((op.state === 'received' && op.recipient && /^T-[\w-]+$/.test(op.recipient) || op.state === 'cancelled' && op.sentAt === null) &&
       op.queued === 0 && op.notSent === 0 && op.unattributed === 0 && op.notice === null && op.nextCheck === null, 'pending or uncertain operation');
   }
-  requireSafe(snapshotDigest(snapshot) === digest && snapshotDigest(current) === after.digest, 'copies changed during preflight');
-  return now.operations.size;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

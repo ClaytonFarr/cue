@@ -27,6 +27,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mark = (id, name) => path.join(BUILDS, id, name);
 const has = (id, name) => fs.existsSync(mark(id, name));
 
+// Check before the watcher or fallback selection, and again after any wait.
+// A partial publish must not even launch a build predating this check.
+function requireReadyProfile() {
+  if (fs.lstatSync(path.join(HOME, 'state', '.cue-upgrade'), { throwIfNoEntry: false })) {
+    throw new Error('Interrupted Cue upgrade. Keep both copies offline and reconcile before starting Cue.');
+  }
+}
+requireReadyProfile();
+
 function currentId() {
   try {
     return path.basename(fs.realpathSync(path.join(BUILDS, 'current')));
@@ -181,6 +190,7 @@ while (!stopping) {
     while (await portBusy()) await sleep(2000);
   }
   if (stopping) break;
+  requireReadyProfile();
   const reason = fallbackFrom ? fs.readFileSync(mark(fallbackFrom, '.start-failed'), 'utf8').trim() : null;
   writeState({ running: id, fallbackFrom, reason, previous: last });
   log(`start ${id}${fallbackFrom ? ` (fallback: ${fallbackFrom} failed to start)` : ''}`);
