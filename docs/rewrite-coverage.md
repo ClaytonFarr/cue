@@ -1,10 +1,22 @@
 # Cue rewrite acceptance
 
-**Not ready to release.** On December 14, 2026 `cue-integrated` at `e372484` passed the Linux build, TypeScript, Svelte and 375 automated checks with external services intercepted. Earlier counts overlap. The [two-decision check](#two-decisions-from-one-worker) started at `57ce5ef`, based on `origin/main` at `f2e4386`. The [live reply and signed-in read checks](#what-a-connected-subscription-proves) were separate. Hidden WebKit recovery used `c19ded2`; [visible Mac checks](#signed-out-mac-desktop) used `03c6604`. Bounded discovery used `c3774dc`; journal reopening used `ca424f7`. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
+**Not ready to release.** On December 14, 2026 `cue-integrated` at `a0fd8e0` passed the Linux build, TypeScript, Svelte and 377 automated checks with external services intercepted. Earlier counts overlap. The [two-decision check](#two-decisions-from-one-worker) started at `57ce5ef`, based on `origin/main` at `f2e4386`. The [live reply and signed-in read checks](#what-a-connected-subscription-proves) were separate. Hidden WebKit recovery used `c19ded2`; [visible Mac checks](#signed-out-mac-desktop) used `03c6604`. Bounded discovery used `c3774dc`; journal reopening used `ca424f7`. [Implementation contract](rewrite-plan.md) r26 governs exceptions to architecture r106 (A) and build notes r14 (B). Numbers refer to source lines.
 
 **Personal use:** The sample walkthrough is optional. Continue with explicit controls and routing off. Automatic routing, direct providers and group delivery do not gate the single-worker path. Keep visible signed-in activation and relaunch separate from the simulated package check. Do not repeat the completed login or live answer.
 
 O = observed in code or an isolated check. I = untested on Amp or a device. **Passed** applies only to the case named. **Open** means more software or verification is needed. **Blocked** names a missing fact or grant. Synthetic passing results never qualify a provider or a live route. Test names below omit `scripts/test-` and `.ts`.
+
+## What the current candidate can do
+
+O (`a0fd8e0`): Independent review exposed shorthand questions, unusable answer buttons and a missing parent that left a review current. In Chromium with the normal helper, “Approach: Same as before or start fresh?” offered Write an Answer. Enter kept “Use that idea?” local. Talk kept the draft and disabled Ask Worker until the question was explicit. The simulated worker received “Export public comments only.” once. Speech was simulated. Regression tests cover extra spaces and line breaks, changed owners and projects, archived work, disappearing parents and unrelated rows. ChatGPT connection and background consent failed before sign-in or inference with the empty catalog. Disconnect remained available. The map passed with CLI drift warnings; 414 theme pairs passed.
+
+| Checkpoint 4 | Available now | What must happen before enabling more |
+| --- | --- | --- |
+| Routing | Explicit actions only | All three offline candidates failed. Qualify a new eligible candidate on unseen turns and measure Mac latency with speech active. |
+| Group delivery | Local inspection only | Verify responsibility, membership, Slack audience, dialog and route IDs. Then implement confirmation, dispatch and per-recipient reconciliation against those facts. |
+| Conversation and five jobs | Explicit Puck discussion with independent tools, interim ask and answer readings, deterministic evidence, manual priorities and full speech | Prove provider access, workspace and trigger identity, consent and tool isolation. Integrate and compare eligible models per job. Puck cannot prove tool isolation. |
+
+**First external check (I):** On a different approved example, use the [read-only v2 procedure](amp-routes.md#amps-public-http-api-external-api-v2) on the owner's device. Verify the actor and match the exact message ID and author. The prior login proves the account only. Neither the sidebar nor the worker report supplies the missing sender. Keep the old receipt uncertain. Separately, observe visible Home, quit and relaunch with the signed-in packaged helper in an isolated Mac profile. The hidden and signed-out checks cannot establish that transition.
 
 ## Recovering a held answer
 
