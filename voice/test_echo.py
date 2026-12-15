@@ -26,14 +26,20 @@ class SpeakerAudio(unittest.TestCase):
             with self.subTest(change=change):
                 c = Canceller()
                 output = []
+                speech = rng.normal(size=(70, 160)) * .19 * updated.std()
+                mic = updated.copy()
+                mic[:500] = original[:500]
+                mic[620:690] += speech
                 for i, block in enumerate(playback):
                     c.far(block.tobytes(), 16000)
-                    mic = original[i] if i < 500 else updated[i]
-                    output.append(np.frombuffer(c.near(mic.astype(np.int16).tobytes(), 16000), np.int16))
+                    output.append(np.frombuffer(c.near(mic[i].astype(np.int16).tobytes(), 16000), np.int16))
                 aligned = np.stack(output[11:]).astype(float)
                 for start, end in [(500, 600), (700, 830)]:
                     limit = .3 if change == 'move' and start == 500 else .1
                     self.assertLess(np.linalg.norm(aligned[start:end]), limit * np.linalg.norm(updated[start:end]))
+                recovered = aligned[620:690].ravel()
+                self.assertGreater(np.corrcoef(recovered, speech.ravel())[0, 1], .7)
+                self.assertAlmostEqual(np.linalg.norm(recovered) / np.linalg.norm(speech), 1, delta=.2)
 
     def test_room_return_and_quiet_interruptions(self):
         rng = np.random.default_rng(39)

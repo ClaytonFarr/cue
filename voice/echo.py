@@ -110,7 +110,8 @@ class RoomReturn:
         self.chunk = chunk
         self.response = np.zeros(1 << ((60 * chunk).bit_length() - 1))
         self.limit = 32768
-        self.learned = False
+        self.stable = None
+        self.precise = False
         self.misses = 0
 
     def separate(self, ref, mic, direct=None):
@@ -123,8 +124,9 @@ class RoomReturn:
             if 0 <= delay < size - len(mic):
                 self.response.fill(0)
                 self.response[delay] = gain
+                self.precise = True
                 self.limit = 32768
-                self.learned = True
+                self.stable = self.response.copy()
                 self.misses = 0
             return None
         render = np.fft.rfft(ref[-size:])
@@ -134,28 +136,30 @@ class RoomReturn:
         if clipped:
             self.limit = peak
 
-        def predict():
-            echo = np.fft.irfft(render * np.fft.rfft(self.response))[-len(mic):]
+        def predict(response):
+            echo = np.fft.irfft(render * np.fft.rfft(response))[-len(mic):]
             return echo.clip(-self.limit, self.limit)
 
-        echo = predict()
-        residual = mic - echo
-        error = residual @ residual
-        match = (mic @ echo) / np.sqrt(max(1, power * (echo @ echo)))
-        # Saturation removes information about the peaks. Require a close
-        # prediction on the remaining samples before trusting the filter.
-        if error < (.02 if clipped else .001) * power:
-            self.learned = True
+        # Keep adapting a trial filter even while the last good estimate
+        # is frozen. Only promote it if it also predicts fresh input.
+        trial = predict(self.response)
+        delta = mic - trial
+        match = (mic @ trial) / np.sqrt(max(1, power * (trial @ trial)))
+        echo = predict(self.stable) if self.stable is not None else None
+        trial_error = delta @ delta
+        if trial_error < (.02 if clipped else .001) * power and (
+                echo is None or trial_error < (mic - echo) @ (mic - echo)):
+            self.stable = self.response.copy()
+            echo = trial
+            self.precise = trial_error < .0001 * power
         self.misses = self.misses + 1 if match < .1 and power else 0
         if self.misses > 15:
             self.response.fill(0)
-            self.learned = False
             self.limit = 32768
             self.misses = 0
+            delta = mic
 
-        # Freeze during double talk. Never use an update to explain away
-        # speech in the very window that trained it.
-        if power and (not self.learned or error < .01 * power or clipped):
+        if power:
             end = size - len(mic)  # exclude circular wraparound
             start = 0
             if match > .3:
@@ -168,7 +172,6 @@ class RoomReturn:
             # the estimate. Smooth over about 80 Hz at 16 kHz.
             density = abs(render) ** 2
             scale = np.convolve(density, np.ones(41) / 41, mode='same') + max(1, density.mean() * .001)
-            delta = residual
             for _ in range(4 if clipped else 2):
                 # Steepest descent on squared prediction error. Normalize
                 # the step by how much it changes the predicted signal.
@@ -177,12 +180,33 @@ class RoomReturn:
                 gradient[:start] = gradient[end:] = 0
                 change = np.fft.irfft(render * np.fft.rfft(gradient))[-len(mic):]
                 self.response += gradient * ((delta @ change) / max(1, change @ change))
-                delta = mic - predict()
+                delta = mic - predict(self.response)
 
+        if echo is None:
+            return None
+        match = (mic @ echo) / np.sqrt(max(1, power * (echo @ echo)))
+        # A volume change preserves the waveform. Check short blocks as
+        # well, since the step can fall inside the comparison window.
+        if match > .999:
+            self.stable *= (mic @ echo) / (echo @ echo)
+            return np.zeros_like(mic)
+        residual = mic - echo
+        error = residual @ residual
+        for i in range(0, 4 * self.chunk, self.chunk):
+            block = slice(i, i + self.chunk)
+            x, y = echo[block], mic[block]
+            # At unchanged gain the small residual can be a quiet onset.
+            if abs(x @ (y - x)) > .05 * (x @ x) and (x @ y) ** 2 > .998 * (x @ x) * (y @ y):
+                residual[block] = 0
         # A loud interruption can bury a valid prediction. Allow a weak
         # match only when subtraction itself is small relative to the mic.
-        if self.learned and ((match > .12 and error < power) or echo @ echo < .04 * power):
-            return residual if error > .002 * power else np.zeros_like(mic)
+        if (match > .12 and error < power) or echo @ echo < .04 * power:
+            if self.precise:
+                return residual
+            # Lossy playback leaves speech-shaped distortion. Fade from
+            # the echo floor (1% of mic power) to full level at 5% rather
+            # than switching the entire residual on at a single threshold.
+            return residual * np.clip((error / power - .01) / .04, 0, 1)
         return None
 
 
@@ -249,6 +273,10 @@ class Canceller:
         paired = ref[:len(ref) - self._ahead * self.chunk]
         direct = (peak, dot[peak] / energy[peak]) if score[peak] > .9999 else None
         separated = self._room.separate(paired, mic, direct)
+        if separated is None and direct is None and self._room.stable is not None:
+            # A moved speaker invalidates the old delay. Leave AEC3's
+            # output intact while the trial filter learns the new path.
+            return
         if separated is not None:
             self.talk.mixed = 60
             self.talk.independent = False
