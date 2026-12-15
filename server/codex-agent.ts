@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { agentInstructions } from './model-discussion.ts';
 
 // The available tools depend on the model as well as the app-server version.
-const tested = ['gpt-5.4', 'gpt-5.4-mini'] as const;
+const tested = ['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-6.2-astra'] as const;
 type CodexModel = typeof tested[number];
 export class CodexError extends Error {
   constructor(stage: string) { super(`Codex turn failed: ${stage}`); }
@@ -19,11 +19,9 @@ export function selectCodexModel(catalog: unknown): CodexModel {
     throw new CodexError('invalid model catalog');
   }
   const listed = catalog.models.filter(m => m?.visibility === 'list').map(m => m.slug);
-  for (const slug of listed) {
-    const match = tested.find(model => model === slug);
-    if (match) return match;
-  }
-  const recognized = ['gpt-5.5', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra'].filter(m => listed.includes(m));
+  const match = tested.find(model => listed.includes(model));
+  if (match) return match;
+  const recognized = ['gpt-5.5'].filter(m => listed.includes(m));
   throw new CodexError(`no tested model listed (recognized: ${recognized.join(', ') || 'none'})`);
 }
 
@@ -86,10 +84,26 @@ export async function codexTurn(auth: { access: string } | { port: number }, mod
     ...['incremental_tools', 'incremental_tools_legacy', 'goals', 'shell_tool', 'unified_exec', 'multi_agent', 'hooks', 'apps',
       'view_image', 'shell_snapshot', 'sleep_tool', 'tool_suggest'].map(k => `features.${k}=false`)];
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-codex-'));
-  const child = spawn(executable, ['app-server', '--listen', 'stdio://', '--strict-config', ...settings.flatMap(s => ['-c', s])], {
-    cwd: home, stdio: ['pipe', 'pipe', 'ignore'], env: { HOME: home, CODEX_HOME: home, PATH: '/usr/bin:/bin',
-      ACCESS_TOKEN: 'port' in auth ? 'synthetic' : auth.access },
-  });
+  // The bundled Sol catalog enables execution and delegation even with shell_tool off.
+  // Configure only the selected account model and use direct namespaced tools.
+  const catalog = path.join(home, 'models.json');
+  let child;
+  try {
+    fs.writeFileSync(catalog, JSON.stringify({ models: [{
+      slug: model, display_name: model, visibility: 'list', priority: 0, supported_in_api: true,
+      base_instructions: agentInstructions,
+      tool_mode: 'direct', shell_type: 'disabled', node_repl_disabled: true, experimental_supported_tools: [],
+      supported_reasoning_levels: [], support_verbosity: false, truncation_policy: { mode: 'tokens', limit: 10000 },
+    }] }));
+    settings.push(`model_catalog_json=${JSON.stringify(catalog)}`);
+    child = spawn(executable, ['app-server', '--listen', 'stdio://', '--strict-config', ...settings.flatMap(s => ['-c', s])], {
+      cwd: home, stdio: ['pipe', 'pipe', 'ignore'], env: { HOME: home, CODEX_HOME: home, PATH: '/usr/bin:/bin',
+        ACCESS_TOKEN: 'port' in auth ? 'synthetic' : auth.access },
+    });
+  } catch {
+    fs.rmSync(home, { recursive: true, force: true });
+    throw new CodexError('Codex start');
+  }
   const closed = once(child, 'close').catch(() => {});
   const stop = () => { child.kill('SIGKILL'); };
   let stage = 'Codex start';

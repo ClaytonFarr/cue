@@ -14,8 +14,9 @@ const stub = `
     accounts = []; active = null;
     async disconnect() { if (process.env.FAIL === 'cleanup') throw Error('private fixture'); this.active = null; return true; }
     async prove() { if (this.active === null) throw Error('Sign in'); console.log('LOOKUP'); }
-    async discuss() {
+    async discuss(text, propose, signal, selected) {
       if (this.active === null) throw Error('Sign in');
+      selected('gpt-6.2-sol');
       console.log('CODEX');
       if (process.env.FAIL === 'tool') throw new CodexError('Codex turn failed: unexpected tool');
     }
@@ -121,7 +122,8 @@ for piped in (False, True):
         (b'Claude Code proposal skipped.', None), end])
     run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'skip\r'), (b'ChatGPT test skipped.', None), *decline])
     run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (b'Cue stopped at local sign-in listener.', None), *decline], fail='login')
-    failed = [(prompt, b'y\r'), (b'OPEN', None), (action, b'codex\r'), (b'CODEX', None),
+    failed = [(prompt, b'y\r'), (b'OPEN', None), (action, b'codex\r'),
+              (b'Selected listed Codex model: gpt-6.2-sol', None), (b'CODEX', None),
               (b'Codex turn failed: unexpected tool', None), (b'Disconnected locally.', None),
               (b'Disconnected profiles refused requests', None), (b'ChatGPT did not complete', None), offer]
     run(piped, b'', failed + [(claude, b'n\r'), end], fail='tool')

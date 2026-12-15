@@ -19,17 +19,20 @@ test('a tool call racing the turn reply waits for its identity, or is discarded 
   assert.deepEqual(await replay(thread, started, call), [thread]);
 });
 
-test('select only a listed, tested Codex model in catalog order', () => {
-  const models = [{ visibility:'list', slug:'gpt-6.2-sol' }, { visibility:'hide', slug:'gpt-5.4' }, {visibility:'list', slug:'private fixture'}];
-  assert.throws(() => selectCodexModel({models}), { message:'Codex turn failed: no tested model listed (recognized: gpt-6.2-sol)' });
+const studio = ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra'].map(slug => ({ visibility: 'list', slug }));
+test('select a tested model from the account, never a hidden or unrecognized slug', () => {
+  const models = [{ visibility:'list', slug:'gpt-5.5' }, { visibility:'hide', slug:'gpt-6.2-sol' }, {visibility:'list', slug:'private fixture'}];
+  assert.throws(() => selectCodexModel({models}), { message:'Codex turn failed: no tested model listed (recognized: gpt-5.5)' });
   assert.throws(() => selectCodexModel({data:[]}), /invalid model catalog/);
-  models.push({ visibility:'list', slug:'gpt-5.4-mini' }, { visibility:'list', slug:'gpt-5.4' });
-  assert.equal(selectCodexModel({models}), 'gpt-5.4-mini');
+  assert.throws(() => selectCodexModel({models:[]}), /no tested model/);
+  assert.equal(selectCodexModel({models:studio}), 'gpt-6.2-sol');
+  assert.equal(selectCodexModel({models:[...models, studio[2], studio[0]]}), 'gpt-6.1-sol');
 });
 
 /** Real pinned app-server over stdio. Only the model is a loopback fixture. */
-for (const name of ['propose', 'mini', 'send', 'other namespace', 'duplicate', 'failed']) test(`Codex tool boundary: ${name}`, async t => {
-  const model = name === 'mini' ? 'gpt-5.4-mini' : 'gpt-5.4';
+for (const name of ['studio', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-5.4', 'gpt-5.4-mini', 'send', 'other namespace', 'delegate', 'duplicate', 'failed']) test(`Codex tool boundary: ${name}`, async t => {
+  const models = name.startsWith('gpt-') ? [{ visibility: 'list', slug: name }] : studio;
+  const model = selectCodexModel({models});
   const bodies: any[] = [], authorizations: string[] = [], paths: string[] = [];
   let label = '';
   const server = createServer(async (req, res) => {
@@ -45,9 +48,11 @@ for (const name of ['propose', 'mini', 'send', 'other namespace', 'duplicate', '
     if (name === 'failed') {
       event('response.failed', {response:{id,status:'failed',error:{code:'invalid_request_error',message:'sensitive fixture'}}});
     } else {
+      const namespace = name === 'delegate' ? 'collaboration' : name === 'other namespace' ? 'other' : 'cue';
+      const tool = name === 'delegate' ? 'spawn_agent' : name === 'send' ? 'send' : 'propose';
+      const args = name === 'delegate' ? {message:'Synthetic check'} : {intent:'answer',text:'Friday.'};
       const item = bodies.length === 1 || name === 'duplicate' && bodies.length === 2
-        ? { type:'function_call', id:'fc_'+id, namespace:name === 'other namespace' ? 'other' : 'cue', name:name === 'send' ? 'send' : 'propose',
-          call_id:'call_'+id, arguments:JSON.stringify({intent:'answer',text:'Friday.'}) }
+        ? { type:'function_call', id:'fc_'+id, namespace, name:tool, call_id:'call_'+id, arguments:JSON.stringify(args) }
         : { type:'message', id:'msg_'+id, role:'assistant', phase:'final_answer', content:[{ type:'output_text', text:label }] };
       event('response.output_item.added', { output_index:0, item });
       event('response.output_item.done', { output_index:0, item });
@@ -66,7 +71,7 @@ for (const name of ['propose', 'mini', 'send', 'other namespace', 'duplicate', '
     label = await propose(args);
     return label;
   }, AbortSignal.timeout(15_000)));
-  if (name === 'propose' || name === 'mini') {
+  if (name === 'studio' || name.startsWith('gpt-')) {
     await result;
     assert.deepEqual(calls, [{ intent:'answer', text:'Friday.' }]);
     assert.equal(bodies.length, 2);
@@ -80,10 +85,13 @@ for (const name of ['propose', 'mini', 'send', 'other namespace', 'duplicate', '
   for (const [i, body] of bodies.entries()) {
     assert.equal(paths[i], '/v1/responses');
     assert.equal(authorizations[i], 'Bearer synthetic');
-    assert.equal(body.model, model);
+    assert.equal(body.model, models === studio ? 'gpt-6.2-sol' : name);
     assert.equal(body.store, false);
     assert.equal(body.stream, true);
     assert.ok(!body.input.some((i: any) => i.type === 'additional_tools'));
-    assert.deepEqual(body.tools.map((ns: any) => [ns.name, ns.tools.map((t: any) => t.name)]), [['message_user',['request_user_input']],['cue',['propose']]]);
+    assert.deepEqual(body.tools.map((ns: any) => [ns.type, ns.name, ns.tools.map((t: any) => [t.type, t.name])]), [
+      ['namespace', 'message_user', [['function', 'request_user_input']]],
+      ['namespace', 'cue', [['function', 'propose']]],
+    ]);
   }
 });

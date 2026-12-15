@@ -100,7 +100,11 @@ async function claude() {
   const method = await claudeStatus();
   console.log('Claude Code:', method);
   if (method !== 'claude.ai') {
-    console.log('No Claude request. API keys and cloud accounts use separate billing.');
+    if (method === 'unknown') console.log('Cue could not access or verify the Claude Code login and billing method.');
+    else if (method === 'signed-out') console.log('Claude Code reports no visible login. Check claude auth status in this tab.');
+    else if (method === 'missing') console.log('Cue could not find an installed Claude Code CLI.');
+    else console.log('API keys and cloud accounts use separate billing.');
+    console.log('No Claude request.');
     return;
   }
   console.log('The Agent SDK uses Commercial Terms. Anthropic can block or rebill use without notice, including usage credits.');

@@ -12,21 +12,26 @@ async function installed(cwd: string) {
   if ('ANTHROPIC_API_KEY' in process.env) return 'api-key';
   if (Object.keys(process.env).some(k => /^CLAUDE_CODE_USE_(BEDROCK|VERTEX|FOUNDRY)$/.test(k))) return 'cloud';
   if (Object.keys(process.env).some(k => /^(ANTHROPIC_|CLAUDE_CODE_OAUTH|CLAUDE_CONFIG_DIR|CLAUDE_CODE_USE_)/.test(k))) return 'unknown';
-  const env = { HOME: os.homedir(), PATH: process.env.PATH };
-  const paths = [...(env.PATH ?? '').split(path.delimiter), path.join(env.HOME, '.local/bin')];
+  const paths = [...(process.env.PATH ?? '').split(path.delimiter), path.join(os.homedir(), '.local/bin')];
   const binary = paths.filter(p => path.isAbsolute(p) && !p.includes('node_modules')).map(p => path.join(p, 'claude')).find(p => fs.existsSync(p));
   if (!binary) return 'missing';
   try {
+    // The installed Mac CLI reports no login without USER, even with the right HOME.
+    const env = { HOME: os.homedir(), PATH: process.env.PATH, USER: os.userInfo().username };
     // Managed hooks and environment overrides can survive an empty settingSources list.
     const settings = await resolveSettings({ cwd, settingSources: [] });
     if (settings.machinePolicy?.didNotLoad !== false || settings.sources.some(s => s.source === 'managed')) return 'unknown';
-    const { stdout } = await promisify(execFile)(binary, ['auth', 'status', '--json'], { cwd, env, timeout: 10_000, maxBuffer: 32_768 })
-      .catch(e => { if (e.code === 1) return { stdout: e.stdout }; throw e; });
-    const status = JSON.parse(stdout);
-    if (status.loggedIn === false) return 'signed-out';
-    if (status.loggedIn !== true) return 'unknown';
+    const result = await promisify(execFile)(binary, ['auth', 'status', '--json'], { cwd, env, timeout: 10_000, maxBuffer: 32_768 })
+      .catch(e => { if (e.code === 1) return { stdout: e.stdout, stderr: e.stderr, failed: true }; throw e; });
+    const status = JSON.parse(result.stdout);
+    if (status.error || status.errors?.length) return 'unknown';
     if (status.apiProvider && status.apiProvider !== 'firstParty') return 'cloud';
     if (status.authMethod === 'api_key' || (status.apiKeySource && status.apiKeySource !== 'none')) return 'api-key';
+    if ('failed' in result) {
+      return !result.stderr && status.loggedIn === false && status.authMethod === 'none' && status.apiProvider === 'firstParty'
+        ? 'signed-out' : 'unknown';
+    }
+    if (status.loggedIn !== true) return 'unknown';
     if (status.authMethod !== 'claude.ai' || status.apiProvider !== 'firstParty') return 'unknown';
     if (typeof status.email !== 'string' || !status.email.trim()) return 'unknown';
     return { binary, env, email: status.email };

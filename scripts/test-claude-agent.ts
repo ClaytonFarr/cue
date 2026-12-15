@@ -11,8 +11,9 @@ import { discussion } from '../server/model-discussion.ts';
 function setup(t: import('node:test').TestContext) {
   fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
   const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/claude-'));
-  const old = { HOME: process.env.HOME, PATH: process.env.PATH, CLAUDE_CODE_SIMPLE: process.env.CLAUDE_CODE_SIMPLE };
+  const old = { HOME: process.env.HOME, PATH: process.env.PATH, USER: process.env.USER, CLAUDE_CODE_SIMPLE: process.env.CLAUDE_CODE_SIMPLE };
   process.env.HOME = home;
+  process.env.USER = 'not-the-os-user';
   process.env.PATH = home + ':/usr/bin:/bin';
   process.env.CLAUDE_CODE_SIMPLE = '1';
   process.env.CUE_TEST_SECRET = 'synthetic';
@@ -27,6 +28,7 @@ function setup(t: import('node:test').TestContext) {
   fs.writeFileSync(`${home}/log`, '');
   fs.writeFileSync(`${home}/claude`, `#!${process.execPath}
 import fs from 'node:fs';
+import os from 'node:os';
 import { createInterface } from 'node:readline';
 const home = process.env.HOME, mode = fs.readFileSync(home+'/mode','utf8');
 const record = s => fs.appendFileSync(home+'/log', s+'\\n');
@@ -34,9 +36,15 @@ const args = process.argv.slice(2);
 if (process.env.CUE_TEST_SECRET || process.env.CLAUDE_CODE_SIMPLE || args.includes('--bare') || process.env.ANTHROPIC_BASE_URL) process.exit(3);
 if (args.join(' ') === 'auth status --json') {
   record('status');
-  console.log(JSON.stringify({loggedIn: mode !== 'out',authMethod: mode === 'key' ? 'api_key' : 'claude.ai',apiProvider:mode === 'cloud'?'bedrock':'firstParty',email:'private@example.org'}));
-  process.exit(mode === 'out' ? 1 : 0);
+  if (mode === 'inaccessible') console.error('private fixture');
+  if (mode === 'out' || mode === 'inaccessible' || process.env.USER !== os.userInfo().username) {
+    console.log(JSON.stringify({loggedIn:false,authMethod:'none',apiProvider:'firstParty'}));
+    process.exit(1);
+  }
+  console.log(JSON.stringify({loggedIn:true,authMethod:mode === 'key' ? 'api_key' : 'claude.ai',apiProvider:mode === 'cloud'?'bedrock':'firstParty',email:'private@example.org'}));
+  process.exit(mode === 'inconsistent' ? 1 : 0);
 }
+if (process.env.USER !== os.userInfo().username) process.exit(4);
 record(JSON.stringify(args));
 const send = x => console.log(JSON.stringify(x));
 createInterface({input:process.stdin}).on('line', line => {
@@ -74,7 +82,7 @@ test('the SDK only accepts a proposal after the CLI confirms the tool list', asy
 
 test('no login, API billing, cloud and unknown credentials do not start inference', async t => {
   const { mode, log } = setup(t);
-  for (const [name, expected] of [['out','signed-out'], ['key','api-key'], ['cloud','cloud']]) {
+  for (const [name, expected] of [['out','signed-out'], ['inaccessible','unknown'], ['inconsistent','unknown'], ['key','api-key'], ['cloud','cloud']]) {
     mode(name);
     assert.equal(await claudeStatus(), expected);
     await assert.rejects(claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000)));
@@ -82,7 +90,7 @@ test('no login, API billing, cloud and unknown credentials do not start inferenc
   process.env.ANTHROPIC_API_KEY = 'fixture';
   assert.equal(await claudeStatus(), 'api-key');
   await assert.rejects(claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000)));
-  assert.equal(log(), 'status\n'.repeat(6));
+  assert.equal(log(), 'status\n'.repeat(10));
 });
 
 test('Claude preflight updates the selected account and the discussion without a manual status check', async t => {
