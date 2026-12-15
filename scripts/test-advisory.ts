@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import { advicePrompt, advisor, parseAdvice } from '../server/advisory.ts';
+import { advicePrompt, parseAdvice } from './advisory.ts';
+import { currentAsk } from '../server/current-ask.ts';
+import { discussion } from '../server/model-discussion.ts';
 import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
 
@@ -23,7 +25,7 @@ test('only a single exact choice can be offered', () => {
   for (const good of ['answer', 'discuss', 'ask-worker', 'clarify']) assert.equal(parseAdvice(` ${good}\n`), good);
 });
 
-test('offer advice only while the same private question and draft are current', async t => {
+test('accept owned collaborative work, never a different account, destination or stale question', async t => {
   fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
   const dir = fs.mkdtempSync('.amp/in/orb-backup/advice-');
   let store: CueStore | undefined;
@@ -41,38 +43,42 @@ test('offer advice only while the same private question and draft are current', 
   await change({ kind: 'ask', id: ask, subject: 'day', content: { question, summary: 'Not shared with model', blocking: null,
     dueAt: null, sources: [{ thread: 'T-day', message, hash: cueSourceHash(question) }] } });
   const focus = { generation, revision: (await knowledge.read()).record.revision, ask };
-  const work = { owner: ownerId, private: true, collaborators: 0, open: true, latest: message, blocked: false };
+  const work = { thread: 'T-day', owner: ownerId, open: true, latest: message, blocked: false };
   let state = work, owner = ownerId, calls = 0, during = () => {};
-  const advise = advisor({ knowledge, owner: () => owner, work: async () => state }, async prompt => {
+  const access = { knowledge, owner: () => owner, work: async (thread: string) => {
+    assert.equal(thread, 'T-day');
+    return state;
+  } };
+  const submit = discussion(access.owner, async (f, user) => (await currentAsk(access, f, user))?.question ?? null, () => 'session', async prompt => {
     calls++;
-    assert.equal(prompt, advicePrompt(question, 'Friday.'));
+    assert.equal(JSON.parse(prompt).question, question);
+    assert.doesNotMatch(prompt, /Not shared|T-day|user_test/);
     during();
-    return 'answer';
+    return 'Which Friday?';
   });
   const controller = new AbortController();
-  const run = (patch = {}) => advise({ ...focus, ...patch }, 'Friday.', controller.signal);
-  assert.deepEqual(await Promise.all([run(), run()]), ['answer', 'busy']);
-  for (const patch of [{ ask: 'absent' }, { revision: -1 }, { generation: 'old' }]) assert.equal(await run(patch), 'clarify');
-  for (const patch of [{ private: false }, { collaborators: 1 }, { open: false }, { blocked: true }, { owner: 'other' }, { latest: 'M-new' }]) {
-    state = { ...work, ...patch };
-    assert.equal(await run(), 'clarify');
+  const run = (patch = {}) => submit({ ...focus, ...patch }, 'Friday.', controller.signal);
+  for (const extra of [{ private: false, collaborators: 2 }, { private: true, collaborators: 1 }, {}]) {
+    state = { ...work, ...extra };
+    assert.equal((await run()).reply, 'Which Friday?');
   }
-  for (const collaborators of [undefined, null, '0', false, -1, 2]) {
-    state = JSON.parse(JSON.stringify({ ...work, collaborators }));
-    assert.equal(await run(), 'clarify');
+  for (const patch of [{ ask: 'absent' }, { revision: -1 }, { generation: 'old' }]) await assert.rejects(run(patch));
+  for (const patch of [{ thread: 'T-other' }, { open: false }, { blocked: true }, { owner: 'other' }, { latest: 'M-new' }]) {
+    state = { ...work, ...patch };
+    await assert.rejects(run());
   }
   state = work;
-  for (source of [undefined, 'changed']) assert.equal(await run(), 'clarify');
-  assert.equal(calls, 1);
+  for (source of [undefined, 'changed']) await assert.rejects(run());
+  assert.equal(calls, 3);
   source = question;
   during = () => { state = { ...work, latest: 'M-new' }; };
-  assert.equal(await run(), 'clarify');
+  await assert.rejects(run());
   state = work;
   during = () => { owner = 'another'; };
-  assert.equal(await run(), 'clarify');
+  await assert.rejects(run());
   owner = ownerId;
   during = () => controller.abort();
-  assert.equal(await run(), 'clarify');
-  assert.equal(calls, 4);
+  await assert.rejects(run());
+  assert.equal(calls, 6);
   assert.equal((await knowledge.read()).record.revision, focus.revision);
 });
