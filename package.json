@@ -36,7 +36,8 @@
     "onnxruntime-web": "1.31.1",
     "parakeet.wgsl": "1.1.0",
     "phonon-tts": "0.8.2",
-    "ws": "8"
+    "ws": "8",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7",

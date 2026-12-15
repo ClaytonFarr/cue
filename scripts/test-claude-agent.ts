@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { claudeStatus, claudeTurn } from '../server/claude-agent.ts';
+
+/** Real SDK, fake installed CLI. The fixture accepts only synthetic input and never uses a network. */
+function setup(t: import('node:test').TestContext) {
+  fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
+  const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/claude-'));
+  const old = { ...process.env };
+  process.env.HOME = home;
+  process.env.PATH = home + ':/usr/bin:/bin';
+  process.env.CLAUDE_CODE_SIMPLE = '1';
+  process.env.CUE_TEST_SECRET = 'synthetic';
+  t.after(() => { process.env = old; fs.rmSync(home, { recursive:true }); });
+  const mode = (name: string) => fs.writeFileSync(`${home}/mode`, name);
+  const log = () => fs.readFileSync(`${home}/log`, 'utf8');
+  fs.writeFileSync(`${home}/log`, '');
+  fs.writeFileSync(`${home}/claude`, `#!${process.execPath}
+const fs = require('node:fs'), home = process.env.HOME, mode = fs.readFileSync(home+'/mode','utf8');
+const record = s => fs.appendFileSync(home+'/log', s+'\\n');
+const args = process.argv.slice(2);
+if (process.env.CUE_TEST_SECRET || process.env.CLAUDE_CODE_SIMPLE || args.includes('--bare') || process.env.ANTHROPIC_BASE_URL) process.exit(3);
+if (args.join(' ') === 'auth status --json') {
+  record('status');
+  console.log(JSON.stringify({loggedIn: mode !== 'out',authMethod: mode === 'key' ? 'api_key' : 'claude.ai',apiProvider:mode === 'cloud'?'bedrock':'firstParty',email:'private@example.org'}));
+  process.exit(mode === 'out' ? 1 : 0);
+}
+record(JSON.stringify(args));
+const send = x => console.log(JSON.stringify(x));
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+ const m = JSON.parse(line);
+ if(m.type==='control_request') {
+  const account={apiProvider:'firstParty',apiKeySource:mode==='switch'?'apiKeyHelper':'none',tokenSource:'claude.ai',subscriptionType:'pro'};
+  send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{account,models:[],commands:[],agents:[],mcp_servers_applied:true}}});
+ } else if(m.type==='user') {
+  record('prompt');
+  send({type:'result',subtype:'success',result:'synthetic response',is_error:false,permission_denials:mode==='denied'?[{tool_name:'Bash'}]:[]});
+ }
+});`, { mode: 0o700 });
+  return { mode, log };
+}
+
+test('no login, API billing, cloud and unknown credentials do not start inference', async t => {
+  const { mode, log } = setup(t);
+  for (const [name, expected] of [['out','signed-out'], ['key','api-key'], ['cloud','cloud']]) {
+    mode(name);
+    assert.equal(await claudeStatus(), expected);
+    await assert.rejects(claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000)));
+  }
+  process.env.ANTHROPIC_API_KEY = 'fixture';
+  assert.equal(await claudeStatus(), 'api-key');
+  await assert.rejects(claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000)));
+  assert.equal(log(), 'status\n'.repeat(6));
+});
+
+test('check SDK billing before releasing the prompt; disable built-in tools and inherited settings', async t => {
+  const { mode, log } = setup(t);
+  const turn = () => claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000));
+  mode('switch');
+  await assert.rejects(turn());
+  assert.ok(!log().includes('prompt\n'));
+  mode('ok');
+  assert.equal(await turn(), 'synthetic response');
+  const args: string[] = JSON.parse(log().split('\n').find(x => x.startsWith('['))!);
+  for (const flag of ['--tools', '--setting-sources']) {
+    assert.ok(args.includes(flag));
+    assert.equal(args[args.indexOf(flag) + 1], '');
+  }
+  assert.ok(args.includes('--strict-mcp-config'));
+  assert.ok(args.includes('--no-session-persistence'));
+  assert.ok(args.includes('mcp__cue__propose'));
+  mode('denied');
+  await assert.rejects(turn());
+  assert.equal(log().split('\n').filter(s => s === 'prompt').length, 2);
+});
