@@ -33,6 +33,14 @@ Decided Dec 15, 2026. Cue fresh build plan revision 3 and [target architecture](
 
 After Tier 1 proof, continue through [Tier 2 and Tier 3](m3.md#later-exit-checks) without a feedback gate. Do not rerun closed spikes. Stop at Tier 4 for one release decision on main, packaging and migration. Installation and first use do not approve release.
 
+## Tier 3 decisions after revision 3
+
+Decided Dec 15 for implementation **after Tier 2**. These supersede the earlier spike fallbacks, not their measurements. Do not rerun the spikes.
+
+- Register Cue as an Amp OAuth client for tool-free inference and test `amp.ai.generate`. Use the working route after checking tool refusal and isolation. Fall back to Puck readings.
+- Use the [router with the fewest wrong routes](router-studio.md). GLiNER2.5-Decide and GLiClass tied at zero wrong proposals. GLiNER had more exact results (13/32 vs 4/32), so use it, measure accuracy, ask when unsure and keep Answer, Discuss and Ask Worker visible.
+- Build direct ChatGPT and Claude agent clients. Keep Puck until signed in. Arrange one sign-in session when both clients are ready.
+
 ## Permission boundary
 
 Dec 15 approval, only owner can change. One fresh Astra 6.3 builder and one fresh independent Opus 5.5 review per milestone, small orbs. Share these limits including review:
@@ -40,7 +48,7 @@ Dec 15 approval, only owner can change. One fresh Astra 6.3 builder and one fres
 - Orb access token via secret only. Existing Cue calls on a new trial profile. M0 to M2 enforce a read and send allowlist in code. M3 alone permits one real read-only day.
 - Create and archive up to 12 low-cost workers titled `Cue test` and one throwaway Space per milestone. At most 40 live sends per milestone, only to build-created threads. Trial-created Puck chats and `Cue (background)` readings only, archive each reading. No other Puck messages in M0.
 - Push `cue-next` or milestone branches from it (M0 only `cue-next`). No real sends or edits, daily install or profile changes, main pushes or merges, deletion of anything not created by the build, Satellite, larger orb, API key or Claude sign-in.
-- Studio only, one task at a time, isolated builds, speech models, scoped recordings and throwaway instances. No virtual audio device without approval. No new credentials, Spaces or account sampling. Keep daily profiles and rollback intact.
+- Studio only, one task at a time, isolated builds, speech models, scoped recordings and throwaway instances. Studio owns the approved BlackHole installation through Homebrew. No new credentials, Spaces or account sampling in Tier 1. Keep daily profiles and rollback intact.
 
 ## Change rules
 
