@@ -67,6 +67,45 @@ for (const action of ['focus', 'open', 'discuss', 'answer']) test(`N2: provision
   assert.equal(record.asks[0].pending, null);
 });
 
+test('N2: a failed batch retries both provisional asks in place after backoff, preserving only opened wording', async t => {
+  const dir = fs.mkdtempSync('.amp/in/orb-backup/notice-');
+  const scope = { ownerId: 'user_test', kind: 'personal' as const, helperId: 'cue-test-helper', base: '/' };
+  const content = (thread: string) => [{ type: 'text', text: `Please choose ${thread}` }];
+  const service = new CueService(new CueStore(dir, scope), { check() {}, source: async s => JSON.stringify(content(s.thread)), visit: async () => false });
+  t.after(() => { service.close(); fs.rmSync(dir, { recursive: true }); });
+  let state: CueWatch | null = null, calls = 0, now = Date.now();
+  const work = ['T-cover', 'T-paper'].map(thread => ({ thread, project: null, title: thread, signal: `M-${thread}`, updatedAt: new Date(now).toISOString(), asking: content(thread)[0].text }));
+  const run = () => cueCatchUp(service, {
+    now: () => now, gapMs: 1000, work: async () => work,
+    state: { read: () => structuredClone(state), write: v => { state = structuredClone(v); } },
+    report: async thread => ({ message: `M-${thread}`, text: content(thread)[0].text, content: content(thread) }),
+    interpret: async () => {
+      if (++calls === 1) throw new Error('reading unavailable');
+      return JSON.stringify({ asks: work.map((w, i) => ({ report: i + 1, subject: w.title, question: `Which ${w.title}?`, summary: `Details ${i}`, blocking: null, dueAt: null })) });
+    },
+  });
+  await assert.rejects(run(), /reading unavailable/);
+  const first = await service.read();
+  const ids = first.record.asks.map(a => a.id);
+  assert.equal(ids.length, 2);
+  assert.deepEqual(first.provisional.sort(), [...ids].sort());
+  service.opened(ids[0]);
+  now += 1999;
+  assert.equal((await run()).failures, 1);
+  assert.equal(calls, 1);
+  now++;
+  assert.equal((await run()).read, 2);
+  now += 3000;
+  assert.equal((await run()).read, 0);
+  assert.equal(calls, 2);
+  const { record, provisional } = await service.read();
+  assert.deepEqual(provisional, []);
+  assert.deepEqual(record.asks.map(a => a.id), ids);
+  assert.deepEqual(record.asks.map(a => a.question), ['Please choose T-cover', 'Which T-paper?']);
+  assert.deepEqual(record.asks.map(a => a.summary), ['Details 0', 'Details 1']);
+  assert(record.asks.every(a => !a.pending));
+});
+
 test('R: priority cannot cross bands, including exactly day three, stops and unequal waits', () => {
   const ask = (id: string, openedAt: number, fields: Partial<CueAsk> = {}): CueAsk => ({ id, subject: 'other', openedAt, updatedAt: openedAt, state: 'open', sources: [], summary: '', question: id, blocking: null, dueAt: null, outcome: null, returnAt: null, pending: null, ...fields });
   const asks = [ask('later', 2, { dueAt: 259200101 }), ask('old', 1), ask('priority', 99, { subject: 'a' }),
