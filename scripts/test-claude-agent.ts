@@ -65,11 +65,20 @@ createInterface({input:process.stdin}).on('line', line => {
   const commands=mode==='command'?[{name:'private fixture'}]:[];
   const agents=['claude','Explore','general-purpose','Plan','statusline-setup'].map(name=>({name}));
   if(mode==='agent') agents.push({name:'private fixture'});
-  const response=m.request.subtype==='mcp_status'?{mcpServers}:{account,models:[],commands,agents};
+  if(['analyst','easel','shadow'].includes(mode)) agents.push({name:'comment-thread-analyst'});
+  if(mode==='duplicate') agents.push({name:'Explore'});
+  let response={account,models:[],commands,agents,claude_code_version:mode==='version'?'2.1.333':'2.1.332'};
+  if(m.request.subtype==='get_context_usage') {
+    record('context:'+m.request.detail);
+    if(m.request.detail!=='summary') process.exit(5);
+    response=mode==='unavailable'?{}:{agents:mode==='shadow'?[{agentType:'comment-thread-analyst',source:'flagSettings',tokens:0}]:[]};
+  }
+  if(m.request.subtype==='mcp_status') { record('servers'); response={mcpServers}; }
   send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response}});
  } else if(m.type==='user') {
   record('prompt');
   const event = ${JSON.stringify(studioInit)};
+  if(mode==='easel') event.plugins.push({name:'cc-plugin-easel'});
   if(mode==='late-key') event.apiKeySource='user';
   if(mode==='plugin') event.plugins.push({name:'private fixture'},{name:'cc-plugin-tips'});
   if(mode==='skill') event.skills.push('private fixture','doctor');
@@ -79,7 +88,7 @@ createInterface({input:process.stdin}).on('line', line => {
   if(mode==='disconnected') event.mcp_servers[0].status='failed';
   if(mode==='stream') { console.error('private fixture'); process.exit(1); }
   if(mode!=='missing' && mode!=='early') send(event);
-  if(mode==='proposal' || mode==='early') return send({type:'control_request',request_id:'draft',request:{subtype:'mcp_message',server_name:'cue',
+  if(mode==='proposal' || mode==='analyst' || mode==='early') return send({type:'control_request',request_id:'draft',request:{subtype:'mcp_message',server_name:'cue',
     message:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'propose',arguments:{intent:'answer',text:'Friday.'}}}}});
   send({type:'result',subtype:'success',result:'synthetic response',is_error:false,permission_denials:mode==='denied'?[{tool_name:'Bash'}]:[]});
  } else if(m.type==='control_response' && m.response.request_id==='draft') {
@@ -101,6 +110,30 @@ test('the SDK only accepts a proposal after the CLI confirms the tool list', asy
   const result = await run();
   assert.deepEqual(calls, [{ intent: 'answer', text: 'Friday.' }]);
   assert.equal(result, label);
+});
+
+test('only the fixed analyst can join the five known agents; Easel still blocks the proposal', async t => {
+  const { mode, log } = setup(t);
+  let stage = '';
+  const run = () => proveProposal((text, propose, signal) => claudeTurn(text, propose, signal, value => { stage = value; }));
+  mode('agent');
+  await assert.rejects(run());
+  assert.equal(stage, 'preflight agents (1 other; plugins unavailable)');
+  assert.ok(!log().includes('context:'));
+  for (const name of ['duplicate', 'version', 'shadow', 'unavailable']) {
+    mode(name);
+    await assert.rejects(run());
+    assert.equal(stage, 'preflight agent origin (plugins unavailable)');
+  }
+  assert.equal(log().split('\n').filter(s => s === 'context:summary').length, 2);
+  assert.ok(!log().includes('servers\n'));
+  assert.ok(!log().includes('prompt\n'));
+  mode('easel');
+  await assert.rejects(run());
+  assert.equal(stage, 'init plugins (1, cc-plugin-easel)');
+  mode('analyst');
+  await run();
+  assert.equal(stage, 'result');
 });
 
 test('Studio init replay reaches the fresh-label proof and distinguishes stops before a proposal', async t => {
@@ -177,11 +210,9 @@ test('check SDK billing before releasing the prompt; disable built-in tools and 
     await assert.rejects(turn());
     assert.equal(stage, 'proposal server check');
   }
-  for (const name of ['command', 'agent']) {
-    mode(name);
-    await assert.rejects(turn());
-    assert.equal(stage, `preflight ${name}s`);
-  }
+  mode('command');
+  await assert.rejects(turn());
+  assert.equal(stage, 'preflight commands');
   assert.ok(!log().includes('prompt\n'));
   mode('ok');
   assert.equal(await turn(), 'synthetic response');

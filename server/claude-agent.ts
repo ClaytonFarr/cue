@@ -14,7 +14,7 @@ const optionalPlugins = [
   'cc-plugin-diff', 'cc-plugin-promos', 'cc-plugin-you-should-know', 'cc-plugin-easel', 'claude-platform',
 ];
 const publicPlugins = [...optionalPlugins, 'cc-plugin-sec-default', 'cc-plugin-hipaa-default'];
-const builtinAgents = ['claude', 'Explore', 'general-purpose', 'Plan', 'statusline-setup'];
+const builtinAgents = ['claude', 'Explore', 'general-purpose', 'Plan', 'statusline-setup', 'comment-thread-analyst'];
 
 // Print only counts and known public names. Local plugin and skill names can contain private data.
 function initFailure(event: SDKSystemMessage) {
@@ -115,7 +115,7 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
       permissionMode: 'dontAsk', persistSession: false, maxTurns: 2,
       systemPrompt: agentInstructions,
     } });
-    const { account, commands, agents } = await session.initializationResult();
+    const { account, commands, agents, claude_code_version } = await session.initializationResult();
     stage?.('account and billing check');
     if (!account || account.email !== login.email || account.apiProvider !== 'firstParty'
       || typeof account.subscriptionType !== 'string' || !account.subscriptionType.trim()
@@ -123,8 +123,19 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
       || (account.tokenSource !== undefined && account.tokenSource !== 'claude.ai')) throw new ClaudeUnavailable('unknown');
     stage?.('preflight commands');
     if (commands.length) throw Error();
-    stage?.('preflight agents');
-    if (agents.some(agent => !builtinAgents.includes(agent.name))) throw Error();
+    // Initialize has no loaded-plugin inventory. reloadPlugins would change the session.
+    stage?.('preflight agents (plugins unavailable)');
+    const other = agents.filter(agent => !builtinAgents.includes(agent.name)).length;
+    if (other) {
+      stage?.(`preflight agents (${other} other; plugins unavailable)`);
+      throw Error();
+    }
+    // Names can collide. In 2.1.332 the local summary lists every non-built-in active
+    // agent, including zero-token rows. Full detail would make token-count requests.
+    stage?.('preflight agent origin (plugins unavailable)');
+    if (claude_code_version !== '2.1.332' || new Set(agents.map(a => a.name)).size !== agents.length) throw Error();
+    const summary = await session.getContextUsage({ detail: 'summary' });
+    if (!Array.isArray(summary.agents) || summary.agents.length) throw Error();
     // mcp_servers_applied covers serialized servers, not the in-process SDK server.
     stage?.('proposal server check');
     const servers = await session.mcpServerStatus();
