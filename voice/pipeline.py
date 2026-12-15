@@ -295,7 +295,6 @@ class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
         self._turn_text: list[str] = []
         self._short_task = None
         self._silent_since = None
-        self._text_current = False  # a transcript arrived since he last started speaking
 
     async def _reset(self):
         self._turn_text = []
@@ -312,7 +311,7 @@ class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
         await super().cleanup()
 
     async def _handle_vad_user_started_speaking(self, frame):
-        self._text_current = False  # the text so far no longer covers what he is saying
+        self._text = ""  # Pipecat's timeout must wait for this segment, too.
         await self._cancel_short()
         await super()._handle_vad_user_started_speaking(frame)
 
@@ -323,13 +322,16 @@ class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
 
     async def _handle_transcription(self, frame):
         self._turn_text.append(frame.text)
-        self._text_current = True
+        # SegmentedSTT marks an earlier segment nonfinal if speech resumed
+        # during recognition. Keep its words, but don't end on that segment.
+        if not frame.finalized:
+            return
         await super()._handle_transcription(frame)
         await self._maybe_short()
 
     async def _maybe_short(self):
         if (self._turn_complete or self._vad_user_speaking or not self._vad_stopped or self._short_task
-                or not self._text_current):
+                or not self._text):
             return
         if not short_complete(" ".join(self._turn_text)):
             return
@@ -342,7 +344,7 @@ class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
         except asyncio.CancelledError:
             return
         self._short_task = None
-        if self._vad_user_speaking or self._turn_complete or not self._text_current:
+        if self._vad_user_speaking or self._turn_complete or not self._text:
             return
         if not short_complete(" ".join(self._turn_text)):
             return

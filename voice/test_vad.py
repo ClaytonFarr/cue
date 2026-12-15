@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from pipecat.audio.speech_segment_buffer import SpeechSegmentBuffer
+from pipecat.audio.turn.base_turn_analyzer import BaseTurnAnalyzer, EndOfTurnState
 from pipecat.clocks.system_clock import SystemClock
 from pipecat.frames.frames import InputAudioRawFrame
 from pipecat.processors.frame_processor import FrameProcessor, FrameProcessorSetup
@@ -71,6 +72,26 @@ class SpeakerStart(unittest.IsolatedAsyncioTestCase):
         await self.feed(pipeline.BotStartedSpeakingFrame())
         await asyncio.sleep(0)
         self.start.report_user_turn_started.assert_not_awaited()
+
+
+class ResumedTurn(unittest.IsolatedAsyncioTestCase):
+    async def test_earlier_segment_cannot_finish_resumed_turn(self):
+        analyzer = Mock(spec=BaseTurnAnalyzer)
+        analyzer.analyze_end_of_turn.return_value = (EndOfTurnState.COMPLETE, None)
+        stop = pipeline.ShortPhraseTurnStop(turn_analyzer=analyzer)
+        tasks = TaskManager(loop=asyncio.get_running_loop())
+        await stop.setup(FrameProcessorSetup(clock=SystemClock(), task_manager=tasks, pipeline_worker=None))
+        self.addAsyncCleanup(stop.cleanup)
+        stop.report_user_turn_stopped = AsyncMock()
+        await stop.process_frame(pipeline.VADUserStartedSpeakingFrame())
+        await stop.process_frame(pipeline.VADUserStoppedSpeakingFrame(stop_secs=.2))
+        await stop.process_frame(pipeline.VADUserStartedSpeakingFrame())
+        await stop.process_frame(pipeline.TranscriptionFrame('Schedule it for Friday.', 'user', 'now', finalized=False))
+        await stop.process_frame(pipeline.VADUserStoppedSpeakingFrame(timestamp=1, stop_secs=.2))
+        await stop._timeout_task
+        stop.report_user_turn_stopped.assert_not_awaited()
+        await stop.process_frame(pipeline.TranscriptionFrame('Morning.', 'user', 'now', finalized=True))
+        stop.report_user_turn_stopped.assert_awaited_once()
 
 
 class CallIdle(unittest.IsolatedAsyncioTestCase):
