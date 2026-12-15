@@ -111,7 +111,7 @@ async function claude() {
   console.log('Claude Code sends a synthetic draft request and tool result to Anthropic. No work data. Cue does not change your login.');
   stage = 'Claude Code tool check';
   if (!await confirm('Use Claude Code for one synthetic proposal?', 'Claude Code proposal')) return;
-  await proveProposal(claudeTurn);
+  await proveProposal((text, propose, signal) => claudeTurn(text, propose, signal, name => { stage = `Claude Code ${name}`; }));
   console.log('Claude Code passed. One proposal and its fresh label matched. Claude Code access in this trial has ended.');
 }
 
@@ -122,9 +122,17 @@ function report(e: unknown) {
 }
 
 try {
-  const result = await run();
-  if (result) {
-    if (result !== 'passed') console.log(`ChatGPT did not complete (${result}).`);
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === '--claude-only') {
     await claude();
+  } else if (!args.length) {
+    const result = await run();
+    if (result) {
+      if (result !== 'passed') console.log(`ChatGPT did not complete (${result}).`);
+      await claude();
+    }
+  } else {
+    console.error('Unexpected trial arguments. No provider check ran.');
+    process.exitCode = 1;
   }
 } catch (e) { report(e); }

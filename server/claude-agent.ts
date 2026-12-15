@@ -46,7 +46,9 @@ export async function claudeStatus() {
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 }
 
-export async function claudeTurn(text: string, propose: (args: unknown) => Promise<string>, signal: AbortSignal) {
+export async function claudeTurn(text: string, propose: (args: unknown) => Promise<string>, signal: AbortSignal,
+  stage?: (name: string) => void) {
+  stage?.('login preflight');
   signal.throwIfAborted();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-claude-'));
   const controller = new AbortController();
@@ -71,17 +73,34 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
       used = true;
       return { content: [{ type: 'text', text: await propose(args) }] };
     })] });
+    stage?.('SDK initialization');
     session = query({ prompt: prompt(), options: {
       cwd, env: login.env, pathToClaudeCodeExecutable: login.binary, abortController: controller,
       tools: [], skills: [], settingSources: [], strictMcpConfig: true, mcpServers: { cue }, allowedTools: ['mcp__cue__propose'],
-      settings: { disableAllHooks: true, autoMemoryEnabled: false, disableBundledSkills: true, disableSkillShellExecution: true },
+      extraArgs: { 'disable-slash-commands': null },
+      settings: {
+        disableAllHooks: true, autoMemoryEnabled: false, disableBundledSkills: true, disableSkillShellExecution: true,
+        syncClaudeAiPlugins: false, syncClaudeAiSkills: false,
+        enabledPlugins: {
+          'cc-plugin-agents-md@builtin': false, 'cc-plugin-telemetry@builtin': false,
+          'cc-plugin-privacy@builtin': false, 'cc-plugin-plugin-authoring@builtin': false,
+        },
+      },
       permissionMode: 'dontAsk', persistSession: false, maxTurns: 2,
       systemPrompt: agentInstructions,
     } });
-    const { account, mcp_servers_applied } = await session.initializationResult();
-    if (!mcp_servers_applied) throw Error();
+    const { account } = await session.initializationResult();
+    stage?.('account and billing check');
     if (!account || account.email !== login.email || account.apiProvider !== 'firstParty'
-      || !account.subscriptionType || account.apiKeySource !== 'none' || account.tokenSource !== 'claude.ai') throw new ClaudeUnavailable('unknown');
+      || typeof account.subscriptionType !== 'string' || !account.subscriptionType.trim()
+      || (account.apiKeySource !== undefined && account.apiKeySource !== 'none')
+      || (account.tokenSource !== undefined && account.tokenSource !== 'claude.ai')) throw new ClaudeUnavailable('unknown');
+    // mcp_servers_applied covers serialized servers, not the in-process SDK server.
+    stage?.('proposal server check');
+    const servers = await session.mcpServerStatus();
+    if (servers.length !== 1 || servers[0].name !== 'cue' || servers[0].status !== 'connected'
+      || servers[0].tools?.length !== 1 || servers[0].tools[0].name !== 'propose') throw Error();
+    stage?.('init event');
     release(true);
     for await (const event of session) {
       controller.signal.throwIfAborted();
@@ -90,9 +109,12 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
           || event.tools.length !== 1 || event.tools[0] !== 'mcp__cue__propose' || event.mcp_servers.length !== 1
           || event.mcp_servers[0].name !== 'cue' || event.mcp_servers[0].status !== 'connected') break;
         initialized = true;
+        stage?.('proposal');
       }
       if (event.type !== 'result') continue;
-      if (!initialized || event.subtype !== 'success' || event.is_error || event.permission_denials.length || !event.result.trim()) break;
+      if (!initialized) break;
+      stage?.('result');
+      if (event.subtype !== 'success' || event.is_error || event.permission_denials.length || !event.result.trim()) break;
       return event.result;
     }
   } catch (error) {

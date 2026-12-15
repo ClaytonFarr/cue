@@ -50,11 +50,15 @@ const send = x => console.log(JSON.stringify(x));
 createInterface({input:process.stdin}).on('line', line => {
  const m = JSON.parse(line);
  if(m.type==='control_request') {
-  const account={email:mode==='changed'?'other@example.org':'private@example.org',apiProvider:'firstParty',apiKeySource:mode==='switch'?'apiKeyHelper':'none',tokenSource:mode==='override'?'env':'claude.ai',subscriptionType:'pro'};
-  send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{account,models:[],commands:[],agents:[],mcp_servers_applied:true}}});
+  const account={email:mode==='changed'?'other@example.org':'private@example.org',apiProvider:mode==='provider'?'bedrock':'firstParty',
+    apiKeySource:mode==='switch'?'apiKeyHelper':undefined,tokenSource:mode==='override'?'env':undefined,subscriptionType:mode==='blank'?' ':'pro'};
+  const mcpServers=[{name:'cue',status:mode==='down'?'failed':'connected',tools:[{name:mode==='wrong'?'other':'propose'}]}];
+  const response=m.request.subtype==='mcp_status'?{mcpServers}:{account,models:[],commands:[],agents:[]};
+  send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response}});
  } else if(m.type==='user') {
   record('prompt');
-  if(mode!=='missing' && mode!=='early') send({type:'system',subtype:'init',apiKeySource:'none',permissionMode:'dontAsk',plugins:[],skills:[],
+  if(mode!=='missing' && mode!=='early') send({type:'system',subtype:'init',apiKeySource:mode==='late-key'?'user':'none',permissionMode:'dontAsk',
+    plugins:mode==='plugin'?[{name:'other'}]:[],skills:mode==='skill'?['doctor']:[],
     tools:mode==='extra'?['Bash','mcp__cue__propose']:['mcp__cue__propose'],mcp_servers:[{name:'cue',status:'connected'}]});
   if(mode==='proposal' || mode==='early') return send({type:'control_request',request_id:'draft',request:{subtype:'mcp_message',server_name:'cue',
     message:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'propose',arguments:{intent:'answer',text:'Friday.'}}}}});
@@ -120,10 +124,17 @@ test('Claude preflight updates the selected account and the discussion without a
 
 test('check SDK billing before releasing the prompt; disable built-in tools and inherited settings', async t => {
   const { mode, log } = setup(t);
-  const turn = () => claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000));
-  for (const name of ['switch', 'changed', 'override']) {
+  let stage = '';
+  const turn = () => claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000), name => { stage = name; });
+  for (const name of ['switch', 'changed', 'override', 'provider', 'blank']) {
     mode(name);
     await assert.rejects(turn());
+    assert.equal(stage, 'account and billing check');
+  }
+  for (const name of ['down', 'wrong']) {
+    mode(name);
+    await assert.rejects(turn());
+    assert.equal(stage, 'proposal server check');
   }
   assert.ok(!log().includes('prompt\n'));
   mode('ok');
@@ -131,11 +142,13 @@ test('check SDK billing before releasing the prompt; disable built-in tools and 
   const args: string[] = JSON.parse(log().split('\n').find(x => x.startsWith('['))!);
   assert.deepEqual(args.filter(a => a.startsWith('--tools') || a.startsWith('--setting-sources')), ['--tools=', '--setting-sources=']);
   assert.ok(args.includes('--strict-mcp-config'));
+  assert.ok(args.includes('--disable-slash-commands'));
   assert.ok(args.includes('--no-session-persistence'));
   assert.deepEqual(args.filter(a => a.startsWith('--allowedTools')), ['--allowedTools=mcp__cue__propose']);
-  for (const name of ['denied', 'extra', 'missing']) {
+  for (const name of ['denied', 'extra', 'missing', 'plugin', 'skill', 'late-key']) {
     mode(name);
     await assert.rejects(turn());
+    assert.equal(stage, name === 'denied' ? 'result' : 'init event');
   }
-  assert.equal(log().split('\n').filter(s => s === 'prompt').length, 4);
+  assert.equal(log().split('\n').filter(s => s === 'prompt').length, 7);
 });
