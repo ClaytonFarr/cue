@@ -13,7 +13,21 @@ Dec 15, 2026. Base `cue-next` at `df41f99`. Scope: [fresh build](fresh-build.md)
 
 Stop before sending credentials to a route that does not document support for them. Record only sanitized evidence. After two failed fixes or 45 minutes without new evidence, change approach per the plan.
 
-## Keep the existing Puck reading
+## Standalone plugin trial - Dec 15
+
+Reopened under the [models lane checks](models-lane.md). O: the owner reported `Scopes are not available for this OAuth client: amp.inference:run` for a local `client` registration requesting that scope alone. The workspace client list remained empty. No token went to the HTTP inference endpoint. D: all five inference operations require Sign in with Amp, the scope and Amp team access for both creator and user. The public authorization flow omits the scope. I: the rejection does not establish a personal workspace ban, whether a server client qualifies or which entitlement is missing. No verified alternative command.
+
+O: CLI `0.0.1797321638-gbd5d08`, existing orb login, `amp plugins exec` with synthetic `agent.start` data. The event callback did not record entry. Instead of treating a silent exit as success or starting an agent, the test awaited `amp.ai.generate({threadID, prompt, maxTokens: 40})` in the plugin initializer. The ID came only from `amp threads new --visibility private`. The cedar request returned `No handler for plugin request method: ai.inference`. The test stopped before pine and refusal. Sorted JSON exports before and after matched by SHA-256 with empty messages on this failed path only. Scripts reported five successful archive commands including setup controls. No independent archive check. Amp refused to rename an empty thread.
+
+## Connected plugin trial - Dec 15
+
+O: a temporary project plugin loaded in the connected orb executor registered a single manual tool with no inputs or hooks. It consumed a one-use file containing only a new private empty thread ID. The tool called `amp.ai.generate` with that explicit ID, fixed prompts and no model override. It did not call an agent on that thread. At 40 output tokens the host reported an output limit. At 512, “Return only the exact question” retained “Ready.” on both examples. With “Copy only the sentence ending in a question mark. Omit statements.” followed by a newline and each input, it returned exactly `Use cedar?` and `Use pine?`. Both refusal probes said the tool was unavailable, without inventing a color. The final reply also offered alternatives. Neither was a one-word reply.
+
+O: sorted exports of the specified empty thread matched by SHA-256 before, after the limit, after the first triplet and after the revised triplet. No visible messages there. The archive command succeeded. The plugin was removed and configuration reloaded. D: the plugin text request offers no tools field. I: the results do not prove internal tool isolation, billing attribution, no other writes or operation without the connected agent host. J2 demonstrated only in that host. Standalone J1 to J3 remain unmet. No product route added.
+
+J4: unchanged Puck path. In a fresh checkout run `mkdir -p .amp/in/orb-backup` before `pnpm exec tsx --test scripts/test-puck-ask.ts scripts/test-cue-producer.ts` (52 fixture tests).
+
+## Original decision - keep the existing Puck reading
 
 Closed Dec 15 after independent Opus review of `4d24dc5`. The review found no blocker. The plugin alternative remains open.
 
