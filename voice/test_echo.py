@@ -10,7 +10,8 @@ from echo import Canceller
 class SpeakerAudio(unittest.TestCase):
     def test_capture_pause_after_the_canceller_learns_the_echo_path(self):
         rng = np.random.default_rng(11)
-        playback = rng.integers(-3000, 3000, (600, 160), dtype=np.int16)
+        playback = rng.integers(-3000, 3000, (800, 160), dtype=np.int16)
+        playback[510:600] = 0  # later reply, after the original gap flag clears
         speech = rng.integers(-1900, 1900, playback.shape, dtype=np.int16)
         echo = (.35 * np.roll(playback, 12, axis=0)).astype(np.int16)
         for mixed in (False, True):
@@ -18,7 +19,8 @@ class SpeakerAudio(unittest.TestCase):
                 c = Canceller()
                 mic = echo.copy()
                 if mixed:
-                    mic[360:] += speech[360:]
+                    mic[360:490] += speech[360:490]
+                mic[730:] = 0  # the return path disappears during playback
                 result = []
                 for i, block in enumerate(playback):
                     c.far(block.tobytes(), 16000)
@@ -28,6 +30,12 @@ class SpeakerAudio(unittest.TestCase):
                     if i >= 360:
                         result.append(np.frombuffer(audio, np.int16))
                 first = np.concatenate(result[11:111]).astype(float)
+                aligned = np.stack(result[11:])
+                later = aligned[620-360:730-360]
+                self.assertLess(np.linalg.norm(later), .05 * np.linalg.norm(echo[620:730]),
+                                'playback leaked into a later turn')
+                self.assertLess(np.max(np.abs(aligned[750-360:].astype(float))), 32,
+                                'a cached return path injected playback into silence')
                 if not mixed:
                     self.assertLess(np.linalg.norm(first), .05 * np.linalg.norm(echo[360:460]))
                     continue

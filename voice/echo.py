@@ -23,9 +23,9 @@ def resample(a: np.ndarray, src: int, dst: int) -> np.ndarray:
 class DoubleTalk:
     """Guard against AEC3 erasing the near voice on a route with no audible return.
 
-    Keep the AEC running. Recover suppressed speech only after checking for
-    independent mic activity against recent playback. A delayed match
-    (including inverted polarity) keeps the normal AEC output for that window.
+    Keep the AEC running. A delayed match (including inverted playback)
+    rules out unfiltered recovery. Canceller checks the buffered result
+    against playback again before releasing it to recognition.
     """
 
     def __init__(self, chunk):
@@ -113,7 +113,8 @@ class Canceller:
         self.talk = DoubleTalk(self.chunk)
         self._render = deque(maxlen=60)
         self._mic = deque(maxlen=12)
-        self._compare_in = 0
+        self._checked = 0
+        self._path = None
         # Keep the start of the syllable until the 120 ms comparison is in.
         self._pending = deque()
         self._far_rest = np.zeros(0, np.int16)
@@ -124,22 +125,75 @@ class Canceller:
     def _frame(self, a: np.ndarray):
         return self._rtc.AudioFrame(a.tobytes(), self.rate, 1, self.chunk)
 
-    def _contains_playback(self):
+    def _playback_offset(self, ref, mic, size):
         # A second voice can mask playback in the slope comparison. Check
         # whether frequency bands still agree on a delay (GCC-PHAT). Taper
         # the edges so the window cuts themselves don't look like a match.
-        size = 1 << (len(self._render) * self.chunk + len(self._mic) * self.chunk - 1).bit_length()
         edge = np.hanning(self.chunk)[:self.chunk // 2]
 
         def spectrum(blocks):
-            samples = np.concatenate(blocks).astype(float)
+            samples = blocks.copy()
             samples[:len(edge)] *= edge
             samples[-len(edge):] *= edge[::-1]
             return np.fft.rfft(samples, size)
 
-        cross = spectrum(self._render) * spectrum(self._mic).conj()
-        match = np.fft.irfft(cross / np.maximum(abs(cross), 1e-6))
-        return np.max(abs(match[:(len(self._render) - len(self._mic)) * self.chunk + 1])) > 0.10
+        cross = spectrum(ref) * spectrum(mic).conj()
+        match = abs(np.fft.irfft(cross / np.maximum(abs(cross), 1e-6)))[:len(ref) - len(mic) + 1]
+        offset = np.argmax(match)
+        return offset if match[offset] > .10 else None
+
+    def _remove_residual(self):
+        # After a capture pause even a previously converged AEC can pass
+        # playback. Check the next 40 ms before it leaves the onset buffer.
+        ref = np.concatenate(self._render).astype(float)
+        mic = np.concatenate(self._mic).astype(float)
+        size = 1 << (len(ref) + len(mic) - 1).bit_length()
+        spectrum = np.fft.rfft(ref, size)
+        power = np.r_[0, np.cumsum(ref * ref)]
+        energy = power[len(mic):] - power[:-len(mic)]
+
+        dot = np.fft.irfft(spectrum * np.fft.rfft(mic, size).conj())[:len(energy)]
+        score = abs(dot) / np.sqrt(np.maximum(1, energy * (mic @ mic)))
+        peak = np.argmax(score)
+        # A phase peak alone can occur between unrelated voiced syllables.
+        # Require agreement in the waveform before learning a return path.
+        offset = peak if score[peak] > .95 else self._playback_offset(ref, mic, size)
+        dominant = score[peak] > .75
+        measured = offset is not None and score[offset] > .15
+        if measured:
+            self._path = offset, abs(dot[offset] / energy[offset])
+        if dominant or measured:
+            self.talk.mixed = 60
+            self.talk.independent = False
+
+        count = 4 * self.chunk
+        if dominant:
+            # Most mic energy is explained by a delayed copy of playback.
+            result = np.zeros(count)
+        elif self._path and self.talk.mixed:
+            # The return can disappear partway through a window. Check each
+            # 10 ms block so a cached gain cannot inject playback into silence.
+            start, limit = self._path
+            result = mic[:count].copy()
+            for i in range(0, count, self.chunk):
+                playback = ref[start + i:start + i + self.chunk]
+                block = result[i:i + self.chunk]
+                level = playback @ playback
+                overlap = block @ playback
+                # A short voiced fragment can resemble an unrelated vowel.
+                # Only discard a near-exact copy at the measured delay.
+                if overlap ** 2 > .95 ** 2 * level * (block @ block):
+                    block.fill(0)
+                elif level:
+                    block -= np.clip(overlap / level, -limit, limit) * playback
+        elif self.talk.independent:
+            # Avoid alternating between the mic and time-shifted AEC output
+            # inside an independent syllable as the suppression level changes.
+            result = mic[:count]
+        else:
+            return
+        for i, block in enumerate(result.clip(-32768, 32767).astype(np.int16).reshape(4, self.chunk)):
+            self._pending[i] = block, block
 
     def far(self, audio: bytes, rate: int):
         """Puck's audio as it was sent to the page."""
@@ -181,14 +235,11 @@ class Canceller:
                 # Earlier frames do not belong to the resumed input.
                 self._pending.clear()
                 self._mic.clear()
-                self._compare_in = 0
+                self._checked = 0
+                self._path = None
             self._mic.append(block)
-            if self._compare_in:
-                self._compare_in -= 1
-            elif len(self._mic) >= 9 and len(self._render) == 60 and any(self.talk.rendering):
-                if self._contains_playback():
-                    self.talk.mixed = 60  # protect a full render window, including short pauses
-                self._compare_in = 3
+            if not self.talk.mixed:
+                self._path = None
             if self.talk.restore(block.tolist(), clean.tolist()):
                 # AEC3 shifts the signal in time. Mixing raw and processed
                 # samples would cancel some frequencies in the recovered word.
@@ -196,6 +247,11 @@ class Canceller:
                 clean = block
             # A later recovery must not restore already identified echo.
             self._pending.append((clean if self.talk.echo else block, clean))
+            if self._checked:
+                self._checked -= 1
+            elif len(self._pending) == self._mic.maxlen and len(self._render) == 60 and any(self.talk.rendering):
+                self._remove_residual()
+                self._checked = 3
             output = self._pending.popleft()[1] if len(self._pending) >= self.talk.energy.maxlen else np.zeros_like(clean)
             self._out = np.concatenate([self._out, output])
         self._near_rest = a[whole:]
