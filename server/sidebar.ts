@@ -160,28 +160,36 @@ export async function spaceIds() {
  * After a write (a pin, a rename) a read starts fresh, so it never returns the list from before the change.
  */
 let reading: ReturnType<typeof readSidebar> | null = null;
-export function sidebar(check = false) {
+export function sidebar(receipts?: ReadonlyMap<string, string>) {
   // A trial export is a full thread read. The helper refreshes it once per check; page requests share that result.
-  if (trial && check) reading = null;
-  const mine = (reading ??= readSidebar().finally(() => { if (!trial && reading === mine) reading = null; }));
+  if (trial && receipts) reading = null;
+  const mine = (reading ??= readSidebar(receipts).finally(() => { if (!trial && reading === mine) reading = null; }));
   return mine;
 }
 export function sidebarChanged() { if (!trial) reading = null; }
 
-async function readSidebar() {
+// An exported Cue send can lack an author. Only a received message for this exact worker can stand in for it.
+export function trialAnswerAt(messages: any[], owner: string, worker: string, receipts?: ReadonlyMap<string, string>) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== 'user' || typeof m.meta?.sentAt !== 'number' || m.meta.fromToolUseID || m.meta.fromExecutorThreadID) continue;
+    if (m.meta.fromUserID === owner || receipts?.get(m.protocolMessageID ?? m.messageId) === worker) return new Date(m.meta.sentAt).toISOString();
+  }
+}
+
+async function readSidebar(receipts?: ReadonlyMap<string, string>) {
   me ??= await currentUserId();
   const [{ threads }, side, projs] = await Promise.all([amp.threads({ limit: 200 }), amp.sidebar(), projects()]);
   // The trial's scoped list lacks the live sidebar's status. Keep only the worker's status and turn evidence.
   if (trial) await Promise.all(side.recentThreads.map(async t => {
     const { id, meta, updatedAt, messages } = JSON.parse(await cli(['threads', 'export', t.id], { timeoutMs: 15000 }));
     if (id !== t.id) denied();
-    const owner = messages.findLast((m: any) => m.role === 'user' && m.meta?.fromUserID === me && !m.meta.fromToolUseID && !m.meta.fromExecutorThreadID);
+    const at = me ? trialAnswerAt(messages, me, id, receipts) : undefined;
     t.parentThreadID ??= messages[0]?.meta?.fromExecutorThreadID;
     t.statusMessage = meta?.statusMessage;
     t.meta = {
       deleted: meta?.deleted, lastKnownAgentState: meta?.lastKnownAgentState,
-      lastUserMessageAt: typeof owner?.meta.sentAt === 'number' ? new Date(owner.meta.sentAt).toISOString() : undefined,
-      lastUserMessageBy: owner?.meta.fromUserID,
+      lastUserMessageAt: at, lastUserMessageBy: at ? me : undefined,
     };
     t.updatedAt = updatedAt;
   }));

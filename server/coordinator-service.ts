@@ -20,6 +20,7 @@ import { CueStore, cueSourceHash } from './cue-store.ts';
 import { CueService } from './cue-service.ts';
 import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
+import { trial } from './trial.ts';
 
 let root: CoordinatorOperations | undefined;
 let knowledge: CueService | undefined;
@@ -261,7 +262,17 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   const retest = !catching && !retestedSaved && (before?.failures ?? 0) > 0;
   if (!catching) retestedSaved = true;
   let listed: ReturnType<typeof sidebar> | undefined;
-  const items = () => (listed ??= sidebar(true));
+  const list = async () => {
+    if (!trial) return sidebar();
+    const receipts = new Map<string, string>();
+    try {
+      for (const op of (await cueSending()?.discover())?.operations ?? []) {
+        if (op.state === 'received' && op.recipient) receipts.set(op.messageId, op.recipient);
+      }
+    } catch { /* Without receipts the trial can still notice asks, but cannot infer an author. */ }
+    return sidebar(receipts);
+  };
+  const items = () => (listed ??= list());
   if (catching) return catching;
   catching = cueCatchUp(service, {
     onFlag: () => events.emit('cue'),

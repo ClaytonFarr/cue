@@ -59,3 +59,14 @@ test('trial confines discovery, history, sockets and CLI before transport and ch
   configure([worker], 41);
   assert.throws(() => new Trial(dir), refusal);
 });
+
+test('trial dates an authorless answer by received ID and destination, never a relay or another worker', async () => {
+  const { trialAnswerAt } = await import('../server/sidebar.ts');
+  const receipts = new Map([['M-1', 'T-one']]);
+  const answer = { role: 'user', protocolMessageID: 'M-1', meta: { sentAt: 123 } };
+  assert.equal(trialAnswerAt([answer], 'me', 'T-one', receipts), new Date(123).toISOString());
+  assert.equal(trialAnswerAt([answer], 'me', 'T-other', receipts), undefined);
+  assert.equal(trialAnswerAt([answer], 'me', 'T-one', new Map()), undefined);
+  const relay = { ...answer, meta: { sentAt: 456, fromExecutorThreadID: 'T-other', fromUserID: 'me' } };
+  assert.equal(trialAnswerAt([relay], 'me', 'T-one', receipts), undefined);
+});
