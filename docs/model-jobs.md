@@ -29,6 +29,12 @@ O: sorted exports of the specified empty thread matched by SHA-256 before, after
 
 J4: unchanged Puck path. In a fresh checkout run `mkdir -p .amp/in/orb-backup` before `pnpm exec tsx --test scripts/test-puck-ask.ts scripts/test-cue-producer.ts` (52 fixture tests).
 
+## Orb webhook is a separate background option
+
+D: [Amp plugin API](https://ampcode.com/docs/plugin-api#ampcode-plugin-type-reference) describes `amp.createWebhook` in an unarchived orb thread. A POST to the secret capability URL can wake the orb. Delivery is at least once, with retries and a 30-second handler deadline. The URL is a credential. This is not a local CLI handler or the scoped HTTP inference route.
+
+I: the handler could call `amp.ai.generate` without Cue registering an OAuth client or starting an agent turn. No documented synchronous model result was found. A callback or thread write and event deduplication would be needed. Untested and unsuitable for interactive routing. No bridge built. Keep Puck readings.
+
 ## Original decision - keep the existing Puck reading
 
 Closed Dec 15 after independent Opus review of `4d24dc5`. The review found no blocker. The plugin alternative remains open.
