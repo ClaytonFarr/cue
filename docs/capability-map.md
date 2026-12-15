@@ -1,6 +1,6 @@
 # Capability map
 
-**M0 (O, code):** The [trial](fresh-build.md) limits the account portal to a disposable subset. No change to normal client counts or verification status. The restricted list does not prove account-wide coverage.
+**M0 (O, Dec 15):** [Live baseline and independent review](m0-baseline.md) on `32dfda9` covered disposable workers only. No account-wide coverage claim.
 
 Counts and call sites checked 2026-12-12 against `e6c6ab2`. Each row compares Amp's app with Cue and records proof for the named build only. [Amp routes](amp-routes.md) lists the calls, including those Amp has not published. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) is historical.
 
@@ -444,6 +444,8 @@ The client's own app and tools, even when they call Amp underneath.
 Sources for Amp's app: the parity read-in's live look (tabs); an Accessibility read of Amp's Mac app (the rail, [build plan, Rail](build-plan.md#client-build-2-decided-2026-11-28)); (D) is Amp's [Mac app docs](https://ampcode.com/docs/apps/mac) (⌘[ and ⌘], Help > Keyboard Shortcuts) and the news post [Opus 5.5](https://ampcode.com/news/opus-5.5) (the agent dragged the Mac app's sidebar closed: a thin source; read 2026-11-30). The local server, deploys, fallback and smoke test are the client's own, with no recorded comparison, so they are ?.
 
 ### Cue
+
+**Partial live evidence (O, `32dfda9`):** Both runs discovered directly worded asks via Puck from a standalone and a Space-started worker. Each of four single-destination answers matched one exact ID and text in independent history, with Received and the next reply in Details. Removing a worker with an open ask blocked delivery. Restoring access did not replay the refused answer. A new click sent it once. [Controls and limits](m0-baseline.md). The rows stay unverified as a whole: the trial missed indirect questions and did not exercise flagged discovery, cross-thread settlement, multiple recipients or manual recovery live.
 
 Cue is the home: it turns finished work into asks and sends the person's direction back to the work. Its knowledge is in SQLite (`server/cue-store.ts`: subjects, asks with their sources, evidence waiting for review, parked items, priorities and visits); `server/cue-service.ts` rechecks each source's exact hash and current access. Each send is an operation in the journal (`server/coordinator-journal.ts`), the only authority for delivery. How Cue calls Amp: [Amp routes, Cue's own calls](amp-routes.md#cues-own-calls). Design: [Cue design](intent-and-direction.md#cue-design).
 

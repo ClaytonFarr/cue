@@ -1,6 +1,6 @@
 # Amp routes: how Cue calls Amp
 
-**M0 trial only (O, code):** The restricted account helper substitutes `listThreads` with explicit `threadIDs` for the account-wide sidebar and never searches Puck or lists projects. Only the operator's disposable workers and fresh background readings can reach history and socket authorization. Only readings can be titled and archived. No new Amp method or product capability. See [trial limits](fresh-build.md).
+**M0 trial only (O, Dec 15, `32dfda9`):** The restricted helper substitutes `listThreads` with explicit `threadIDs` for `listSidebarRecentThreads` and skips Puck search and project listing. Only listed workers and fresh background readings can reach history and socket authorization. Only readings can be titled and archived. The scoped list did not supply the waiting flag, last answer time or starter to Cue. Independent `amp threads export` reads showed the flag in `meta.statusMessage.waitingOnInput`. This CLI check ran outside Cue. [M0 evidence and M1 constraint](m0-baseline.md). No new product call.
 
 Status 2026-12-09. Every call Cue makes to Amp, which of them Amp has published, whether a public route can now do the same job, and why Cue needs the ones it hasn't. Which capability uses which call, and whether Amp's own app has it, is in the [capability map](capability-map.md). Marks: D (documented), O (observed), I (inferred or untested).
 
