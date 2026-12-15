@@ -151,16 +151,22 @@ class RoomReturn:
         match = (mic @ trial) / np.sqrt(max(1, power * (trial @ trial)))
         echo = predict(self.stable) if self.stable is not None else None
         trial_error = delta @ delta
+        # A loud reflection need not be a single copy. For noisy fits
+        # count adjacent taps together: a direct return can fall between
+        # samples, splitting its energy across both.
+        weak_match = trial_error < .06 * power
+        if dominant and weak_match:
+            taps = self.response ** 2
+            weak_match = 2 * (taps[:-1] + taps[1:]).max() <= taps.sum()
         # Room noise and speaker distortion can keep a valid prediction
         # above the clean threshold. Require five successive matches and
         # never displace a clean estimate or a dominant playback copy
         # with this weaker evidence.
-        self.consistent = self.consistent + 1 if not dominant and trial_error < .06 * power else 0
+        self.consistent = self.consistent + 1 if weak_match else 0
         noisy = self.consistent >= 5 and (echo is None or self.floor > .02)
         accurate = trial_error < (.02 if clipped else .001) * power
         # A compressed vowel can briefly fit a direct path. Check that
         # fit repeatedly only when one delay outweighs all other taps.
-        # A loud reflection is not necessarily a single delayed copy.
         self.dominant_matches = self.dominant_matches + 1 if dominant and accurate else 0
         if dominant and accurate and self.dominant_matches < 5:
             taps = self.response ** 2
