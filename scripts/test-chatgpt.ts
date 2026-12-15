@@ -148,6 +148,7 @@ test('reject unrelated callbacks before transport and invalid identity or scope 
     await assert.rejects(a.finish(begin()));
     await assert.rejects(a.prove(), /sign in/i);
   }
+  assert.equal(requests.filter(r => r.endsWith('/revoke')).length, 5);
   assert.ok(!requests.some(r => r.startsWith(resource)));
 });
 
