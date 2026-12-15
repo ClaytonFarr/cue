@@ -1,5 +1,23 @@
 # Studio router spike
 
+**Closed with the approved fallback: Answer, Discuss and Ask Worker.** No candidate adopted. The approved fresh build plan revision 2 requires a passing spike before replacing these controls. It sets the four-hour limit, but does not set numerical pass criteria. R1 to R3 below come from an earlier experiment. Before any future adoption, obtain Clayton's approval for qualification criteria and use fresh cases.
+
+## Independent replay confirmed the routing results
+
+The independent router review (15 Dec 2026, `27df7d4`) reconstructed expectations from the frozen inputs and replayed the saved scores through the `0d06df6` menu and router. **All 96 outcomes and all reported counts matched.** The reviewer found no blocking discrepancy. All nine offline tests passed. Substituting Answer for Ask Worker on the same ask failed exact scoring as intended.
+
+| Clear turns correct /20 | Highest model score before vetoes | Final route after vetoes |
+| --- | ---: | ---: |
+| GLiClass | 6 | 0 |
+| Laya | 10 | 8 |
+| GLiNER | 17 | 7 |
+
+The router's provisional 0.9 minimum and 0.1 competitor cutoff rejected many correct first choices. Simply taking the highest score would also allow mistakes: GLiNER ranked Answer first for “Help me compare zinc and steel.” Text rules forced clarification on rows 22, 26, 30 and 32 regardless of scores. Those stops do not establish model safety.
+
+The reviewer checked row order, menu coverage, score ranges, prior input overlap and the evidence-only diff. Sorting saved times confirmed the arithmetic only. **The replay did not verify** Studio inference, model hashes, label isolation, timing measurements, cleanup, elapsed budget or whether the freeze preceded inference. Git establishes commit order only. R3 remains **Not Verified** because no run used active speech.
+
+## Original experiment and controls
+
 Frozen checks - 15 Dec 2026, before inference. [Fresh build](fresh-build.md) line 3 and the [target architecture](intent-and-direction.md) at `df41f99` define the three model families, current ask, engine commands and discussion. The approved fresh build plan revision 2 limits this spike to four hours and sets the fallback: explicit Answer, Discuss, Ask Worker. No product code or sends.
 
 Use `0d06df6` as read-only evidence. Its `docs/router-qualification.md` supplies the following experimental thresholds, not product guarantees. Its December 14 menu separates Ask Worker (a question back to the worker, leaving the ask open) from Answer. Reuse its unchanged CPU adapters, menu and vetoes on the Studio, sequentially, without tuning. The old 59 + 32 examples are regression material only.
@@ -62,12 +80,12 @@ H|unsure|Cancel that filter request. Never mind.
 
 Laya routed all four worker questions correctly, but proposed showing the lifespan chart for “How long does slate last?” (row 8, expected discussion). Even crediting that command would leave 11 needless stops. GLiNER matched six commands and one worker question. GLiClass stopped on every turn. R3 **Not Verified**: none reached the speech test. No microphone, playback, UI, accounts or real inputs. The transcript labels do not test recognition. No tuning or second attempt on these now-seen cases.
 
-R4 **Passed**. All three adapters verified pinned hashes at load. The nine existing offline tests passed. The controls above accepted the correct set and two stops, rejected all specified mutations and found no repeated input. All 96 saved predictions replayed exactly through the vetoes. Removed the three downloads and private environment, verified the model directory absent. Branch changes are this record and its synthetic scores only.
+R4 **Passed in the builder's report**. All three adapters verified pinned hashes at load. The nine existing offline tests passed. The controls above accepted the correct set and two stops, rejected all specified mutations and found no repeated input. All 96 saved predictions replayed exactly through the vetoes. Removed the three downloads and private environment, verified the model directory absent. Branch changes are this record and its synthetic scores only.
 
 ## Recheck without models
 
 The [scores](router-studio.csv) follow the frozen rows within each model. For each row construct the context above, using `askId`, `openAskIds`, `newerReply`, `shared`, `question`, `mode`, `agent`, `text` and ordered `commands` (`action`, `targetId`). Omit the question at Home. At `0d06df6`, take `decisionMenu(context).candidates` from `scripts/cue-decision-menu.ts`. Assign the nonempty columns after `ms` in order to their `confidence` fields. Home omits Ask Worker and Answer. The commands are North then South or cost then lifespan. Laya includes out-of-scope mass in `unsure`. Run `routeTurn(context, candidates)` in `server/cue-router.ts`. Compare clarification reason, command target or other intent with `outcome`. Score the full route against the frozen labels, counting a stop as a miss on any expected target. Sort the 32 times per model for p95. This checks decisions and arithmetic, not fresh inference.
 
-Device run: M1 Max, Node 26.14.0, Python 3.12.3, NumPy 2.5.5, tokenizers 0.23.3, ONNX Runtime 1.32.0 CPU, two intra-op threads. One loaded pass per model in table order. Launched Node with only PATH, scratch HOME and T1_MODEL. Used `scripts/local-router.ts` and its Python worker from `0d06df6` in scratch. Called `evaluate(predict, suite)` from `scripts/evaluate-cue-router.ts` with the 32 rows in order. Only context went to prediction. Later downloads could overlap the first two runs. Timings are single-run observations without added speech load.
+Builder's device report: M1 Max, Node 26.14.0, Python 3.12.3, NumPy 2.5.5, tokenizers 0.23.3, ONNX Runtime 1.32.0 CPU, two intra-op threads. One loaded pass per model in table order. Launched Node with only PATH, scratch HOME and T1_MODEL. Used `scripts/local-router.ts` and its Python worker from `0d06df6` in scratch. Called `evaluate(predict, suite)` from `scripts/evaluate-cue-router.ts` with the 32 rows in order. Only context went to prediction. Later downloads could overlap the first two runs. Timings are single-run observations without added speech load.
 
 Prior evidence: recounted the 96 coded decisions in `0d06df6:docs/router-qualification.md` against the matching holdout hash. In table order the older Linux run had 20, 12 and 7 needless stops and 0, 1 and 2 wrong proposals. It lacked Ask Worker and used different examples. Do not pool the runs or attribute differences to hardware.
