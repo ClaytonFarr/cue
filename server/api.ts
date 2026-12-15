@@ -7,8 +7,6 @@ import { amp as cli, currentUserId, newOrbChat, newRunnerChat, runner, threadCom
 import { amp, internal, startPuck } from './amp/internal.ts';
 import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
-import { localScorer } from './gliner.ts';
-import { suggest } from './model-router.ts';
 import { archived, projects, puckConversation, puckConversations, sidebar, sidebarChanged, spaceIds, spaceThreads } from './sidebar.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
@@ -190,14 +188,6 @@ route('POST', '/cue/visibility', async req => {
 route('POST', '/cue/open/(a-[a-f0-9]{24})', (_q, _r, m) => {
   cueKnowledge().opened(m[1]);
   return cueKnowledge().read();
-});
-// Classify only the visible draft. This route has no access to delivery or a model service.
-const scoreDraft = localScorer(path.join(PATHS.home, 'gliner'));
-route('POST', '/cue/suggest', async req => {
-  const input = await readJSON(req, 16384);
-  if (typeof input?.text !== 'string' || typeof input.question !== 'string' || !input.question.trim()) throw httpError(400, 'Invalid draft');
-  const { kind } = await suggest({ ask: 'current', question: input.question, commands: [] }, input.text, scoreDraft);
-  return { kind };
 });
 // Direction on an ask. Sending is on unless CUE_SENDING=0 (then planning and sending return 501).
 route('GET', '/cue/directions(?:/([\\w-]+))?', (_q, _r, m) => cueDirections().view(m[1]));

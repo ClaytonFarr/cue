@@ -47,4 +47,5 @@ def scores(labels, text):
 
 
 for line in sys.stdin:
-    print(json.dumps(scores(**json.loads(line)), allow_nan=False), flush=True)
+    request = json.loads(line)
+    print(json.dumps({'id': request.pop('id'), 'scores': scores(**request)}, allow_nan=False), flush=True)

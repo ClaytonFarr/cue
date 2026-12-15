@@ -1,6 +1,6 @@
 # Capability map
 
-**Local routing trial:** [GLiNER suggestions](router-studio.md#advisory-trial---linux-orb-dec-15) are advisory only. No new Amp capability, call or verification credit.
+**Local routing trial:** [GLiNER failed the usefulness check](router-recheck.md) and stays offline. No new Amp capability, call or verification credit.
 
 **M3 (O, `55608d4`):** The [three read-only samples](m3.md) contained no waiting flags or open asks. They give no positive discovery or origin evidence. The successor requires approval for corrections after Not Sent (simulated). No new Amp call or verification credit.
 

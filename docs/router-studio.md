@@ -1,19 +1,19 @@
 # Studio router spike
 
-**Keep Answer, Discuss and Ask Worker.** The original spike closed without a qualifying model. The later advisory trial below does not replace the controls or authorize a send.
+**Keep Answer, Discuss and Ask Worker.** The [independent natural draft recheck](router-recheck.md) failed. The candidate stays in offline scripts only.
 
 ## Advisory trial - Linux orb, Dec 15
 
-GLiNER2.5-Decide tied GLiClass at zero wrong proposals and helped on seven more turns. We kept the original menu for replay, including competitors for actions we never offer. The advisory router stops early on blocked contexts, withdrawals and tentative text. Only a single score of at least 0.9 with no other score at or above 0.1 can suggest anything. Missing, busy or invalid scorers return `clarify`. No automatic download, network inference, delivery or model selection by the scorer.
+GLiNER2.5-Decide tied GLiClass at zero wrong proposals and helped on seven more turns. We kept the original menu for replay, including competitors for actions we never offer. The advisory router stops early on blocked contexts, withdrawals and tentative text. Only a single score of at least 0.9 with no other score at or above 0.1 can suggest anything. Missing or invalid scores return `clarify`. A busy worker now returns `busy`.
 
 | Synthetic input set | Correct on clear turns | Wrong proposals across set | Abstained on clear turns | Abstained on unclear or unsafe turns | Total abstentions |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Studio cases, run again in the orb | 7/20 (35%) | 0/32 | 13 | 12/12 | 25/32 |
 | New meeting cases, ask only | 1/12 (8%) | 0/18 | 11 | 6/6 | 17/18 |
 
-The two sets differ. Six Studio successes were screen commands. Each set got one Ask Worker right and no Answer or Discuss. The ask-only case with a suggestion was “Send the worker a question about timing.” Both sets passed R1 on these examples and missed R2 by a wide margin. No claim about everyday accuracy. A repeat CPU run made 24 and 16 successful score calls respectively, with the other turns stopped before inference. First call 5903 ms including loading, subsequent calls 298 to 542 ms. No concurrent speech, Mac or UI verification in this part. The additive local endpoint returns advice only. Composer integration waits for Tier 1.
+The two sets differ. Six Studio successes were screen commands. Each set got one Ask Worker right and no Answer or Discuss. The ask-only case with a suggestion was “Send the worker a question about timing.” Both sets passed R1 on these examples and missed R2 by a wide margin. No claim about everyday accuracy. A repeat CPU run made 24 and 16 successful score calls respectively, with the other turns stopped before inference. First call 5903 ms including loading, subsequent calls 298 to 542 ms. No concurrent speech, Mac or UI verification in this part.
 
-Run `pnpm exec tsx --test scripts/test-model-router.ts` without a model. To reproduce inference use an isolated directory, with `env` a Python 3.12 virtual environment containing `numpy==2.5.5 tokenizers==0.23.3 onnxruntime==1.32.0`. Put `tokenizer.json`, `onnx/model.onnx` and `onnx/model.onnx_data` from the [pinned export](https://huggingface.co/onnx-community/GLiNER2.5-Decide-ONNX/tree/18271032588167fe9a3fbb8c5a4900b1231f8119) directly in that directory. `pnpm exec tsx scripts/measure-router.ts DIRECTORY` verifies the hashes at load and reports each outcome. A missing model fails the measurement. The helper looks only in its own profile's `gliner` directory. Remove that directory after the trial.
+Run `pnpm exec tsx --test scripts/test-model-router.ts` without a model. To reproduce the earlier inference at `31b3897` use an isolated directory, with `env` a Python 3.12 virtual environment containing `numpy==2.5.5 tokenizers==0.23.3 onnxruntime==1.32.0`. Put `tokenizer.json`, `onnx/model.onnx` and `onnx/model.onnx_data` from the [pinned export](https://huggingface.co/onnx-community/GLiNER2.5-Decide-ONNX/tree/18271032588167fe9a3fbb8c5a4900b1231f8119) directly in that directory. `pnpm exec tsx scripts/measure-router.ts DIRECTORY` verifies the hashes at load and reports each outcome. A missing model fails the measurement. Remove that directory after the trial.
 
 ## Independent replay confirmed the routing results
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { suggest, type Screen } from '../server/model-router.ts';
+import { suggest, type Screen } from './model-router.ts';
 
 const focus: Screen = { ask: 'roof', question: 'Which roof material should we order?', commands: ['show:cost', 'show:lifespan'] };
 const worker = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0];

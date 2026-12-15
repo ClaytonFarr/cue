@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { suggest } from '../server/model-router.ts';
+import { suggest } from './model-router.ts';
+import { localScorer } from './gliner.ts';
 
 const focus = { ask: 'meeting', question: 'When should we book the meeting?', commands: [] };
 const high = (index: number) => Array.from({ length: 8 }, (_, i) => Number(i === index));
@@ -39,4 +40,21 @@ test('independent natural drafts: replay the pinned scores without running a mod
     results.push(actual.kind);
   }
   assert.equal(results.filter(k => k === 'clarify').length, 30);
+});
+
+test('busy has no queued draft and a duplicate response cannot answer a later draft', async t => {
+  const dir = fs.mkdtempSync('.amp/in/orb-backup/router-');
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.mkdirSync(`${dir}/env/bin`, { recursive: true });
+  fs.writeFileSync(`${dir}/env/bin/python`, `#!/bin/sh
+read -r first
+echo '{"id":1,"scores":[0,0,0,0,0,0,1,0]}'
+echo '{"id":1,"scores":[0,0,0,0,0,0,0,1]}'
+read -r second
+`, { mode: 0o700 });
+  const score = localScorer(dir);
+  const first = suggest(focus, 'Ask them if Friday works.', score);
+  assert.equal((await suggest(focus, 'Book Monday.', score)).kind, 'busy');
+  assert.equal((await first).kind, 'askWorker');
+  assert.equal((await suggest(focus, 'Book Thursday.', score)).kind, 'clarify');
 });

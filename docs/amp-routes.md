@@ -1,6 +1,6 @@
 # Amp routes: how Cue calls Amp
 
-**Local routing trial:** `POST /api/cue/suggest` scores a draft and question locally if GLiNER is installed. It has no Amp calls and cannot send. [Connected plugin generation](model-jobs.md#connected-plugin-trial---dec-15) was a synthetic experiment outside the app.
+**Local routing trial:** The [offline router](router-recheck.md) has no app endpoint or Amp calls. [Connected plugin generation](model-jobs.md#connected-plugin-trial---dec-15) was a synthetic experiment outside the app.
 
 **M3 observation (O, `55608d4`):** Three [samples](m3.md) used existing unpublished identity, list, sidebar, metadata and message-page reads. The orb sampler has no CLI, socket or Puck access. A zero-limit Studio trial retains only scoped worker exports and reads, no reading creation or send recovery. No new Amp calls.
 

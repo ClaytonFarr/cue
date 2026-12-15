@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { localScorer } from '../server/gliner.ts';
-import { suggest } from '../server/model-router.ts';
+import { localScorer } from './gliner.ts';
+import { suggest } from './model-router.ts';
 
 const score = localScorer(process.argv[2]);
 const studio = readFileSync('docs/router-studio.md', 'utf8').split('```text\n')[1].split('\n```')[0].split('\n');
@@ -29,7 +29,7 @@ for (const [name, cases] of [['Studio', studio], ['Ask only', fresh]] as const) 
       attempts++;
       const start = performance.now();
       const scores = await score(input);
-      if (scores.length !== input.labels.length || !scores.every(x => Number.isFinite(x) && x >= 0 && x <= 1)
+      if (scores === 'busy' || scores.length !== input.labels.length || !scores.every(x => Number.isFinite(x) && x >= 0 && x <= 1)
         || Math.abs(scores.reduce((sum, value) => sum + value, 0) - 1) > 1e-5) throw Error('Scorer unavailable');
       times.push(Math.round(performance.now() - start));
       return scores;
