@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { compare } from './workload.ts';
 
 const files = process.argv.slice(2);
-assert.equal(files.length, 6);
+assert.equal(files.length, 3);
 const asks = new Map<string, string>();
 let ref = '', first = 0, last = 0;
 for (const [i, file] of files.entries()) {

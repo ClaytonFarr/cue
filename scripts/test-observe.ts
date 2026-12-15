@@ -38,7 +38,7 @@ test('M3: catch up on a fresh profile and reject writes and recovery before any 
   assert.equal(sample.rows.length, 1);
   assert.equal(compare(sample.rows[0]).match, true);
   assert.equal(calls.filter(c => c === 'listSidebarRecentThreads').length, 2);
-  const files = Array.from({ length: 6 }, (_, i) => {
+  const files = Array.from({ length: 3 }, (_, i) => {
     const file = `${dir}/fixture-${i}`;
     fs.writeFileSync(file, JSON.stringify({ ...sample, at: sample.at + i * 14400000, index: String(i + 1) }));
     return file;

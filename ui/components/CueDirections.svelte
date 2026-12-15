@@ -8,10 +8,10 @@
   /** done: the ask is settled, so nothing more can be sent on it and no correction is offered. */
   let { split = $bindable(), directions, question, done = false, busy, work, onsend, oncancel, onleg, oncorrect }: {
     split: CueSplit | null; directions: CueDirectionView[]; question: string; done?: boolean; busy: boolean; work: (thread: string) => Work;
-    onsend: () => void; oncancel: () => void; onleg: (operation: string) => void; oncorrect: (id: string) => void;
+    onsend: () => void; oncancel: () => void; onleg: (operation: string, action?: 'cancel' | 'approve') => void; oncorrect: (id: string) => void;
   } = $props();
   // Words come from the operation journal's state only; no receipt is never shown as lost.
-  const label = (l: CueLegView) => ({ reserved: l.archived ? 'Waiting: work archived or unavailable' : l.review ? 'Waiting for your review' : l.held ? 'Waiting behind your earlier direction' : 'Sending…', dispatching: 'Sending…', received: 'Received',
+  const label = (l: CueLegView) => ({ reserved: l.archived ? 'Waiting: work archived or unavailable' : l.review ? 'Waiting for your review' : l.approval ? 'Correction held' : l.held ? 'Waiting behind your earlier direction' : 'Sending…', dispatching: 'Sending…', received: 'Received',
     unconfirmed: l.uncertain ? 'Uncertain' : 'Checking delivery…', cancelled: 'Not Sent', missing: 'Delivery record unavailable' })[l.state];
   const when = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   /** Only the newest reply that went (or may still go) offers a correction; a correction after it, or a newer reply, takes its place. */
@@ -27,12 +27,20 @@
   {#if l.uncertain && !done}
     <p class="leg-res" role="status">Sending again may make this work act twice. Cue will keep checking.</p>
   {:else if l.state === 'reserved' && !(single(d) && plain(l))}
-    <p class="leg-res">{l.archived ? 'This work or its source is unavailable.' : l.review ? 'Review the changed evidence first.' : l.held ? 'This waits until Cue settles your earlier answer.' : ''}<button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation)}>Don’t Send</button></p>
+    <p class="leg-res">
+      {#if l.archived}This work or its source is unavailable.
+      {:else if l.review}Review the changed evidence first.
+      {:else if l.approval && !done}
+        <span style="flex-basis: 100%">Your correction could arrive without the original reply.</span>
+        <button class="btn primary" disabled={busy} onclick={() => onleg(l.operation, 'approve')}>Send Correction Anyway</button>
+      {:else if l.held && !done}This waits until Cue settles your earlier answer.{/if}
+      <button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation)}>Don’t Send</button>
+    </p>
   {:else if l.reply}
     <p class="meta">Worker reply</p><p class="msg">{l.reply}</p>
   {/if}
 {/snippet}
-{#snippet more(d: CueDirectionView)}{#if !done && d.id === newest}<p class="ho-more"><button class="text-btn" disabled={busy} title="Write a correction; it goes to the same work as a new message, after this one" onclick={() => oncorrect(d.id)}>Send a Correction</button></p>{/if}{/snippet}
+{#snippet more(d: CueDirectionView)}{#if !done && d.id === newest && !d.legs.some(l => l.approval)}<p class="ho-more"><button class="text-btn" disabled={busy} title="Write a correction; it goes to the same work as a new message, after this one" onclick={() => oncorrect(d.id)}>Send a Correction</button></p>{/if}{/snippet}
 {#each directions as d (d.id)}
   {#if single(d)}{@const l = d.legs[0]}
   <section class="handoff sent one" tabindex="-1" data-direction={d.id} aria-label="Your reply at {when(d.createdAt)}">

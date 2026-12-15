@@ -31,7 +31,7 @@ Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan a
 | M2 (8 h) | A/C/F live: automatic receipt and one CLI match normally and after stopping between send and receipt. Reply survives restart. Three controls absent | Simulate lost send: no notice before ten minutes, one Uncertain notice, no resend. Unrelated answer proceeds, dependent correction waits with notice |
 | M3 (8 h, one elapsed day) | [Revised Dec 15](m3.md): three real waiting snapshots and Clayton’s first use in place of the rest. Log misses with cause, false and stale asks, count by origin. Device: Studio trial finds hidden-window ask | Observation: 501 and no Cue message in sampled histories. Compare daily files and processes. First use: separate Cue Next, approval before sending a correction after Not Sent |
 
-M2 proved the loop on restricted workers. [P1: correction after Not Sent](fresh-build-backlog.md#p1-correction-after-not-sent) remains open for the daily-use decision. M3 tests real workload before the owner decides on daily use and merge. M0 to M3 run in order. Findings-only lane P after M0, Tier 3 spikes after M2. M4 to M7 checks open until M3 report (relationships, dialogs/posts, conversation/character, evidence/actions, then release).
+M2 proved the loop on restricted workers. M3 adds [approval after Not Sent](fresh-build-backlog.md#p1-correction-after-not-sent) before Clayton tries a separate local Cue Next. Installation and first use do not approve distribution or merge. M0 to M3 run in order. Findings-only lane P after M0, Tier 3 spikes after M2. See [later exit checks](m3.md#later-exit-checks) for the Lane P fallbacks.
 
 ## Permission boundary
 

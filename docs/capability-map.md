@@ -1,6 +1,6 @@
 # Capability map
 
-**M3 (I until sampled):** The [read-only workload comparison](m3.md) covers waiting flags and stops only. No new product capability, verification credit or evidence for unflagged questions.
+**M3 (O, `55608d4`):** The [three read-only samples](m3.md) contained no waiting flags or open asks. They give no positive discovery or origin evidence. The successor requires approval for corrections after Not Sent (simulated). No new Amp call or verification credit.
 
 **M0 (O, Dec 15):** [Live baseline and independent review](m0-baseline.md) on `32dfda9` covered disposable workers only. No account-wide coverage claim.
 

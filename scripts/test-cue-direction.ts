@@ -405,6 +405,7 @@ test('Not Sent holds the correction across restart until explicit approval, exac
     const pending = legs(await t.directions.view(), id)['T-price'];
     assert.equal(pending.held, true);
     assert(!pending.approval);
+    await assert.rejects(t.directions.approve(pending.operation), { status: 409 });
     ctx.mock.timers.tick(120_000);
     await t.directions.check();
     const v = await t.settle();
@@ -416,6 +417,9 @@ test('Not Sent holds the correction across restart until explicit approval, exac
     assert(held.held && held.approval);
     assert.equal(t.attempts.length, 1);
     await assert.rejects(t.directions.approve(`${D1}-1`), { status: 409 });
+    const archived = new CueDirections(t.service, { operations: t.directions['ports'].operations, open: async (_, fresh) => !fresh });
+    await assert.rejects(archived.approve(held.operation), { status: 409 });
+    assert.equal(t.attempts.length, 1);
     await t.directions.approve(held.operation);
     await t.settle();
     await assert.rejects(t.directions.approve(held.operation), { status: 409 });

@@ -358,10 +358,10 @@
       if (e.status === 409 && /fresh answer/.test(e.message)) split = null;
     } finally { sending = false; }
   }
-  async function leg(operation: string) {
+  async function leg(operation: string, action: 'cancel' | 'approve' = 'cancel') {
     sending = true;
     try {
-      dirView = await api(`cue/direction/legs/${operation}/cancel`, {}); error = '';
+      dirView = await api(`cue/direction/legs/${operation}/${action}`, {}); error = '';
       directionRequest++;
     } catch (e: any) { error = failure(e); } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.

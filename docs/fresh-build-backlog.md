@@ -23,9 +23,9 @@ Open, nonblocking findings from [M0 independent review](m0-baseline.md) on `32df
 
 ## P1: Correction after Not Sent
 
-**Open for Clayton’s daily-use decision after M3.** Should Cue keep the correction on hold for approval or release it automatically? Opus observed automatic release in a simulation on `df41f99` (Dec 15). This is not approved behavior. The correction had the requested words and destination, so it did not meet the [M2](m2.md) blocking criteria. The worker may receive a correction without the original context. Not Sent is a judgment from repeated absence, not proof that Amp cannot deliver later.
+**Fixed in the M3 candidate, pending independent review.** Opus observed automatic release in a simulation on `df41f99` (Dec 15). The worker may receive a correction without the original context. Not Sent is a judgment from repeated absence, not proof that Amp cannot deliver later. Cue now holds the correction across restart until the person chooses Send Correction Anyway or Don’t Send. Received still releases the correction automatically.
 
-Sanitized offline reproducer using the fixture in `scripts/test-cue-direction.ts` and a mocked `Date` clock:
+Sanitized offline reproducer for the old behavior on `df41f99` using the fixture in `scripts/test-cue-direction.ts` and a mocked `Date` clock:
 
 1. Set the worker transport to `drop`. Send “Check tax.” and settle. Switch to `ok`. Send “Check VAT.” on the same ask to the same worker with `corrects` set to the first direction ID. Settle.
 2. Run `directions.check()` at 5:00 and 9:59.999. Restart the fixture at 9:59.999 and check again. The correction stays reserved and held. One attempt, no Uncertain notice.

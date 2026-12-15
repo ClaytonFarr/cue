@@ -337,8 +337,8 @@ server.on('request', async (req, res) => {
         interpret: fixtureReader, state: { read: () => watch, write: v => { watch = v; } } })), fixture: true });
       if (p === '/cue/direction/plan') return json(res, 200, await directions.plan(body));
       if (p === '/cue/direction') return json(res, 200, await directions.send(body));
-      const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/cancel$/.exec(p);
-      if (leg) return json(res, 200, await directions.cancel(leg[1]));
+      const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/(cancel|approve)$/.exec(p);
+      if (leg) return json(res, 200, await (leg[2] === 'approve' ? directions.approve(leg[1]) : directions.cancel(leg[1])));
       if (p === '/cue-preview/delivery') {
         if (!chats.has(body.thread) || !['ok', 'late', 'drop'].includes(body.mode)) return json(res, 400, { error: 'Expected a fixture thread and ok, late or drop' });
         delivery.set(body.thread, body.mode);

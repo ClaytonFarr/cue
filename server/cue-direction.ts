@@ -4,7 +4,7 @@ import type { CueService } from './cue-service.ts';
 import type { CueAsk, CueDirection, CueLeg } from './cue-store.ts';
 
 export type CueLegState = Operation['state'] | 'missing';
-export type CueLegView = CueLeg & { state: CueLegState; held: boolean; review: boolean; archived: boolean; uncertain: boolean; reply: string | null; updated: number | null };
+export type CueLegView = CueLeg & { state: CueLegState; held: boolean; approval: boolean; review: boolean; archived: boolean; uncertain: boolean; reply: string | null; updated: number | null };
 export type CueDirectionView = Omit<CueDirection, 'legs'> & { legs: CueLegView[] };
 export type CueDirectionPorts = {
   operations: () => CoordinatorOperations | null;
@@ -157,14 +157,19 @@ export class CueDirections {
     if (this.ports.open) for (const o of operations) if (o.state === 'reserved' && o.recipient && !closed.has(o.recipient) && !(await this.ports.open(o.recipient))) closed.add(o.recipient);
     // A follow-up on this ask depends on its earlier answers. A different ask can use the same worker.
     const waiting = new Set<string>();
+    const originals = new Map(read.record.directions.map(d => [d.id, d]));
     const open = new Set(read.record.asks.filter(a => a.state !== 'resolved').map(a => a.id));
     const directions: CueDirectionView[] = read.record.directions.map(d => ({ ...d, legs: d.legs.map(l => {
       const op = byId.get(l.operation);
       const key = `${d.ask}/${l.destination}`;
-      const held = op?.state === 'reserved' && waiting.has(key);
+      const original = d.corrects && originals.get(d.corrects)?.legs.find(x => x.destination === l.destination);
+      const prior = original ? byId.get(original.operation)?.state : undefined;
+      // Derive the hold from the journal so restarts and repeated views cannot grant approval.
+      const approval = op?.state === 'reserved' && prior === 'cancelled' && !waiting.has(key);
+      const held = op?.state === 'reserved' && (waiting.has(key) || (d.corrects !== null && prior !== 'received'));
       if (!op || !['received', 'cancelled'].includes(op.state)) waiting.add(key);
       const uncertain = op?.state === 'unconfirmed' && Date.now() - op.updated >= ops.settleAfterMs && open.has(d.ask);
-      return { reply: null, ...l, state: op?.state ?? 'missing', held, review: op?.state === 'reserved' && blocked.has(l.destination), archived: op?.state === 'reserved' && closed.has(l.destination), uncertain, updated: op?.updated ?? null };
+      return { reply: null, ...l, state: op?.state ?? 'missing', held, approval, review: op?.state === 'reserved' && blocked.has(l.destination), archived: op?.state === 'reserved' && closed.has(l.destination), uncertain, updated: op?.updated ?? null };
     }) }));
     // A queue can stop (a failed check, a restart, an update now reviewed): start the oldest free leg again.
     // Safe to repeat: the journal's claim lets only one caller send it.
@@ -180,6 +185,19 @@ export class CueDirections {
       }
     }
     return { enabled: true, directions };
+  }
+
+  async approve(operation: string) {
+    const ops = this.ports.operations() ?? disabled();
+    const { directions } = await this.view();
+    const d = directions.find(d => d.legs.some(l => l.operation === operation));
+    const leg = d?.legs.find(l => l.operation === operation);
+    if (!d || !leg?.approval || leg.archived || leg.review) return fail(409, 'This correction is not awaiting approval.');
+    const { read, ask } = await this.ask(d.ask, [leg.destination]);
+    if (ask.sources[0].thread !== leg.destination || heldThreads(read).has(leg.destination) ||
+        (this.ports.open && !await this.ports.open(leg.destination, true))) fail(409, 'Review this work before sending the correction.');
+    await ops.dispatch(operation);
+    return this.view();
   }
 
   async cancel(operation: string) {

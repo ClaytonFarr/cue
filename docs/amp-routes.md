@@ -1,6 +1,8 @@
 # Amp routes: how Cue calls Amp
 
-**M3 observation (I until sampled):** [Procedure](m3.md) uses existing unpublished identity, list, sidebar, metadata and message-page reads. The orb sampler has no CLI, socket or Puck access. A zero-limit Studio trial retains only scoped worker exports and reads, no reading creation or send recovery. No additional routes.
+**M3 observation (O, `55608d4`):** Three [samples](m3.md) used existing unpublished identity, list, sidebar, metadata and message-page reads. The orb sampler has no CLI, socket or Puck access. A zero-limit Studio trial retains only scoped worker exports and reads, no reading creation or send recovery. No new Amp calls.
+
+**Correction approval (M3):** Local `POST /api/cue/direction/legs/<op>/approve` dispatches the existing reservation only for a correction awaiting approval after Not Sent. The helper checks the ask, source and destination again. Approval cannot change the message or resend the original.
 
 **M2 closeout (O, Dec 15, `df41f99`):** [Independent review](m2.md#independent-review-on-df41f99) matched one user message by ID and words for both normal and interrupted delivery. The helper recovered the receipt without a replay. Lost sends and queue timing were simulated. No new Amp calls.
 
