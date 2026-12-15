@@ -136,7 +136,8 @@ test('a restart during sending leaves the leg unconfirmed; checking finds what a
     assert.equal(legs(await t.directions.view(), D1)['T-price'].state, 'unconfirmed');
     await t.directions.send({ id: D1, ask: 'ask-pricing', text: 'Check tax.', corrects: null, legs: [{ destination: 'T-price', text: 'Check tax.' }] });
     assert.equal(legs(await t.settle(), D1)['T-price'].state, 'unconfirmed', 'sending again never replays an uncertain leg');
-    assert.equal(legs(await t.directions.leg(`${D1}-1`, 'check'), D1)['T-price'].state, 'received');
+    await t.directions.check();
+    assert.equal(legs(await t.directions.view(), D1)['T-price'].state, 'received');
     assert.equal(t.sends.length, 1);
   } finally { t.close(); }
 });

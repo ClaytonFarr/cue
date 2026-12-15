@@ -242,7 +242,10 @@ function loadState(ownerId: string, name: string) { try { return JSON.parse(fs.r
 function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(stateFile(ownerId, name), JSON.stringify(v), { mode: 0o600 }); }
 
 /** The verified helper owns the clock. Pages observe progress and can still request Try Now. */
-export const cueClock = new CueClock(() => { void Promise.resolve().then(() => cueCatchUpNow()).catch(() => {}); });
+export const cueClock = new CueClock(() => {
+  void Promise.resolve().then(() => cueDirections().check()).catch(e => console.error('cue delivery check:', e.status));
+  void Promise.resolve().then(() => cueCatchUpNow()).catch(() => {});
+});
 let lastCheck: { ok: boolean; at: number; waiting?: boolean } | null = null;
 export const cueProgress = () => ({ first: cueFirstLook(), running: Boolean(catching), sync: lastCheck });
 let catching: Promise<CueCaughtUp> | null = null;

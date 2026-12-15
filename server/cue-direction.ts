@@ -53,6 +53,24 @@ export class CueDirections {
   /** The last strict look per Not Confirmed leg, kept in memory: a restart only hides Mark Not Sent until the next check. */
   private looks = new Map<string, CueLegLook>();
   constructor(private service: CueService, private ports: CueDirectionPorts) {}
+  private checking = false;
+  /** The helper clock also runs at startup, after interrupted claims become unconfirmed. */
+  async check() {
+    const ops = this.ports.operations();
+    if (!ops || this.checking) return;
+    this.checking = true;
+    try {
+      const { operations } = await ops.discover();
+      for (const op of operations) {
+        if (op.state !== 'unconfirmed') continue;
+        try {
+          if (Date.now() - op.updated < 600_000) await ops.reconcile(op.id);
+          else await ops.abandon(op.id);
+        } catch { /* An incomplete look proves nothing. Try again on the next tick. */ }
+      }
+      if (operations.some(o => o.state === 'reserved')) await this.view();
+    } finally { this.checking = false; }
+  }
   /** One send at a time, so the one-correction rule cannot race between two tabs. */
   send(input: unknown) { const run = this.queue.then(() => this.sendNow(input)); this.queue = run.catch(() => {}); return run; }
   
