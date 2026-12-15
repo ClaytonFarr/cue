@@ -22,7 +22,7 @@ function setup(t: import('node:test').TestContext) {
   const issued = randomUUID();
   let params: URLSearchParams;
   const controls = { nonce: '', subject: 'one', scope, audience: client as string | string[], azp: undefined as string | undefined,
-    nbf: 0, jwksFailure: false, issuer, revoked: true, badSignature: false, incomplete: false, item: 'pine',
+    nbf: 0, skew: 0, lifetime: 300, tokenType: 'Bearer', jwksFailure: false, issuer, revoked: true, badSignature: false, incomplete: false, item: 'pine',
     expires: 3600, extra: false, failure: '', refreshError: '', revoke: [] as number[], nonempty: false, rotated: false };
   const transport: typeof fetch = async (url, options) => {
     requests.push(String(url));
@@ -44,11 +44,12 @@ function setup(t: import('node:test').TestContext) {
       }
       assert.equal(form.get('redirect_uri'), params.get('redirect_uri'));
       assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('base64url'), params.get('code_challenge'));
+      const now = Math.floor(Date.now() / 1000);
       const jwt = await new SignJWT({ nonce: controls.nonce || params.get('nonce'), azp: controls.azp, nbf: controls.nbf })
         .setProtectedHeader({ alg: 'RS256', kid: 'test' }).setSubject(controls.subject).setAudience(controls.audience)
-        .setIssuer(controls.issuer).setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
+        .setIssuer(controls.issuer).setIssuedAt(now + controls.skew).setExpirationTime(now + controls.lifetime).sign(keys.privateKey);
       return Response.json({ id_token: controls.badSignature ? jwt + 'x' : jwt, scope: controls.scope,
-        access_token: issued, refresh_token: 'renew', token_type: 'Bearer', expires_in: controls.expires });
+        access_token: issued, refresh_token: 'renew', token_type: controls.tokenType, expires_in: controls.expires });
     }
     if (url === issuer + '/api/accounts/oauth/revoke') {
       const form = new URLSearchParams(String(options?.body));
@@ -163,6 +164,15 @@ test('signed ID token accepts the issued client in an audience list with the req
   }
 });
 
+test('the provider’s five-second clock allowance covers a two-second lead', async t => {
+  const { a, begin, controls } = setup(t);
+  controls.nbf = Math.floor(Date.now() / 1000) + 2;
+  controls.skew = 2;
+  await a.finish(begin());
+  assert.equal(a.active, 0);
+  assert.ok(await a.disconnect());
+});
+
 test('reject unrelated callbacks before transport and invalid identity or scope before inference', async t => {
   const { a, begin, requests, controls } = setup(t);
   for (const patch of [{state:'wrong'}, {client_id:''}, {client_id:'dynamic_agent_client'}, {error:'access_denied'}]) {
@@ -177,11 +187,15 @@ test('reject unrelated callbacks before transport and invalid identity or scope 
     [{nonce:'wrong'}, 'nonce'], [{badSignature:true}, 'signature'], [{jwksFailure:true}, 'signing keys'],
     [{audience:[client,'other']}, 'authorized party'], [{azp:'other'}, 'authorized party'],
     [{audience:['other'], azp:client}, 'audience'], [{audience:[client, 1], azp:client}, 'audience'],
-    [{nbf:Math.floor(Date.now()/1000)+120}, 'token time'], [{expires:0}, 'access lifetime'],
+    [{nbf:Math.floor(Date.now()/1000)+120}, 'not-before time'], [{expires:0}, 'access lifetime'],
+    [{skew:120}, 'issue time'], [{lifetime:-10}, 'expiration'], [{tokenType:'other'}, 'token type'],
+    [{scope:undefined}, 'plan scope'], [{expires:'3600'}, 'access lifetime'],
   ] as const;
   for (const [patch, stage] of cases) {
     Object.assign(controls, original, patch);
-    await assert.rejects(a.finish(begin()), { message: `Sign-in failed at ${stage}. New grant revoked.` });
+    const callback = begin();
+    callback.set('scope', scope);
+    await assert.rejects(a.finish(callback), { message: `Sign-in failed at ${stage}. New grant revoked.` });
     await assert.rejects(a.prove(), /sign in/i);
   }
   assert.equal(requests.filter(r => r.endsWith('/revoke')).length, cases.length);
