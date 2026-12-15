@@ -304,10 +304,12 @@ class Canceller:
         direct = (peak, dot[peak] / energy[peak]) if score[peak] > .9999 else None
         dominant = score[peak] > .75
         separated = self._room.separate(paired, mic, direct, dominant)
-        if separated is None and not dominant and self._room.stable is not None:
-            # Keep AEC3 while relearning a moved speaker, unless the
-            # current window itself identifies dominant playback below.
-            return
+        if separated is None and direct is None and self._room.stable is not None:
+            # During continuous capture AEC3 can still recover quiet speech
+            # after a clean path moves. A gap or noisy estimate makes that
+            # fallback unsafe when playback dominates the current window.
+            if not dominant or (not self.talk.gap and self._room.floor <= .001):
+                return
         if separated is not None:
             self.talk.mixed = 60
             self.talk.independent = False
