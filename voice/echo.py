@@ -25,7 +25,7 @@ class DoubleTalk:
 
     Keep the AEC running. Only mix in some mic signal after observing quiet mic
     during playback AND severe suppression of unrelated sound. A delayed match
-    (including inverted polarity) locks this call to the normal AEC output.
+    (including inverted polarity) keeps the normal AEC output for that window.
     """
 
     def __init__(self, chunk):
@@ -40,20 +40,16 @@ class DoubleTalk:
         self.restored = 0
 
     def far(self, block):
-        if self.echo:
-            return
         self.rendering.append(max(block) > 300 or min(block) < -300)
         self.reference = ((self.reference << self.chunk) | self._signs(block)) & ((1 << (60 * self.chunk)) - 1)
 
     @staticmethod
     def _signs(block):
-        # One bit per sample: a gain-independent correlation search across all
-        # delays up to 480 ms, without a Python loop over individual products.
-        return int(''.join('1' if x > 0 else '0' for x in block), 2)
+        # Compare slopes rather than polarity. Unrelated voiced vowels often
+        # share pitch over 120 ms, but rarely share their higher harmonics.
+        return int(''.join('1' if x > y else '0' for x, y in zip(block, [0] + block)), 2)
 
     def restore(self, raw, clean):
-        if self.echo:
-            return False
         self.capture = ((self.capture << self.chunk) | self._signs(raw)) & self.mask
         mic = sum(x * x for x in raw)
         self.energy.append((mic, sum(x * x for x in clean)))
@@ -63,16 +59,17 @@ class DoubleTalk:
             self.quiet += 1
         if not any(self.rendering) or sum(x >= self.chunk * 100 ** 2 for x, _ in self.energy) < 9:
             self.independent = False
+            self.echo = False
             self.hold = 0
             return False
         if not self.hold:
+            self.echo = False
             for lag in range(48 * self.chunk + 1):
                 mismatch = (((self.reference >> lag) ^ self.capture) & self.mask).bit_count()
                 if abs(2 * mismatch - self.window) > 0.4 * self.window:
                     self.echo = True
-                    self.independent = False
-                    return False
-            self.independent = self.quiet >= 30
+                    break
+            self.independent = not self.echo and self.quiet >= 30
             self.hold = 4  # repeat the search every 40 ms
         self.hold -= 1
         # More than 9 dB down over the window, not a momentary phase difference.

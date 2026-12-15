@@ -19,6 +19,8 @@ This replaces the first-download behavior in the December 9 notes below. Only th
 
 ## Interruption on speakers
 
+Dec 15 retest: a single match used to disable recovery for the rest of the call. Two voices with similar pitch can match even with muted output. Compare sample slopes rather than polarity and reassess every 40 ms while speech is active. A match protects the current window, not all later speech. The [Tier 1 record](t1.md) separates synthetic controls from the Studio call.
+
 Dec 15, Tier 1. The speaker path still feeds WebRTC AEC3 continuously. A matching delayed signal, including inverted playback, keeps the three-word interruption rule described below. On a quiet return path, unrelated sustained input can start a turn on speech detection. If cancellation also cuts that input's energy by more than a factor of eight, Cue mixes in half the original signal. `echo_path` logs detection and restoration counts without audio. The microphone gate remains the fallback when AEC3 cannot load.
 
 O: The Studio operator's injected speech on `43f3f3a` split or lost words on interruption, as on main. An isolated headphones control preserved the words. O: Synthetic delayed echo and independent input exercise both branches in `voice/test_calls.py`. I: A quiet return path does not prove there is no echo in a real room. See [Tier 1](t1.md) for device evidence. Do not treat a loopback result as physical microphone proof.

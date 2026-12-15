@@ -329,6 +329,25 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             await vad.process_frame(frames.VADUserStartedSpeakingFrame())
             self.assertEqual(vad.starts, 1 if delay else 2)
 
+    def test_shared_pitch_and_one_earlier_match_do_not_erase_the_rest_of_a_turn(self):
+        with patch.dict(sys.modules, {"numpy": types.SimpleNamespace(ndarray=object)}):
+            talk = isolated_module("echo").DoubleTalk(160)
+        silence = [0] * 160
+        restored = []
+        for frame in range(180):
+            # Same fundamental, different harmonics. Insert an exact copy first
+            # to ensure a real match protects playback but does not latch forever.
+            phase = [i * .064 for i in range(frame * 160, (frame + 1) * 160)]
+            far = [int(2400 * math.sin(x) + 950 * math.sin(5 * x)) for x in phase]
+            near = [int(1800 * math.sin(x) + 700 * math.sin(8 * x)) for x in phase]
+            talk.far(far)
+            if talk.restore(silence if frame < 100 else far if frame < 125 else near, silence):
+                restored.append(frame)
+            if frame == 120:
+                self.assertTrue(talk.echo)
+        self.assertFalse(any(i < 125 for i in restored))
+        self.assertTrue(set(range(145, 180)).issubset(restored))
+
     async def test_echo_gate_silences_the_mic_while_puck_speaks_and_just_after(self):
         # Load only EchoGate's source; importing pipeline would load Pipecat and models.
         tree = ast.parse(Path(__file__).with_name("pipeline.py").read_text())
