@@ -19,7 +19,7 @@ On Mac, only the installer or an explicit Settings action (`POST /voice/setup`) 
 
 ## Capture gaps on Mac
 
-O: Pipecat 1.17.0 ends speech after a second without mic frames but leaves Silero mid-word. On that forced stop Cue resets Silero’s speech state, partial window and model context on both routes. A natural stop leaves them alone. Parakeet retains its own pre-roll for the next word. See the [offline resume controls](t1.md#idle-stop-is-separate-from-echo). Recheck these internal hooks on a Pipecat upgrade.
+O: Pipecat 1.17.0 ends speech after a second without mic frames but leaves Silero mid-word. On that forced stop Cue resets Silero’s speech state, partial window and model context on both routes. A natural stop leaves them alone. Parakeet retains its own pre-roll for the next word. **Headphones passed. Speakers failed three of eight silent resumes** because the rejected room filter released the previous word’s tail after the reset. See the [offline resume controls](t1.md#idle-stop-is-separate-from-echo). Recheck these internal hooks on a Pipecat upgrade.
 
 ## Interruption on speakers
 
