@@ -1,68 +1,33 @@
-// Only recognize complete reports at the edges. Never search a control payload for a choice.
-function parseLine(line: string) {
-  const edges = /^(?:[ \t]|\x1b\[[fFIO])+|(?:[ \t]|\x1b\[[fFIO])+$/g;
-  const input = line.replace(edges, '');
-  const match = /^([^\r\n]+)(?:\r\n|\r|\n)$/.exec(input);
-  if (!match) return;
-  const value = match[1].replace(edges, '');
-  const paste = /^\x1b\[200~[ \t]*([a-zA-Z0-9]+)[ \t]*\x1b\[201~$/.exec(value);
-  return paste ? paste[1] : value;
-}
+import { spawnSync } from 'node:child_process';
 
-/** Drain typeahead before each prompt. Read bytes identically with Terminal or piped stdout. */
+// Terminal owns echo and editing. Node has no tcflush to discard even an unfinished line.
+const readChoice = String.raw`
+import os, select, sys, termios
+flags = termios.tcgetattr(0)[3]
+if not (flags & termios.ICANON and flags & termios.ECHO):
+    sys.exit(1)
+choices = sys.argv[2:]
+while True:
+    termios.tcflush(0, termios.TCIFLUSH)
+    print(sys.argv[1], end='', file=sys.stderr, flush=True)
+    line = os.read(0, 4096)
+    if not line.endswith(b'\n'):
+        sys.exit(1)
+    answer = line[:-1].strip(b' ')
+    if answer.isascii() and answer.decode() in choices and not select.select([0], [], [], .05)[0]:
+        print(choices.index(answer.decode()), end='')
+        break
+    print('Unrecognized answer. Enter one of the listed choices.', file=sys.stderr)
+`;
+
 export async function choose(prompt: string, choices: string[]) {
-  const input = process.stdin;
-  const raw = input.isRaw;
-  input.setRawMode(true);
-  try {
-    return await new Promise<string>((resolve, reject) => {
-      let ready = false, line = '', discarded = false;
-      let timer = setTimeout(ask, 100);
-      function ask() {
-        if (discarded) process.stdout.write('Buffered input ignored. Enter a fresh answer.\r\n');
-        discarded = false;
-        line = '';
-        process.stdout.write(prompt);
-        ready = true;
-      }
-      function stop() {
-        clearTimeout(timer);
-        input.off('data', read).off('end', cancel).off('error', cancel);
-      }
-      function cancel() {
-        stop();
-        reject(Error('Terminal input ended'));
-      }
-      function read(data: Buffer) {
-        if (data.includes(3) || data.includes(4)) return cancel();
-        if (!ready) {
-          discarded = true;
-          timer.refresh();
-          return;
-        }
-        if (line.length < 64) line += data.subarray(0, 64).toString('latin1');
-        if (!/[\r\n]/.test(line) && !data.includes(13) && !data.includes(10)) return;
-        clearTimeout(timer);
-        // A multiline paste can arrive in several chunks. Reject the whole answer.
-        timer = setTimeout(() => {
-          const answer = line.length < 64 && parseLine(line);
-          if (answer && choices.includes(answer)) {
-            stop();
-            process.stdout.write(answer + '\r\n');
-            resolve(answer);
-          } else {
-            process.stdout.write('\r\nUnrecognized answer. Enter one of the listed choices.\r\n');
-            ready = false;
-            timer = setTimeout(ask, 100);
-          }
-        }, 50);
-      }
-      input.on('data', read).once('end', cancel).once('error', cancel).resume();
-    });
-  } finally {
-    input.pause();
-    input.setRawMode(raw);
+  const result = spawnSync('python3', ['-I', '-S', '-c', readChoice, prompt, ...choices], {
+    stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8',
+  });
+  if (result.status !== 0 || !/^\d+$/.test(result.stdout) || !choices[Number(result.stdout)]) {
+    throw Error('Terminal input ended');
   }
+  return choices[Number(result.stdout)];
 }
 
 export async function confirm(question: string, action: string) {

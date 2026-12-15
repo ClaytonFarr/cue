@@ -3,6 +3,7 @@ import os
 import pty
 import select
 import subprocess
+import termios
 import time
 
 driver = '''
@@ -54,7 +55,6 @@ def run(piped, buffered, steps, fail=False):
                     while expected not in pending:
                         ready = select.select(readers, [], [], max(0, deadline - time.monotonic()))[0]
                         assert ready, expected
-                        # macOS waits for terminal echo to drain before entering raw mode.
                         # Echo never counts as launcher output when stdout is piped.
                         if piped and master in ready:
                             os.read(master, 4096)
@@ -67,12 +67,13 @@ def run(piped, buffered, steps, fail=False):
                     for marker in (b'OPEN', b'CHECK', b'CLAUDE', b'CODEX', b'LOOKUP', b'private fixture', b'Optional local Claude'):
                         assert marker not in before, marker
                     if isinstance(answer, list):
-                        for chunk in answer:
-                            if isinstance(chunk, float):
-                                # Neither consent nor rejection before an explicit Return.
-                                assert not pending and not select.select([output], [], [], chunk)[0], expected
-                            else:
-                                os.write(master, chunk)
+                        flags = termios.tcgetattr(slave)[3]
+                        assert flags & termios.ICANON and flags & termios.ECHO
+                        os.write(master, answer[0])
+                        assert select.select([master], [], [], 1)[0]
+                        assert os.read(master, 4096).endswith(answer[0])
+                        assert not pending and not select.select([output], [], [], .15)[0], expected
+                        os.write(master, answer[1])
                     elif answer:
                         os.write(master, answer)
                 assert child.wait(timeout=3) == int(fail)
@@ -103,11 +104,12 @@ for piped in (False, True):
         (b'Claude Code proposal skipped.', None), end])
     run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'skip\r'), (b'ChatGPT test skipped.', None), end])
     run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (b'Cue stopped at local sign-in listener.', None), end], fail=True)
-    for chunks in ([b'y', .55, b'\r'], [b'Y', .15, b'\n'], [b' \tY ', .15, b'\r\n'],
-                   [b'\x1b', .12, b'[f', .12, b'y', .2, b'\x1b[O\r'],
-                   [b'\x1b[20', .1, b'0~ y', .15, b' \x1b[201~', .25, b'\r'],
-                   [b'\x1b[I\x1b[fY\r\x1b[F']):
+    for chunks in ([b'y', b'\r'], [b'Y', b'\n'], [b' Y ', b'\r'], [b'n', b'\x7fy\r']):
         run(piped, b'', [(prompt, chunks), (b'OPEN', None),
-                          (action, [b's', .08, b'ki', .1, b'p', .1, b'\r']), (b'ChatGPT test skipped.', None), end])
-    run(piped, b'y', [(prompt, b'\r'), invalid, (prompt, b'\x1b[200~ N \x1b[201~\r'), (b'ChatGPT skipped.', None), end])
+                          (action, [b's', b'kip\r']), (b'ChatGPT test skipped.', None), end])
+    run(piped, b'y', [(prompt, b'\r'), invalid, (prompt, b' N \r'), (b'ChatGPT skipped.', None), end])
+    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'lookup\r'), (b'LOOKUP', None),
+                     (b'Optional local Claude', None), (claude, b'y\r'), (b'CHECK', None),
+                     (proposal, b'y\r'), (b'CLAUDE', None), end])
+    run(piped, b'', [(prompt, b'\x04'), (b'Cue stopped at ChatGPT consent.', None), end], fail=True)
 print('32 launcher PTY journeys passed: Terminal and piped stdout')
