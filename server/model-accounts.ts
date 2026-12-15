@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { type ChatGPT, RejectedGrant } from './chatgpt.ts';
 import { PlanError } from './chatgpt-http.ts';
 import { claudeTurn, type claudeStatus } from './claude-agent.ts';
-import { discussion, type ModelTurn } from './model-discussion.ts';
+import { ClaudeUnavailable, discussion, type ModelTurn } from './model-discussion.ts';
 import { currentAsk, type AskAccess } from './current-ask.ts';
 
 const index = z.number().int().nonnegative();
@@ -28,7 +28,7 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
   let busy = false;
   function unavailable() {
     if (typeof selected === 'number' && gpt.active !== selected) return 'ChatGPT is signed out. Sign in again or choose another agent.';
-    if (selected === 'claude' && claude !== 'claude.ai') return 'Claude Code is unavailable. Check your login or choose another agent.';
+    if (selected === 'claude' && claude !== 'claude.ai') return ClaudeUnavailable.notice;
   }
   function status(): AccountStatus {
     if (!user || owner() !== user || scope.signal.aborted) throw Error('Account changed');
@@ -68,7 +68,6 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
           break;
         case 'disconnect':
           notice = await gpt.disconnect(request.index) ? 'ChatGPT confirmed revocation.' : 'Remote revocation unconfirmed. Check ChatGPT Settings.';
-          if (selected === request.index) selected = 'puck';
       }
       const result = status();
       if (notice) result.notice = [notice, result.notice].filter(Boolean).join(' ');
@@ -91,7 +90,10 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
       verify();
       const turn = typeof choice === 'number' ? gpt.discuss.bind(gpt)
         : choice === 'claude' ? claudeTurn : puck;
-      const result = await turn(text, async args => { verify(); return propose(args); }, stop);
+      const result = await turn(text, async args => { verify(); return propose(args); }, stop).catch(error => {
+        if (!stop.aborted && choice === 'claude' && error instanceof ClaudeUnavailable) claude = error.method;
+        throw error;
+      });
       verify();
       return result;
     };

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { createSdkMcpServer, query, resolveSettings, tool, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { agentInstructions } from './model-discussion.ts';
+import { agentInstructions, ClaudeUnavailable } from './model-discussion.ts';
 
 /** Claude Code owns sign-in. Never accept a token, substitute the SDK's bundled CLI or silently drop a billing override. */
 async function installed(cwd: string) {
@@ -56,7 +56,7 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
   }
   try {
     const login = await installed(cwd);
-    if (typeof login === 'string') throw Error();
+    if (typeof login === 'string') throw new ClaudeUnavailable(login);
     controller.signal.throwIfAborted();
     let used = false, initialized = false;
     const cue = createSdkMcpServer({ name: 'cue', tools: [tool('propose', 'Draft for review only. Nothing is sent.', {
@@ -74,8 +74,9 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
       systemPrompt: agentInstructions,
     } });
     const { account, mcp_servers_applied } = await session.initializationResult();
-    if (!mcp_servers_applied || account.email !== login.email || account.apiProvider !== 'firstParty'
-      || !account.subscriptionType || account.apiKeySource !== 'none' || account.tokenSource !== 'claude.ai') throw Error();
+    if (!mcp_servers_applied) throw Error();
+    if (!account || account.email !== login.email || account.apiProvider !== 'firstParty'
+      || !account.subscriptionType || account.apiKeySource !== 'none' || account.tokenSource !== 'claude.ai') throw new ClaudeUnavailable('unknown');
     release(true);
     for await (const event of session) {
       controller.signal.throwIfAborted();
@@ -89,8 +90,10 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
       if (!initialized || event.subtype !== 'success' || event.is_error || event.permission_denials.length || !event.result.trim()) break;
       return event.result;
     }
-  } catch { /* CLI diagnostics and SDK errors can include account details. */ }
-  finally {
+  } catch (error) {
+    // CLI diagnostics and SDK errors can include account details.
+    if (error instanceof ClaudeUnavailable) throw error;
+  } finally {
     release(false);
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);
