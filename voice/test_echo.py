@@ -8,6 +8,33 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_volume_and_position_changes_mid_reply(self):
+        rng = np.random.default_rng(9)
+        playback = rng.integers(-3000, 3000, (850, 160), dtype=np.int16)
+
+        def room(delay, taps):
+            h = np.zeros(800)
+            for offset, gain in taps:
+                h[offset] = gain
+            ref = np.r_[np.zeros(delay), playback.ravel()]
+            echo = np.convolve(ref, np.convolve(h, np.ones(4) / 4))
+            return .35 * echo[:playback.size].reshape(playback.shape)
+
+        original = room(1920, [(0, 1), (90, .5), (210, -.35), (380, .25), (560, .15)])
+        moved = room(2400, [(0, 1), (60, -.6), (300, .4), (700, .3)])
+        for change, updated in [('up', original * 2), ('down', original / 2), ('move', moved)]:
+            with self.subTest(change=change):
+                c = Canceller()
+                output = []
+                for i, block in enumerate(playback):
+                    c.far(block.tobytes(), 16000)
+                    mic = original[i] if i < 500 else updated[i]
+                    output.append(np.frombuffer(c.near(mic.astype(np.int16).tobytes(), 16000), np.int16))
+                aligned = np.stack(output[11:]).astype(float)
+                for start, end in [(500, 600), (700, 830)]:
+                    limit = .3 if change == 'move' and start == 500 else .1
+                    self.assertLess(np.linalg.norm(aligned[start:end]), limit * np.linalg.norm(updated[start:end]))
+
     def test_room_return_and_quiet_interruptions(self):
         rng = np.random.default_rng(39)
         playback = rng.integers(-3000, 3000, (660, 160), dtype=np.int16)
