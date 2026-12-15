@@ -12,15 +12,21 @@ import { registerHooks } from 'node:module';
 const stub = `
   export class ChatGPT {
     accounts = []; active = null;
-    async disconnect() { this.active = null; return true; }
+    async disconnect() { if (process.env.FAIL === 'cleanup') throw Error('private fixture'); this.active = null; return true; }
     async prove() { if (this.active === null) throw Error('Sign in'); console.log('LOOKUP'); }
-    async discuss() { if (this.active === null) throw Error('Sign in'); console.log('CODEX'); }
+    async discuss() {
+      if (this.active === null) throw Error('Sign in');
+      console.log('CODEX');
+      if (process.env.FAIL === 'tool') throw new CodexError('Codex turn failed: unexpected tool');
+    }
   }
+  export class CodexError extends Error {}
+  export class ProofError extends Error {}
   export class RejectedGrant extends Error {}
   export class PlanError extends Error {}
   export async function login(a) {
     console.log('OPEN');
-    if (process.env.FAIL) throw Error('private fixture');
+    if (process.env.FAIL === 'login') throw Error('private fixture');
     a.active = 0;
     return 'Fixture';
   }
@@ -51,7 +57,7 @@ def run(piped, buffered, steps, fail=False, interrupt=False):
             os.write(master, buffered)
         with subprocess.Popen(['node', '--import', 'tsx', '--input-type=module', '-e', driver],
                               preexec_fn=control_terminal if interrupt else None,
-                              env={'PATH': os.environ['PATH'], 'CUE_INSTANCE': 'models-trial', 'FAIL': '1' if fail else ''},
+                              env={'PATH': os.environ['PATH'], 'CUE_INSTANCE': 'models-trial', 'FAIL': fail or ''},
                               stdin=slave, stderr=subprocess.STDOUT, stdout=subprocess.PIPE if piped else slave) as child:
             try:
                 output = child.stdout.fileno() if piped else master
@@ -83,7 +89,7 @@ def run(piped, buffered, steps, fail=False, interrupt=False):
                         os.write(master, answer[1])
                     elif answer:
                         os.write(master, answer)
-                assert child.wait(timeout=3) == int(fail or interrupt)
+                assert child.wait(timeout=3) == int(bool(fail or interrupt))
             finally:
                 if child.poll() is None:
                     child.kill()
@@ -98,12 +104,13 @@ claude = b'Check the installed Claude Code login method? [y/n] '
 proposal = b'Use Claude Code for one synthetic proposal? [y/n] '
 invalid = (b'Unrecognized answer', None)
 end = (b'END', None)
+offer = (b'Optional local Claude', None)
+decline = [offer, (claude, b'n\r'), end]
 for piped in (False, True):
-    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'\x03'),
-                     (b'Disconnected locally.', None), (b'Disconnected profiles refused requests', None),
-                     (b'Cue stopped at test selection.', None), end], interrupt=True)
+    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'\x03'), (b'Cue stopped at test selection.', None),
+                     (b'Disconnected locally.', None), (b'Disconnected profiles refused requests', None), end], interrupt=True)
     for prefix in (b'\x1b[f', b'\x1b[F', b'\x1b[I', b'y\r', b'y\ry\r', b'y'):
-        run(piped, prefix, [(prompt, b'n\r'), (b'ChatGPT skipped.', None), end])
+        run(piped, prefix, [(prompt, b'n\r'), (b'ChatGPT skipped.', None), *decline])
     bad = [b'\x1by', b'y garbage', b'y\ry', b'yes', b'', b'y\x00', b'\x1b[y', b'\x1b[fy n',
            b'\x1b]0;y\x07', b'\x1bPqy\x1b\\', b'\x1b[200~y', b'y\x1b[201~', b'\x1b[200~y\rn\x1b[201~',
            b'\x1b[200~y\x1b[201~n', b'\x1b[200~y\r\x1b[201~', b'\x1b[f', b'\x1b[1;2y', b'y\x1b[']
@@ -112,14 +119,20 @@ for piped in (False, True):
         (action, b'codex\r'), (b'CODEX', None), (b'Optional local Claude', None), (claude, b'\r'), invalid,
         (claude, b'y\r'), (b'CHECK', None), (proposal, b'yes\r'), invalid, (proposal, b'n\r'),
         (b'Claude Code proposal skipped.', None), end])
-    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'skip\r'), (b'ChatGPT test skipped.', None), end])
-    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (b'Cue stopped at local sign-in listener.', None), end], fail=True)
+    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'skip\r'), (b'ChatGPT test skipped.', None), *decline])
+    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (b'Cue stopped at local sign-in listener.', None), *decline], fail='login')
+    failed = [(prompt, b'y\r'), (b'OPEN', None), (action, b'codex\r'), (b'CODEX', None),
+              (b'Codex turn failed: unexpected tool', None), (b'Disconnected locally.', None),
+              (b'Disconnected profiles refused requests', None), (b'ChatGPT did not complete', None), offer]
+    run(piped, b'', failed + [(claude, b'n\r'), end], fail='tool')
+    run(piped, b'', failed + [(claude, b'y\r'), (b'CHECK', None), (proposal, b'y\r'), (b'CLAUDE', None), end], fail='tool')
+    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'skip\r'), (b'Cue stopped at ChatGPT disconnect.', None), end], fail='cleanup')
     for chunks in ([b'y', b'\r'], [b'Y', b'\n'], [b' Y ', b'\r'], [b'n', b'\x7fy\r']):
         run(piped, b'', [(prompt, chunks), (b'OPEN', None),
-                          (action, [b's', b'kip\r']), (b'ChatGPT test skipped.', None), end])
-    run(piped, b'y', [(prompt, b'\r'), invalid, (prompt, b' N \r'), (b'ChatGPT skipped.', None), end])
+                          (action, [b's', b'kip\r']), (b'ChatGPT test skipped.', None), *decline])
+    run(piped, b'y', [(prompt, b'\r'), invalid, (prompt, b' N \r'), (b'ChatGPT skipped.', None), *decline])
     run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'lookup\r'), (b'LOOKUP', None),
                      (b'Optional local Claude', None), (claude, b'y\r'), (b'CHECK', None),
                      (proposal, b'y\r'), (b'CLAUDE', None), end])
-    run(piped, b'', [(prompt, b'\x04'), (b'Cue stopped at ChatGPT consent.', None), end], fail=True)
-print('34 launcher PTY journeys passed: Terminal and piped stdout')
+    run(piped, b'', [(prompt, b'\x04'), (b'Cue stopped at ChatGPT consent.', None), end], fail='eof')
+print('40 launcher PTY journeys passed: Terminal and piped stdout')

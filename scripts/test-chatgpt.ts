@@ -135,6 +135,16 @@ test('browser handoff uses one local redirect, ignores unrelated callbacks and c
   assert.equal(await a.disconnect(), true);
 });
 
+test('an untested listed model stops discussion before any tool or fallback', async t => {
+  const { a, begin, requests } = setup(t);
+  await a.finish(begin());
+  const before = requests.length;
+  await assert.rejects(a.discuss('synthetic', async () => assert.fail(), AbortSignal.timeout(1000)),
+    {message:'Codex turn failed: no tested model listed (recognized: none)'});
+  assert.deepEqual(requests.slice(before), [resource + '/models']);
+  assert.equal(await a.disconnect(), true);
+});
+
 test('signed grant, inert lookup, local isolation, disconnect and restart', async t => {
   const { a, b, begin, profile, requests, root, issued } = setup(t);
   await assert.rejects(a.prove(), /sign in/i);

@@ -6,9 +6,10 @@ import { choose, confirm } from './trial-input.ts';
 import { promisify } from 'node:util';
 import { ChatGPT, RejectedGrant } from '../server/chatgpt.ts';
 import { PlanError } from '../server/chatgpt-http.ts';
+import { CodexError } from '../server/codex-agent.ts';
 import { login } from '../server/chatgpt-login.ts';
 import { claudeStatus, claudeTurn } from '../server/claude-agent.ts';
-import { proveProposal } from './model-proof.ts';
+import { ProofError, proveProposal } from './model-proof.ts';
 
 if (process.platform !== 'darwin' || !process.stdin.isTTY || process.env.CUE_INSTANCE !== 'models-trial') {
   console.error('Use an interactive local Mac terminal with Cue’s isolated models-trial instance.');
@@ -49,7 +50,7 @@ async function run() {
   stage = 'ChatGPT consent';
   const choice = accounts.length ? await choose(`${accounts.join(', ')}. Choose an account number or type new: `,
     ['new', ...accounts.map((_, index) => String(index + 1))]) : 'new';
-  if (!await confirm('Continue with ChatGPT?', 'ChatGPT')) return;
+  if (!await confirm('Continue with ChatGPT?', 'ChatGPT')) return 'skipped';
   try {
     stage = 'local sign-in listener';
     const active = await login(a, async url => {
@@ -63,24 +64,37 @@ async function run() {
     console.log(`${active} connected. You’re using your ChatGPT plan. Cue will disconnect after this check.`);
     stage = 'test selection';
     const check = await choose('Type codex, lookup or skip: ', ['codex', 'lookup', 'skip']);
-    stage = 'ChatGPT tool check';
-    if (check === 'codex') await proveProposal(a.discuss.bind(a));
-    else if (check === 'lookup') await a.prove();
-    else { console.log('ChatGPT test skipped.'); return; }
-    console.log('One tool call and its fresh label matched. Verify usage separately in ChatGPT Settings.');
-    return true;
+    if (check === 'skip') { console.log('ChatGPT test skipped.'); return 'skipped'; }
+    if (check === 'codex') {
+      stage = 'ChatGPT session and model catalog';
+      await proveProposal((text, propose, signal) => a.discuss(text, propose, signal, model => {
+        stage = 'Codex tool check';
+        console.log('Selected listed Codex model:', model);
+      }));
+    } else {
+      stage = 'ChatGPT lookup';
+      await a.prove();
+    }
+    console.log('ChatGPT passed. One tool call and its fresh label matched. Verify usage separately in ChatGPT Settings.');
+    return 'passed';
+  } catch (e) {
+    report(e);
+    if (stage === 'test selection' || stage === 'isolated profile check') return;
+    return 'failed';
   } finally {
+    stage = 'ChatGPT disconnect';
     if (a.active !== null) {
       const revoked = await a.disconnect();
       console.log(revoked ? 'Disconnected locally. ChatGPT acknowledged revocation.' : 'No local session. Revocation unconfirmed. Check ChatGPT Settings.');
     }
+    stage = 'disconnected profile check';
     await offline(a, b, profile('a'), profile('b'));
     console.log('Disconnected profiles refused requests without transport.');
   }
 }
 
 async function claude() {
-  console.log('Optional local Claude Code check. Sign in only in Claude Code, outside Cue. Puck remains available.');
+  console.log('Optional local Claude Code check. This separate test uses a fresh label and no ChatGPT results. Sign in only in Claude Code, outside Cue.');
   stage = 'Claude Code login check';
   if (!await confirm('Check the installed Claude Code login method?', 'Claude Code login check')) return;
   const method = await claudeStatus();
@@ -94,11 +108,19 @@ async function claude() {
   stage = 'Claude Code tool check';
   if (!await confirm('Use Claude Code for one synthetic proposal?', 'Claude Code proposal')) return;
   await proveProposal(claudeTurn);
-  console.log('One proposal and its fresh label matched. Claude Code access in this trial has ended.');
+  console.log('Claude Code passed. One proposal and its fresh label matched. Claude Code access in this trial has ended.');
 }
 
-try { if (await run()) await claude(); }
-catch (e) {
-  console.error(e instanceof PlanError || e instanceof RejectedGrant ? e.message : `Cue stopped at ${stage}.`, 'No fallback request was sent.');
+function report(e: unknown) {
+  const detail = e instanceof PlanError || e instanceof RejectedGrant || e instanceof CodexError || e instanceof ProofError ? e.message : '';
+  console.error(`Cue stopped at ${stage}.`, detail, 'No fallback request was sent.');
   process.exitCode = 1;
 }
+
+try {
+  const result = await run();
+  if (result) {
+    if (result !== 'passed') console.log(`ChatGPT did not complete (${result}).`);
+    await claude();
+  }
+} catch (e) { report(e); }

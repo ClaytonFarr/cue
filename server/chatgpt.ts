@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createLocalJWKSet, errors, jwtVerify } from 'jose';
 import { ChatGPTProfile, type Account, type Grant } from './chatgpt-profile.ts';
 import { completed, PlanError, request } from './chatgpt-http.ts';
-import { codexModel, codexTurn } from './codex-agent.ts';
+import { CodexError, selectCodexModel, codexTurn } from './codex-agent.ts';
 
 const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
@@ -226,7 +226,7 @@ export class ChatGPT {
     if (expired) throw expired;
   }
 
-  async discuss(text: string, propose: (args: unknown) => Promise<string>, signal: AbortSignal) {
+  async discuss(text: string, propose: (args: unknown) => Promise<string>, signal: AbortSignal, selected?: (model: string) => void) {
     const session = this.session;
     if (!session) throw signedOut();
     const stop = AbortSignal.any([signal, session.controller.signal, AbortSignal.timeout(300_000)]);
@@ -235,12 +235,13 @@ export class ChatGPT {
     const grant = this.current(session);
     stop.throwIfAborted();
     if (grant.expires <= Date.now()) throw signedOut();
-    const catalog = await (await request(this.transport, `${resource}/models`, { signal: stop,
-      headers: { Authorization: `Bearer ${grant.access}` } })).json();
-    if (!catalog.models.some((m: any) => m.visibility === 'list' && m.slug === codexModel)) throw Error('ChatGPT model unavailable');
+    const catalog = await request(this.transport, `${resource}/models`, { signal: stop,
+      headers: { Authorization: `Bearer ${grant.access}` } });
+    const model = selectCodexModel(await catalog.json().catch(() => null));
     const fresh = this.current(session);
-    if (fresh.expires <= Date.now()) throw signedOut();
-    const result = await codexTurn({ access: fresh.access }, text, propose, stop);
+    if (fresh.expires <= Date.now()) throw new CodexError('expired session');
+    selected?.(model);
+    const result = await codexTurn({ access: fresh.access }, model, text, propose, stop);
     stop.throwIfAborted();
     this.current(session);
     return result;

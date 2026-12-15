@@ -9,7 +9,8 @@ const signal = AbortSignal.timeout(15000);
 
 test('the sign-in trial requires one exact synthetic proposal and returned challenge', async () => {
   await proveProposal(async (_, propose) => propose(draft));
-  await assert.rejects(proveProposal(async () => 'Friday.'));
+  await assert.rejects(proveProposal(async () => 'Friday.'), /No proposal/);
+  await assert.rejects(proveProposal(async (_, propose) => { await propose(draft); return 'private fixture'; }), {message:'Fresh label mismatch.'});
   await assert.rejects(proveProposal(async (_, propose) => propose({ ...draft, target: 'other' })));
   await assert.rejects(proveProposal(async (_, propose) => {
     const first = await propose(draft);
