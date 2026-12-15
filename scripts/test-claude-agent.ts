@@ -44,6 +44,7 @@ const record = s => fs.appendFileSync(home+'/log', s+'\\n');
 const args = process.argv.slice(2);
 if (process.env.CUE_TEST_SECRET || process.env.CLAUDE_CODE_SIMPLE || args.includes('--bare') || process.env.ANTHROPIC_BASE_URL) process.exit(3);
 if (args.join(' ') === 'auth status --json') {
+  if (process.env.CLAUDE_CODE_DISABLE_WEB_FETCH) process.exit(3);
   record('status');
   if (mode === 'inaccessible') console.error('private fixture');
   if (mode === 'out' || mode === 'inaccessible' || process.env.USER !== os.userInfo().username) {
@@ -54,6 +55,8 @@ if (args.join(' ') === 'auth status --json') {
   process.exit(mode === 'inconsistent' ? 1 : 0);
 }
 if (process.env.USER !== os.userInfo().username) process.exit(4);
+const webFetchDisabled = process.env.CLAUDE_CODE_DISABLE_WEB_FETCH === '1';
+if (webFetchDisabled) record('web-fetch disabled');
 record(JSON.stringify(args));
 const send = x => console.log(JSON.stringify(x));
 createInterface({input:process.stdin}).on('line', line => {
@@ -64,6 +67,7 @@ createInterface({input:process.stdin}).on('line', line => {
   const mcpServers=[{name:'cue',status:mode==='down'?'failed':'connected',tools:[{name:mode==='wrong'?'other':'propose'}]}];
   const commands=mode==='command'?[{name:'private fixture'}]:[];
   const agents=['claude','Explore','general-purpose','Plan','statusline-setup'].map(name=>({name}));
+  if(mode==='web-ignored' || (mode==='web-enabled' && !webFetchDisabled)) agents.push({name:'web-fetch'});
   if(mode==='agent') agents.push({name:'private fixture'});
   if(['analyst','easel','shadow'].includes(mode)) agents.push({name:'comment-thread-analyst'});
   if(mode==='duplicate') agents.push({name:'Explore'});
@@ -110,6 +114,21 @@ test('the SDK only accepts a proposal after the CLI confirms the tool list', asy
   const result = await run();
   assert.deepEqual(calls, [{ intent: 'answer', text: 'Friday.' }]);
   assert.equal(result, label);
+});
+
+test('disable the account-gated web-fetch agent for the SDK child only and reject it if still present', async t => {
+  const { mode, log } = setup(t);
+  const parent = process.env.CLAUDE_CODE_DISABLE_WEB_FETCH;
+  let stage = '';
+  const turn = () => claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000), name => { stage = name; });
+  mode('web-ignored');
+  await assert.rejects(turn());
+  assert.equal(stage, 'preflight agents (1 other; plugins unavailable)');
+  assert.ok(!log().includes('prompt\n'));
+  mode('web-enabled');
+  assert.equal(await turn(), 'synthetic response');
+  assert.equal(log().split('\n').filter(s => s === 'web-fetch disabled').length, 2);
+  assert.equal(process.env.CLAUDE_CODE_DISABLE_WEB_FETCH, parent);
 });
 
 test('only the fixed analyst can join the five known agents; Easel still blocks the proposal', async t => {

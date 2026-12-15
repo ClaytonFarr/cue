@@ -104,7 +104,7 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
     })] });
     stage?.('SDK initialization');
     session = query({ prompt: prompt(), options: {
-      cwd, env: login.env, pathToClaudeCodeExecutable: login.binary, abortController: controller,
+      cwd, env: { ...login.env, CLAUDE_CODE_DISABLE_WEB_FETCH: '1' }, pathToClaudeCodeExecutable: login.binary, abortController: controller,
       tools: [], skills: [], settingSources: [], strictMcpConfig: true, mcpServers: { cue }, allowedTools: ['mcp__cue__propose'],
       extraArgs: { 'disable-slash-commands': null },
       settings: {
