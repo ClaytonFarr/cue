@@ -4,6 +4,7 @@ import { amp as cli, currentUserId } from './amp/cli.ts';
 import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { noteThreads } from './amp/history.ts';
+import { trial, denied } from './trial.ts';
 
 /**
  * The sidebar (docs/build-plan.md, "Sidebar"): Puck, Pinned, Projects (their Spaces and the chats not in a
@@ -168,6 +169,20 @@ export function sidebarChanged() { reading = null; }
 async function readSidebar() {
   me ??= await currentUserId();
   const [{ threads }, side, projs] = await Promise.all([amp.threads({ limit: 200 }), amp.sidebar(), projects()]);
+  // The trial's scoped list lacks the live sidebar's status. Keep only the worker's status and turn evidence.
+  if (trial) await Promise.all(side.recentThreads.map(async t => {
+    const { id, meta, updatedAt, messages } = JSON.parse(await cli(['threads', 'export', t.id], { timeoutMs: 15000 }));
+    if (id !== t.id) denied();
+    const owner = messages.findLast((m: any) => m.role === 'user' && m.meta?.fromUserID === me && !m.meta.fromToolUseID && !m.meta.fromExecutorThreadID);
+    if (typeof owner?.meta.sentAt === 'number') {
+      meta.lastUserMessageAt = new Date(owner.meta.sentAt).toISOString();
+      meta.lastUserMessageBy = me;
+    }
+    t.parentThreadID ??= messages[0]?.meta?.fromExecutorThreadID;
+    t.statusMessage = meta?.statusMessage;
+    t.meta = meta;
+    t.updatedAt = updatedAt;
+  }));
   noteThreads(side.recentThreads);
   const sideById = new Map(side.recentThreads.map((t: any) => [t.id, t]));
   const fam = family(side);

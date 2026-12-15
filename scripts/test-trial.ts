@@ -36,6 +36,9 @@ test('trial confines discovery, history, sockets and CLI before transport and ch
   await assert.rejects(amp.messagesPage(other, 0, 1), refusal);
   await assert.rejects(wsToken(other), refusal);
   await assert.rejects(cli(['threads', 'archive', worker]), refusal);
+  await assert.rejects(cli(['threads', 'export', other]), refusal);
+  await assert.rejects(cli(['threads', 'export', worker, other]), refusal);
+  assert.equal(trial?.cli(['threads', 'export', worker]), undefined);
   assert.equal(await cli(['threads', 'search', 'puck:true', '--json']), '[]');
   assert.equal(calls, 2);
   result = other;
