@@ -621,7 +621,8 @@
           {#if discussion}
             <section class="handoff" aria-label="Discussion with Puck" role="status">
               <p class="meta">Discuss · Puck only</p><p class="msg">{discussion.text}</p>
-              <p class="msg">{discussion.error ?? discussion.reply ?? 'Waiting for Puck…'}</p>
+              {#if discussion.reply}<div class="md">{@html markdown(discussion.reply)}</div>
+              {:else}<p class="msg">{discussion.error ?? 'Waiting for Puck…'}</p>{/if}
             </section>
           {/if}
           <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
@@ -765,6 +766,7 @@
 </section>
 
 <style>
+  .hd a { color: inherit; }
   .dialog-wait { margin: var(--sp-3) auto; width: min(100%, 42rem); overflow-wrap: anywhere; }
   .dialog-wait a { margin-inline-start: var(--sp-2); white-space: nowrap; }
   .cue { height:100%; display:flex; min-width:0; }

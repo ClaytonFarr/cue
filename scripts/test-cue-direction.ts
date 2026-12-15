@@ -507,6 +507,36 @@ test('Not confirmed and queued legs to work that is gone since block nothing, an
 
 const price = { id: D1, ask: 'ask-pricing', text: 'Check tax.', corrects: null, legs: [{ destination: 'T-price', text: 'Check tax.' }] };
 
+for (const fault of ['missing original', 'earlier unsettled answer']) test(`approval refuses a correction with ${fault}`, async () => {
+  const D2 = 'd-pricing-0000000000002', D3 = 'd-pricing-0000000000003';
+  const t = await setup();
+  try {
+    t.modes['T-price'] = 'late';
+    await t.directions.send(price);
+    await t.settle();
+    let original = D1;
+    if (fault === 'earlier unsettled answer') {
+      original = D2;
+      await t.directions.send({ ...price, id: D2, corrects: D1 });
+      await t.directions.cancel(`${D2}-1`);
+    }
+    await t.directions.send({ ...price, id: D3, corrects: original });
+    if (fault === 'missing original') {
+      const db = new Database(path.join(t.dir, 'journal', 'coordinator-operations-v1.sqlite'));
+      assert.equal(db.prepare('DELETE FROM operations WHERE id = ?').run(`${D1}-1`).changes, 1);
+      db.close();
+    }
+    t.restart();
+    const v = await t.directions.view();
+    assert.equal(legs(v, original)['T-price'].state, original === D1 ? 'missing' : 'cancelled');
+    const correction = legs(v, D3)['T-price'];
+    assert.equal(correction.held, true);
+    assert.equal(correction.approval, false);
+    await assert.rejects(t.directions.approve(correction.operation), { status: 409 });
+    assert.equal(t.attempts.length, 1);
+  } finally { t.close(); }
+});
+
 test('Not Sent holds the correction across restart until explicit approval, exactly once', async ctx => {
   ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const t = await setup();

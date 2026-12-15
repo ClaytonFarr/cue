@@ -19,6 +19,9 @@ try{
   ab('open',base);ab('set','viewport','1280','900','2');ev('localStorage.clear()');ab('open',base);wait('!!document.querySelector(".hero")');
   ck(get('cue/directions').enabled===true&&get('cue/directions').directions.length===0,'the fixture enables direction and starts with none');
   openAsk('ask-pricing');
+  wait('!!document.querySelector(".hd a[href$=T-preview-space]")');
+  ck(ev('return document.querySelector(".hd a").parentElement.innerText.trim()')==='Started from Launch Space','the Space is labelled as the starter, not the recipient');
+  shot('space-origin');
   const words='Check tax before any price change, and keep the launch copy ready but unpublished.';
   type('#cue-draft',words);
   ab('click','.dock .cplus');wait('document.querySelector(".dock .cmenu").matches(":popover-open")');

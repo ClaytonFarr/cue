@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { CueDirectionView, CueLegView } from '../../server/cue-direction.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
+  import { markdown } from '../lib/markdown.ts';
 
   /** Keep a pending send's ID across a lost response or reload. */
   export type CueSplit = { id: string; intent: CueDirectionView['intent']; ask: string; text: string; corrects: string | null; legs: { destination: string; text: string }[] };
@@ -37,7 +38,7 @@
       <button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation)}>Don’t Send</button>
     </p>
   {:else if l.reply}
-    <p class="meta">Worker reply</p><p class="msg">{l.reply}</p>
+    <p class="meta">Worker reply</p><div class="md">{@html markdown(l.reply)}</div>
   {/if}
 {/snippet}
 {#snippet more(d: CueDirectionView)}{#if !done && d.id === newest && !d.legs.some(l => l.approval)}<p class="ho-more"><button class="text-btn" disabled={busy} title="Write a correction; it goes to the same work as a new message, after this one" onclick={() => oncorrect(d.id)}>Send a Correction</button></p>{/if}{/snippet}
