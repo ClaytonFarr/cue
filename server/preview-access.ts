@@ -15,7 +15,7 @@ export function previewTarget(req: IncomingMessage, origin: URL): URL | null {
  * Local processes in the owning orb are trusted; these headers are not signatures.
  * Never reuse this boundary on an externally reachable listener or generic proxy.
  * `framed` also admits a page load inside Amp's Portal tab, a cross-site iframe.
- * Only the fixture preview sets it, together with its own frame-ancestors policy.
+ * Only the fixture preview and isolated trial set it, together with a frame-ancestors policy.
  */
 export function previewAccess(publicURL: string | undefined, owner: string | undefined, { framed = false } = {}) {
   if (!publicURL || !owner || !/^user_[A-Za-z0-9]+$/.test(owner)) throw new Error('Preview requires PUBLIC_URL and CUE_PREVIEW_OWNER_ID');

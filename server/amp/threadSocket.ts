@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import WebSocket from 'ws';
 import { wsToken } from './internal.ts';
+import { trial } from '../trial.ts';
 import { loadHistory } from './history.ts';
 import { VERIFIED_AUTH, accountToken, confirmAccount, onAccountAuthStop } from '../account-auth.ts';
 
@@ -194,6 +195,7 @@ export class ThreadSocket {
     }
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('socket not open'));
+    trial?.socket(this.threadId, method);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => {

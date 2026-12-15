@@ -7,6 +7,7 @@ import { handleApi, wss } from './api.ts';
 import { APP_ROOT, BASE, LAST_GOOD, MODE, PORT, PORTAL_CHECK, UI_DIR } from './config.ts';
 import { sendJSON, serveStatic } from './http.ts';
 import { previewAccess, previewTarget } from './preview-access.ts';
+import { trial } from './trial.ts';
 import { uiRoot } from './deploy.ts';
 import { voiceUpgradeAllowed, voiceWss } from './voice.ts';
 import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, initializeAccountAuth, stopAccountAuth } from './account-auth.ts';
@@ -20,7 +21,7 @@ let heldWhy: string | undefined;
 
 // The same owner boundary protects verification and the authenticated account app.
 const portalOrigin = process.env.CUE_PORTAL_ORIGIN ?? process.env.PUBLIC_URL;
-const allow = PORTAL_CHECK ? previewAccess(portalOrigin, process.env.CUE_PORTAL_OWNER_ID) : null;
+const allow = PORTAL_CHECK ? previewAccess(portalOrigin, process.env.CUE_PORTAL_OWNER_ID, { framed: !!trial }) : null;
 const portal = PORTAL_CHECK ? new URL(portalOrigin!) : null;
 if (portal && (MODE !== 'dev' || BASE !== '/')) throw new Error('Portal verification requires dev mode and root base');
 if (UI_DIR && !fs.existsSync(path.join(UI_DIR, 'index.html'))) throw new Error(`No built UI in ${UI_DIR}; run scripts/build.mjs first`);
@@ -83,6 +84,7 @@ server.on('request', async (req, res) => {
       ? 'microphone=(self), on-device-speech-recognition=(self), camera=()'
       : 'microphone=(), camera=()');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (trial) res.setHeader('Content-Security-Policy', "frame-ancestors 'self' https://ampcode.com");
     if (pathname.toLowerCase().startsWith('/__open-in-editor')) return sendJSON(res, 403, { error: 'Editor launch is disabled' });
     if (ACCOUNT_AUTH && pathname.startsWith('/api/')) {
       try { accountToken(); } catch { return sendJSON(res, 503, { error: 'Account connection stopped; restart with a valid credential', code: 'ACCOUNT_ACCESS_UNAVAILABLE' }); }

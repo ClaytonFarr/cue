@@ -23,11 +23,13 @@ export function helperEnvironment(parent, home, state) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const state = path.join(os.homedir(), '.local/state/cue');
+  const trial = process.argv[2] === '--trial';
+  if (process.argv[2] && !trial) throw new Error('Unknown account helper option');
+  const state = path.join(os.homedir(), '.local/state', trial ? 'cue-trial' : 'cue');
   // Renamed from amp-malleable-client on 2026-12-08: an existing helper's records move once, before anything opens
   // them. Stop the old helper first; a running one would keep writing to the old folder.
   const legacy = path.join(os.homedir(), '.local/state/amp-malleable-client');
-  if (!fs.existsSync(state) && fs.existsSync(legacy)) {
+  if (!trial && !fs.existsSync(state) && fs.existsSync(legacy)) {
     try { fs.renameSync(legacy, state); } catch (e) { if (!['ENOENT', 'EEXIST', 'ENOTEMPTY'].includes(e.code)) throw e; }
   }
   fs.mkdirSync(state, { recursive: true, mode: 0o700 });
@@ -35,7 +37,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const home = fs.mkdtempSync(path.join(state, 'account-home-'));
   const child = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], {
     cwd: path.resolve(import.meta.dirname, '..'),
-    env: helperEnvironment(process.env, home, path.join(state, 'app')),
+    env: { ...helperEnvironment(process.env, home, path.join(state, 'app')), ...(trial && { CUE_TRIAL_DIR: state }) },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => child.kill(signal));

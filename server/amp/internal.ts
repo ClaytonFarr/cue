@@ -1,8 +1,25 @@
 import { authFetch } from '../token.ts';
+import { trial, denied } from '../trial.ts';
 import { VERIFIED_AUTH, accountToken } from '../account-auth.ts';
 
 /** Unpublished route: POST /api/internal?<method>. Undocumented; can change without notice (see docs/amp-routes.md, Unpublished-call risks). */
 export async function internal<T = any>(method: string, params: Record<string, unknown>): Promise<T> {
+  if (trial) {
+    if (method === 'listSidebarRecentThreads') {
+      // The ordinary sidebar is account-wide. Never fetch it and filter afterwards.
+      const { threads } = await amp.threads({ limit: trial.workers.size });
+      return { recentThreads: threads, recentThreadsHasMore: false } as T;
+    }
+    if (method === 'listThreads') {
+      const ids = params.threadIDs ?? [...trial.workers];
+      if (!Array.isArray(ids)) denied();
+      for (const id of ids) trial.read(id);
+      if (!ids.length) return { threads: [] } as T;
+      params = { ...params, threadIDs: ids };
+    } else if (method === 'getThreadMessagesPage') trial.read(params.thread as string);
+    else if (method === 'updateThread' && params.title === 'Cue (background)' && !trial.workers.has(params.thread as string)) trial.read(params.thread as string);
+    else if (method !== 'getAgentSettings' && method !== 'listAgentModes') denied();
+  }
   const r = await authFetch(`https://ampcode.com/api/internal?${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -11,6 +28,7 @@ export async function internal<T = any>(method: string, params: Record<string, u
   const body: any = await r.json().catch(() => null);
   if (VERIFIED_AUTH) accountToken();
   if (!r.ok || !body?.ok) throw refusal(method, r.status, body);
+  if (trial && method === 'listThreads' && !body.result.threads.every((t: any) => (params.threadIDs as string[]).includes(t.id))) denied();
   return body.result as T;
 }
 
@@ -62,11 +80,13 @@ export async function startPuck(): Promise<string> {
   if (VERIFIED_AUTH) accountToken();
   const id = body?.threadId ?? body?.threadID ?? body?.thread?.id ?? body?.id;
   if (!r.ok || !id) throw refusal('start Puck', r.status, body);
+  trial?.reading(id);
   return id;
 }
 
 /** A short-lived token for one thread's WebSocket (valid 5 minutes). */
 export async function wsToken(threadId: string): Promise<string> {
+  trial?.read(threadId);
   const r = await authFetch('https://ampcode.com/api/thread-actors', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

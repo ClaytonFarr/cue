@@ -11,6 +11,7 @@ import { archived, projects, puckConversation, puckConversations, sidebar, sideb
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
+import { trial } from './trial.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
 import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, updateSettingsChanged, updateState, events } from './deploy.ts';
 import { authFetch, tokenSource } from './token.ts';
@@ -27,6 +28,9 @@ export function route(method: string, pattern: string, fn: Route) {
 export async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://x');
   const p = url.pathname.slice(`${BASE}api`.length);
+  if (trial && !/^\/(?:health|status|signed-in|events|settings|sidebar|puck\/(?:settings|avatar\/[\w-]+)|cue(?:\/.*)?)$/.test(p)) {
+    return sendJSON(res, 403, { error: 'Outside the Cue trial allowlist' });
+  }
   for (const r of routes) {
     const m = r.re.exec(p);
     if (m && r.method === req.method) {

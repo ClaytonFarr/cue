@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS, RUNNER_ID } from '../config.ts';
 import { freshToken, tokenSource } from '../token.ts';
+import { trial, denied } from '../trial.ts';
 import { VERIFIED_AUTH, accountEnv, accountToken, accountUserId, confirmAccount, trackAccountChild, ownLoginCurrent } from '../account-auth.ts';
 
 /** Supported route: the Amp CLI. */
@@ -31,6 +32,8 @@ function logCliFailure(what: string, detail: string, key?: string) {
 /** `gone`: output that means the thread no longer exists; the call then fails with 404, as Amp's private calls answered. */
 type RunOptions = { cwd?: string; timeoutMs?: number; gone?: RegExp };
 export async function amp(args: string[], opts: RunOptions = {}): Promise<string> {
+  const local = trial?.cli(args);
+  if (local !== undefined) return local;
   await ownLoginCurrent();
   return run(args, opts);
 }
@@ -116,6 +119,7 @@ export async function newOrbChat(text: string, o: NewChatOptions = {}): Promise<
  * process finish on its own.
  */
 export async function newRunnerChat(text: string, dir: string, labels: string[] = [], o: NewChatOptions = {}, id = RUNNER_ID): Promise<string> {
+  if (trial) denied();
   await ownLoginCurrent();
   return runnerChat(text, dir, labels, o, id);
 }
