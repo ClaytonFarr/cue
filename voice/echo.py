@@ -111,10 +111,11 @@ class RoomReturn:
         self.response = np.zeros(1 << ((60 * chunk).bit_length() - 1))
         self.limit = 32768
         self.stable = None
-        self.precise = False
+        self.consistent = 0
+        self.floor = 0
         self.misses = 0
 
-    def separate(self, ref, mic, direct=None):
+    def separate(self, ref, mic, direct, dominant):
         size = len(self.response)
         if direct is not None:
             # An almost exact copy identifies the delay even when speech
@@ -124,7 +125,8 @@ class RoomReturn:
             if 0 <= delay < size - len(mic):
                 self.response.fill(0)
                 self.response[delay] = gain
-                self.precise = True
+                self.floor = 0
+                self.consistent = 0
                 self.limit = 32768
                 self.stable = self.response.copy()
                 self.misses = 0
@@ -147,11 +149,17 @@ class RoomReturn:
         match = (mic @ trial) / np.sqrt(max(1, power * (trial @ trial)))
         echo = predict(self.stable) if self.stable is not None else None
         trial_error = delta @ delta
-        if trial_error < (.02 if clipped else .001) * power and (
-                echo is None or trial_error < (mic - echo) @ (mic - echo)):
+        # Room noise and speaker distortion can keep a valid prediction
+        # above the clean threshold. Require five successive matches and
+        # never displace a clean estimate or a dominant playback copy
+        # with this weaker evidence.
+        self.consistent = self.consistent + 1 if not dominant and trial_error < .06 * power else 0
+        noisy = self.consistent >= 5 and (echo is None or self.floor > .02)
+        accurate = trial_error < (.02 if clipped else .001) * power
+        if (accurate or noisy) and (echo is None or trial_error < (mic - echo) @ (mic - echo)):
             self.stable = self.response.copy()
             echo = trial
-            self.precise = trial_error < .0001 * power
+            self.floor = trial_error / power
         self.misses = self.misses + 1 if match < .1 and power else 0
         if self.misses > 15:
             self.response.fill(0)
@@ -201,7 +209,11 @@ class RoomReturn:
         # A loud interruption can bury a valid prediction. Allow a weak
         # match only when subtraction itself is small relative to the mic.
         if (match > .12 and error < power) or echo @ echo < .04 * power:
-            if self.precise:
+            if self.floor > .001 and self.limit == 32768 and error < max(.06, 1.5 * self.floor) * power:
+                # AEC3 can pass the entire return after a capture gap.
+                # Don't release a residual explained by the learned noise.
+                return np.zeros_like(mic)
+            if self.floor < .0001:
                 return residual
             # Lossy playback leaves speech-shaped distortion. Fade from
             # the echo floor (1% of mic power) to full level at 5% rather
@@ -272,7 +284,8 @@ class Canceller:
         # batch boundary after a gap must not shift the learned delay.
         paired = ref[:len(ref) - self._ahead * self.chunk]
         direct = (peak, dot[peak] / energy[peak]) if score[peak] > .9999 else None
-        separated = self._room.separate(paired, mic, direct)
+        dominant = score[peak] > .75
+        separated = self._room.separate(paired, mic, direct, dominant)
         if separated is None and direct is None and self._room.stable is not None:
             # A moved speaker invalidates the old delay. Leave AEC3's
             # output intact while the trial filter learns the new path.
@@ -290,7 +303,6 @@ class Canceller:
         # A phase peak alone can occur between unrelated voiced syllables.
         # Require agreement in the waveform before learning a return path.
         offset = peak if score[peak] > .95 else self._playback_offset(ref, mic, size)
-        dominant = score[peak] > .75
         measured = offset is not None and score[offset] > .15
         if measured:
             self._path = offset, abs(dot[offset] / energy[offset])
@@ -302,7 +314,10 @@ class Canceller:
         if dominant:
             # Most mic energy is explained by a delayed copy of playback.
             result = np.zeros(count)
-        elif self._path and self.talk.mixed:
+        elif self._path and self.talk.mixed and self.talk.gap:
+            # Only recover a cold interruption after missing capture.
+            # During continuous capture a single tap can undo AEC3's
+            # suppression of noisy or distorted room reflections.
             # The return can disappear partway through a window. Check each
             # 10 ms block so a cached gain cannot inject playback into silence.
             start, limit = self._path
