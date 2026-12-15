@@ -13,7 +13,15 @@ Dec 15, 2026. Base `cue-next` at `df41f99`. Scope: [fresh build](fresh-build.md)
 
 Stop before sending credentials to a route that does not document support for them. Record only sanitized evidence. After two failed fixes or 45 minutes without new evidence, change approach per the plan.
 
-## Keep the existing Puck reading
+## Standalone plugin trial - Dec 15
+
+Reopened under the [models lane checks](models-lane.md). O: the workspace client list was empty. The CLI required human confirmation for local client registration. Requested only `amp.inference:run` through the coordinator. No token was sent to inference. D: the live OpenAPI operation still requires the delegated scope and access for both parties. Registration and the inference test remain pending.
+
+O: CLI `0.0.1797321638-gbd5d08`, existing orb login, `amp plugins exec` with synthetic `agent.start` data. The event callback did not record entry. Instead of treating a silent exit as success or starting an agent, the test awaited `amp.ai.generate({threadID, prompt, maxTokens: 40})` in the plugin initializer. The ID came only from `amp threads new --visibility private`. The cedar request returned `No handler for plugin request method: ai.inference`. The test stopped before pine and refusal. Sorted JSON exports before and after were identical by SHA-256 and both had empty message arrays. This does not measure billing. Five empty trial threads archived, including setup controls. Amp refused to rename an empty thread. No agent turns or sends.
+
+J1 failed for this CLI execution path only. J2 and J3 unverified. D: the plugin text request offers no tools field. I: neither isolation nor the behavior of a thread-hosted plugin follows from this error. J4: unchanged Puck path, 52 producer and one-shot reader tests passed with fixtures. Recheck after registration or when the standalone host supports inference.
+
+## Original decision - keep the existing Puck reading
 
 Closed Dec 15 after independent Opus review of `4d24dc5`. The review found no blocker. The plugin alternative remains open.
 

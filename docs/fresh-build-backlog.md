@@ -4,7 +4,7 @@ See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decis
 
 ### Tier 3 plugin generation
 
-**Not Verified** (Opus review of `4d24dc5`, Dec 15). D: `amp.ai.generate` routes through a thread. O: `amp plugins exec` accepts a plugin and event. I: Their combined behavior is unknown. Reopen [the model job checks](model-jobs.md) when documentation or an explicitly authorized synthetic trial on a throwaway thread can establish all four points:
+**Standalone CLI path failed** ([Dec 15 trial](model-jobs.md#standalone-plugin-trial---dec-15)). D: `amp.ai.generate` routes through a thread. O: the `amp plugins exec` initializer lacked an inference handler. Reopen when a supported standalone host can establish all four points:
 
 - Can `amp plugins exec` call `amp.ai.generate` with Cue's existing CLI login?
 - Can it run without starting or requiring an agent session?
