@@ -2,6 +2,12 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
+### Unflagged relay questions
+
+Open, outside the [Tier 1 Amp-wait check](t1.md#independent-live-check). O: On Dec 15 at `6bf513b`, a disposable worker asked “Which should we verify first?” without setting Amp's waiting flag. Its initiating prompt came from the review thread, not a named person. Puck treated the report as a reply to that thread and raised no ask. This was a missed question. It does not establish who should answer it or how a live Space would behave.
+
+Keep the waiting flag fallback. Before changing discovery, compare identical unflagged wording in two relay contexts: one explicitly asking the owner to decide and one asking another worker to decide. Require an ask for the first and **no owner ask for the worker-to-worker question**. Keep the recipient unknown when the evidence cannot distinguish them. Do not route from “we” or punctuation alone.
+
 ### Tier 3 plugin generation
 
 **Keep Puck.** O: [connected generation](model-jobs.md#connected-plugin-trial---dec-15) returned text. The CLI initializer lacked an inference handler. Reopen when Amp supports a host callable from Cue without an agent session, or confirms the workspace and client type, enables both parties and grants `amp.inference:run`. Verify changed inputs, tool isolation, observable writes and billing on that route.
