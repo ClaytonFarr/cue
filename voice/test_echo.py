@@ -8,6 +8,15 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_playback_jitter_keeps_the_partial_mic_block(self):
+        c = Canceller()
+        samples = np.arange(640, dtype=np.int16)
+        c.far(samples.tobytes(), 16000)
+        c.near(samples[:464].tobytes(), 16000)  # two blocks plus 144 samples
+        c.far(samples.tobytes(), 16000)
+        c.near(samples[464:].tobytes(), 16000)
+        np.testing.assert_array_equal(np.concatenate(c._mic), samples)
+
     def test_playback_during_idle_keeps_the_last_mic_samples(self):
         rng = np.random.default_rng(45)
         for extra in (0, 112):
