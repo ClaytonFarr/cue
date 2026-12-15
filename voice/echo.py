@@ -285,6 +285,44 @@ class Canceller:
         offset = np.argmax(match)
         return offset if match[offset] > .10 else None
 
+    def _reacquire(self, ref, mic, size):
+        # A capture gap can hide a delay change. Look for the direct
+        # return, then its strongest reflection in the unexplained signal.
+        # Both halves must independently find the same delays and predict
+        # each other's playback before replacing the old estimate.
+        half = len(mic) // 2
+        paths = []
+        for x, y in ((ref[:-half], mic[:half]), (ref[half:], mic[half:])):
+            offset = self._playback_offset(x, y, size)
+            if offset is None:
+                return None
+            direct = x[offset:offset + half]
+            residual = y - direct * ((direct @ y) / max(1, direct @ direct))
+            other = self._playback_offset(x, residual, size)
+            if other is None or other == offset:
+                return None
+            paths.append(sorted((offset, other)))
+        if paths[0] != paths[1]:
+            return None
+        delays = len(ref) - len(mic) - np.array(paths[0])
+        if delays.max() >= len(self._room.response) - len(mic):
+            return None
+        samples = np.column_stack([ref[i:i + len(mic)] for i in paths[0]])
+        first = np.linalg.lstsq(samples[:half], mic[:half], rcond=None)[0]
+        last = np.linalg.lstsq(samples[half:], mic[half:], rcond=None)[0]
+        disagreement = samples @ (first - last)
+        if disagreement @ disagreement >= .001 * (mic @ mic):
+            return None
+        gains = (first + last) / 2
+        clean = mic - samples @ gains
+        if clean @ clean >= .5 * (mic @ mic):
+            return None
+        room = RoomReturn(self.chunk)
+        room.response[delays] = gains
+        room.stable = room.response.copy()
+        self._room = room
+        return clean
+
     def _remove_residual(self):
         # After a capture pause even a previously converged AEC can pass
         # playback. Check the next 40 ms before it leaves the onset buffer.
@@ -310,6 +348,8 @@ class Canceller:
             # fallback unsafe when playback dominates the current window.
             if not dominant or (not self.talk.gap and self._room.floor <= .001):
                 return
+            if self.talk.gap:
+                separated = self._reacquire(paired, mic, size)
         if separated is not None:
             self.talk.mixed = 60
             self.talk.independent = False
