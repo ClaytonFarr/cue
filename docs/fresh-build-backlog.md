@@ -2,7 +2,12 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
-M1 review follow-ups (Dec 15): reduce repeated history reads near the rate limit, investigate a deadline missing from a reading, and distinguish an answer-check failure from failed discovery on Home. The [launch incident and failed reading](m1.md#review-incident-and-isolation-controls) require focused recheck.
+M1 review (Dec 15): Opus confirmed the [launch isolation and failed-reading fixes](m1.md) on `fdc75f6`. Four nonblocking findings remain:
+
+- Reduce repeated history reads and trial exports. Rate limits disrupted two catch-ups and one answer check.
+- Investigate why the reading omitted the explicit Dec 16 banner deadline from `dueAt`.
+- Distinguish an answer-check failure from failed discovery on Home after a successful reading.
+- Keep the composer and What's in Play control from covering a lower Home row.
 
 Additional checks outside the M1 notice loop, identical failures on `f2e4386` and `3d15fc1` (O, Dec 15):
 

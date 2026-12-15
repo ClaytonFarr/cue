@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**M1 closeout (O, Dec 15, `fdc75f6`):** The [incident record](m1.md#review-incident-and-isolation-controls) explains how an older updater dropped the trial argument. The fixed target refused that launch before account access in the independent offline replay. The live recheck used only restricted workers. Recovery after a failed Puck reading was verified offline. No new Amp calls.
+
 **M0 trial only (O, Dec 15, `32dfda9`):** The restricted helper substitutes `listThreads` with explicit `threadIDs` for `listSidebarRecentThreads` and skips Puck search and project listing. Only listed workers and fresh background readings can reach history and socket authorization. Only readings can be titled and archived. The scoped list did not supply the waiting flag, last answer time or starter to Cue. Independent `amp threads export` reads showed the flag in `meta.statusMessage.waitingOnInput`. This CLI check ran outside Cue. [M0 evidence and M1 constraint](m0-baseline.md). No new product call.
 
 **Lane P (O, Dec 15):** The [disposable comparisons](lane-p.md) found relay metadata in `getThreadMessagesPage` but no `statusMessage` in the sampled restricted `listThreads` rows. The trial blocks dialog responses before transmission. No change to calls.

@@ -1,6 +1,6 @@
 # Cue fresh build
 
-Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan and permission list via Puck); [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2`; Dec 15 build brief and repo and global guidance. Start `cue-next` at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. Later checks remain **Not Verified**. Open questions keep main's behavior in Tier 1. Keep saved records readable by main throughout Tier 1.
+Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan and permission list via Puck); [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2`; Dec 15 build brief and repo and global guidance. Start `cue-next` at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. [M1 passed](m1.md) after focused recheck on `fdc75f6`. M2 and later checks remain **Not Verified**. Open questions keep main's behavior in Tier 1. Keep saved records readable by main throughout Tier 1.
 
 ## Spec and acceptance checks
 
