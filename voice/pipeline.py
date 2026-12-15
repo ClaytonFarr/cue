@@ -301,6 +301,16 @@ class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
         await self._cancel_short()
         await super()._reset()
 
+    async def handle_user_turn_started(self):
+        # On speakers the final transcript can supply the three words
+        # after VAD stopped. Keep Smart Turn's verdict for that pause or
+        # Pipecat treats it as a transcript without any audio and ends it.
+        stopped, complete = self._vad_stopped, self._turn_complete
+        await super().handle_user_turn_started()
+        if stopped:
+            self._vad_stopped = True
+            self._turn_complete = complete
+
     async def _cancel_short(self):
         if self._short_task:
             await self.task_manager.cancel_task(self._short_task)

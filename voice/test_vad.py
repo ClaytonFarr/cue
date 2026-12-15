@@ -75,14 +75,36 @@ class SpeakerStart(unittest.IsolatedAsyncioTestCase):
 
 
 class ResumedTurn(unittest.IsolatedAsyncioTestCase):
-    async def test_earlier_segment_cannot_finish_resumed_turn(self):
-        analyzer = Mock(spec=BaseTurnAnalyzer)
-        analyzer.analyze_end_of_turn.return_value = (EndOfTurnState.COMPLETE, None)
-        stop = pipeline.ShortPhraseTurnStop(turn_analyzer=analyzer)
+    async def asyncSetUp(self):
+        self.analyzer = Mock(spec=BaseTurnAnalyzer)
+        self.analyzer.analyze_end_of_turn.return_value = (EndOfTurnState.COMPLETE, None)
+        self.stop = pipeline.ShortPhraseTurnStop(turn_analyzer=self.analyzer)
         tasks = TaskManager(loop=asyncio.get_running_loop())
-        await stop.setup(FrameProcessorSetup(clock=SystemClock(), task_manager=tasks, pipeline_worker=None))
-        self.addAsyncCleanup(stop.cleanup)
-        stop.report_user_turn_stopped = AsyncMock()
+        await self.stop.setup(FrameProcessorSetup(clock=SystemClock(), task_manager=tasks, pipeline_worker=None))
+        self.addAsyncCleanup(self.stop.cleanup)
+        self.stop.report_user_turn_stopped = AsyncMock()
+
+    async def test_words_starting_a_turn_after_a_pause_keep_the_smart_turn_decision(self):
+        stop = self.stop
+        self.analyzer.analyze_end_of_turn.return_value = (EndOfTurnState.INCOMPLETE, None)
+        await stop.process_frame(pipeline.VADUserStartedSpeakingFrame())
+        await stop.process_frame(pipeline.VADUserStoppedSpeakingFrame(timestamp=1, stop_secs=.2))
+        await stop._timeout_task
+        # The first final transcript supplies the three words to interrupt.
+        # Pipecat starts the turn before giving that frame to the stop rule.
+        await stop.handle_user_turn_started()
+        await stop.process_frame(pipeline.TranscriptionFrame('Please set it for', 'user', 'now', finalized=True))
+        if stop._timeout_task:
+            await stop._timeout_task
+        stop.report_user_turn_stopped.assert_not_awaited()
+        self.analyzer.analyze_end_of_turn.return_value = (EndOfTurnState.COMPLETE, None)
+        await stop.process_frame(pipeline.VADUserStartedSpeakingFrame())
+        await stop.process_frame(pipeline.VADUserStoppedSpeakingFrame(stop_secs=.2))
+        await stop.process_frame(pipeline.TranscriptionFrame('Friday.', 'user', 'now', finalized=True))
+        stop.report_user_turn_stopped.assert_awaited_once()
+
+    async def test_earlier_segment_cannot_finish_resumed_turn(self):
+        stop = self.stop
         await stop.process_frame(pipeline.VADUserStartedSpeakingFrame())
         await stop.process_frame(pipeline.VADUserStoppedSpeakingFrame(stop_secs=.2))
         await stop.process_frame(pipeline.VADUserStartedSpeakingFrame())
