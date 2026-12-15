@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { codexRequests } from './codex-requests.ts';
 import { agentInstructions } from './model-discussion.ts';
 
 // The available tools depend on the model as well as the app-server version.
@@ -77,8 +78,7 @@ export async function codexTurn(auth: { access: string } | { port: number }, mod
   signal.throwIfAborted();
   let executable: string;
   try { executable = binary(); } catch { throw new CodexError('Codex start'); }
-  const base = 'port' in auth ? `http://127.0.0.1:${auth.port}/v1` : 'https://api.openai.com/v1';
-  const settings = [`model_provider="${provider}"`, ...['name="ChatGPT plan"', `base_url="${base}"`, 'env_key="ACCESS_TOKEN"',
+  const settings = [`model_provider="${provider}"`, ...['name="ChatGPT plan"', 'env_key="ACCESS_TOKEN"',
     'wire_api="responses"', 'requires_openai_auth=false', 'supports_websockets=false', 'request_max_retries=0', 'stream_max_retries=0']
     .map(s => `model_providers.${provider}.${s}`), 'web_search="disabled"', 'analytics.enabled=false', 'check_for_update_on_startup=false',
     ...['incremental_tools', 'incremental_tools_legacy', 'goals', 'shell_tool', 'unified_exec', 'multi_agent', 'hooks', 'apps',
@@ -87,8 +87,11 @@ export async function codexTurn(auth: { access: string } | { port: number }, mod
   // The bundled Sol catalog enables execution and delegation even with shell_tool off.
   // Configure only the selected account model and use direct namespaced tools.
   const catalog = path.join(home, 'models.json');
-  let child;
+  let child, requests;
   try {
+    requests = await codexRequests(auth, model, signal);
+    signal.throwIfAborted();
+    settings.push(`model_providers.${provider}.base_url="${requests.base}"`);
     fs.writeFileSync(catalog, JSON.stringify({ models: [{
       slug: model, display_name: model, visibility: 'list', priority: 0, supported_in_api: true,
       base_instructions: agentInstructions,
@@ -98,9 +101,10 @@ export async function codexTurn(auth: { access: string } | { port: number }, mod
     settings.push(`model_catalog_json=${JSON.stringify(catalog)}`);
     child = spawn(executable, ['app-server', '--listen', 'stdio://', '--strict-config', ...settings.flatMap(s => ['-c', s])], {
       cwd: home, stdio: ['pipe', 'pipe', 'ignore'], env: { HOME: home, CODEX_HOME: home, PATH: '/usr/bin:/bin',
-        ACCESS_TOKEN: 'port' in auth ? 'synthetic' : auth.access },
+        ACCESS_TOKEN: requests.token },
     });
   } catch {
+    requests?.close();
     fs.rmSync(home, { recursive: true, force: true });
     throw new CodexError('Codex start');
   }
@@ -112,7 +116,7 @@ export async function codexTurn(auth: { access: string } | { port: number }, mod
   signal.addEventListener('abort', stop, { once: true });
   child.stdin.on('error', stop);
   const send = (value: object) => child.stdin.write(JSON.stringify(value) + '\n');
-  let thread = '', turn = '', answer = '', proposed = false;
+  let thread = '', turn = '', answer = '', proposed = false, proposalId = '';
   try {
     send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'Cue', title: 'Cue', version: '1.0' }, capabilities: { experimentalApi: true } } });
     for await (const { id, method, params, result, error } of orderedMessages(createInterface({ input: child.stdout }))) {
@@ -123,12 +127,13 @@ export async function codexTurn(auth: { access: string } | { port: number }, mod
         // No approvals, user-input prompts, permissions or other server requests.
         stage = proposed ? 'duplicate proposal' : 'unexpected tool';
         if (method !== 'item/tool/call' || proposed || !turn || params.threadId !== thread || params.turnId !== turn
-          || params.namespace !== 'cue' || params.tool !== proposal.name) break;
+          || params.namespace !== 'cue' || params.tool !== proposal.name || !params.callId) break;
         proposed = true;
         stage = 'invalid proposal';
         const output = await propose(params.arguments);
         stage = 'tool result';
         signal.throwIfAborted();
+        requests.allowResult(params.callId, output);
         send({ id, result: { success: true, contentItems: [{ type: 'inputText', text: output }] } });
       } else if (id === 1) {
         stage = 'thread settings';
@@ -146,10 +151,16 @@ export async function codexTurn(auth: { access: string } | { port: number }, mod
       } else if (id === 3) { turn = result.turn.id; stage = 'turn stream'; }
       else if (method === 'rawResponseItem/completed') {
         const item = params.item;
-        if (item.type === 'function_call' && (item.namespace !== 'cue' || item.name !== proposal.name)) {
-          stage = item.namespace === 'message_user' && item.name === 'request_user_input' ? 'unexpected tool: request_user_input' : 'unexpected tool';
-          break;
+        if (item.type === 'message' || item.type === 'reasoning') continue;
+        if (item.type === 'function_call' && item.namespace === 'cue' && item.name === proposal.name && item.call_id) {
+          if (proposalId) { stage = 'duplicate proposal'; break; }
+          proposalId = item.call_id;
+          continue;
         }
+        // Codex also emits our own tool result as a raw item before the final answer.
+        if (item.type === 'function_call_output' && proposed && proposalId && item.call_id === proposalId) continue;
+        stage = item.namespace === 'message_user' && item.name === 'request_user_input' ? 'unexpected tool: request_user_input' : 'unexpected tool';
+        break;
       }
       else if (method === 'item/completed' && params.threadId === thread && params.turnId === turn) {
         const item = params.item;
@@ -165,6 +176,7 @@ export async function codexTurn(auth: { access: string } | { port: number }, mod
   finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);
+    requests.close();
     stop();
     await closed;
     fs.rmSync(home, { recursive: true, force: true });

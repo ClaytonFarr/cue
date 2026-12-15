@@ -3,7 +3,36 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { codexTurn, orderedMessages, selectCodexModel } from '../server/codex-agent.ts';
+import { codexRequests } from '../server/codex-requests.ts';
 import { proveProposal } from './model-proof.ts';
+
+test('only the current child and its one matching result can reach the provider', async t => {
+  let received = 0;
+  const server = createServer((req, res) => { received++; req.resume(); res.end('ok'); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  for (const mode of ['early', 'wrong id', 'wrong result', 'valid']) {
+    const gate = await codexRequests({port:address.port}, 'gpt-6.2-sol', AbortSignal.timeout(5000));
+    t.after(() => gate.close());
+    const post = async (input: object[], token = gate.token) => {
+      const response = await fetch(gate.base + '/responses', {method:'POST', headers:{authorization:`Bearer ${token}`},
+        body:JSON.stringify({model:'gpt-6.2-sol', store:false, stream:true, input})});
+      await response.text();
+      return response.status;
+    };
+    const before = received;
+    assert.equal(await post([], 'wrong'), 403);
+    assert.equal(await post([{type:'message'}]), 200);
+    if (mode !== 'early') gate.allowResult('call', 'label');
+    const output = [{type:'function_call_output', call_id:mode === 'wrong id' ? 'other' : 'call', output:mode === 'wrong result' ? 'other' : 'label'}];
+    assert.equal(await post(output), mode === 'valid' ? 200 : 400);
+    assert.equal(await post(output), 400);
+    assert.equal(received - before, mode === 'valid' ? 2 : 1);
+  }
+});
 
 test('a tool call racing the turn reply waits for its identity, or is discarded on error', async () => {
   const thread = {id:2, result:{}}, started = {method:'turn/started'}, call = {id:3, method:'item/tool/call'};
@@ -30,7 +59,8 @@ test('select a tested model from the account, never a hidden or unrecognized slu
 });
 
 /** Real pinned app-server over stdio. Only the model is a loopback fixture. */
-for (const name of ['studio', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-5.4', 'gpt-5.4-mini', 'send', 'other namespace', 'delegate', 'duplicate', 'failed']) test(`Codex tool boundary: ${name}`, async t => {
+for (const name of ['studio', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-5.4', 'gpt-5.4-mini', 'send', 'other namespace', 'delegate',
+  'custom exec', 'custom apply_patch', 'custom functions.exec', 'duplicate', 'failed']) test(`Codex tool boundary: ${name}`, async t => {
   const models = name.startsWith('gpt-') ? [{ visibility: 'list', slug: name }] : studio;
   const model = selectCodexModel({models});
   const bodies: any[] = [], authorizations: string[] = [], paths: string[] = [];
@@ -51,7 +81,10 @@ for (const name of ['studio', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-5.4', 'gpt-5.
       const namespace = name === 'delegate' ? 'collaboration' : name === 'other namespace' ? 'other' : 'cue';
       const tool = name === 'delegate' ? 'spawn_agent' : name === 'send' ? 'send' : 'propose';
       const args = name === 'delegate' ? {message:'Synthetic check'} : {intent:'answer',text:'Friday.'};
-      const item = bodies.length === 1 || name === 'duplicate' && bodies.length === 2
+      const item = name.startsWith('custom ') && bodies.length === 1
+        ? { type:'custom_tool_call', id:'ctc_'+id, call_id:'call_'+id, input:'synthetic',
+          namespace:name.includes('.') ? 'functions' : undefined, name:name.endsWith('exec') ? 'exec' : 'apply_patch' }
+        : bodies.length === 1 || name === 'duplicate' && bodies.length === 2
         ? { type:'function_call', id:'fc_'+id, namespace, name:tool, call_id:'call_'+id, arguments:JSON.stringify(args) }
         : { type:'message', id:'msg_'+id, role:'assistant', phase:'final_answer', content:[{ type:'output_text', text:label }] };
       event('response.output_item.added', { output_index:0, item });
@@ -77,8 +110,10 @@ for (const name of ['studio', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-5.4', 'gpt-5.
     assert.equal(bodies.length, 2);
     assert.ok(JSON.stringify(bodies[1].input).includes(label));
   } else {
-    await assert.rejects(result, { message: 'Codex turn failed: ' + (name === 'failed' ? 'provider error: other' : name === 'duplicate' ? 'duplicate proposal' : 'unexpected tool') });
+    const error = await result.catch(e => e);
     assert.equal(bodies.length, name === 'duplicate' ? 2 : 1);
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, 'Codex turn failed: ' + (name === 'failed' ? 'provider error: other' : name === 'duplicate' ? 'duplicate proposal' : 'unexpected tool'));
     assert.equal(calls.length, name === 'duplicate' ? 1 : 0);
   }
   assert.ok(bodies.length);
