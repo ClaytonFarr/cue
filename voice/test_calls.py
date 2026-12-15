@@ -4,7 +4,9 @@ import ast
 import io
 import importlib.util
 import json
+import math
 from pathlib import Path
+import random
 import sys
 import time
 import types
@@ -270,6 +272,62 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.01)
         self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["Still spoken."])
         await brain.close()
+
+    async def test_speaker_interruption_requires_independent_speech_or_words(self):
+        # Real double-talk detector and VAD decision. The input to the latter is
+        # a simulated Silero speech event; no recognition, clock or GPU required.
+        with patch.dict(sys.modules, {"numpy": types.SimpleNamespace(ndarray=object)}):
+            DoubleTalk = isolated_module("echo").DoubleTalk
+        class VAD:
+            def __init__(self): self.starts = 0
+            async def process_frame(self, frame):
+                if isinstance(frame, frames.VADUserStartedSpeakingFrame):
+                    self.starts += 1
+        tree = ast.parse(Path(__file__).with_name("pipeline.py").read_text())
+        strategy = next(n for n in tree.body if getattr(n, 'name', '') == 'QuietVADStart')
+        kinds = {n: type(n, (), {}) for n in ("BotStartedSpeakingFrame", "BotStoppedSpeakingFrame")}
+        namespace = {**kinds, "VADUserTurnStartStrategy": VAD}
+        exec(compile(ast.Module(body=[strategy], type_ignores=[]), "QuietVADStart", "exec"), namespace)
+
+        # Different pitches, independently changing envelopes, a short gap in
+        # the near sound. Simulate strong AEC suppression through the middle.
+        rng = random.Random(46)
+        far = [int(2700 * math.sin(i * .072 + math.sin(.003 * i)) + rng.randrange(-900, 900))
+               for i in range(32000)]
+        silence = [0] * 160
+        for delay in (None, 703, 2831, 5733):
+            talk = DoubleTalk(160)
+            vad = namespace['QuietVADStart'](talk)
+            await vad.process_frame(kinds['BotStartedSpeakingFrame']())
+            await vad.process_frame(frames.VADUserStartedSpeakingFrame())
+            self.assertEqual(vad.starts, 0, 'unproven speaker path cannot interrupt by VAD')
+            recovered = []
+            for frame in range(200):
+                i = frame * 160
+                talk.far(far[i:i+160])
+                if frame < 100 or 151 <= frame < 156:
+                    raw = silence
+                elif delay:
+                    # Quieter, inverted and low-pass-filtered copy of the output.
+                    raw = [-(2 * far[j-delay] + far[j-delay-1]) // 9 for j in range(i, i+160)]
+                else:
+                    raw = [int(1300 * math.sin(j * .041 + math.sin(j * .005))) for j in range(i, i+160)]
+                clean = raw if frame < 120 else [x // 40 for x in raw]
+                if talk.restore(raw, clean):
+                    recovered.append(frame)
+                if frame == 120:
+                    await vad.process_frame(frames.VADUserStartedSpeakingFrame())
+            if delay:
+                self.assertEqual(recovered, [])
+                self.assertEqual(vad.starts, 0)
+                self.assertTrue(talk.echo)
+            else:
+                self.assertEqual(vad.starts, 1, 'interrupt on speech, before any final transcript')
+                self.assertGreater(len(recovered), 50, 'do not lose the middle of the turn to suppression')
+                self.assertGreaterEqual(min(recovered), 120, 'healthy AEC output stays unchanged')
+            await vad.process_frame(kinds['BotStoppedSpeakingFrame']())
+            await vad.process_frame(frames.VADUserStartedSpeakingFrame())
+            self.assertEqual(vad.starts, 1 if delay else 2)
 
     async def test_echo_gate_silences_the_mic_while_puck_speaks_and_just_after(self):
         # Load only EchoGate's source; importing pipeline would load Pipecat and models.

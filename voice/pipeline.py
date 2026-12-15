@@ -166,9 +166,11 @@ class EchoCancel(FrameProcessor):
     processor sits after the output, where it takes Puck's audio as it is sent, and before Parakeet, where it cleans
     the mic."""
 
-    def __init__(self, canceller, side: str, **kwargs):
+    def __init__(self, canceller, side: str, on_event=None, **kwargs):
         super().__init__(**kwargs)
         self._c, self._side = canceller, side
+        self.talk = canceller.talk
+        self._on_event = on_event
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -176,6 +178,9 @@ class EchoCancel(FrameProcessor):
             self._c.far(frame.audio, frame.sample_rate)
         elif self._side == "near" and isinstance(frame, InputAudioRawFrame):
             frame.audio = self._c.near(frame.audio, frame.sample_rate)
+        elif self._side == "near" and self._on_event and isinstance(frame, (VADUserStartedSpeakingFrame, VADUserStoppedSpeakingFrame)):
+            self._on_event("echo_path", {"independent": self.talk.independent, "matched": self.talk.echo,
+                                         "quiet_ms": self.talk.quiet * 10, "restored_ms": self.talk.restored * 10})
         await self.push_frame(frame, direction)
 
 
@@ -185,7 +190,7 @@ def echo_processors(on_event=None):
         from echo import Canceller
         c = Canceller()
         (on_event or (lambda n, d: None))("echo", {"mode": "aec3"})
-        return EchoCancel(c, "near"), EchoCancel(c, "far")
+        return EchoCancel(c, "near", on_event), EchoCancel(c, "far")
     except Exception as e:
         logger.warning(f"echo cancellation unavailable, shutting the mic while Puck talks: {e}")
         (on_event or (lambda n, d: None))("echo", {"mode": "gate", "error": str(e)})
@@ -347,11 +352,12 @@ class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
 
 
 class QuietVADStart(VADUserTurnStartStrategy):
-    """Speech starts his turn only while Puck is silent. While Puck talks, what is left of his echo after cancelling
-    can still sound like speech, so then words decide (MinWordsUserTurnStartStrategy)."""
+    """Use the fast speech start only when quiet or when the mic is independent of playback.
+    Otherwise residual echo can sound like speech, so words must decide."""
 
-    def __init__(self, **kwargs):
+    def __init__(self, talk, **kwargs):
         super().__init__(**kwargs)
+        self._talk = talk
         self._bot_speaking = False
 
     async def process_frame(self, frame):
@@ -359,7 +365,7 @@ class QuietVADStart(VADUserTurnStartStrategy):
             self._bot_speaking = True
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._bot_speaking = False
-        elif not self._bot_speaking:
+        elif not self._bot_speaking or self._talk.independent:
             await super().process_frame(frame)
 
 
@@ -397,15 +403,14 @@ class TalkOverWords(MinWordsUserTurnStartStrategy):
             await self.report_user_turn_started()
 
 
-def make_turn_strategies(cfg: Config, talk_over: bool = False) -> UserTurnStrategies:
+def make_turn_strategies(cfg: Config, talk=None) -> UserTurnStrategies:
     # Smart Turn plus the short-phrase rule (round 7, "smart-short").
     stop = ShortPhraseTurnStop(
         turn_analyzer=SmartTurn(threshold=cfg.smart_threshold, params=SmartTurnParams(stop_secs=cfg.smart_stop_secs))
     )
-    if not talk_over:
+    if talk is None:
         return UserTurnStrategies(stop=[stop])
-    # On speakers with the echo cancelled: he talks over Puck with TALK_OVER_WORDS words, never with a sound.
-    start = [QuietVADStart(), TalkOverWords(min_words=TALK_OVER_WORDS, use_interim=False)]
+    start = [QuietVADStart(talk), TalkOverWords(min_words=TALK_OVER_WORDS, use_interim=False)]
     return UserTurnStrategies(start=start, stop=[stop])
 
 
@@ -423,7 +428,7 @@ def build(transport, cfg: Config, brain, on_event=None, recorder=None):
         context,
         user_params=LLMUserAggregatorParams(
             vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=cfg.vad_stop_secs, min_volume=gate)),
-            user_turn_strategies=make_turn_strategies(cfg, talk_over=far is not None),
+            user_turn_strategies=make_turn_strategies(cfg, far.talk if far is not None else None),
         ),
     )
     mic = Tap(record=recorder.mic if recorder else None)

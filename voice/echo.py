@@ -8,6 +8,8 @@ headphones. If the binding cannot load, the call falls back to shutting the mic 
   .venv/bin/python echo.py mic_and_bot.wav out.wav   # offline: a session recording (left mic, right bot)
 """
 
+from collections import deque
+
 import numpy as np
 
 
@@ -16,6 +18,68 @@ def resample(a: np.ndarray, src: int, dst: int) -> np.ndarray:
         return a
     n = int(round(len(a) * dst / src))
     return np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a.astype(np.float32)).astype(np.int16)
+
+
+class DoubleTalk:
+    """Guard against AEC3 erasing the near voice on a route with no audible return.
+
+    Keep the AEC running. Only mix in some mic signal after observing quiet mic
+    during playback AND severe suppression of unrelated sound. A delayed match
+    (including inverted polarity) locks this call to the normal AEC output.
+    """
+
+    def __init__(self, chunk):
+        self.chunk = chunk  # 10 ms
+        self.window = 12 * chunk
+        self.mask = (1 << self.window) - 1
+        self.reference = self.capture = 0
+        self.rendering = deque(maxlen=60)
+        self.energy = deque(maxlen=12)
+        self.quiet = self.hold = 0
+        self.echo = self.independent = False
+        self.restored = 0
+
+    def far(self, block):
+        if self.echo:
+            return
+        self.rendering.append(max(block) > 300 or min(block) < -300)
+        self.reference = ((self.reference << self.chunk) | self._signs(block)) & ((1 << (60 * self.chunk)) - 1)
+
+    @staticmethod
+    def _signs(block):
+        # One bit per sample: a gain-independent correlation search across all
+        # delays up to 480 ms, without a Python loop over individual products.
+        return int(''.join('1' if x > 0 else '0' for x in block), 2)
+
+    def restore(self, raw, clean):
+        if self.echo:
+            return False
+        self.capture = ((self.capture << self.chunk) | self._signs(raw)) & self.mask
+        mic = sum(x * x for x in raw)
+        self.energy.append((mic, sum(x * x for x in clean)))
+        # Ignore the beginning of playback (the echo may not yet have arrived).
+        # Require 300 ms of mic below -60 dBFS while the reference is active.
+        if len(self.rendering) == 60 and self.rendering[-1] and mic < self.chunk * 32 ** 2:
+            self.quiet += 1
+        if not any(self.rendering) or sum(x >= self.chunk * 100 ** 2 for x, _ in self.energy) < 9:
+            self.independent = False
+            self.hold = 0
+            return False
+        if not self.hold:
+            for lag in range(48 * self.chunk + 1):
+                mismatch = (((self.reference >> lag) ^ self.capture) & self.mask).bit_count()
+                if abs(2 * mismatch - self.window) > 0.4 * self.window:
+                    self.echo = True
+                    self.independent = False
+                    return False
+            self.independent = self.quiet >= 30
+            self.hold = 4  # repeat the search every 40 ms
+        self.hold -= 1
+        # More than 9 dB down over the window, not a momentary phase difference.
+        if self.independent and sum(x for x, _ in self.energy) > 8 * sum(x for _, x in self.energy):
+            self.restored += 1
+            return True
+        return False
 
 
 class Canceller:
@@ -29,6 +93,7 @@ class Canceller:
         self.rate = rate
         self.chunk = rate // 100
         self._apm = rtc.AudioProcessingModule(echo_cancellation=True, high_pass_filter=True)
+        self.talk = DoubleTalk(self.chunk)
         self._far_rest = np.zeros(0, np.int16)
         self._ahead = 0  # reference chunks fed and not yet matched by a mic chunk
         self._near_rest = np.zeros(0, np.int16)
@@ -43,6 +108,7 @@ class Canceller:
         whole = len(a) // self.chunk * self.chunk
         for i in range(0, whole, self.chunk):
             self._apm.process_reverse_stream(self._frame(a[i:i + self.chunk]))
+            self.talk.far(a[i:i + self.chunk].tolist())
             self._ahead = min(self._ahead + 1, 10)  # mic frames that stop for a while must not leave a long debt
         self._far_rest = a[whole:]
 
@@ -57,10 +123,15 @@ class Canceller:
                 self._ahead -= 1
             else:
                 self._apm.process_reverse_stream(self._frame(np.zeros(self.chunk, np.int16)))
-            frame = self._frame(a[i:i + self.chunk])
+                self.talk.far([0] * self.chunk)
+            block = a[i:i + self.chunk]
+            frame = self._frame(block)
             self._apm.set_stream_delay_ms(0)
             self._apm.process_stream(frame)
-            self._out = np.concatenate([self._out, np.frombuffer(bytes(frame.data), np.int16)])
+            clean = np.frombuffer(bytes(frame.data), np.int16)
+            if self.talk.restore(block.tolist(), clean.tolist()):
+                clean = ((block.astype(np.int32) + clean) // 2).astype(np.int16)
+            self._out = np.concatenate([self._out, clean])
         self._near_rest = a[whole:]
         n = int(round(len(raw) * self.rate / rate))
         if len(self._out) < n:  # the first frame of a size that is not whole 10 ms: pad its start once
