@@ -1,26 +1,28 @@
 # Tier 3 - direct ChatGPT sign-in
 
+**Keep Puck.** This spike closed on the fallback. Direct sign-in did not pass. No login is pending. The independent Opus review of `5b55543` found no blocker to that decision. The four corrections below apply before any future signed test. No product change.
+
 Checks before trial, Dec 15, 2026. Base `cue-next` at `df41f99`. Sources: approved fresh build plan revision 2 (direct sign-in spike), [Tier 3 and change rules](fresh-build.md), [agent and fallback](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built), lines 186 and 193 to 194. Four hours maximum. Synthetic data only. Checks committed first at `7d4cbd8`.
 
 | Check | Required proof | Reject |
 | --- | --- | --- |
 | S1 Eligibility | Live public OpenAI guidance covers Cue's distribution, runtime, agent with tools, account requirements and supported client flow. Check both local product and orb trial before login. | Codex works for its own client, or a hosted service needs approval Cue lacks. A working token alone proves neither permission nor billing. |
-| S2 Isolation | Live: two clean isolated client profiles. Before login neither can run a turn. After S1 only, human login in A through the documented flow. B must still fail. | Ambient auth, keys, copying another client's session, settings changes or a shared fallback. |
+| S2 Isolation | Offline first: the real client must reject a turn locally with no session even with a dummy ambient key. After S1 and this control pass, sign in only in A. B must still refuse before transport. | Ambient auth, keys, copying another client's session, settings changes or a shared fallback. |
 | S3 Agent | Live in A: use the supported plan route for a synthetic turn that calls a single inert lookup for item pine. Return a fresh random label only through the tool result. Require the same label in the reply. | Text alone, wrong argument, extra actions, other provider or an API bill. |
-| S4 Disconnect | Live: disconnect trial A and retry with a different label. Require no model output or tool call in A or B. | Session reuse after disconnect or silent credential substitution. |
+| S4 Disconnect | Disconnect A. Verify local erasure and zero outgoing requests or tool calls from either profile on a new turn, including after restart. Report remote revocation separately. | Cached session reuse, credential substitution or claiming remote success without confirmation. |
 
 Stop before sign-in if eligibility is unresolved. Keep Puck unless all checks pass. Reopen only with evidence for the missing gate. No product changes.
 
 ## Evidence for independent review - Dec 15 UTC
 
-**S1 - Not Verified for this orb.** The local design has a documented route. O: GitHub reports `ClaytonFarr/cue` public, [license](../LICENSE) MIT, [installation](../README.md) runs on the user's computer. D: OpenAI's [overview](https://developers.openai.com/siwc/token-sharing-open-source) and [quickstart](https://developers.openai.com/siwc/quickstart) cover free local open-source apps and eligible Plus and Pro users. I: Cue fits that category if offered free with the required disclosures, consent and controls. No account entitlement inferred. No DevKit code used: its [license](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/main/LICENSE) restricts commercial use.
+**S1 - Not Verified locally or in the orb.** The local route exists, but the user's plan and workspace policy are unknown. O: GitHub reports `ClaytonFarr/cue` public, [license](../LICENSE) MIT, [installation](../README.md) runs on the user's computer. D: OpenAI's [overview](https://developers.openai.com/siwc/token-sharing-open-source) and [quickstart](https://developers.openai.com/siwc/quickstart) cover free local open-source apps and eligible Plus and Pro users. I: Cue fits that category if offered free with the required disclosures, consent and controls. No DevKit code used: its [license](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/main/LICENSE) restricts commercial use.
 
-- D: [Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) effective Nov 4, sections 1, 2 and 3.1 require Cue's own identity, protected local persistence under user control, and a local runtime or a remote one only that user controls. Only the connected user's activity or expressly authorized automation qualifies. Another user's activity cannot trigger usage. Test a user-initiated discussion, never a worker event.
+- D: [Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) effective Nov 4, sections 1, 2 and 3.1 require Cue's own identity and a local runtime or a remote one only that user controls. Persistent token storage must be local and under the user's control, never remote or managed. Only the connected user's activity or expressly authorized automation qualifies. Another user's activity cannot trigger usage. User-initiated discussion only is a stricter trial limit.
 - D: [Registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) uses a stable host ID, dynamic registration as Cue, PKCE and a browser loopback callback. Validate state, signed identity, nonce and the issued account/workspace client ID. Require granted `chatgpt.tokens.use.direct` before inference. Identity alone and another app's Codex session do not qualify. Even [Codex app-server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server) can use Cue's own grant. A model list does not prove access.
 - D: [Preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) allow namespaced function tools with streamed, non-stored Responses requests. Cue can supply history and execute the lookup itself. Hosted MCP is unsupported. Plan usage can consume available credits.
-- D: [Amp orbs](https://ampcode.com/docs/orbs) are cloud sandboxes. OpenAI's [self-hosted VM guide](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) describes local OAuth and protected credential transfer. It does not establish exclusive control here or override section 1's ban on persistent token storage in managed environments. I: a private portal does not prove exclusive runtime control. Memory-only handling would address persistence alone. No basis to approve this orb, or to classify every remote runtime as prohibited.
+- D: [Amp orbs](https://ampcode.com/docs/orbs) are cloud sandboxes. OpenAI's [VM guide](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) describes transferring a credential file and warns that transferred sessions lack host-specific revocation. I: remote persistence conflicts with section 1. Follow the Terms. Do not transfer tokens. Exclusive control here is also unproven.
 
-**S2 - Not Verified.** O: two independent unsigned processes returned HTTP 401, `invalid_request_error`, missing authentication, no model output. This checks the service boundary only. No authenticated A existed to test B against. Repeat twice in a clean shell:
+**Unsigned service control only.** O: two unsigned requests returned HTTP 401, `invalid_request_error`, missing authentication. Opus reproduced this with two model names. This proves rejection only. Clearing the environment hides ambient fallback. It tests neither S2 nor entitlement, model access or billing. Historical reproduction:
 
 ```sh
 env -i PATH="$PATH" curl -q -sS --max-time 15 -w '\n%{http_code}\n' \
@@ -31,4 +33,34 @@ env -i PATH="$PATH" curl -q -sS --max-time 15 -w '\n%{http_code}\n' \
 
 O: `GET https://auth.openai.com/.well-known/openid-configuration` returned issuer `https://auth.openai.com` and PKCE method `S256`. Discovery does not test registration.
 
-**S3 and S4 - Not Verified.** No sign-in, registration, credential transfer, settings change or authenticated turn. A login alone would not resolve S1. Keep Puck as at `df41f99`. A future trial could use a separately authorized local runtime, or a remote one with proven sole control and compliant credential handling. Only then would human consent unlock the plan grant, isolation, tool round trip and disconnect checks. No failed fixes or stalled approach before the eligibility stop.
+## Studio preflight - offline only
+
+**S2 - Not Verified. No direct client exists at this base.** O: [Cue starts Puck](../server/coordinator-service.ts#L366). Amp billing labels are not a provider client. Only the excluded [Shaper adapter](../shaper/adapters/codex-engine.ts#L6-L27) launches Codex using its own login. Do not run it as a substitute. Opus saw the environment variable name in the review orb only. Studio was not inspected.
+
+From the checkout, reproduce the client inventory and test the guard alone with Node 26 supporting network permissions. No installation, account files or app launch. Stop on any assertion failure. The socket must fail with permission denied, not connection refused.
+
+```sh
+git grep -nE 'dynamic_agent_client|chatgpt\.tokens\.use\.direct|api\.openai\.com|OPENAI_API_KEY|codexEngine' df41f99 -- server ui shell voice scripts package.json shaper
+env -i PATH="$PATH" OPENAI_API_KEY=cue-dummy-not-a-key CUE_INSTANCE=signin-b node --permission --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import {connect} from 'node:net';
+assert.equal(process.env.OPENAI_API_KEY, 'cue-dummy-not-a-key');
+assert.equal(process.permission.has('net'), false);
+await assert.rejects(new Promise((resolve,reject) => connect(1,'127.0.0.1',resolve).once('error',reject)), {code:'ERR_ACCESS_DENIED'});
+console.log('Sentinel visible; socket denied. Client NOT TESTED.');
+JS
+```
+
+O: Linux orb, Node 26.13.1: three Shaper matches only. `Sentinel visible; socket denied. Client NOT TESTED.` This proves the guard only. The repo pins Node 24. Do not assume the same permission support there.
+
+When a client exists, use two empty throwaway homes and distinct `CUE_INSTANCE` values. Exercise its normal turn entry with `Say pine`, first without the variable, then with only the dummy value above as ambient auth. Keep networking blocked and count transport attempts before dispatch. Require a sign-in-required result, zero attempts and zero tools in both profiles. A blocked request is a failure, not a pass. Confirm the counter detects one synthetic attempt. Never expose a real key or daily profile.
+
+## Future signed checks - not run
+
+Before login confirm eligible plan, workspace permission and local user control. Stop if unknown. Only after S2's offline control passes and a Studio run is authorized, use the local browser and loopback callback on that Studio. Keep any session file in the throwaway local profile only, mode `0600`, outside synced folders. Never log identities, callback URLs, codes or tokens. Record only granted scope names, status codes and outcomes.
+
+**S3 - Not Verified.** Consent in A would test the selected workspace's grant. Repeat B's offline refusal while A is connected. Only a completed [plan request](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) with the pine lookup and plan usage attribution would establish the tested model, tool path and funding. D: [Errors](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) distinguish `subscription_sharing_user_not_eligible` (403) from a region restriction (also 403) and unavailable routing (503).
+
+**S4 - Not Verified.** D: [Sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) specify revoking the current refresh token with the issued client ID. An empty 200 acknowledges even an already invalid token. Clear local files and memory, including on local sign-out if remote revocation remains unconfirmed. Report that uncertainty. Retry `Say cedar` in both profiles and after restart with the S2 counter. Settings disconnect sends no notification.
+
+Separately, a future authorized test observer could check that refresh with the revoked token fails with an unusable-token error such as `invalid_grant`, then discard the in-memory test copy. A successful refresh would leave remote revocation unproven. Immediate rejection of an unexpired access token is undocumented. Record any such server behavior only as an observation, never a Cue pass condition. Do not retain or replay tokens in this preflight.
