@@ -390,6 +390,43 @@ test('Not confirmed and queued legs to work that is gone since block nothing, an
 
 const price = { id: D1, ask: 'ask-pricing', text: 'Check tax.', corrects: null, legs: [{ destination: 'T-price', text: 'Check tax.' }] };
 
+test('Not Sent holds the correction across restart until explicit approval, exactly once', async ctx => {
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const t = await setup();
+  try {
+    t.modes['T-price'] = 'drop';
+    await t.directions.send(price);
+    await t.settle();
+    t.modes['T-price'] = 'ok';
+    const id = 'd-price-correction-0001';
+    await t.directions.send({ ...price, id, text: 'Check VAT.', corrects: D1, legs: [{ destination: 'T-price', text: 'Check VAT.' }] });
+    ctx.mock.timers.tick(600_000);
+    await t.directions.check();
+    const pending = legs(await t.directions.view(), id)['T-price'];
+    assert.equal(pending.held, true);
+    assert(!pending.approval);
+    ctx.mock.timers.tick(120_000);
+    await t.directions.check();
+    const v = await t.settle();
+    assert.equal(legs(v, D1)['T-price'].state, 'cancelled');
+    assert.equal(legs(v, id)['T-price'].state, 'reserved');
+    t.restart();
+    await t.directions.check();
+    const held = legs(await t.settle(), id)['T-price'];
+    assert(held.held && held.approval);
+    assert.equal(t.attempts.length, 1);
+    await assert.rejects(t.directions.approve(`${D1}-1`), { status: 409 });
+    await t.directions.approve(held.operation);
+    await t.settle();
+    await assert.rejects(t.directions.approve(held.operation), { status: 409 });
+    t.restart();
+    await t.directions.check();
+    assert.equal(legs(await t.settle(), id)['T-price'].state, 'received');
+    assert.deepEqual(t.texts('T-price'), ['Check VAT.']);
+    assert.equal(t.attempts.length, 2);
+  } finally { t.close(); }
+});
+
 test('one Uncertain notice at ten minutes, no replay, two complete absent looks two minutes apart', async ctx => {
   ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const t = await setup();
