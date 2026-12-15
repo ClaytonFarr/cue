@@ -447,6 +447,8 @@ Sources for Amp's app: the parity read-in's live look (tabs); an Accessibility r
 
 ### Cue
 
+**M1 restricted evidence (O, `3d15fc1`):** The [live comparison](m1.md#observations-for-independent-review) recovered indirect waiting questions before Puck finished, kept an opened question stable, and recorded a second ask while no page was open. A blocked personal ask ranked above a priority project. This does not establish account-wide coverage or cross-thread settlement.
+
 **Partial live evidence (O, `32dfda9`):** Both runs discovered directly worded asks via Puck from a standalone and a Space-started worker. Each of four single-destination answers matched one exact ID and text in independent history, with Received and the next reply in Details. Removing a worker with an open ask blocked delivery. Restoring access did not replay the refused answer. A new click sent it once. [Controls and limits](m0-baseline.md). The rows stay unverified as a whole: the trial missed indirect questions and did not exercise flagged discovery, cross-thread settlement, multiple recipients or manual recovery live.
 
 Cue is the home: it turns finished work into asks and sends the person's direction back to the work. Its knowledge is in SQLite (`server/cue-store.ts`: subjects, asks with their sources, evidence waiting for review, parked items, priorities and visits); `server/cue-service.ts` rechecks each source's exact hash and current access. Each send is an operation in the journal (`server/coordinator-journal.ts`), the only authority for delivery. How Cue calls Amp: [Amp routes, Cue's own calls](amp-routes.md#cues-own-calls). Design: [Cue design](intent-and-direction.md#cue-design).
