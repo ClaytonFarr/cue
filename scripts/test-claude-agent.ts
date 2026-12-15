@@ -8,17 +8,24 @@ import { claudeStatus, claudeTurn } from '../server/claude-agent.ts';
 function setup(t: import('node:test').TestContext) {
   fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
   const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/claude-'));
-  const old = { ...process.env };
+  const old = { HOME: process.env.HOME, PATH: process.env.PATH, CLAUDE_CODE_SIMPLE: process.env.CLAUDE_CODE_SIMPLE };
   process.env.HOME = home;
   process.env.PATH = home + ':/usr/bin:/bin';
   process.env.CLAUDE_CODE_SIMPLE = '1';
   process.env.CUE_TEST_SECRET = 'synthetic';
-  t.after(() => { process.env = old; fs.rmSync(home, { recursive:true }); });
+  t.after(() => {
+    for (const [key, value] of Object.entries(old)) value === undefined ? delete process.env[key] : process.env[key] = value;
+    delete process.env.CUE_TEST_SECRET;
+    delete process.env.ANTHROPIC_API_KEY;
+    fs.rmSync(home, { recursive:true });
+  });
   const mode = (name: string) => fs.writeFileSync(`${home}/mode`, name);
   const log = () => fs.readFileSync(`${home}/log`, 'utf8');
   fs.writeFileSync(`${home}/log`, '');
   fs.writeFileSync(`${home}/claude`, `#!${process.execPath}
-const fs = require('node:fs'), home = process.env.HOME, mode = fs.readFileSync(home+'/mode','utf8');
+import fs from 'node:fs';
+import { createInterface } from 'node:readline';
+const home = process.env.HOME, mode = fs.readFileSync(home+'/mode','utf8');
 const record = s => fs.appendFileSync(home+'/log', s+'\\n');
 const args = process.argv.slice(2);
 if (process.env.CUE_TEST_SECRET || process.env.CLAUDE_CODE_SIMPLE || args.includes('--bare') || process.env.ANTHROPIC_BASE_URL) process.exit(3);
@@ -29,7 +36,7 @@ if (args.join(' ') === 'auth status --json') {
 }
 record(JSON.stringify(args));
 const send = x => console.log(JSON.stringify(x));
-require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+createInterface({input:process.stdin}).on('line', line => {
  const m = JSON.parse(line);
  if(m.type==='control_request') {
   const account={apiProvider:'firstParty',apiKeySource:mode==='switch'?'apiKeyHelper':'none',tokenSource:'claude.ai',subscriptionType:'pro'};
@@ -64,13 +71,10 @@ test('check SDK billing before releasing the prompt; disable built-in tools and 
   mode('ok');
   assert.equal(await turn(), 'synthetic response');
   const args: string[] = JSON.parse(log().split('\n').find(x => x.startsWith('['))!);
-  for (const flag of ['--tools', '--setting-sources']) {
-    assert.ok(args.includes(flag));
-    assert.equal(args[args.indexOf(flag) + 1], '');
-  }
+  assert.deepEqual(args.filter(a => a.startsWith('--tools') || a.startsWith('--setting-sources')), ['--tools=', '--setting-sources=']);
   assert.ok(args.includes('--strict-mcp-config'));
   assert.ok(args.includes('--no-session-persistence'));
-  assert.ok(args.includes('mcp__cue__propose'));
+  assert.deepEqual(args.filter(a => a.startsWith('--allowedTools')), ['--allowedTools=mcp__cue__propose']);
   mode('denied');
   await assert.rejects(turn());
   assert.equal(log().split('\n').filter(s => s === 'prompt').length, 2);
