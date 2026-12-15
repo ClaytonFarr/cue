@@ -45,6 +45,7 @@ export async function completed(r: Response, signal: AbortSignal) {
   if (!r.body) throw new PlanError(r.status);
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
   const stop = () => { void reader.cancel().catch(() => {}); };
+  const deadline = setTimeout(stop, 300_000);
   signal.addEventListener('abort', stop, { once: true });
   let pending = '', size = 0;
   try {
@@ -63,6 +64,6 @@ export async function completed(r: Response, signal: AbortSignal) {
       }
     }
   } catch (e) { if (e instanceof PlanError) throw e; }
-  finally { signal.removeEventListener('abort', stop); stop(); }
+  finally { clearTimeout(deadline); signal.removeEventListener('abort', stop); stop(); }
   throw new PlanError(r.status);
 }

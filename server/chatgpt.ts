@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import { ChatGPTProfile, type Account, type Grant } from './chatgpt-profile.ts';
 import { completed, PlanError, request } from './chatgpt-http.ts';
+import { codexModel, codexTurn } from './codex-agent.ts';
 
 const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
@@ -62,11 +63,12 @@ export class ChatGPT {
     return url;
   }
 
-  private async exchange(client: string, fields: Record<string, string>, previous?: Grant, nonce?: string): Promise<Grant> {
+  private async exchange(client: string, fields: Record<string, string>, previous?: Grant, nonce?: string, rotated?: (token: string) => void): Promise<Grant> {
     const response = await request(this.transport, `${issuer}/api/accounts/oauth/token`, { method: 'POST',
       body: new URLSearchParams({ ...fields, client_id: client, resource }) });
     const saved = Date.now();
     const grant = await response.json();
+    if (typeof grant.refresh_token === 'string' && grant.refresh_token && grant.refresh_token !== previous?.refresh) rotated?.(grant.refresh_token);
     const scope = grant.scope ?? previous?.scope, refresh = grant.refresh_token ?? previous?.refresh;
     const identity = grant.id_token ?? previous?.identity;
     let subject = previous?.subject;
@@ -106,21 +108,27 @@ export class ChatGPT {
     return this.accounts[this.active!];
   }
 
-  async disconnect() {
+  async disconnect(index?: number) {
     this.generation++;
     this.pending = undefined;
-    const session = this.session;
-    this.session = undefined;
+    const account = index === undefined ? undefined : this.profile.accounts[index];
+    const session = index === undefined ? this.session : account && this.profile.read(account.client);
     if (!session) return false;
-    session.controller.abort();
+    if (session.id === this.session?.id) {
+      this.session.controller.abort();
+      this.session = undefined;
+    }
     let token = '';
     await this.profile.update(session.client, async current => {
       if (current?.id !== session.id) return current ?? null;
       token = current.refresh;
       return null;
     });
-    if (!token) return false;
-    const body = new URLSearchParams({ client_id: session.client, token, token_type_hint: 'refresh_token' });
+    return token ? this.revoke(session.client, token) : false;
+  }
+
+  private async revoke(client: string, token: string) {
+    const body = new URLSearchParams({ client_id: client, token, token_type_hint: 'refresh_token' });
     for (const wait of [0, 250, 1000]) {
       if (wait) await delay(wait);
       try {
@@ -139,25 +147,55 @@ export class ChatGPT {
 
   private async renew(session: Connection) {
     let expired: PlanError | undefined;
-    await this.profile.update(session.client, async current => {
+    let replacement = '';
+    const saved = await this.profile.update(session.client, async current => {
       if (this.session !== session || current?.id !== session.id) throw signedOut();
       if (current.expires > Date.now() + 60_000) return current;
       try {
-        return await this.exchange(session.client, { grant_type: 'refresh_token', refresh_token: current.refresh }, current);
+        return await this.exchange(session.client, { grant_type: 'refresh_token', refresh_token: current.refresh }, current, undefined, token => replacement = token);
       } catch (e) {
+        // The old renewable token is no longer ours to retry, even if local validation failed.
+        if (replacement) return null;
         if (!(e instanceof PlanError) || !e.refreshExpired) throw e;
         expired = e;
         return null;
       }
+    }).catch(async error => {
+      if (replacement) await this.revoke(session.client, replacement);
+      throw error;
     });
+    if (!saved && replacement) {
+      const acknowledged = await this.revoke(session.client, replacement);
+      throw Error(acknowledged ? 'Sign in again. Replacement revoked.' : 'Sign in again. Remote revocation unconfirmed.');
+    }
     if (expired) throw expired;
+  }
+
+  async discuss(text: string, propose: (args: unknown) => Promise<string>, signal: AbortSignal) {
+    const session = this.session;
+    if (!session) throw signedOut();
+    const stop = AbortSignal.any([signal, session.controller.signal, AbortSignal.timeout(300_000)]);
+    stop.throwIfAborted();
+    if (this.current(session).expires <= Date.now() + 60_000) await this.renew(session);
+    const grant = this.current(session);
+    stop.throwIfAborted();
+    if (grant.expires <= Date.now()) throw signedOut();
+    const catalog = await (await request(this.transport, `${resource}/models`, { signal: stop,
+      headers: { Authorization: `Bearer ${grant.access}` } })).json();
+    if (!catalog.models.some((m: any) => m.visibility === 'list' && m.slug === codexModel)) throw Error('ChatGPT model unavailable');
+    const fresh = this.current(session);
+    if (fresh.expires <= Date.now()) throw signedOut();
+    const result = await codexTurn({ access: fresh.access }, text, propose, stop);
+    stop.throwIfAborted();
+    this.current(session);
+    return result;
   }
 
   /** Bind every tool round to the same account, including after an asynchronous read. */
   async turn(input: unknown[], tools: object[], handle: (name: string, args: unknown) => Promise<string>, signal?: AbortSignal) {
     const session = this.session;
     if (!session) throw signedOut();
-    const stop = signal ? AbortSignal.any([session.controller.signal, signal]) : session.controller.signal;
+    const stop = AbortSignal.any([session.controller.signal, AbortSignal.timeout(300_000), ...(signal ? [signal] : [])]);
     const plan = async (body?: object) => {
       stop.throwIfAborted();
       if (this.current(session).expires <= Date.now() + 60_000) await this.renew(session);

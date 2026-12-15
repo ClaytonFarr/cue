@@ -297,4 +297,40 @@ test('stream can outlive connection timeout but cannot stall indefinitely', asyn
   const stalled = completed(new Response(new ReadableStream()), connection);
   t.mock.timers.tick(121_000);
   await assert.rejects(stalled);
+  const keepalive = completed(new Response(new ReadableStream({ start(c) { stream = c; } })), connection);
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(110_000);
+    stream.enqueue(new TextEncoder().encode(': heartbeat\n\n'));
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  t.mock.timers.tick(80_001);
+  await assert.rejects(keepalive);
+});
+
+test('disconnect a saved account without activating it', async t => {
+  const { a, begin, profile, requests } = setup(t);
+  await a.finish(begin());
+  assert.equal(await profile('a').disconnect(0), true);
+  assert.throws(() => profile('a').resume(0));
+  await assert.rejects(a.prove(), /sign in/i);
+  assert.equal(requests.filter(r => r.endsWith('/revoke')).length, 1);
+});
+
+test('malformed rotation revokes the replacement and does not reuse the previous token', async t => {
+  const { a, controls, begin, root, profile, transport, requests } = setup(t);
+  controls.expires = 1;
+  await a.finish(begin());
+  const restarted = new ChatGPT(`${root}/a`, async (url, init) => {
+    const r = await transport(url, init);
+    if (!String(url).endsWith('/token')) return r;
+    const grant = await r.json();
+    delete grant.token_type;
+    return Response.json(grant);
+  });
+  restarted.resume(0);
+  await assert.rejects(restarted.prove(), /Replacement revoked/);
+  assert.throws(() => profile('a').resume(0));
+  await assert.rejects(a.prove(), /sign in/i);
+  assert.equal(requests.filter(r => r.endsWith('/token')).length, 2);
+  assert.equal(requests.filter(r => r.endsWith('/revoke')).length, 1);
 });
