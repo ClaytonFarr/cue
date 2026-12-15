@@ -4,12 +4,7 @@ See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decis
 
 ### Tier 3 plugin generation
 
-**Standalone CLI path failed** ([Dec 15 trial](model-jobs.md#standalone-plugin-trial---dec-15)). D: `amp.ai.generate` routes through a thread. O: the `amp plugins exec` initializer lacked an inference handler. Reopen when a supported standalone host can establish all four points:
-
-- Can `amp plugins exec` call `amp.ai.generate` with Cue's existing CLI login?
-- Can it run without starting or requiring an agent session?
-- Does it write messages or otherwise change the routing thread? Compare before and after.
-- Does the contract exclude tool use, and does the refusal control show no tool request or execution?
+**Keep Puck.** O: [connected generation](model-jobs.md#connected-plugin-trial---dec-15) returned text. The CLI initializer lacked an inference handler. Reopen when Amp supports a host callable from Cue without an agent session, or confirms the workspace and client type, enables both parties and grants `amp.inference:run`. Verify changed inputs, tool isolation, observable writes and billing on that route.
 
 Keep Puck readings until J1 through J3 pass. This item does not authorize a probe.
 
