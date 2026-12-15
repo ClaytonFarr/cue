@@ -17,6 +17,12 @@ This replaces the first-download behavior in the December 9 notes below. Only th
 - Home, hover, calls and dictation only launch the checked `.venv/bin/python`, with model libraries offline and package indexes disabled. An installed but idle engine is **Installed / Not running**; it need not be running to be ready for use. In Chrome the turn worker reads only complete cached files, and remembered Lifelike voices load from cached files without a hub lookup. Select additional voices in Settings before use.
 - **O (orb, simulated):** `scripts/test-voice-call.ts` exercises the setup script with stand-in `uv` and Python, failed setup, retry, a fresh environment over cached files, offline restarts, missing voice, truncated weights and a changed lock. `scripts/test-turn-taking.ts` and `scripts/test-browser-speech.mjs` use fake storage and audio. **I:** these do not verify MLX, Studio launchd, real downloads, microphone permission, recorded audio or an actual call.
 
+## Interruption on speakers
+
+Dec 15, Tier 1. The speaker path still feeds WebRTC AEC3 continuously. A matching delayed signal, including inverted playback, keeps the three-word interruption rule described below. On a quiet return path, unrelated sustained input can start a turn on speech detection. If cancellation also cuts that input's energy by more than a factor of eight, Cue mixes in half the original signal. `echo_path` logs detection and restoration counts without audio. The microphone gate remains the fallback when AEC3 cannot load.
+
+O: The Studio operator's injected speech on `43f3f3a` split or lost words on interruption, as on main. An isolated headphones control preserved the words. O: Synthetic delayed echo and independent input exercise both branches in `voice/test_calls.py`. I: A quiet return path does not prove there is no echo in a real room. See [Tier 1](t1.md) for device evidence. Do not treat a loopback result as physical microphone proof.
+
 ## Contract
 
 Decided 2026-12-01, with later changes dated. It describes the Mac app; [the browser section](#browser-voice-chrome-by-default-opt-in-downloads-decided-2026-12-08) says where the browser differs.

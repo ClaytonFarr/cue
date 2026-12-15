@@ -512,6 +512,18 @@ test('Not confirmed and queued legs to work that is gone since block nothing, an
 
 const price = { id: D1, ask: 'ask-pricing', text: 'Check tax.', corrects: null, legs: [{ destination: 'T-price', text: 'Check tax.' }] };
 
+test('a resumed connection submits the original ID and exact text once, then releases the socket', async () => {
+  const events: unknown[] = [];
+  const text = '  A single task.\nKeep the example short.  ';
+  const result = await sendDirection({
+    hold: () => { events.push('held'); return () => events.push('released'); },
+    open: async () => { events.push('resumed'); }, mode: () => 'worker',
+    sendBlocks: async (...args) => { events.push(args); },
+  }, 'M-answer', text, 'old');
+  assert.equal(result, undefined);
+  assert.deepEqual(events, ['held', 'resumed', [[{ type: 'text', text }], 'worker', { messageId: 'M-answer' }], 'released']);
+});
+
 test('only a timeout before submission is immediately Not Sent', async () => {
   const t = await setup();
   try {

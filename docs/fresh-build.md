@@ -35,7 +35,7 @@ After Tier 1 proof, continue through [Tier 2 and Tier 3](m3.md#later-exit-checks
 
 ## Tier 3 decisions after revision 3
 
-Decided Dec 15 for implementation **after Tier 2**. These supersede the earlier spike fallbacks, not their measurements. Do not rerun the spikes.
+Decided Dec 15. The authorized `cue-next-models` branch runs alongside Tier 1. Keep the explicit controls and integrate the advisory UI after Tier 1 merges. These decisions supersede earlier spike fallbacks, not their measurements. Do not rerun the spikes.
 
 - Register Cue as an Amp OAuth client for tool-free inference and test `amp.ai.generate`. Use the working route after checking tool refusal and isolation. Fall back to Puck readings.
 - Use the [router with the fewest wrong routes](router-studio.md). GLiNER2.5-Decide and GLiClass tied at zero wrong proposals. GLiNER had more exact results (13/32 vs 4/32), so use it, measure accuracy, ask when unsure and keep Answer, Discuss and Ask Worker visible.

@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**Delivery boundary (O, Dec 15):** If the connection fails before Cue calls `client_append_user_msg`, the answer is Not Sent. Once submission starts, any error remains unconfirmed pending the existing history and queue checks. Never retry an append on reconnect.
+
 **Tier 1:** Home uses existing unpublished `client_resume` on work in `tool_use` to read pending `plugin.ui.snapshot` and request events. It links to the thread in Amp without submitting a choice. First-message `getThreadMessagesPage` metadata supplies “started from.” `POST /api/cue/discuss` uses a separate one-shot Puck reading. Ask Worker uses the same single-recipient route as Answer and leaves the decision open. No new Amp methods. See [proof and limits](t1.md).
 
 **M3 observation (O, `55608d4`):** Three [samples](m3.md) used existing unpublished identity, list, sidebar, metadata and message-page reads. The orb sampler has no CLI, socket or Puck access. A zero-limit Studio trial retains only scoped worker exports and reads, no reading creation or send recovery. No new Amp calls.
