@@ -24,12 +24,13 @@ class SpeakerAudio(unittest.TestCase):
             interruption = voice * .25 * echo.std()
             mic = echo.copy()
             mic[470:570] += interruption
-            for gap in (False, True):
-                with self.subTest(path=path, gap=gap):
+            for gap, batch in ((False, 1), (True, 1), (True, 4)):
+                with self.subTest(path=path, gap=gap, batch=batch):
                     c = Canceller()
                     output = {}
-                    for i, block in enumerate(playback):
-                        c.far(block.tobytes(), 16000)
+                    for i in range(len(playback)):
+                        if i % batch == 0:
+                            c.far(playback[i:i + batch].tobytes(), 16000)
                         if gap and 200 <= i < 360:
                             continue
                         audio = c.near(mic[i].astype(np.int16).tobytes(), 16000)

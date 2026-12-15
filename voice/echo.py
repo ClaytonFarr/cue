@@ -99,6 +99,93 @@ class DoubleTalk:
         return False
 
 
+class RoomReturn:
+    """Predict reflections from earlier playback, including across missing capture.
+
+    AEC3 can lose its alignment at a gap. Keep a separate estimate of the
+    room response, but only use it after predicting new input accurately.
+    """
+
+    def __init__(self, chunk):
+        self.chunk = chunk
+        self.response = np.zeros(1 << ((60 * chunk).bit_length() - 1))
+        self.limit = 32768
+        self.learned = False
+        self.misses = 0
+
+    def separate(self, ref, mic, direct=None):
+        size = len(self.response)
+        if direct is not None:
+            # An almost exact copy identifies the delay even when speech
+            # excites too few frequencies to estimate a whole room.
+            offset, gain = direct
+            delay = len(ref) - len(mic) - offset
+            if 0 <= delay < size - len(mic):
+                self.response.fill(0)
+                self.response[delay] = gain
+                self.limit = 32768
+                self.learned = True
+                self.misses = 0
+            return None
+        render = np.fft.rfft(ref[-size:])
+        power = mic @ mic
+        peak = abs(mic).max()
+        clipped = peak > 100 and np.mean(abs(mic) == peak) > .05
+        if clipped:
+            self.limit = peak
+
+        def predict():
+            echo = np.fft.irfft(render * np.fft.rfft(self.response))[-len(mic):]
+            return echo.clip(-self.limit, self.limit)
+
+        echo = predict()
+        residual = mic - echo
+        error = residual @ residual
+        match = (mic @ echo) / np.sqrt(max(1, power * (echo @ echo)))
+        # Saturation removes information about the peaks. Require a close
+        # prediction on the remaining samples before trusting the filter.
+        if error < (.02 if clipped else .001) * power:
+            self.learned = True
+        self.misses = self.misses + 1 if match < .1 and power else 0
+        if self.misses > 15:
+            self.response.fill(0)
+            self.learned = False
+            self.limit = 32768
+            self.misses = 0
+
+        # Freeze during double talk. Never use an update to explain away
+        # speech in the very window that trained it.
+        if power and (not self.learned or error < .01 * power or clipped):
+            end = size - len(mic)  # exclude circular wraparound
+            start = 0
+            if match > .3:
+                # Concentrate updates around the strongest reflection.
+                center = abs(self.response).argmax()
+                start = max(0, center - 5 * self.chunk // 2)
+                end = min(end, center + 10 * self.chunk)
+                self.response[:start] = self.response[end:] = 0
+            # Balance frequency bands so a voiced vowel doesn't dominate
+            # the estimate. Smooth over about 80 Hz at 16 kHz.
+            density = abs(render) ** 2
+            scale = np.convolve(density, np.ones(41) / 41, mode='same') + max(1, density.mean() * .001)
+            delta = residual
+            for _ in range(4 if clipped else 2):
+                # Steepest descent on squared prediction error. Normalize
+                # the step by how much it changes the predicted signal.
+                padded = np.pad(delta, (size - len(mic), 0))
+                gradient = np.fft.irfft(np.fft.rfft(padded) * render.conj() / scale)
+                gradient[:start] = gradient[end:] = 0
+                change = np.fft.irfft(render * np.fft.rfft(gradient))[-len(mic):]
+                self.response += gradient * ((delta @ change) / max(1, change @ change))
+                delta = mic - predict()
+
+        # A loud interruption can bury a valid prediction. Allow a weak
+        # match only when subtraction itself is small relative to the mic.
+        if self.learned and ((match > .12 and error < power) or echo @ echo < .04 * power):
+            return residual if error > .002 * power else np.zeros_like(mic)
+        return None
+
+
 class Canceller:
     """WebRTC's usual order: Puck's audio goes in as it is sent (the output paces it in real time), the mic as it is
     heard. AEC3 finds the delay between the two (network, speakers, room) itself."""
@@ -115,9 +202,11 @@ class Canceller:
         self._mic = deque(maxlen=12)
         self._checked = 0
         self._path = None
+        self._room = RoomReturn(self.chunk)
         # Keep the start of the syllable until the 120 ms comparison is in.
         self._pending = deque()
         self._far_rest = np.zeros(0, np.int16)
+        self._batch = 0
         self._ahead = 0  # reference chunks fed and not yet matched by a mic chunk
         self._near_rest = np.zeros(0, np.int16)
         self._out = np.zeros(0, np.int16)
@@ -155,6 +244,21 @@ class Canceller:
         dot = np.fft.irfft(spectrum * np.fft.rfft(mic, size).conj())[:len(energy)]
         score = abs(dot) / np.sqrt(np.maximum(1, energy * (mic @ mic)))
         peak = np.argmax(score)
+        # Only the paired samples share a clock with the mic. A different
+        # batch boundary after a gap must not shift the learned delay.
+        paired = ref[:len(ref) - self._ahead * self.chunk]
+        direct = (peak, dot[peak] / energy[peak]) if score[peak] > .9999 else None
+        separated = self._room.separate(paired, mic, direct)
+        if separated is not None:
+            self.talk.mixed = 60
+            self.talk.independent = False
+            for i, block in enumerate(separated.reshape(-1, self.chunk)[:4]):
+                raw = self._mic[i].astype(float)
+                # Never add a predicted tail into a disconnected mic.
+                if block @ block <= 1.1 * (raw @ raw):
+                    clean = block.clip(-32768, 32767).astype(np.int16)
+                    self._pending[i] = clean, clean
+            return
         # A phase peak alone can occur between unrelated voiced syllables.
         # Require agreement in the waveform before learning a return path.
         offset = peak if score[peak] > .95 else self._playback_offset(ref, mic, size)
@@ -199,6 +303,8 @@ class Canceller:
         """Puck's audio as it was sent to the page."""
         a = np.concatenate([self._far_rest, resample(np.frombuffer(audio, np.int16), rate, self.rate)])
         whole = len(a) // self.chunk * self.chunk
+        if whole:
+            self._batch = whole // self.chunk
         for i in range(0, whole, self.chunk):
             # The output sends 40 ms at once. Beyond that, pair missing
             # capture with silence so AEC3 doesn't lose the playback clock.
@@ -218,6 +324,8 @@ class Canceller:
         a = np.concatenate([self._near_rest, resample(raw, rate, self.rate)])
         whole = len(a) // self.chunk * self.chunk
         for i in range(0, whole, self.chunk):
+            if self.talk.unpaired >= 60:
+                self._ahead = min(self._ahead, self._batch)
             # AEC3 expects an unbroken reference: while Puck is silent the output sends nothing, so silence stands in.
             if self._ahead > 0:
                 self._ahead -= 1
