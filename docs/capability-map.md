@@ -1,6 +1,6 @@
 # Capability map
 
-**Local agent selection:** [Preferences and offline checks](tier3-signin.md) cover signed-in agents and Puck. This does not change Amp's own chat model picker, add Amp calls or establish live provider access. No row or verification count changes.
+**Local agent selection:** [Separate Studio trials](tier3-signin.md) verified one live synthetic proposal each through Codex and Claude Code. Preferences and Puck fallback still need end-to-end proof. No change to Amp's own model picker, calls or verification counts.
 
 **Local routing trial:** [GLiNER failed the usefulness check](router-recheck.md) and stays offline. No new Amp capability, call or verification credit.
 

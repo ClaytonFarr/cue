@@ -2,11 +2,22 @@
 
 ## Current decision and proof
 
+**The isolated provider trial passed. No further runs.** Clayton reported these two separately consented Studio results. Each required exactly one synthetic Friday proposal and a fresh random label returned by the tool, absent from the prompt. Neither sent work to a worker.
+
+| Live revision | What passed | End of access |
+| --- | --- | --- |
+| `6d6670d` | ChatGPT through Codex 0.177.4, `gpt-6.2-sol`: one proposal and matching label. | ChatGPT acknowledged revocation. Both isolated profiles retained zero grants and refused requests before transport, including after reopening. |
+| `7fc7bfe` | Installed Claude Code 2.1.332, SDK 0.3.332: `claude.ai`, one manual Claude-only proposal and matching label. No retry or fallback. | The trial reported access ended. Cue left login management to Claude Code and skipped ChatGPT. |
+
+**Local cleanup only.** Studio found no trial or Claude CLI process and no active helper. Profile A retained one registration and zero grants. B retained neither. Both stores last changed before the Claude trial. A registration is not an active session. This does not establish remote grant state, provider retention or account sign-out.
+
+The Codex adapter did not change between these revisions. The Claude proof does not repeat the Codex test. No usage attribution, charge, provider-side token invalidation or reliability claim follows from either run. The trials do not verify setup, account selection, Puck fallback or readings end to end in the app. Those remain Tier 3 work. M8 still needs typed and spoken routing and delivery proof.
+
 Choose a signed-in ChatGPT account through Codex or the local Claude Code login. Otherwise use Amp/Puck. No API key route. Never send a failed turn to another agent. Opening Preferences does not start login or probe Claude Code. A new helper starts on Puck. Selecting an account ends the previous discussion. If the selected login lapses or the user disconnects it, keep that selection and block new turns until the user restores access or chooses another agent. Disconnecting ChatGPT removes its local grant even if remote revocation is unconfirmed. A failed Claude login or billing check before a turn reports the problem in the discussion and updates Preferences without a second check.
 
 The verified local helper exposes account setup only on its own loopback origin, outside trial, preview, read-only and portal modes. The server-side `localModels().start(access, puck)` binds an ask discussion to one selection. The engine supplies its trusted work lookup and Puck turn. M8 owns the typed and spoken entry points, delivery checks and outcome. There is no public model-turn endpoint. Puck readings stay separate.
 
-Offline checks: `scripts/test-model-setup.ts` exercises the HTTP handler with a simulated owner. `scripts/test-model-accounts.ts` checks selection, refusal, disconnect and no retry. `scripts/test-advisory.ts` uses the store and a simulated Puck turn on owned collaborative work, with stale, wrong-owner and wrong-thread controls. The Preferences fixture exercised selection and disconnect at 810 and 390 CSS pixels in Chromium with simulated accounts. Studio preflight on `f482348` found Node 24.23, Codex 0.177.4 and Claude Code signed out. Studio owns the separate approved trial on that build. These checks do not establish live access, charges or delivery.
+Offline checks: `scripts/test-model-setup.ts` exercises the HTTP handler with a simulated owner. `scripts/test-model-accounts.ts` checks selection, refusal, disconnect and no retry. `scripts/test-advisory.ts` uses the store and a simulated Puck turn on owned collaborative work, with stale, wrong-owner and wrong-thread controls. The Preferences fixture exercised selection and disconnect at 810 and 390 CSS pixels in Chromium with simulated accounts. These checks do not establish live access, charges or delivery.
 
 ## Local trial - Dec 15
 
@@ -32,7 +43,7 @@ The `f14ea73` launched window exited with both profiles empty. Stop using launch
 
 **Reproduced offline, not attributed to the live failure.** Codex 0.177.4 sent `turn/started` and a valid `item/tool/call` before the `turn/start` reply. Cue rejected the call because it had no turn ID yet. Cue now holds early events until the reply supplies the ID, then checks thread, turn and tool as usual. A missing or failed reply permits no call. The pinned server passed 20 consecutive offline suite runs after the fix. A missing listed model, startup or provider failure, unexpected tool, missing proposal or label mismatch could also explain the live result. The trial now reports fixed stages before cleanup and never prints raw provider diagnostics.
 
-Only after new clearance and eligibility confirmation, in the reviewed checkout run `CUE_INSTANCE=models-trial node --import tsx scripts/chatgpt-trial.ts` in a normal Terminal tab you open yourself. Wait for each prompt. Choose an account, consent to ChatGPT and confirm in the browser, or decline ChatGPT. Choose `codex` for the agent check, `lookup` for the inert lookup or `skip` for neither. After success, skip or provider failure, the optional Claude Code login check and proposal each need fresh consent. Each proposal requires exactly one synthetic Friday draft and its own random label. A failed ChatGPT check still exits nonzero even if Claude succeeds. Prompt interruption, isolation failure or a cleanup exception stops the trial. Use the same trial profile for subsequent sign-ins. Remove the two isolated profile directories after the final disconnect check. Never record the sign-in screen or callback.
+The isolated launcher required fresh consent in a foreground Terminal tab. The Claude-only path skipped ChatGPT entirely and required separate choices for login inspection and the proposal. No sign-in or callback recording.
 
 **Studio at `7416fc3`.** The account listed `gpt-6.1-sol`, `gpt-6.2-sol` and `gpt-6.2-astra` among recognized models. Neither tested 5.4 model was listed. Cue stopped before starting Codex, disconnected and received revocation acknowledgement. A retained one registration and zero grants, B neither. This explains this run only. The separately approved Claude check reported no login.
 
@@ -56,7 +67,7 @@ Choose a network-denied comparison using the existing login over relaxing the gu
 
 **Signed-in Studio at `2d2bc37`.** One agent still failed the name check before prompt release. In a separate network-denied diagnostic the summary had no non-built-in rows. Studio confirmed an exact match to `web-fetch` without retaining private names. The CLI's built-in registry conditionally adds that agent. With networking blocked, enabling it on Linux reproduced six agents and zero summary rows. `CLAUDE_CODE_DISABLE_WEB_FETCH=1` restored the original five. A synthetic plugin agent produced one plugin row. Cue sets the disable variable only for the SDK child and still rejects `web-fetch` if it appears.
 
-**Live trial blocked.** Require independent review, signed-in Studio preflight and clean init with zero plugins, then independent clearance before enabling the helper. Verify parent and child network denial throughout offline checks. No new login, ChatGPT profile access, live request, alternate billing route or fallback.
+**Studio at `7fc7bfe`, offline before live clearance.** Studio verified parent and child network denial before startup, before prompt release, at init and after stopping. The subscriber check passed. Five expected built-ins, no custom agent rows, only the connected Cue proposal tool and no plugins, skills or slash commands. Studio stopped at the proposal stage. Independent review then cleared only the single manual Claude-only run recorded above. The helper stayed disabled. Studio found no remaining trial process after that run.
 
 ## Open discussion after the trial
 
@@ -78,7 +89,7 @@ The bundled Codex 0.177.4 catalog exposes execution and delegation on these 6.x 
 
 The [Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview#get-started) is subject to Commercial Terms. Independent review interprets [Anthropic's authentication rules](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) as allowing this external-agent pattern, not as approval or endorsement. [Subscription limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) are not guaranteed. Anthropic can [block or rebill usage without notice](https://support.claude.com/en/articles/13189465), including usage credits. [Linked billing](https://support.claude.com/en/articles/18467110) bills a Claude Console organization.
 
-`scripts/test-claude-agent.ts` runs the real SDK against a synthetic installed executable. It checks the login and SDK account before releasing the prompt, the process environment, disabled built-ins and settings, and refusal of unverified tool lists. The tool list arrives after prompt release. The Mac Keychain, exact login fields, policy inheritance and genuine tool exchange still need isolated proof. Stop if any differ. Disabling Claude in Cue must not sign the person out of Claude Code.
+`scripts/test-claude-agent.ts` runs the real SDK against a synthetic installed executable. It checks the login and SDK account before releasing the prompt, the process environment, disabled built-ins and settings, and refusal of unverified tool lists. The final tool list arrives after prompt release. The Studio proof covers one installation and version. Different policy settings and later CLI versions remain unverified. Disabling Claude in Cue must not sign the person out of Claude Code.
 
 ## Original spike
 
