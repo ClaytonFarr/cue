@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import { advicePrompt, parseAdvice } from './advisory.ts';
-import { currentAsk } from '../server/current-ask.ts';
-import { discussion } from '../server/model-discussion.ts';
+import { modelAccounts } from '../server/model-accounts.ts';
 import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
 
@@ -49,7 +48,10 @@ test('accept owned collaborative work, never a different account, destination or
     assert.equal(thread, 'T-day');
     return state;
   } };
-  const submit = discussion(access.owner, async (f, user) => (await currentAsk(access, f, user))?.question ?? null, () => 'session', async prompt => {
+  const accounts = modelAccounts(access.owner, {
+    active: null, accounts: [], saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+  }, async () => { throw Error(); }, async () => 'signed-out');
+  const submit = accounts.start(access, async prompt => {
     calls++;
     assert.equal(JSON.parse(prompt).question, question);
     assert.doesNotMatch(prompt, /Not shared|T-day|user_test/);
