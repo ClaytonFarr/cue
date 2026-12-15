@@ -39,7 +39,7 @@ test('offer advice only while the same private question and draft are current', 
   await change({ kind: 'ask', id: ask, subject: 'day', content: { question, summary: 'Not shared with model', blocking: null,
     dueAt: null, sources: [{ thread: 'T-day', message, hash: cueSourceHash(question) }] } });
   const focus = { generation, revision: (await knowledge.read()).record.revision, ask };
-  const work = { owner: ownerId, private: true, open: true, latest: message, blocked: false };
+  const work = { owner: ownerId, private: true, collaborators: 0, open: true, latest: message, blocked: false };
   let state = work, owner = ownerId, calls = 0, during = () => {};
   const advise = advisor({ knowledge, owner: () => owner, work: async () => state }, async prompt => {
     calls++;
@@ -51,7 +51,7 @@ test('offer advice only while the same private question and draft are current', 
   const run = (patch = {}) => advise({ ...focus, ...patch }, 'Friday.', controller.signal);
   assert.deepEqual(await Promise.all([run(), run()]), ['answer', 'busy']);
   for (const patch of [{ ask: 'absent' }, { revision: -1 }, { generation: 'old' }]) assert.equal(await run(patch), 'clarify');
-  for (const patch of [{ private: false }, { open: false }, { blocked: true }, { owner: 'other' }, { latest: 'M-new' }]) {
+  for (const patch of [{ private: false }, { collaborators: 1 }, { open: false }, { blocked: true }, { owner: 'other' }, { latest: 'M-new' }]) {
     state = { ...work, ...patch };
     assert.equal(await run(), 'clarify');
   }

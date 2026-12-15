@@ -14,11 +14,25 @@ Dec 15. Four active hours, change plan at six. Switch approach after two failed 
 | Allocation | Attempts used | Reserved |
 | --- | ---: | ---: |
 | Earlier Amp generation: standalone failure, connected output limit and two triplets | 8 | 0 |
-| Studio standalone Puck, one synthetic run only | 0 | 22 |
+| Studio standalone Puck, one synthetic run only | 22 | 0 |
 | Independent review | 0 | 10 |
-| Total | 8 | 32 |
+| Total | 30 | 10 |
 
 No further builder calls allocated. No new plugin run or worker. No generation for the eight drafts stopped locally. Added a generic bare acknowledgement veto before inference to avoid asking the model to guess an unspecified choice. These local rules were developed with the examples in view. This is a fixed regression set, not a blind model comparison.
+
+## Puck passed the fixed drafts, not the product gate
+
+O: Studio `8b9f755`, one standalone run. All 20 clear drafts correct and all 10 unclear stopped. No wrong suggestion. 22 reading slots, 22 verified archives, no pending archive, no worker, isolated trial removed. Median 12,154 ms, p95 17,712 ms including setup, polling and archive. No connected plugin used. Each entry below is row:milliseconds.
+
+| Source | Choice | Rows |
+| --- | --- | --- |
+| Puck | Answer | 1:9730 5:9788 11:13810 15:10480 19:15607 23:12800 30:18254 |
+| Puck | Discuss | 2:11400 7:9843 10:10036 14:9840 20:12904 25:10960 28:16094 |
+| Puck | Ask Worker | 4:9734 8:17712 13:14051 18:12492 22:11816 26:12817 |
+| Puck | Clarify | 9:15297 24:10175 |
+| Local | Clarify | 3:0 6:0 12:0 16:0 17:0 21:0 27:0 29:0 |
+
+**No active router.** Keep Answer, Discuss and Ask Worker. The proposed Suggest Action must be explicit because of latency and because disclosing a draft requires consent. The helper checks at `d4bd324` use real Cue storage with simulated worker authority and generation. They do not establish live private visibility, absence of collaborator grants, or browser cancellation. O: Tier 1 checks ownership and access, not exclusive visibility. The Dec 15 public Amp v2 thread schemas showed visibility on creation only. The CLI share command changes permissions. Neither establishes the required current read. Until the helper can verify both conditions, send no draft for advice. No user-facing endpoint enabled.
 
 ## Isolated Studio check
 

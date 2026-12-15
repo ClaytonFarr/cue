@@ -6,7 +6,7 @@ export type Focus = { generation: string; revision: number; ask: string };
 export type AskAccess = {
   owner: () => string;
   knowledge: Pick<CueService, 'read'>;
-  work: (thread: string) => Promise<{ owner: string; private: boolean; open: boolean; latest: string; blocked: boolean } | null>;
+  work: (thread: string) => Promise<{ owner: string; private: boolean; collaborators: number; open: boolean; latest: string; blocked: boolean } | null>;
 };
 
 export async function currentAsk(access: AskAccess, focus: Focus, owner: string) {
@@ -20,7 +20,7 @@ export async function currentAsk(access: AskAccess, focus: Focus, owner: string)
   if (read.staleSources.some(s => s.thread === source.thread) || read.record.asks.some(a => a.id !== ask.id && a.state !== 'resolved'
     && a.sources.some(s => s.thread === source.thread))) return null;
   const work = await access.work(source.thread);
-  if (access.owner() !== owner || !work || work.owner !== owner || work.private !== true || work.open !== true
+  if (access.owner() !== owner || !work || work.owner !== owner || work.private !== true || work.collaborators !== 0 || work.open !== true
     || work.blocked !== false || work.latest !== source.message) return null;
   return ask;
 }
