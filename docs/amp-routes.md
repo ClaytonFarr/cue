@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**Lane P (O, Dec 15):** The [disposable comparisons](lane-p.md) found relay metadata in `getThreadMessagesPage` but no `statusMessage` in the sampled restricted `listThreads` rows. The trial blocks dialog responses before transmission. No change to calls.
+
 **M0 trial only (O, code):** The restricted account helper substitutes `listThreads` with explicit `threadIDs` for the account-wide sidebar and never searches Puck or lists projects. Only the operator's disposable workers and fresh background readings can reach history and socket authorization. Only readings can be titled and archived. No new Amp method or product capability. See [trial limits](fresh-build.md).
 
 Status 2026-12-09. Every call Cue makes to Amp, which of them Amp has published, whether a public route can now do the same job, and why Cue needs the ones it hasn't. Which capability uses which call, and whether Amp's own app has it, is in the [capability map](capability-map.md). Marks: D (documented), O (observed), I (inferred or untested).

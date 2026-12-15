@@ -1,5 +1,7 @@
 # Capability map
 
+**Lane P (O, Dec 15):** [Disposable probes](lane-p.md) distinguished a child relay from identical direct text. No new capability or verification credit for routing, dialog receipts or Space post targeting.
+
 **M0 (O, code):** The [trial](fresh-build.md) limits the account portal to a disposable subset. No change to normal client counts or verification status. The restricted list does not prove account-wide coverage.
 
 Counts and call sites checked 2026-12-12 against `e6c6ab2`. Each row compares Amp's app with Cue and records proof for the named build only. [Amp routes](amp-routes.md) lists the calls, including those Amp has not published. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) is historical.
