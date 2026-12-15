@@ -8,6 +8,22 @@ from echo import Canceller, RoomReturn
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_noisy_reflections_survive_a_strong_waveform_match(self):
+        rng = np.random.default_rng(84)
+        source = np.convolve(rng.normal(0, 1000, 16000), np.ones(8), mode='same')
+        room = RoomReturn(160)
+        room.response[1920:1924] = .125
+        reflected = np.convolve(source, room.response[:1924])[:len(source)]
+        mic = reflected + rng.normal(0, .10 * reflected.std(), len(source))
+        for end in range(9600, 12800, 640):
+            block = mic[end - 1920:end]
+            self.assertGreater(np.corrcoef(block, source[end - 3840:end - 1920])[0, 1], .75)
+            room.separate(source[end - 9600:end], block, direct=None, dominant=True)
+        speech = rng.normal(0, 2000, 1920)
+        clean = room.separate(source[-9600:], mic[-1920:] + speech, direct=None, dominant=False)
+        self.assertIsNotNone(clean)
+        self.assertLess(np.std(clean - speech), .15 * np.std(speech))
+
     def test_reflection_fit_preserves_speech_on_the_next_window(self):
         rng = np.random.default_rng(248)
         room = RoomReturn(160)
