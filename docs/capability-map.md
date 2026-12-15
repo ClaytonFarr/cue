@@ -447,6 +447,8 @@ Sources for Amp's app: the parity read-in's live look (tabs); an Accessibility r
 
 ### Cue
 
+**M1 recheck pending:** The [launch incident](m1.md#review-incident-and-isolation-controls) exposed an unrestricted path through the old updater. The restricted build now requires trial configuration before account access through its helper. Offline controls cover the launcher and retrying provisional asks after a failed reading.
+
 **M1 restricted evidence (O, `3d15fc1`):** The [live comparison](m1.md#observations-for-independent-review) recovered indirect waiting questions before Puck finished, kept an opened question stable, and recorded a second ask while no page was open. A blocked personal ask ranked above a priority project. This does not establish account-wide coverage or cross-thread settlement.
 
 **Partial live evidence (O, `32dfda9`):** Both runs discovered directly worded asks via Puck from a standalone and a Space-started worker. Each of four single-destination answers matched one exact ID and text in independent history, with Received and the next reply in Details. Removing a worker with an open ask blocked delivery. Restoring access did not replay the refused answer. A new click sent it once. [Controls and limits](m0-baseline.md). The rows stay unverified as a whole: the trial missed indirect questions and did not exercise flagged discovery, cross-thread settlement, multiple recipients or manual recovery live.

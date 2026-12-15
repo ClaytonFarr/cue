@@ -639,7 +639,14 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       }
       if (!batch.length) break;
       state.lastReadAt = now;
-      const result = await cueProduce(service, { reports: async () => batch.map(b => b.report), interpret: ports.interpret, delivered: ports.delivered, cursor: { read: () => ({ ...state.cursor }), write: c => { state.cursor = c; } } });
+      // Producing a fallback saves an ask even on failure. Only commit the batch cursor with a successful reading,
+      // or the next check will mistake those provisional asks for reports Puck already read.
+      let cursor = { ...state.cursor };
+      const result = await cueProduce(service, {
+        reports: async () => batch.map(b => b.report), interpret: ports.interpret, delivered: ports.delivered,
+        cursor: { read: () => cursor, write: c => { cursor = c; } },
+      });
+      state.cursor = cursor;
       const skipped = new Set(result.skipped.map(s => s.thread));
       for (const b of batch) if (!skipped.has(b.work.thread)) state.seen[b.work.thread] = b.work.signal;
       state.failures = 0;
