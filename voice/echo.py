@@ -252,6 +252,8 @@ class Canceller:
         self._render = deque(maxlen=60)
         self._mic = deque(maxlen=12)
         self._checked = 0
+        self._resuming = False
+        self._missing = 0
         self._path = None
         self._room = RoomReturn(self.chunk)
         # Keep the start of the syllable until the 120 ms comparison is in.
@@ -348,7 +350,9 @@ class Canceller:
             # fallback unsafe when playback dominates the current window.
             if not dominant or (not self.talk.gap and self._room.floor <= .001):
                 return
-            if self.talk.gap:
+            # A gap can conceal a move only until the first complete
+            # window. A later syllable must not replace a learned room.
+            if self._resuming and self.talk.gap:
                 separated = self._reacquire(paired, mic, size)
         if separated is not None:
             self.talk.mixed = 60
@@ -427,11 +431,18 @@ class Canceller:
     def _render_queued(self):
         while self._queued_render:
             block = self._queued_render.popleft()
-            if self._ahead >= 4:
-                self._apm.process_stream(self._frame(np.zeros(self.chunk, np.int16)))
+            if 0 < self._missing <= 4:
+                # The mic already advanced this slot. Repair the buffered
+                # reference without shifting every subsequent reflection.
+                self._render[-self._missing] = block
+                self._missing -= 1
             else:
-                self._ahead += 1
-            self._render.append(block)
+                self._missing = 0
+                if self._ahead >= 4:
+                    self._apm.process_stream(self._frame(np.zeros(self.chunk, np.int16)))
+                else:
+                    self._ahead += 1
+                self._render.append(block)
             self._apm.process_reverse_stream(self._frame(block))
             self.talk.far(block.tolist())
 
@@ -484,6 +495,9 @@ class Canceller:
             if self._ahead > 0:
                 self._ahead -= 1
             else:
+                # Allow one 40 ms packet to arrive late during playback.
+                # Longer silence separates replies and must stay silent.
+                self._missing += 1
                 silence = np.zeros(self.chunk, np.int16)
                 self._render.append(silence)
                 self._apm.process_reverse_stream(self._frame(silence))
@@ -495,6 +509,7 @@ class Canceller:
             clean = np.frombuffer(bytes(frame.data), np.int16)
             if self.talk.unpaired >= 60:
                 # Earlier frames do not belong to the resumed input.
+                self._resuming = True
                 self._pending.clear()
                 self._mic.clear()
                 self._checked = 0
@@ -513,6 +528,7 @@ class Canceller:
                 self._checked -= 1
             elif len(self._pending) == self._mic.maxlen and len(self._render) == 60 and any(self.talk.rendering):
                 self._remove_residual()
+                self._resuming = False
                 self._checked = 3
             output = self._pending.popleft()[1] if len(self._pending) >= self.talk.energy.maxlen else np.zeros_like(clean)
             self._out = np.concatenate([self._out, output])
