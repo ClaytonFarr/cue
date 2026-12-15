@@ -112,6 +112,7 @@ class RoomReturn:
         self.limit = 32768
         self.stable = None
         self.consistent = 0
+        self.dominant_matches = 0
         self.floor = 0
         self.misses = 0
 
@@ -127,6 +128,7 @@ class RoomReturn:
                 self.response[delay] = gain
                 self.floor = 0
                 self.consistent = 0
+                self.dominant_matches = 0
                 self.limit = 32768
                 self.stable = self.response.copy()
                 self.misses = 0
@@ -156,6 +158,11 @@ class RoomReturn:
         self.consistent = self.consistent + 1 if not dominant and trial_error < .06 * power else 0
         noisy = self.consistent >= 5 and (echo is None or self.floor > .02)
         accurate = trial_error < (.02 if clipped else .001) * power
+        # A compressed vowel can briefly fit a direct path. Require the
+        # same persistence as noisy reflections, at the clean error limit.
+        self.dominant_matches = self.dominant_matches + 1 if dominant and accurate else 0
+        if dominant:
+            accurate = self.dominant_matches >= 5
         if (accurate or noisy) and (echo is None or trial_error < (mic - echo) @ (mic - echo)):
             self.stable = self.response.copy()
             echo = trial
@@ -353,7 +360,9 @@ class Canceller:
             self._batch = whole // self.chunk
         # One render batch can arrive just before the mic consumes the
         # previous batch. Don't fill that mic packet with silence instead.
-        early = 0 < self._ahead < self._batch and not self._queued_render
+        # After missing capture the batch boundary is unknown. Keep the
+        # normal resync rather than moving every other packet by 20 ms.
+        early = not self.talk.gap and 0 < self._ahead < self._batch and not self._queued_render
         for i in range(0, whole, self.chunk):
             self._queued_render.append(a[i:i + self.chunk])
             # A late mic packet can still complete a partial block. Delay
@@ -401,7 +410,7 @@ class Canceller:
     def near(self, audio: bytes, rate: int) -> bytes:
         """The mic's audio with Puck's echo removed, delayed by one comparison window."""
         self._gap_tail = b''
-        if 0 < self._ahead < self._batch and len(self._queued_render) == self._batch:
+        if not self.talk.gap and 0 < self._ahead < self._batch and len(self._queued_render) == self._batch:
             samples = len(self._near_rest) + round(len(audio) * self.rate / (2 * rate))
             if samples // self.chunk <= self._ahead:
                 clean = self._capture(audio, rate)

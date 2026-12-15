@@ -8,6 +8,26 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_brief_echo_fit_before_volume_step_and_quiet_speech(self):
+        rng = np.random.default_rng(31)
+        playback = rng.integers(-3000, 3000, (600, 160), dtype=np.int16)
+        echo = .35 * np.roll(playback, 12, axis=0)
+        mic = echo + rng.normal(0, echo.std() * .02, echo.shape)
+        speech = rng.normal(0, echo.std() * .3, (100, 160))
+        mic[380:480] += speech
+        mic[110:210] *= 2
+        mic[110:210] += rng.normal(0, echo.std() * .1, (100, 160))
+        c = Canceller()
+        out = []
+        for ref, block in zip(playback, mic):
+            c.far(ref.tobytes(), 16000)
+            out.append(np.frombuffer(c.near(block.astype(np.int16).tobytes(), 16000), np.int16))
+        aligned = np.stack(out[11:])
+        self.assertLess(aligned[125:195].std(), .1 * echo.std())
+        recovered = aligned[380:480]
+        self.assertAlmostEqual(recovered.std() / speech.std(), 1, delta=.2)
+        self.assertGreater(np.corrcoef(recovered.ravel(), speech.ravel())[0, 1], .7)
+
     def test_early_playback_does_not_displace_unconsumed_reference(self):
         rng = np.random.default_rng(4)
         playback = rng.integers(-2000, 2000, 640 * 45, dtype=np.int16)
