@@ -12,3 +12,17 @@ Dec 15, 2026. Base `cue-next` at `df41f99`. Scope: [fresh build](fresh-build.md)
 | J4. Fallback stays intact | If any gate fails or is unverified, trace the existing Puck reading in source and compare the final tree to the base. | Fail on any product change, new call or claim of live proof for an unrun check. |
 
 Stop before sending credentials to a route that does not document support for them. Record only sanitized evidence. After two failed fixes or 45 minutes without new evidence, change approach per the plan.
+
+## Keep the existing Puck reading
+
+**J1 Failed - Cue's current sign-in does not qualify under the published contract.** D: Amp describes `POST /api/v2/inference` as one non-streaming model call with no tools. It is experimental. The application creator and the user both need access from Amp. The app must obtain a Sign in with Amp OAuth token with `amp.inference:run`. Registration alone would not suffice.
+
+O: On Dec 15, a public GET of the contract above returned five inference operations. An exact comparison of each operation's `security` array against `[{"v2.SignInWithAmpOAuth":["amp.inference:run"]}]` passed for all five: run, models, embeddings, decisions and transcriptions. Even listing models requires that grant. Control: `GET /api/v2/threads` lists two alternatives, including `v2.OAuth2AppAuth`. The inference operations list only one.
+
+O: [The sign-in button](../server/sign-in.ts) runs `amp login`. [Token selection](../server/token.ts) and [account authentication](../server/account-auth.ts) use a CLI login or supplied key. Neither requests this app grant. Searching `server`, `ui` and `shell` at the base for the scope or inference path returned no matches. I: The user's individual entitlement and how the endpoint would respond to a CLI credential remain unknown. No account query or credential test was necessary to establish the missing app flow.
+
+O: CLI `0.0.1797292858` help describes `-x` as an agent turn and `check-access` as a provider check. D: The [SDK](https://ampcode.com/docs/sdk) documents agent execution with tool permissions. [Plugin AI](https://ampcode.com/docs/customize/plugins#use-thread-scoped-ai) documents thread-scoped classification. None documents a standalone text job for Cue's login.
+
+**J2 and J3 Not Verified.** J1 stopped both synthetic probes before submission. No model, thread or tool ran for a test. The no-tools guarantee is documented only.
+
+**J4 Passed (source only).** O: In [the coordinator](../server/coordinator-service.ts), `interpret` calls `askPuck(CUE_BACKGROUND, prompt)`. The [one-shot reader](../server/puck-ask.ts) uses a Puck conversation and attempts to archive it. The diff from `df41f99` contains only documentation. This preserves the fallback without claiming Puck is tool-free. Reopen if Amp documents support for Cue's existing credentials or Cue gains an authorized app grant.
