@@ -447,7 +447,7 @@ Sources for Amp's app: the parity read-in's live look (tabs); an Accessibility r
 
 ### Cue
 
-**Tier 3 model jobs (2026-12-15):** [Eligibility check](model-jobs.md). Amp requires an app grant for tool-free inference (D). Cue keeps its existing Puck reading (O). No live model job verified.
+**Tier 3 model jobs (2026-12-15):** [Eligibility check](model-jobs.md). `POST /api/v2/inference` requires an app grant (D). Thread-scoped `amp.ai.generate` remains Not Verified for Cue (I). Cue keeps its existing Puck reading (O). No live model job verified.
 
 **M1 focused recheck (O, `fdc75f6`):** Opus confirmed that opening one of four live provisional asks kept its wording while the other three changed in place. The [launch incident and controls](m1.md#review-incident-and-isolation-controls) record the 28-second breach and the fix. The reviewer verified launch refusal and failed-reading recovery offline only.
 
