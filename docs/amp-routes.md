@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**M2 closeout (O, Dec 15, `df41f99`):** [Independent review](m2.md#independent-review-on-df41f99) matched one user message by ID and words for both normal and interrupted delivery. The helper recovered the receipt without a replay. Lost sends and queue timing were simulated. No new Amp calls.
+
 **M1 closeout (O, Dec 15, `fdc75f6`):** The [incident record](m1.md#review-incident-and-isolation-controls) explains how an older updater dropped the trial argument. The fixed target refused that launch before account access in the independent offline replay. The live recheck used only restricted workers. Recovery after a failed Puck reading was verified offline. No new Amp calls.
 
 **M0 trial only (O, Dec 15, `32dfda9`):** The restricted helper substitutes `listThreads` with explicit `threadIDs` for `listSidebarRecentThreads` and skips Puck search and project listing. Only listed workers and fresh background readings can reach history and socket authorization. Only readings can be titled and archived. The scoped list did not supply the waiting flag, last answer time or starter to Cue. Independent `amp threads export` reads showed the flag in `meta.statusMessage.waitingOnInput`. This CLI check ran outside Cue. [M0 evidence and M1 constraint](m0-baseline.md). No new product call.
@@ -57,7 +59,7 @@ Route says whether the call is public (CLI) or private (Unpublished). **Public o
 | `amp spaces create` | CLI | New Space without a project | `server/api.ts` | Is public (CLI) |
 | `amp threads search` | CLI | Puck conversations (`puck:true archived:false`); the 100 newest Puck chats, archived too (`puck:true`), whose words Cue's answer check reads; with the person's own login, renewing `amp login`'s short-lived session (`archived:false --limit 1`) | `server/sidebar.ts`, `server/account-auth.ts`, `server/token.ts` | Is public (CLI) |
 | `amp threads archive` | CLI | Archive and unarchive (`--unarchive`); archive each Cue background reading | `server/amp/cli.ts`, `server/amp/smoke.ts` | Is public (CLI) |
-| `amp threads export` | CLI | M1 restricted trial only. O: an allowlisted worker's export has `meta.statusMessage.waitingOnInput` and `meta.lastKnownAgentState`. Discard the transcript. | `server/sidebar.ts` | Is public (CLI) |
+| `amp threads export` | CLI | M1 and M2 restricted trials only. O: an allowlisted worker's export has `meta.statusMessage.waitingOnInput` and `meta.lastKnownAgentState`. Discard the transcript. | `server/sidebar.ts` | Is public (CLI) |
 | `amp threads rename` | CLI | Rename a chat (the title goes after `--`) | `server/amp/cli.ts` | Is public (CLI) |
 | `amp threads label` | CLI | Add a label (the label goes after `--`): the `/chats/:id/label` route, which no screen calls yet, and the smoke test | `server/amp/cli.ts`, `server/amp/smoke.ts` | Is public (CLI) |
 | `amp threads delete` | CLI | Delete a chat or Space (it reports success for one already gone); the smoke test's throwaway chat | `server/amp/cli.ts`, `server/amp/smoke.ts` | Is public (CLI) |

@@ -1,6 +1,6 @@
 # Cue fresh build
 
-Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan and permission list via Puck); [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2`; Dec 15 build brief and repo and global guidance. Start `cue-next` at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. [M1 passed](m1.md) after focused recheck on `fdc75f6`. M2 and later checks remain **Not Verified**. Open questions keep main's behavior in Tier 1. Keep saved records readable by main throughout Tier 1.
+Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan and permission list via Puck); [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2`; Dec 15 build brief and repo and global guidance. Start `cue-next` at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. [M1 passed](m1.md) after focused recheck on `fdc75f6`. [M2 passed independent review](m2.md) on `df41f99`. M3 and later checks remain **Not Verified**. Open questions keep main's behavior in Tier 1. Keep saved records readable by main throughout Tier 1.
 
 ## Spec and acceptance checks
 
@@ -31,7 +31,7 @@ Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan a
 | M2 (8 h) | A/C/F live: automatic receipt and one CLI match normally and after stopping between send and receipt. Reply survives restart. Three controls absent | Simulate lost send: no notice before ten minutes, one Uncertain notice, no resend. Unrelated answer proceeds, dependent correction waits with notice |
 | M3 (8 h, one elapsed day) | N/A live: six real waiting snapshots, log misses with cause, false and stale asks, count by origin. Device: Studio trial finds hidden-window ask | Sending off, 501 and no Cue message in sampled histories. Compare daily files and processes before and after |
 
-M2 proves the loop. M3 tests real workload before the owner decides on daily use and merge. M0 to M3 run in order. Findings-only lane P after M0, Tier 3 spikes after M2. M4 to M7 checks open until M3 report (relationships, dialogs/posts, conversation/character, evidence/actions, then release).
+M2 proved the loop on restricted workers. [P1: correction after Not Sent](fresh-build-backlog.md#p1-correction-after-not-sent) remains open for the daily-use decision. M3 tests real workload before the owner decides on daily use and merge. M0 to M3 run in order. Findings-only lane P after M0, Tier 3 spikes after M2. M4 to M7 checks open until M3 report (relationships, dialogs/posts, conversation/character, evidence/actions, then release).
 
 ## Permission boundary
 
