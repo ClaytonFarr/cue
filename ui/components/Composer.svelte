@@ -292,13 +292,12 @@
       {#if voiceTarget && live}<VoiceControls target={voiceTarget} />{/if}
       <button type="button" class="cb cmic" onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={(e) => dictate(e.currentTarget)} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is off in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? `Dictate · Dictation Type: ${parakeet.enabled ? 'More Accurate' : 'Built-In'} (⇧⌘D)` : 'Dictate (⇧⌘D)'}>{@render g('mic')}</button>
     {/if}
-    {#if choices}
-      {@render choices(sendDisabled)}
-    {:else if stopFirst}
+    {#if choices}{@render choices(sendDisabled)}{/if}
+    {#if stopFirst}
       <button type="button" class="cb cgo stop" onclick={() => onstop?.()} aria-label="Stop" title="Stop the agent">{@render g('stop')}</button>
     {:else if talkFirst}
       <button type="button" class="cb cgo talk" onclick={(e) => talk(e.currentTarget)} disabled={!ontalk && Boolean(talkOff)} aria-label="Talk" title={(!ontalk && talkOff) || (voiceTarget?.kind === 'space' ? 'Talk in the Space · members see your words (⌃⇧/)' : 'Talk (⌃⇧/)')}>{@render g('talk')}<span class="lbl">Talk</span></button>
-    {:else}
+    {:else if !choices}
       <!-- A label ending in … ("Starting…") is a send in progress: the arrow turns into a spinner, since the word no longer shows. -->
       <button type="button" class="cb cgo send" onclick={(e) => submit(e.metaKey || e.ctrlKey)} disabled={sendDisabled} aria-label={voiceSending ? 'Sending…' : label} title={voiceSending ? 'Sending…' : title ?? label}>{#if voiceSending || label.endsWith('…')}<span class="spinner"></span>{:else}{@render g('send')}{/if}</button>
     {/if}

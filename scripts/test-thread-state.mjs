@@ -76,6 +76,7 @@ test('draft recovery never attributes legacy text and isolates fresh owner/helpe
 });
 
 const source = (await readFile(new URL('../ui/lib/thread.svelte.ts', import.meta.url), 'utf8'))
+  .replace("import { sampleOn, sampleThread } from './sample-data.ts';", 'const sampleOn = () => false;')
   .replace("import { BASE, wsUrl } from './api.ts';", "const BASE = '/'; const wsUrl = path => 'ws://fixture.test/' + path;");
 const js = await transform(source, { loader: 'ts' });
 const compiled = compileModule(js.code, { filename: 'thread.svelte.js', generate: 'client' });

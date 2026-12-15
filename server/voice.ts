@@ -96,6 +96,7 @@ let starting: Promise<void> | null = null;
 let startError: string | null = null;
 let setup: 'environment' | 'models' | 'verifying' | null = null;
 const repair = 'Set up voice in Settings › Voice before calling or dictating.';
+const otherCall = 'A call from another copy of the client is using the voice process. End it, then call again.';
 
 /** The only runtime command is the checked interpreter, never uv run (which can install packages). */
 export function voiceRuntime(dir: string) {
@@ -120,7 +121,7 @@ function ensureJob() {
     if (ours && was.hash === hash && (h || (await jobInfo(LABEL)).pid)) return; // running, or still loading its models
     if (h?.calls) {
       // Never restart during a call. Dev and live share the job: a call on the other server's bridge blocks this one.
-      if (!ours) throw new Error('A call from another copy of the client is using the voice process. End it, then call again.');
+      if (!ours) throw new Error(otherCall);
       return; // the same server, older code: restart on a later call
     }
     const runtime = voiceRuntime(VOICE_DIR);
@@ -144,13 +145,13 @@ function ensureJob() {
     });
   })()
     .catch((e) => {
-      startError = e.message;
+      startError = e.message === otherCall || e.message === repair ? e.message : 'Could not start voice. Try again or repair voice in Settings › Voice.';
     })
     .finally(() => (starting = null));
   return starting;
 }
 
-/** off: not started. starting: the job runs but the models are loading. ready. error: with the log's last lines. */
+/** Keep launchd diagnostics and local paths out of the client. */
 async function status() {
   if (setup) return { state: 'setup' as const, setup, ...(setup === 'models' && { bytes: downloadedBytes(), total: MODEL_BYTES }) };
   if (!voicePrepared()) return startError ? { state: 'error' as const, error: startError } : { state: 'missing' as const };
@@ -162,8 +163,7 @@ async function status() {
   const job = await jobInfo(LABEL);
   if (job.pid) return { state: 'starting' as const };
   if (job.loaded && job.lastExit) {
-    const tail = fs.existsSync(logFile(LABEL)) ? fs.readFileSync(logFile(LABEL), 'utf8').trim().split('\n').slice(-3).join('\n') : '';
-    return { state: 'error' as const, error: `The voice process stopped (exit ${job.lastExit}). ${tail}` };
+    return { state: 'error' as const, error: `Voice stopped (exit ${job.lastExit}). Try again or repair voice in Settings › Voice.` };
   }
   return { state: 'off' as const };
 }
@@ -191,8 +191,8 @@ route('POST', '/voice/setup', async (req) => {
   createInterface({ input: child.stdout }).on('line', phase => {
     if (phase === 'models' || phase === 'verifying') setup = phase;
   });
-  child.stderr.pipe(fs.createWriteStream(logFile(LABEL), { flags: 'a' }).on('error', () => child.stderr.resume()));
-  child.on('error', e => { startError = e.message; });
+  child.stderr.pipe(fs.createWriteStream(logFile(`${LABEL}-setup`), { flags: 'a', mode: 0o600 }).on('error', () => child.stderr.resume()));
+  child.on('error', () => { startError = 'Could not run voice setup. Try again in Settings › Voice.'; });
   child.on('close', code => {
     if (code !== 0 || !voicePrepared()) startError ??= `Voice setup failed during ${setup}. Check your connection and disk space, then retry.`;
     setup = null;

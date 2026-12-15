@@ -5,7 +5,7 @@ import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { noteThreads } from './amp/history.ts';
 import { trial, denied, readOnly } from './trial.ts';
-import { threadSocket, type ThreadEvent } from './amp/threadSocket.ts';
+import { threadSocket, type ThreadEvent, type ThreadSocket } from './amp/threadSocket.ts';
 
 /**
  * The sidebar (docs/build-plan.md, "Sidebar"): Puck, Pinned, Projects (their Spaces and the chats not in a
@@ -85,6 +85,20 @@ export function pendingDialog(log: ThreadEvent[]) {
     else if (event === 'plugin.ui.request_settled' || event === 'plugin.ui.request_removed') pending.delete(data.requestId ?? data.request?.requestId);
   }
   return pending.size > 0;
+}
+
+/** Amp may send the snapshot after the resume acknowledgement, especially on cold starts. */
+export async function dialogState(socket: Pick<ThreadSocket, 'log' | 'subscribe'>): Promise<Item['dialog']> {
+  const snapshot = (e: ThreadEvent) => e.method === 'plugin_message' && e.params.message?.event === 'plugin.ui.snapshot';
+  if (!socket.log.some(snapshot) && !pendingDialog(socket.log)) {
+    await new Promise<void>(resolve => {
+      const done = () => { clearTimeout(timeout); unsubscribe(); resolve(); };
+      const timeout = setTimeout(done, 2000);
+      const unsubscribe = socket.subscribe(e => { if (snapshot(e) || pendingDialog([e]) || e.method === 'cue_closed') done(); });
+    });
+  }
+  if (pendingDialog(socket.log)) return 'pending';
+  return socket.log.some(snapshot) ? undefined : 'unknown';
 }
 
 function toItem(t: any, side: any | undefined): Item {
@@ -224,10 +238,10 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>) {
   // A live choice can be in tool_use without any status flag. Never infer a choice from its text.
   if (!readOnly) await Promise.all(items.filter(i => i.kind === 'chat' && i.state === 'tool_use').map(async i => {
     try {
-      if (await threadSocket(i.id).call(async s => pendingDialog(s.log))) i.dialog = 'pending';
+      i.dialog = await threadSocket(i.id).call(dialogState);
     } catch { i.dialog = 'unknown'; }
   }));
-  await Promise.all(items.filter(i => i.kind === 'chat' && (i.asking || i.dialog)).map(async i => {
+  await Promise.all(items.filter(i => i.kind === 'chat' && (i.asking || i.dialog || i.startedBy || fam.space.has(i.id))).map(async i => {
     const id = await sourceOf(i.id).catch(() => null);
     if (id) i.starter = { id, title: items.find(t => t.id === id)?.title || fam.title(id) || 'another thread' };
   }));

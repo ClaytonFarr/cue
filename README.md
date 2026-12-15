@@ -139,7 +139,7 @@ The install line in [Get Started](#get-started) checks what Cue needs and gets w
 
 Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with a summary. Cue is `Cue.app` in `~/Applications` (in your home folder, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal.
 
-**Voice.** Voice is core to Cue. Calls and dictation run on speech models on your Mac, so voice costs nothing per minute, unlike a hosted real-time model such as GPT-Live. The models take about 2.8 GB and need an Apple Silicon Mac and `uv`. Today the install only offers `uv`: the voice packages and models download on your first call or dictation, and Cue shows the progress. Installing them with Cue is decided but not built yet.
+**Voice.** On Cue Next, setup uses `uv` on Apple Silicon to install the voice software and any missing speech models (about 2.8 GB). It checks local speech offline. If setup fails, you can still type. Retry in Settings > Voice. Calls and dictation do not install missing models. Talking to an agent still requires Amp access. The `main` installer above still downloads models on first use.
 
 **Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
@@ -187,7 +187,7 @@ This starts the developer preview and prints its URL. Only the orb's owner can o
 
 ### Test the First Run Again
 
-To see Talk's first call again (macOS's mic prompt, the voice download and setup), quit Cue and paste this in Terminal. It resets Cue's microphone permission, its browser storage and preferences in the app (theme, voice settings, drafts), the voice packages and the speech models. Your Amp sign-in, your records in `~/.cue` and Cue itself stay.
+On a disposable test Mac only, these commands reset microphone permission, browser storage, preferences, drafts, voice packages and shared speech models. Do not use them on a daily profile.
 
 ```sh copy Copy Reset Commands
 osascript -e 'quit app "Cue"'; sleep 2
@@ -197,7 +197,7 @@ rm -rf ~/Library/WebKit/com.cue.app ~/Library/Caches/com.cue.app ~/Library/HTTPS
 rm -rf ~/.cue/live/voice/.venv ~/.cache/huggingface/hub/models--mlx-community--parakeet-tdt-0.6b-v3 ~/.cache/huggingface/hub/models--mlx-community--Kokoro-82M-bf16 ~/.cache/huggingface/xet
 ```
 
-Then open Cue and press Talk. The `tccutil` line works only while Cue is installed. The models are about 2.8 GB to download again. `~/.cache/huggingface/xet` is a download cache that other Hugging Face tools on the Mac share; they download again too.
+Then open Cue Next and run setup in Settings > Voice before Talk. The `tccutil` line works only while Cue is installed. The models are about 2.8 GB to download again. `~/.cache/huggingface/xet` is a download cache that other Hugging Face tools on the Mac share; they download again too.
 
 ### Sample Data and Demo States
 

@@ -268,9 +268,10 @@ export async function startCall(target: CallTarget, onthread: (id: string) => vo
     call.downloading = false;
     call.state = 'connecting';
     await allowed;
-    const [{ PipecatClient }, { SmallWebRTCTransport }] = await modules;
+    const [{ PipecatClient }, { SmallWebRTCTransport, WavMediaManager }] = await modules;
     if (gone()) return;
-    const transport = new SmallWebRTCTransport({ waitForICEGathering: false });
+    // The default Daily manager downloads its call engine even for a local peer.
+    const transport = new SmallWebRTCTransport({ waitForICEGathering: false, mediaManager: new WavMediaManager() });
     c = new PipecatClient({
       transport,
       enableMic: true,
