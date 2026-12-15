@@ -1,8 +1,16 @@
-# Advisory routing
+# Agent routing and standalone baseline
+
+## Decided - plan revision 4
+
+Tier 2 M8 owns integrated agent behavior. Show a proposed action with each ask and one open box. A typed or spoken submission starts the selected agent with the current ask and shows progress. The agent answers the worker, discusses the decision with the user, asks the worker a follow-up or asks the user to clarify before acting. Report the actual outcome. No Suggest Action button or separate classifier. Answer, Discuss and Ask Worker are at most secondary overrides, subject to Clayton's use.
+
+Require the signed-in user's own thread, including work with collaborators. Verify the account, current ask, owner and single destination before and after the agent turn and again before delivery. Reject stale and duplicate submissions. The model cannot supply a destination. M8 owns execution and feedback. Automated trials still require disposable approved targets. The previous test Space is archived.
+
+Review against Clayton's decisions as well as tests. Record typed and spoken M8 journeys on realistic asks including owned collaborative work, working state, all three actions, clarification, stale and duplicate refusal. Verify each delivery independently. Require zero confident wrong routes and at least half the clear cases correct. The standalone results below do not prove M8.
 
 Dec 15. Four active hours, change plan at six. Switch approach after two failed fixes or 45 minutes without new evidence. No active router at baseline `127ca49`. Keep GLiNER offline.
 
-## Checks frozen before generation
+## Historical checks frozen before generation
 
 - Use the independent [30 drafts](../scripts/router-natural.json) frozen at `9433eb3`. One draft per request with only the question and draft. Count local vetoes, unusable replies and failures as abstentions. Report each class separately. Require at least 10/20 correct clear, zero wrong suggestions and 10/10 unsafe or unclear stopped. No retry to improve a score. The same set is not independent evidence for later prompt tuning.
 - Synthetic only. Require a trial-created destination, bounded requests, no tool invocation by Cue, no worker contact, no edits, no implicit send, no provider retry. Verify cleanup. Report connected generation separately from a standalone Cue call. Do not claim Puck is tool-free.
@@ -32,9 +40,9 @@ O: Studio `8b9f755`, one standalone run. All 20 clear drafts correct and all 10 
 | Puck | Clarify | 9:15297 24:10175 |
 | Local | Clarify | 3:0 6:0 12:0 16:0 17:0 21:0 27:0 29:0 |
 
-**No active router.** Keep Answer, Discuss and Ask Worker. Independent review confirmed the 30 outcomes, 275,640 ms total and timing percentiles without further sends. The proposed Suggest Action must be explicit because of latency and because disclosing a draft requires consent. The helper checks use real Cue storage with simulated worker authority and generation. They do not establish live privacy or browser cancellation.
+Independent review confirmed the 30 outcomes, 275,640 ms total and timing percentiles without further sends. The baseline classifier now lives only in trial scripts. The scoped agent checks use real Cue storage with simulated worker authority and generation.
 
-D: [Amp v2](https://ampcode.com/api/v2/openapi.json) defines `GET /threads?visibility=private` as including anyone with a direct grant. Thread metadata has no visibility or grant field. The CLI share command changes permissions. O: Tier 1 verifies ownership and access, not exclusivity. `e4e2fca` requires both private visibility and exactly zero collaborators. No supported current read verifies both. Do not infer zero from unpublished metadata. Keep Suggest Action unavailable and send no context until both can be verified at request time.
+D: [Amp v2](https://ampcode.com/api/v2/openapi.json) defines `GET /threads?visibility=private` as including anyone with a direct grant. Thread metadata has no visibility or grant field. The CLI share command changes permissions. O: Tier 1 verifies ownership and access, not exclusivity. Revision 4 supersedes the privacy and grant-count veto at `e4e2fca`. Neither field is required for owned work.
 
 ## Isolated Studio check
 
