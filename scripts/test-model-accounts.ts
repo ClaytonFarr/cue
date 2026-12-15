@@ -37,3 +37,32 @@ test('provider selection is explicit, local to the owner and never retries anoth
   await assert.rejects(accounts.change({ action: 'check' }));
   assert.equal(checks, 2);
 });
+
+test('losing either login blocks new and existing turns until a provider is chosen', async () => {
+  let active: number | null = null, signedIn = true, calls = 0;
+  const puck = async () => { calls++; return 'Puck'; };
+  const accounts = modelAccounts(() => 'one', {
+    accounts: ['ChatGPT account 1'], get active() { return active; },
+    saved: [true], resume(index) { active = index; return 'ChatGPT account 1'; },
+    async discuss() { calls++; return 'Codex'; }, async disconnect() { return false; },
+  }, async () => { throw Error(); }, async () => signedIn ? 'claude.ai' : 'signed-out');
+  await accounts.change({ action: 'resume', index: 0 });
+  const old = accounts.bind(puck);
+  active = null;
+  assert.equal(accounts.status().selected, 0);
+  assert.match(accounts.status().notice!, /ChatGPT/);
+  const run = (turn = accounts.bind(puck)) => turn('question', async () => '', AbortSignal.timeout(1000));
+  await assert.rejects(run(old));
+  await assert.rejects(run());
+  await accounts.change({ action: 'check' });
+  await accounts.change({ action: 'claude' });
+  signedIn = false;
+  const lost = await accounts.change({ action: 'check' });
+  assert.equal(lost.selected, 'claude');
+  assert.match(lost.notice!, /Claude/);
+  await assert.rejects(run());
+  assert.equal(calls, 0);
+  await accounts.change({ action: 'puck' });
+  assert.equal(await run(), 'Puck');
+  assert.equal(calls, 1);
+});
