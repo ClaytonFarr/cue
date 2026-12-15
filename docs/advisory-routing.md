@@ -1,6 +1,8 @@
 # Agent routing and standalone baseline
 
-## Decided - plan revision 4
+## Decided - plan revision 5
+
+Revision 5 keeps revision 4’s ownership and routing rules and puts M8 first after Tier 1. It does not activate either standalone classifier.
 
 Tier 2 M8 owns integrated agent behavior. Show a proposed action with each ask and one open box. A typed or spoken submission starts the selected agent with the current ask and shows progress. The agent answers the worker, discusses the decision with the user, asks the worker a follow-up or asks the user to clarify before acting. Report the actual outcome. No Suggest Action button or separate classifier. Answer, Discuss and Ask Worker are at most secondary overrides, subject to Clayton's use.
 
@@ -9,6 +11,12 @@ Require the signed-in user's own thread, including work with collaborators. Veri
 Review against Clayton's decisions as well as tests. Record typed and spoken M8 journeys on realistic asks including owned collaborative work, working state, all three actions, clarification, stale and duplicate refusal. Verify each delivery independently. Require zero confident wrong routes and at least half the clear cases correct. The standalone results below do not prove M8.
 
 Dec 15. Four active hours, change plan at six. Switch approach after two failed fixes or 45 minutes without new evidence. No active router at baseline `127ca49`. Keep GLiNER offline.
+
+## Independent review boundaries
+
+- GLiNER: independent review cleared `127ca49` for offline evidence only, recorded in `cd7ee6b`. This covers the failed candidate, endpoint removal and score replay, not live routing.
+- Standalone Puck: review confirmed `8b9f755` as fixed regression evidence and cleared the scoped checks through `cfd4a67` offline only. The earlier zero-collaborator requirement is historical. The integration reviewer checked `55e1acc` and `590c056` at `88c257a`: classification stays in trial scripts and the owner and destination filter has no active app caller. This is not M8 clearance.
+- Model jobs: independent review cleared `12e2e80` for fallback evidence only. The later [webhook note](model-jobs.md#orb-webhook-is-a-separate-background-option) at `8660106` is an untested alternative, not a new Amp route. The [provider trials](tier3-signin.md) have separate evidence.
 
 ## Historical checks frozen before generation
 
