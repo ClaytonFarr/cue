@@ -2,6 +2,19 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
+### Tier 3 plugin generation
+
+**Not Verified** (Opus review of `4d24dc5`, Dec 15). D: `amp.ai.generate` routes through a thread. O: `amp plugins exec` accepts a plugin and event. I: Their combined behavior is unknown. Reopen [the model job checks](model-jobs.md) when documentation or an explicitly authorized synthetic trial on a throwaway thread can establish all four points:
+
+- Can `amp plugins exec` call `amp.ai.generate` with Cue's existing CLI login?
+- Can it run without starting or requiring an agent session?
+- Does it write messages or otherwise change the routing thread? Compare before and after.
+- Does the contract exclude tool use, and does the refusal control show no tool request or execution?
+
+Keep Puck readings until J1 through J3 pass. This item does not authorize a probe.
+
+### Earlier findings
+
 M1 review (Dec 15): Opus confirmed the [launch isolation and failed-reading fixes](m1.md) on `fdc75f6`. Four nonblocking findings remain:
 
 - Reduce repeated history reads and trial exports. Rate limits disrupted two catch-ups and one answer check.
