@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { ChatGPT } from '../server/chatgpt.ts';
+import { login } from '../server/chatgpt-login.ts';
 
 const keys = await generateKeyPair('RS256');
 const issuer = 'https://auth.openai.com';
@@ -64,8 +65,34 @@ function setup(t: import('node:test').TestContext) {
     assert.equal(params.get('scope'), scope);
     return new URLSearchParams({state:params.get('state')!, code:'temporary', client_id:client});
   }
-  return { a, b, begin, profile, requests, controls, root, issued };
+  return { a, b, begin, profile, requests, controls, root, issued, authorize(url: URL) { params = url.searchParams; } };
 }
+
+test('browser handoff uses one local redirect, ignores unrelated callbacks and closes', async t => {
+  const { a, authorize, requests } = setup(t);
+  let entry = '';
+  const active = await login(a, async url => {
+    entry = url;
+    const redirect = await fetch(url, { redirect: 'manual' });
+    assert.equal(redirect.status, 302);
+    assert.equal((await fetch(url, {redirect:'manual'})).status, 404);
+    const auth = new URL(redirect.headers.get('location')!);
+    assert.equal(auth.origin, issuer);
+    authorize(auth);
+    const callback = new URL(auth.searchParams.get('redirect_uri')!);
+    assert.equal(callback.origin, new URL(entry).origin);
+    callback.search = new URLSearchParams({state:'bad',code:'temporary',client_id:client}).toString();
+    assert.equal((await fetch(callback)).status, 400);
+    assert.equal(requests.length, 0);
+    callback.searchParams.set('state', auth.searchParams.get('state')!);
+    const done = await fetch(callback);
+    assert.equal(done.status, 200);
+    assert.equal((await done.text()).includes('temporary'), false);
+  });
+  assert.equal(active, 'ChatGPT account 1');
+  await assert.rejects(fetch(entry));
+  assert.equal(await a.disconnect(), true);
+});
 
 test('signed grant, inert lookup, local isolation, disconnect and restart', async t => {
   const { a, b, begin, profile, requests, root, issued } = setup(t);

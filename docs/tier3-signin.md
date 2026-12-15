@@ -1,4 +1,18 @@
-# Tier 3 - direct ChatGPT sign-in
+# Tier 3 - direct sign-in
+
+## Local trial - Dec 15
+
+**Puck remains the app's agent.** The isolated ChatGPT client uses the [open-source registration flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) as Cue. One explicitly initiated synthetic lookup only. No provider receives real asks, automatic work or a failed request to another provider. No signed test in an orb. Live eligibility, plan usage, successful tool execution and remote revocation are unverified.
+
+`pnpm exec tsx --test scripts/test-chatgpt.ts` uses signed fixtures and a real loopback listener. Create `.amp/in/orb-backup` first. The provider and browser are simulated. Tests cover callback state, PKCE, issued client ID, signature, issuer, audience, nonce, grant scopes, profile isolation, lookup arguments, stream completion and disconnect. The trial stores only the host ID and account/client mapping locally. Tokens stay in memory for the test. It does not refresh or resume a session. The trial requests revocation in `finally`; interruption or a provider error can leave remote access unconfirmed. Check [ChatGPT usage and access](https://chatgpt.com/settings/usage) separately.
+
+Only after Studio clearance and eligibility confirmation, in the reviewed checkout run `CUE_INSTANCE=models-trial pnpm exec tsx scripts/chatgpt-trial.ts` from a local interactive terminal. The user chooses an account and confirms plan use in the browser. They can decline the lookup. Use the same trial profile for subsequent sign-ins. Remove the two isolated profile directories after the final disconnect check. Never record the sign-in screen or callback.
+
+## Claude subscription access is unavailable
+
+Anthropic's [authentication rules](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) distinguish a person signing into unmodified Claude Code from another app offering Claude.ai sign-in. The [Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview#get-started) requires prior approval for the latter. [Linked billing](https://support.claude.com/en/articles/18467110) bills a Claude Console organization, not a subscription. No supported subscription route for Cue's own client was established. Reopen only if Anthropic approves Cue or publishes a supported third-party subscription flow. Do not borrow Claude Code credentials or substitute Console billing.
+
+## Original spike
 
 **Keep Puck.** This spike closed on the fallback. Direct sign-in did not pass. No login is pending. The independent Opus review of `5b55543` found no blocker to that decision. The four corrections below apply before any future signed test. No product change.
 

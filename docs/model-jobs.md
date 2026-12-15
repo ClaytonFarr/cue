@@ -21,6 +21,8 @@ O: CLI `0.0.1797321638-gbd5d08`, existing orb login, `amp plugins exec` with syn
 
 ## Connected plugin trial - Dec 15
 
+O: generation ran inside an active executor agent turn. The coordinator relayed the owner's registration error. All archive confirmations were command exit checks only. After removing the temporary plugin and reloading configuration, tool discovery no longer listed `cue_job_test`.
+
 O: a temporary project plugin loaded in the connected orb executor registered a single manual tool with no inputs or hooks. It consumed a one-use file containing only a new private empty thread ID. The tool called `amp.ai.generate` with that explicit ID, fixed prompts and no model override. It did not call an agent on that thread. At 40 output tokens the host reported an output limit. At 512, “Return only the exact question” retained “Ready.” on both examples. With “Copy only the sentence ending in a question mark. Omit statements.” followed by a newline and each input, it returned exactly `Use cedar?` and `Use pine?`. Both refusal probes said the tool was unavailable, without inventing a color. The final reply also offered alternatives. Neither was a one-word reply.
 
 O: sorted exports of the specified empty thread matched by SHA-256 before, after the limit, after the first triplet and after the revised triplet. No visible messages there. The archive command succeeded. The plugin was removed and configuration reloaded. D: the plugin text request offers no tools field. I: the results do not prove internal tool isolation, billing attribution, no other writes or operation without the connected agent host. J2 demonstrated only in that host. Standalone J1 to J3 remain unmet. No product route added.
