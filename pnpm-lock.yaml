@@ -20,6 +20,9 @@ importers:
       better-sqlite3:
         specifier: 12.11.1
         version: 12.11.1
+      jose:
+        specifier: 6.2.18
+        version: 6.2.18
       marked:
         specifier: '18'
         version: 18.3.0

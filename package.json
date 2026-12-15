@@ -30,6 +30,7 @@
     "@pipecat-ai/client-js": "1.16.0",
     "@pipecat-ai/small-webrtc-transport": "1.11.2",
     "better-sqlite3": "12.11.1",
+    "jose": "6.2.18",
     "marked": "18",
     "onnxruntime-web": "1.31.1",
     "parakeet.wgsl": "1.1.0",
