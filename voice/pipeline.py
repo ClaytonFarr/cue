@@ -180,6 +180,7 @@ class EchoCancel(FrameProcessor):
             frame.audio = self._c.near(frame.audio, frame.sample_rate)
         elif self._side == "near" and self._on_event and isinstance(frame, (VADUserStartedSpeakingFrame, VADUserStoppedSpeakingFrame)):
             self._on_event("echo_path", {"independent": self.talk.independent, "matched": self.talk.echo,
+                                         "capture_gap": self.talk.gap,
                                          "quiet_ms": self.talk.quiet * 10, "restored_ms": self.talk.restored * 10})
         await self.push_frame(frame, direction)
 

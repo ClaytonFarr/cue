@@ -23,8 +23,8 @@ def resample(a: np.ndarray, src: int, dst: int) -> np.ndarray:
 class DoubleTalk:
     """Guard against AEC3 erasing the near voice on a route with no audible return.
 
-    Keep the AEC running. Only mix in some mic signal after observing quiet mic
-    during playback AND severe suppression of unrelated sound. A delayed match
+    Keep the AEC running. Recover suppressed speech only after checking for
+    independent mic activity against recent playback. A delayed match
     (including inverted polarity) keeps the normal AEC output for that window.
     """
 
@@ -36,10 +36,13 @@ class DoubleTalk:
         self.rendering = deque(maxlen=60)
         self.energy = deque(maxlen=12)
         self.quiet = self.hold = 0
+        self.unpaired = 0
+        self.gap = False
         self.echo = self.independent = False
         self.restored = 0
 
     def far(self, block):
+        self.unpaired += 1
         self.rendering.append(max(block) > 300 or min(block) < -300)
         self.reference = ((self.reference << self.chunk) | self._signs(block)) & ((1 << (60 * self.chunk)) - 1)
 
@@ -50,6 +53,15 @@ class DoubleTalk:
         return int(''.join('1' if x > y else '0' for x, y in zip(block, [0] + block)), 2)
 
     def restore(self, raw, clean):
+        # WebRTC may omit silent capture frames. A long run of unpaired
+        # playback permits a comparison, never a bypass of the echo check.
+        if self.unpaired >= 60:
+            self.gap = sum(self.rendering) >= 30
+            self.energy.clear()
+            self.capture = self.hold = 0
+        self.unpaired = 0
+        if not any(self.rendering):
+            self.gap = False
         self.capture = ((self.capture << self.chunk) | self._signs(raw)) & self.mask
         mic = sum(x * x for x in raw)
         self.energy.append((mic, sum(x * x for x in clean)))
@@ -69,7 +81,7 @@ class DoubleTalk:
                 if abs(2 * mismatch - self.window) > 0.4 * self.window:
                     self.echo = True
                     break
-            self.independent = not self.echo and self.quiet >= 30
+            self.independent = not self.echo and (self.quiet >= 30 or self.gap)
             self.hold = 4  # repeat the search every 40 ms
         self.hold -= 1
         # More than 9 dB down over the window, not a momentary phase difference.
@@ -91,6 +103,8 @@ class Canceller:
         self.chunk = rate // 100
         self._apm = rtc.AudioProcessingModule(echo_cancellation=True, high_pass_filter=True)
         self.talk = DoubleTalk(self.chunk)
+        # Keep the start of the syllable until the 120 ms comparison is in.
+        self._pending = deque()
         self._far_rest = np.zeros(0, np.int16)
         self._ahead = 0  # reference chunks fed and not yet matched by a mic chunk
         self._near_rest = np.zeros(0, np.int16)
@@ -110,7 +124,7 @@ class Canceller:
         self._far_rest = a[whole:]
 
     def near(self, audio: bytes, rate: int) -> bytes:
-        """The mic's audio with Puck's echo removed, the same length as it came in (at most 10 ms later)."""
+        """The mic's audio with Puck's echo removed, delayed by one comparison window."""
         raw = np.frombuffer(audio, np.int16)
         a = np.concatenate([self._near_rest, resample(raw, rate, self.rate)])
         whole = len(a) // self.chunk * self.chunk
@@ -126,9 +140,18 @@ class Canceller:
             self._apm.set_stream_delay_ms(0)
             self._apm.process_stream(frame)
             clean = np.frombuffer(bytes(frame.data), np.int16)
+            if self.talk.unpaired >= 60:
+                # Earlier frames do not belong to the resumed input.
+                self._pending.clear()
             if self.talk.restore(block.tolist(), clean.tolist()):
-                clean = ((block.astype(np.int32) + clean) // 2).astype(np.int16)
-            self._out = np.concatenate([self._out, clean])
+                # AEC3 shifts the signal in time. Mixing raw and processed
+                # samples would cancel some frequencies in the recovered word.
+                self._pending = deque((mic, mic) for mic, _ in self._pending)
+                clean = block
+            # A later recovery must not restore already identified echo.
+            self._pending.append((clean if self.talk.echo else block, clean))
+            output = self._pending.popleft()[1] if len(self._pending) >= self.talk.energy.maxlen else np.zeros_like(clean)
+            self._out = np.concatenate([self._out, output])
         self._near_rest = a[whole:]
         n = int(round(len(raw) * self.rate / rate))
         if len(self._out) < n:  # the first frame of a size that is not whole 10 ms: pad its start once

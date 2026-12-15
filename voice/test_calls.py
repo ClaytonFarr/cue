@@ -329,6 +329,29 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             await vad.process_frame(frames.VADUserStartedSpeakingFrame())
             self.assertEqual(vad.starts, 1 if delay else 2)
 
+    def test_omitted_capture_frames_do_not_bypass_the_echo_check(self):
+        with patch.dict(sys.modules, {"numpy": types.SimpleNamespace(ndarray=object)}):
+            DoubleTalk = isolated_module("echo").DoubleTalk
+        rng = random.Random(67)
+        playback = [[rng.randrange(-3000, 3000) for _ in range(160)] for _ in range(160)]
+        for echo in (True, False):
+            talk = DoubleTalk(160)
+            recovered = []
+            for i, block in enumerate(playback):
+                talk.far(block)
+                if i < 100:
+                    continue  # no silent frames delivered by WebRTC
+                raw = [x // 3 for x in playback[i-12]] if echo else [rng.randrange(-1200, 1200) for _ in block]
+                if talk.restore(raw, [0] * 160):
+                    recovered.append(i)
+            self.assertTrue(talk.gap)
+            self.assertEqual(talk.quiet, 0)
+            self.assertEqual(talk.independent, not echo)
+            if echo:
+                self.assertEqual(recovered, [])
+            else:
+                self.assertLess(recovered[0], 112, 'recognize speech before the onset leaves the buffer')
+
     def test_shared_pitch_and_one_earlier_match_do_not_erase_the_rest_of_a_turn(self):
         with patch.dict(sys.modules, {"numpy": types.SimpleNamespace(ndarray=object)}):
             talk = isolated_module("echo").DoubleTalk(160)
