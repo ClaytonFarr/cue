@@ -167,6 +167,19 @@ test('a failed local write revokes the issued grant and reports only the confirm
   }
 });
 
+test('failed persistence after renewal revokes the replacement rather than the original', async t => {
+  const { a, root, controls, begin, requests } = setup(t);
+  controls.expires = 1;
+  await a.finish(begin());
+  const db = new Database(`${root}/a/sessions.db`);
+  db.exec(`CREATE TRIGGER reject BEFORE UPDATE ON accounts BEGIN SELECT RAISE(ABORT, 'write failed'); END`);
+  db.close();
+  await assert.rejects(a.prove());
+  assert.ok(controls.rotated);
+  assert.equal(requests.filter(r => r.endsWith('/revoke')).length, 1);
+  assert.ok(!requests.some(r => r.startsWith(resource)));
+});
+
 test('the five-minute turn limit includes tool time and stops a second request', async t => {
   const { a, begin, requests } = setup(t);
   await a.finish(begin());

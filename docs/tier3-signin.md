@@ -2,7 +2,7 @@
 
 ## Local trial - Dec 15
 
-**Puck remains the app's agent.** The isolated ChatGPT client uses the [open-source registration flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) as Cue. One explicitly initiated synthetic lookup only. No provider receives real asks, automatic work or a failed request to another provider. No signed test in an orb. Live eligibility, plan usage, successful tool execution and remote revocation are unverified.
+**Puck remains the app's agent.** The isolated ChatGPT client uses the [open-source registration flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) as Cue. One optional synthetic turn per provider. No provider receives real asks, automatic work or a failed request to another provider. No signed test in an orb. Live eligibility, plan usage, successful tool execution and remote revocation are unverified.
 
 `pnpm exec tsx --test scripts/test-chatgpt.ts` uses signed fixtures and a real loopback listener. The provider and browser are simulated. Checks cover callback host, replay and expiry, PKCE, issued client ID, signature, issuer, audience, nonce, grant scopes, profile isolation, lookup arguments, failed or stalled streams and disconnect. The request deadline is 30 seconds to open a stream. The inactivity limit is two minutes. The trial prints HTTP status and known provider codes only, never a raw provider message.
 
@@ -10,7 +10,7 @@ Each eligible local installer registers Cue with their own account. No developer
 
 Disconnect aborts local turns, removes the selected grant and retains only the registration. Cue keeps the latest refresh token in memory for revocation, retrying network and server failures twice with backoff. Only an empty HTTP 200 counts as acknowledgement. An interrupted trial can leave a session on disk. The next trial offers to disconnect it before proceeding. Check [ChatGPT usage and access](https://chatgpt.com/settings/usage) separately. The tests exercise two independent connections in one process, not two real machines or a live account.
 
-Only after Studio clearance and eligibility confirmation, in the reviewed checkout run `CUE_INSTANCE=models-trial pnpm exec tsx scripts/chatgpt-trial.ts` from a local interactive terminal. The user chooses an account and confirms plan use in the browser. They can decline the lookup. Use the same trial profile for subsequent sign-ins. Remove the two isolated profile directories after the final disconnect check. Never record the sign-in screen or callback.
+Only after Studio clearance and eligibility confirmation, in the reviewed checkout run `CUE_INSTANCE=models-trial pnpm exec tsx scripts/chatgpt-trial.ts` from a local interactive terminal. The user chooses an account and confirms plan use in the browser. Choose `codex` for the agent check, `lookup` for the original inert lookup instead, or Return to skip. After ChatGPT disconnect, the user can check an existing Claude Code login and separately consent to one Claude proposal. Both agent checks require exactly one synthetic Friday draft and a fresh random label returned through the tool. A failure stops the trial. Use the same trial profile for subsequent sign-ins. Remove the two isolated profile directories after the final disconnect check. Never record the sign-in screen or callback.
 
 ## Agent adapters - offline only
 

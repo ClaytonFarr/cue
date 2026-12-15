@@ -44,9 +44,9 @@ createInterface({input:process.stdin}).on('line', line => {
   send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{account,models:[],commands:[],agents:[],mcp_servers_applied:true}}});
  } else if(m.type==='user') {
   record('prompt');
-  if(mode!=='missing') send({type:'system',subtype:'init',apiKeySource:'none',permissionMode:'dontAsk',plugins:[],skills:[],
+  if(mode!=='missing' && mode!=='early') send({type:'system',subtype:'init',apiKeySource:'none',permissionMode:'dontAsk',plugins:[],skills:[],
     tools:mode==='extra'?['Bash','mcp__cue__propose']:['mcp__cue__propose'],mcp_servers:[{name:'cue',status:'connected'}]});
-  if(mode==='proposal') return send({type:'control_request',request_id:'draft',request:{subtype:'mcp_message',server_name:'cue',
+  if(mode==='proposal' || mode==='early') return send({type:'control_request',request_id:'draft',request:{subtype:'mcp_message',server_name:'cue',
     message:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'propose',arguments:{intent:'answer',text:'Friday.'}}}}});
   send({type:'result',subtype:'success',result:'synthetic response',is_error:false,permission_denials:mode==='denied'?[{tool_name:'Bash'}]:[]});
  } else if(m.type==='control_response' && m.response.request_id==='draft') {
@@ -57,11 +57,15 @@ createInterface({input:process.stdin}).on('line', line => {
   return { mode, log };
 }
 
-test('the installed CLI can return a fresh label only through the in-process proposal tool', async t => {
+test('the SDK only accepts a proposal after the CLI confirms the tool list', async t => {
   const { mode } = setup(t);
-  mode('proposal');
   const label = randomUUID(), calls: unknown[] = [];
-  const result = await claudeTurn('Synthetic draft', async args => { calls.push(args); return label; }, AbortSignal.timeout(5000));
+  const run = () => claudeTurn('Synthetic draft', async args => { calls.push(args); return label; }, AbortSignal.timeout(5000));
+  mode('early');
+  await assert.rejects(run());
+  assert.deepEqual(calls, []);
+  mode('proposal');
+  const result = await run();
   assert.deepEqual(calls, [{ intent: 'answer', text: 'Friday.' }]);
   assert.equal(result, label);
 });
