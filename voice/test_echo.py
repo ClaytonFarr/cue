@@ -43,6 +43,33 @@ class SpeakerAudio(unittest.TestCase):
                 else:
                     self.assertLess(recovered.std(), .05 * moved.std())
 
+    def test_short_playback_pauses_keep_the_room_timing(self):
+        rng = np.random.default_rng(82)
+        source = rng.integers(-4000, 4000, (360, 160), dtype=np.int16)
+        response = np.zeros(2400)
+        response[[1920, 2010, 2130, 2300]] = [.35, .175, -.12, .09]
+        response = np.convolve(response, np.ones(4) / 4)
+        for pause in range(1, 5):
+            playback = source.copy()
+            resume = 280 + pause
+            playback[280:resume] = 0
+            echo = np.convolve(playback.ravel(), response)[:playback.size].reshape(playback.shape)
+            for speaking in (False, True):
+                with self.subTest(pause=pause, speaking=speaking):
+                    mic = echo.copy()
+                    if speaking:
+                        mic[resume:] += rng.normal(0, .3 * echo.std(), mic[resume:].shape)
+                    c = Canceller()
+                    out = []
+                    for i, ref in enumerate(playback):
+                        if not 280 <= i < resume:
+                            c.far(ref.tobytes(), 16000)
+                        out.append(c.near(mic[i].astype(np.int16).tobytes(), 16000))
+                    heard = np.frombuffer(b''.join(out[resume + 11:resume + 41]), np.int16)
+                    expected = (mic - echo)[resume:resume + 30].ravel()
+                    self.assertLess(np.linalg.norm(heard - expected),
+                                    .1 * np.linalg.norm(echo[resume:resume + 30]))
+
     def test_continuous_move_keeps_quiet_opening_under_louder_playback(self):
         rng = np.random.default_rng(19)
         playback = rng.integers(-4000, 4000, 320 * 160, dtype=np.int16)
