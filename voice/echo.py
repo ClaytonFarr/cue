@@ -361,6 +361,28 @@ class Canceller:
             self.talk.far(block.tolist())
         self._far_rest = a[whole:]
 
+    def finish_capture(self) -> bytes:
+        """Return the delayed, cleaned mic tail when capture stops mid-word."""
+        if self.talk.unpaired >= 60:
+            # Playback already advanced AEC3 through the gap. Never compare
+            # the old word with that later playback or return a raw copy.
+            tail = self._out.tobytes() + b''.join(clean.tobytes() for _, clean in self._pending)
+        else:
+            # Drain the comparison window plus one partial 10 ms block.
+            # Clearing the queue alone leaves the last word inside AEC3.
+            samples = (self.talk.energy.maxlen + 1) * self.chunk
+            tail = self.near(bytes(2 * samples), self.rate)
+        self._out = np.zeros(0, np.int16)
+        self._near_rest = np.zeros(0, np.int16)
+        self._pending.clear()
+        self._mic.clear()
+        self._checked = 0
+        self._path = None
+        self.talk.energy.clear()
+        self.talk.capture = self.talk.hold = 0
+        self.talk.independent = False
+        return tail
+
     def near(self, audio: bytes, rate: int) -> bytes:
         """The mic's audio with Puck's echo removed, delayed by one comparison window."""
         raw = np.frombuffer(audio, np.int16)

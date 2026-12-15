@@ -440,6 +440,10 @@ def build(transport, cfg: Config, brain, on_event=None, recorder=None):
         # Silero mid-word. Reset its counters, partial window and recurrent
         # context together. Parakeet keeps its own pre-roll untouched.
         if vad._vad_state != VADState.QUIET:
+            if far is not None:
+                # The aggregator queued the upstream stop. Finish the old
+                # segment synchronously, before STT consumes that frame.
+                stt._speech_buffer.append(near._c.finish_capture())
             vad.set_params(vad.params)
             vad._vad_buffer = b""
             vad._model.reset_states()

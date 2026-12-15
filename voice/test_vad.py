@@ -92,7 +92,9 @@ class CallIdle(unittest.IsolatedAsyncioTestCase):
             resumed += b''.join([await feed(voiced) for _ in range(24)])
             if not canceller:
                 self.assertEqual(resumed, opening + voiced * 24)
-            for _ in range(20):
+            # The score counts even a single nonzero sample as speech. Allow
+            # the filter to decay before the detector's 200 ms natural stop.
+            for _ in range(40 if canceller else 20):
                 await feed(bytes(640))
             self.assertEqual(len(segments), 3)
             self.assertTrue(segments[2].startswith(resumed))
