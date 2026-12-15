@@ -47,11 +47,19 @@ def run(piped, buffered, steps, fail=False):
                               stdin=slave, stderr=subprocess.STDOUT, stdout=subprocess.PIPE if piped else slave) as child:
             try:
                 output = child.stdout.fileno() if piped else master
+                readers = [output, master] if piped else [output]
                 pending = b''
                 for expected, answer in steps:
                     deadline = time.monotonic() + 5
                     while expected not in pending:
-                        assert select.select([output], [], [], max(0, deadline - time.monotonic()))[0], expected
+                        ready = select.select(readers, [], [], max(0, deadline - time.monotonic()))[0]
+                        assert ready, expected
+                        # macOS waits for terminal echo to drain before entering raw mode.
+                        # Echo never counts as launcher output when stdout is piped.
+                        if piped and master in ready:
+                            os.read(master, 4096)
+                        if output not in ready:
+                            continue
                         data = os.read(output, 4096)
                         assert data, expected
                         pending += data
