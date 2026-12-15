@@ -1,6 +1,17 @@
 # Cue fresh build
 
-Decided Dec 15, 2026. Cue fresh build plan revision 3 and [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2`. `cue-next` started at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. [M1 passed](m1.md) on `fdc75f6`. [M2 passed](m2.md) on `df41f99`. [M3 review closed](m3.md) without a blocker. First use was partial. [Tier 1 closeout](t1.md) must prove the loop independently, including setup, call parity and the fallback controls. Keep saved records readable by main.
+## Clayton’s decisions
+
+- Keep Cue’s familiar interface. Each ask has a proposed action and one open box. Submit by typing or speaking. Cue’s agent reads the message with the ask, shows it’s working, then answers the worker, discusses it with Clayton or asks the worker a follow-up. Cue reports what it did. If unclear, it asks Clayton to clarify before acting.
+- No Suggest Action button. Answer, Discuss and Ask Worker are secondary overrides at most. Settle their place through Clayton’s use. For his own threads and account, routing does not require private visibility or zero collaborators. Keep account, ownership, current ask and destination checks.
+- Explain sign-in during setup. Each installer uses their chosen signed-in ChatGPT through Codex or Claude through their installed Claude Code first, then an API key if explicitly added, then Puck. Never silently switch billing. Keep Puck unless a better supported Amp route emerges.
+- Build and verify through Tier 3, with provider work in parallel. Preserve the daily app, separate profiles and rollback. Stop at Tier 4 for Clayton’s release decision. No merge to main, packaging, shipping or daily migration.
+
+Every milestone review checks the build against these decisions as well as the tests. No worker or coordinator may narrow, defer, swap or drop one. If a decision seems wrong or blocked, post **NEEDS YOU** in the Space with the reason and continue everything else.
+
+## Build status
+
+Decided Dec 15, 2026. Cue fresh build plan revision 4 governs over earlier choices in the [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2` and historical spikes. `cue-next` started at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. [M1 passed](m1.md) on `fdc75f6`. [M2 passed](m2.md) on `df41f99`. [M3 review closed](m3.md) without a blocker. First use was partial. [Tier 1](t1.md) proved visible and hidden waits and worker delivery independently. Call interruption remains open. Keep saved records readable by main.
 
 ## Spec and acceptance checks
 
@@ -16,8 +27,9 @@ Decided Dec 15, 2026. Cue fresh build plan revision 3 and [target architecture](
 | 2b | Dialog asks and Space posts | Confirm a dialog answer and distinguish posts for others from those naming or waiting on you |
 | 2c | One Puck conversation per ask and custom character | Switch asks and back, check context separation and character |
 | 2d | Evidence blocks and screen actions | Match quoted words to source and reject moves outside the current turn or screen index |
-| 3 | Router, direct agent sign-in, tool-free model jobs | Test answer vs command vs discussion, account isolation and refusal of tool use separately |
-| 4 | Merge, Mac package and daily upgrade require owner decision | Check install and record continuity on a copy before release |
+| 2e | M8 agent routing after M4 through M7 | [Typed and spoken journeys](m3.md#m8-agent-routing), including owned work with collaborators. Independently match every delivery. |
+| 3 | Setup, account selection, agent actions and readings | Prove the chosen account, explicit API billing and Puck fallback end to end. Test isolation and refusal of tool use separately. |
+| 4 | Present one release report and stop | No merge to main, packaging, shipping or daily migration without Clayton’s release decision |
 
 ## Exit checks written before implementation
 
@@ -31,28 +43,26 @@ Decided Dec 15, 2026. Cue fresh build plan revision 3 and [target architecture](
 | M2 (8 h) | A/C/F live: automatic receipt and one CLI match normally and after stopping between send and receipt. Reply survives restart. Three controls absent | Simulate lost send: no notice before ten minutes, one Uncertain notice, no resend. Unrelated answer proceeds, dependent correction waits with notice |
 | M3 (8 h, one elapsed day) | [Revised Dec 15](m3.md): three real waiting snapshots and Clayton’s first use in place of the rest. Log misses with cause, false and stale asks, count by origin. Device: Studio trial finds hidden-window ask | Observation: 501 and no Cue message in sampled histories. Compare daily files and processes. First use: separate Cue Next, approval before sending a correction after Not Sent |
 
-After Tier 1 proof, continue through [Tier 2 and Tier 3](m3.md#later-exit-checks) without a feedback gate. Do not rerun closed spikes. Stop at Tier 4 for one release decision on main, packaging and migration. Installation and first use do not approve release.
+After Tier 1 proof, continue through [Tier 2 and Tier 3](m3.md#later-exit-checks) without a feedback gate. Commit Lane P checks first. Complete M4, M5, M6, M7 and M8 in order. Report Tier 2 proof and continue. Installation and first use do not approve release.
 
-## Tier 3 decisions after revision 3
+## Tier 3 and parallel provider work
 
-Decided Dec 15. The authorized `cue-next-models` branch runs alongside Tier 1. Keep the explicit controls and integrate the advisory UI after Tier 1 merges. These decisions supersede earlier spike fallbacks, not their measurements. Do not rerun the spikes.
-
-- Register Cue as an Amp OAuth client for tool-free inference and test `amp.ai.generate`. Use the working route after checking tool refusal and isolation. Fall back to Puck readings.
-- Use the [router with the fewest wrong routes](router-studio.md). GLiNER2.5-Decide and GLiClass tied at zero wrong proposals. GLiNER had more exact results (13/32 vs 4/32), so use it, measure accuracy, ask when unsure and keep Answer, Discuss and Ask Worker visible.
-- Build direct ChatGPT and Claude agent clients. Keep Puck until signed in. Arrange one sign-in session when both clients are ready.
+The model builder owns provider and routing records on `cue-next-models`. Prove setup, account selection, agent actions, explicit API billing, Puck fallback and readings end to end. Claude Code owns its login. Explain that Anthropic may block or rebill usage. Keep the [Amp access findings and reopening conditions](fresh-build-backlog.md#tier-3-plugin-generation). Do not repeat closed research. Earlier router scores and the standalone trial are baselines only.
 
 ## Permission boundary
 
 Dec 15 approval, only owner can change. One fresh Astra 6.3 builder and one fresh independent Opus 5.5 review per milestone, small orbs. Share these limits including review:
 
-- Orb access token via secret only. Existing Cue calls on a new trial profile. M0 to M2 enforce a read and send allowlist in code. M3 alone permits one real read-only day.
-- Create and archive up to 12 low-cost workers titled `Cue test` and one throwaway Space per milestone. At most 40 live sends per milestone, only to build-created threads. Trial-created Puck chats and `Cue (background)` readings only, archive each reading. No other Puck messages in M0.
-- Push `cue-next` or milestone branches from it (M0 only `cue-next`). No real sends or edits, daily install or profile changes, main pushes or merges, deletion of anything not created by the build, Satellite, larger orb, API key or Claude sign-in.
-- Studio only, one task at a time, isolated builds, speech models, scoped recordings and throwaway instances. Studio owns the approved BlackHole installation through Homebrew. No new credentials, Spaces or account sampling in Tier 1. Keep daily profiles and rollback intact.
+- Use the existing Amp secret, account reads, isolated profiles and committed trial launcher. Enforce disposable destinations in code. These trial limits do not restrict product routing on owned threads. Never automate sends to or edits of real work.
+- Share up to 12 low-cost workers titled `Cue test` and 40 live sends per milestone across build and review. Use only approved disposable targets and trial-created Puck conversations. Archive disposable work including each background reading. The approved test Space was archived. A replacement requires approval.
+- Push `cue-next` or milestone branches from it. Preserve daily profiles and rollback. No unrelated deletions, new credentials, larger orbs or Satellites without approval.
+- Studio only, one task at a time, isolated copies, speech models, approved BlackHole and scoped recordings. Never record sign-in. No additional virtual devices without approval.
 
 ## Change rules
 
-Track active hours, no dollar caps. M0 planned 4 h, plan change at 6 h (1.5 times budget for each milestone). Test assumptions live first, then record a reversible default and undo, then spike and take fallback. After two failed fixes per check or 45 minutes without evidence, record failed assumption, two alternatives, chosen approach and comparison with last passing commit. Two more failures on second approach require fallback or plan change.
+Set an active-hour budget and commit checks with negative controls before implementation for every milestone. Test live early and record UI journeys. After two failed fixes or 45 minutes without new evidence, record the failed assumption, two alternatives, the choice and a comparison with the last passing version. If the second approach fails twice or active work reaches 1.5× budget, change the approach within Clayton’s decisions or escalate the conflict. Continue independent work.
+
+The following spike limits and fallbacks are historical. They cannot replace a revision 4 requirement.
 
 | Spike | Limit | Fallback |
 | --- | --- | --- |
@@ -62,6 +72,6 @@ Track active hours, no dollar caps. M0 planned 4 h, plan change at 6 h (1.5 time
 | Relationships, dialog receipt, Space posts | 4 h each | Main's started-from line and direct answer; open dialog in Amp; link Space without ask |
 | Router, direct sign-in, no-tool jobs | 4 h each | Explicit Answer, Discuss, Ask Worker; Puck; current Puck reading |
 
-Save sanitized live proof and mark each check Passed, Failed or Not Verified on one candidate SHA. Independent review gets spec, diff and proof without builder verdict, reruns and reads Amp independently. Only exit failures, wrong send, lost data or privacy leaks block. Record others in backlog. Recheck affected checks and controls after fixes. All must pass before advancing. Update matching docs, routes and capability map with evidence. After CLI upgrades the architecture requires full smoke; never run unrestricted smoke against trial data.
+Save sanitized evidence on one candidate SHA. Separate live, simulated and unverified results. Mark each check Passed, Failed or Not Verified. The independent Opus reviewer gets the full decision list, spec, diff and proof without builder verdict. Compare every decision with the build alongside the tests, rerun checks and read Amp independently. Fix failures and have the same reviewer recheck affected paths and controls before advancing. Update matching docs, routes and capability map. After CLI upgrades the architecture requires full smoke; never run unrestricted smoke against trial data.
 
-Only the coordinating Space relays through Puck: milestone pass with proof, Tier 1 proof, plan change, permission gap, real wrong send or data loss (stop immediately), or required setup as the last blocker. Keep private identifiers, credentials and account details out of the repo. Integrate approved milestones into `cue-next`, remove milestone branches and archive finished trials.
+Only the coordinating Space relays through Puck: milestone and tier proof, plan changes, outside permissions, real wrong sends or data loss (stop immediately), and required setup. Keep private identifiers, credentials and account details out of the repo. Merge reviewed work into `cue-next`, remove finished milestone branches and archive finished threads. Keep `main`, `cue-next`, the active milestone branch and `cue-next-models` while needed.
