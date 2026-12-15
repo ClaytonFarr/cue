@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { get } from 'node:http';
 import { test } from 'node:test';
+import Database from 'better-sqlite3';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { ChatGPT } from '../server/chatgpt.ts';
 import { login } from '../server/chatgpt-login.ts';
@@ -150,6 +151,38 @@ test('reject unrelated callbacks before transport and invalid identity or scope 
   }
   assert.equal(requests.filter(r => r.endsWith('/revoke')).length, 5);
   assert.ok(!requests.some(r => r.startsWith(resource)));
+});
+
+test('a failed local write revokes the issued grant and reports only the confirmed outcome', async t => {
+  for (const revoked of [true, false]) {
+    const { a, root, controls, begin, requests, profile } = setup(t);
+    controls.revoked = revoked;
+    const db = new Database(`${root}/a/sessions.db`);
+    db.exec(`CREATE TRIGGER reject BEFORE UPDATE ON accounts BEGIN SELECT RAISE(ABORT, 'private fixture'); END`);
+    db.close();
+    await assert.rejects(a.finish(begin()), { message: revoked ? 'Sign-in failed. New grant revoked.' : 'Sign-in failed. Remote revocation unconfirmed. Check ChatGPT Settings.' });
+    assert.equal(requests.filter(r => r.endsWith('/revoke')).length, 1);
+    assert.deepEqual(profile('a').accounts, []);
+    assert.equal(a.active, null);
+  }
+});
+
+test('the five-minute turn limit includes tool time and stops a second request', async t => {
+  const { a, begin, requests } = setup(t);
+  await a.finish(begin());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  const run = (ms: number) => a.turn([{role:'user', content:'synthetic'}], [{name:'lookup'}], async () => {
+    t.mock.timers.tick(ms);
+    return 'done';
+  });
+  assert.equal((await run(299_999)).text, 'done');
+  await assert.rejects(run(300_000), { name: 'AbortError' });
+  assert.equal(requests.filter(r => r.endsWith('/responses')).length, 3);
 });
 
 test('wrong tool input, truncated stream, failed revocation and changed identity cannot pass', async t => {
