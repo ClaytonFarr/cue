@@ -507,6 +507,7 @@ export type CueWatch = { seen: Record<string, string>; cursor: Record<string, st
   /** The last answer check (cueHeard); absent before the first. */
   heard?: CueHeardState };
 export type CueCatchUpPorts = {
+  flagsOnly?: boolean;
   onFlag?: () => void;
   /** Finished, idle work threads (no Puck conversations) with their cheap change signal. */
   work: () => Promise<CueWork[]>;
@@ -597,6 +598,12 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       delete state.cursor[w.thread];
       ports.onFlag?.();
     }
+  }
+  // The read-only trial stops before either Puck pass. Keep successful flags across samples.
+  if (ports.flagsOnly) {
+    for (const w of early.keys()) if (!raisedNow.skipped.some(s => s.thread === w.thread)) state.seen[w.thread] = w.signal;
+    ports.state.write(state);
+    return { ...raisedNow, checked: work.length, first, failures: 0, waiting: 0 };
   }
   await hear(!first);
   const quiet = (waiting: number): CueCaughtUp => ({ read: 0, asks: [], skipped: [], checked: work.length, waiting, first, failures: state.failures });

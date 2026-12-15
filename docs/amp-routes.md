@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**M3 observation (I until sampled):** [Procedure](m3.md) uses existing unpublished identity, list, sidebar, metadata and message-page reads. The orb sampler has no CLI, socket or Puck access. A zero-limit Studio trial retains only scoped worker exports and reads, no reading creation or send recovery. No additional routes.
+
 **M2 closeout (O, Dec 15, `df41f99`):** [Independent review](m2.md#independent-review-on-df41f99) matched one user message by ID and words for both normal and interrupted delivery. The helper recovered the receipt without a replay. Lost sends and queue timing were simulated. No new Amp calls.
 
 **M1 closeout (O, Dec 15, `fdc75f6`):** The [incident record](m1.md#review-incident-and-isolation-controls) explains how an older updater dropped the trial argument. The fixed target refused that launch before account access in the independent offline replay. The live recheck used only restricted workers. Recovery after a failed Puck reading was verified offline. No new Amp calls.

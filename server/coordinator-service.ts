@@ -20,7 +20,7 @@ import { CueStore, cueSourceHash } from './cue-store.ts';
 import { CueService } from './cue-service.ts';
 import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
-import { trial } from './trial.ts';
+import { trial, readOnly } from './trial.ts';
 
 let root: CoordinatorOperations | undefined;
 let knowledge: CueService | undefined;
@@ -181,7 +181,7 @@ function workThread(id: string, ownerId: string, fresh = false) {
 }
 function cueSending() {
   if (sending !== undefined) return sending;
-  if ((process.env.CUE_SENDING ?? process.env.CUE_CUE_SENDING) === '0') return sending = null;
+  if (readOnly || (process.env.CUE_SENDING ?? process.env.CUE_CUE_SENDING) === '0') return sending = null;
   const ownerId = accountUserId();
   const check = () => { accountToken(); if (accountUserId() !== ownerId) throw Object.assign(new Error('Cue scope changed'), { status: 403 }); };
   let journal: CoordinatorJournal;
@@ -280,6 +280,7 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   const items = () => (listed ??= list());
   if (catching) return catching;
   catching = cueCatchUp(service, {
+    flagsOnly: readOnly,
     onFlag: () => events.emit('cue'),
     look: async threads => {
       const { work } = await items();
@@ -351,7 +352,7 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
 export function coordinatorOperations() {
   if (!VERIFIED_AUTH) throw Object.assign(new Error('Coordinator scope is not verified'), {status:503});
   accountToken();
-  if (process.env.CUE_COORDINATOR_OPERATIONS !== '1') throw Object.assign(new Error('Coordinator operation recovery is not enabled'), {status:501});
+  if (readOnly || process.env.CUE_COORDINATOR_OPERATIONS !== '1') throw Object.assign(new Error('Coordinator operation recovery is not enabled'), {status:501});
   if (root) return root;
   const ownerId = accountUserId();
   let journal: CoordinatorJournal;

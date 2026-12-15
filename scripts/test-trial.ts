@@ -58,6 +58,12 @@ test('trial confines discovery, history, sockets and CLI before transport and ch
   }
   configure([worker], 41);
   assert.throws(() => new Trial(dir), refusal);
+  configure([worker], 0);
+  const device = new Trial(dir);
+  assert.throws(() => device.read(other), refusal);
+  assert.throws(() => device.reading(other), refusal);
+  assert.throws(() => device.socket(worker, send), refusal);
+  assert.throws(() => device.cli(['threads', 'archive', worker]), refusal);
 });
 
 test('trial dates an authorless answer by received ID and destination, never a relay or another worker', async () => {

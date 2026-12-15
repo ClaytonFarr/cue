@@ -1,5 +1,7 @@
 # Capability map
 
+**M3 (I until sampled):** The [read-only workload comparison](m3.md) covers waiting flags and stops only. No new product capability, verification credit or evidence for unflagged questions.
+
 **M0 (O, Dec 15):** [Live baseline and independent review](m0-baseline.md) on `32dfda9` covered disposable workers only. No account-wide coverage claim.
 
 **Lane P (O, Dec 15):** [Disposable probes](lane-p.md) distinguished a child relay from identical direct text. No new capability or verification credit for routing, dialog receipts or Space post targeting.

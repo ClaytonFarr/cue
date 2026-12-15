@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS } from './config.ts';
+import { readOnly, denied } from './trial.ts';
 
 /** Opt-in transport lifecycle. This does not open the portal's account routes. */
 export const ACCOUNT_AUTH = process.env.CUE_ACCOUNT_AUTH !== undefined;
@@ -289,6 +290,11 @@ export function initializeAccountAuth(localCredential?: string): Promise<void> {
 
 /** Original HTTP payloads, without redirect credential forwarding or mutation retries. */
 export async function accountFetch(url: string, init: RequestInit = {}, renewed = false): Promise<Response> {
+  if (readOnly) {
+    const method = typeof init.body === 'string' && JSON.parse(init.body)?.method;
+    if (!['listThreads', 'listSidebarRecentThreads', 'getThreadMetadata', 'getThreadMessagesPage', 'getAgentSettings', 'listAgentModes'].includes(method) ||
+        url !== `https://ampcode.com/api/internal?${method}` || init.method !== 'POST') denied();
+  }
   const target = new URL(url);
   if (target.origin !== 'https://ampcode.com' || target.username || target.password) throw unavailable();
   // The CLI may have renewed its saved login since the last call: requests use the same, confirmed key as the CLI.

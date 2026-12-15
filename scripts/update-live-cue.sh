@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Restricted builds only. Usage: scripts/update-live-cue.sh origin/cue-next --trial
 set -euo pipefail
-if [[ $# != 2 || -z $1 || $2 != --trial ]]; then
+if [[ $# != 2 || -z $1 || ( $2 != --trial && $2 != --observe ) ]]; then
   echo 'Use scripts/update-live-cue.sh origin/cue-next --trial' >&2
   exit 1
 fi
@@ -18,6 +18,9 @@ git -C "$repo" cat-file -e "$ref:server/trial.ts"
 git -C "$live" checkout -q --detach "$ref"
 cd "$live"
 pnpm install --frozen-lockfile --silent
+if [[ $2 == --observe ]]; then
+  exec node scripts/observe.mjs "$ref"
+fi
 # A new folder each time: the running helper keeps serving its own build until the restart.
 out="$live/dist/$(git rev-parse --short HEAD)-$(date +%s)"
 CUE_BROWSER_SPEECH=1 CUE_BUILD_OUT="$out" node scripts/build.mjs

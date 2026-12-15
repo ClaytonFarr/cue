@@ -11,7 +11,7 @@ export class Trial {
   readonly workers: Set<string>;
   private readonly readings = new Set<string>();
   private readonly log: string;
-  private readonly limit: number;
+  readonly limit: number;
 
   constructor(dir: string) {
     const { workers, limit } = JSON.parse(fs.readFileSync(path.join(dir, 'trial.json'), 'utf8'));
@@ -23,7 +23,7 @@ export class Trial {
   }
 
   reading(id: string) {
-    if (!valid(id) || this.workers.has(id)) denied();
+    if (!this.limit || !valid(id) || this.workers.has(id)) denied();
     this.readings.add(id);
   }
 
@@ -51,5 +51,8 @@ export class Trial {
 }
 
 const dir = process.env.CUE_TRIAL_DIR;
+export const observing = process.argv.includes('--observe');
+if (observing && (dir !== undefined || process.env.CUE_ACCOUNT_AUTH !== '1' || !process.env.CUE_HOME)) denied();
 if (process.argv.includes('--trial') && !dir) denied();
 export const trial = dir === undefined ? null : new Trial(dir);
+export const readOnly = observing || trial?.limit === 0;

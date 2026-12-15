@@ -22,6 +22,18 @@ test('M1: an old launcher cannot start unrestricted Cue, and the trial checks co
     while [[ $# -gt 0 ]]; do case $1 in --cwd) cd "$2";; --command) exec bash -c "$2";; esac; shift; done; exit 91`);
   fs.cpSync('server', path.join(repo, 'server'), { recursive: true });
   for (const file of ['scripts/update-live-cue.sh', 'scripts/account-helper.mjs', 'package.json']) fs.copyFileSync(file, path.join(repo, file));
+  for (const file of ['observe.mjs', 'workload.ts']) fs.copyFileSync(`scripts/${file}`, path.join(repo, 'scripts', file));
+  fs.writeFileSync(path.join(repo, 'scripts/observe.ts'), `import './transport.ts';\n` + fs.readFileSync('scripts/observe.ts', 'utf8'));
+  fs.writeFileSync(path.join(repo, 'scripts/transport.ts'), `import fs from 'node:fs';
+    if (process.env.CUE_SENDING !== '0' || process.env.CUE_HOME !== ${JSON.stringify(path.join(root, '.local/state/cue-m3/app'))}) throw Error('wrong profile');
+    globalThis.fetch = async (_, init) => {
+      const {method} = JSON.parse(init.body);
+      fs.appendFileSync(${JSON.stringify(log)}, method+'\\n');
+      const result = { getUserInfo: {id:'user_test'}, listThreads: {threads:[{id:'T-1',creatorUserID:'user_test',created:1}]},
+        listSidebarRecentThreads: {recentThreads:[],recentThreadsHasMore:false}, getThreadMessagesPage: {messages:[{role:'user'}],nextMessageIndex:null} }[method];
+      if (!result) throw Error('unexpected call');
+      return Response.json({ok:true,result});
+    };`);
   fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules\ndist/\n');
   fs.writeFileSync(path.join(repo, 'scripts/build.mjs'), `import fs from 'node:fs'; const ui = process.env.CUE_BUILD_OUT + '/ui'; fs.mkdirSync(ui,{recursive:true}); fs.writeFileSync(ui+'/index.html','');`);
   const main = path.join(repo, 'server/main.ts');
@@ -61,4 +73,15 @@ test('M1: an old launcher cannot start unrestricted Cue, and the trial checks co
   launch(['origin/cue-next']);
   launch([]);
   launch([...args, 'extra']);
+  const observe = () => spawnSync('bash', ['scripts/update-live-cue.sh', 'origin/cue-next', '--observe'], {
+    cwd: repo, env: { ...env, CUE_SENDING: '1', CUE_HOME: state, CUE_COORDINATOR_OPERATIONS: '1' }, timeout: 15000, encoding: 'utf8' });
+  const result = observe();
+  assert.equal(result.status, 0, result.stderr);
+  const sample = JSON.parse(fs.readFileSync(path.join(root, '.local/state/cue-m3/sample-1.json'), 'utf8'));
+  assert.equal(sample.status, 501);
+  assert.equal(sample.calls.getUserInfo, 1);
+  assert.equal(sample.calls.getThreadMessagesPage, 1);
+  fs.writeFileSync(log, '');
+  assert.equal(observe().status, 1);
+  assert.equal(fs.readFileSync(log, 'utf8'), '');
 });

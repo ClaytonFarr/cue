@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import WebSocket from 'ws';
 import { wsToken } from './internal.ts';
-import { trial } from '../trial.ts';
+import { trial, readOnly, denied } from '../trial.ts';
 import { loadHistory } from './history.ts';
 import { VERIFIED_AUTH, accountToken, confirmAccount, onAccountAuthStop } from '../account-auth.ts';
 
@@ -54,6 +54,7 @@ export class ThreadSocket {
 
   /** Opens the socket if needed and resolves once client_resume has replayed. */
   open(): Promise<void> {
+    if (readOnly) denied();
     if (VERIFIED_AUTH) {
       try { accountToken(); } catch (e) { return Promise.reject(e); }
       this.unsubscribeAuth ??= onAccountAuthStop(() => {
@@ -190,6 +191,7 @@ export class ThreadSocket {
   }
 
   request(method: string, params: Record<string, unknown>, timeoutMs = 30000): Promise<any> {
+    if (readOnly) denied();
     if (VERIFIED_AUTH) {
       try { accountToken(); } catch (e) { return Promise.reject(e); }
     }

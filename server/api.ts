@@ -11,7 +11,7 @@ import { archived, projects, puckConversation, puckConversations, sidebar, sideb
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
-import { trial } from './trial.ts';
+import { trial, observing, readOnly } from './trial.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
 import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, updateSettingsChanged, updateState, events } from './deploy.ts';
 import { authFetch, tokenSource } from './token.ts';
@@ -28,6 +28,7 @@ export function route(method: string, pattern: string, fn: Route) {
 export async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://x');
   const p = url.pathname.slice(`${BASE}api`.length);
+  if (observing || (readOnly && req.method !== 'GET' && p !== '/cue/visibility')) return sendJSON(res, 501, { error: 'Read-only observation' });
   if (trial && !/^\/(?:health|status|signed-in|events|settings|sidebar|amp-theme|composer-settings|coordinator|puck\/(?:settings|avatar\/[\w-]+)|cue(?:\/.*)?)$/.test(p)) {
     // 403 signs the whole page out. An unavailable trial feature does not invalidate the owner session.
     return sendJSON(res, 501, { error: 'Outside the Cue trial allowlist' });
