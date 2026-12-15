@@ -43,6 +43,7 @@ test('independent natural drafts: replay the pinned scores without running a mod
 });
 
 test('busy has no queued draft and a duplicate response cannot answer a later draft', async t => {
+  fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
   const dir = fs.mkdtempSync('.amp/in/orb-backup/router-');
   t.after(() => fs.rmSync(dir, { recursive: true }));
   fs.mkdirSync(`${dir}/env/bin`, { recursive: true });
