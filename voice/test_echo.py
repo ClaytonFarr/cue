@@ -8,6 +8,22 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_playback_during_idle_keeps_the_last_mic_samples(self):
+        rng = np.random.default_rng(45)
+        for extra in (0, 112):
+            with self.subTest(extra=extra):
+                c = Canceller()
+                mic = np.zeros(16000 + extra, np.int16)
+                mic[-128:] = rng.integers(-8000, 8000, 128)
+                c.near(mic.tobytes(), 16000)
+                for _ in range(20):
+                    c.far(rng.integers(-1500, 1500, 640, dtype=np.int16).tobytes(), 16000)
+                tail = np.frombuffer(c.finish_capture(), np.int16)
+                self.assertGreater(np.max(np.abs(np.correlate(tail.astype(float), mic[-128:]))) /
+                                   np.linalg.norm(mic[-128:]) ** 2, .7)
+                resumed = c.near(bytes(16000), 16000)
+                self.assertLess(np.max(np.abs(np.frombuffer(resumed, np.int16))), 100)
+
     def test_shared_pitch_cannot_suppress_the_next_syllable(self):
         # A single shared fundamental gives a strong waveform match but
         # no common delay across the other frequencies.

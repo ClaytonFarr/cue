@@ -244,7 +244,9 @@ class Canceller:
         self._far_rest = np.zeros(0, np.int16)
         self._batch = 0
         self._ahead = 0  # reference chunks fed and not yet matched by a mic chunk
+        self._queued_render = deque()
         self._near_rest = np.zeros(0, np.int16)
+        self._gap_tail = bytearray()
         self._out = np.zeros(0, np.int16)
 
     def _frame(self, a: np.ndarray):
@@ -352,21 +354,40 @@ class Canceller:
             # The output sends 40 ms at once. Beyond that, pair missing
             # capture with silence so AEC3 doesn't lose the playback clock.
             if self._ahead >= 4:
-                self._apm.process_stream(self._frame(np.zeros(self.chunk, np.int16)))
+                # The first two outputs can still contain the partial mic
+                # block and AEC3's delayed samples. Save them for idle stop.
+                filler = np.zeros(self.chunk, np.int16)
+                if len(self._near_rest):
+                    filler[:len(self._near_rest)] = self._near_rest
+                    self._near_rest = np.zeros(0, np.int16)
+                frame = self._frame(filler)
+                self._apm.process_stream(frame)
+                if len(self._gap_tail) < 2 * self.chunk * 2:
+                    self._gap_tail.extend(bytes(frame.data))
+                if self._queued_render:
+                    self._apm.process_reverse_stream(self._frame(self._queued_render.popleft()))
             else:
                 self._ahead += 1
             block = a[i:i + self.chunk]
             self._render.append(block)
-            self._apm.process_reverse_stream(self._frame(block))
+            # Don't expose a new reply to AEC3 before the old word has
+            # drained. With continuous capture, near() sends the same batch
+            # before the next mic frame, as usual.
+            if self._queued_render or (self._pending and not any(self.talk.rendering)):
+                self._queued_render.append(block)
+            else:
+                self._apm.process_reverse_stream(self._frame(block))
             self.talk.far(block.tolist())
         self._far_rest = a[whole:]
 
     def finish_capture(self) -> bytes:
         """Return the delayed, cleaned mic tail when capture stops mid-word."""
-        if self.talk.unpaired >= 60:
+        if self._gap_tail:
             # Playback already advanced AEC3 through the gap. Never compare
             # the old word with that later playback or return a raw copy.
             tail = self._out.tobytes() + b''.join(clean.tobytes() for _, clean in self._pending)
+            tail += self._gap_tail
+            self._gap_tail.clear()
         else:
             # Drain the comparison window plus one partial 10 ms block.
             # Clearing the queue alone leaves the last word inside AEC3.
@@ -385,6 +406,9 @@ class Canceller:
 
     def near(self, audio: bytes, rate: int) -> bytes:
         """The mic's audio with Puck's echo removed, delayed by one comparison window."""
+        self._gap_tail.clear()
+        while self._queued_render:
+            self._apm.process_reverse_stream(self._frame(self._queued_render.popleft()))
         raw = np.frombuffer(audio, np.int16)
         a = np.concatenate([self._near_rest, resample(raw, rate, self.rate)])
         whole = len(a) // self.chunk * self.chunk
