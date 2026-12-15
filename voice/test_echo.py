@@ -8,6 +8,20 @@ from echo import Canceller, RoomReturn
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_fractional_delay_does_not_validate_a_noisy_playback_copy(self):
+        rng = np.random.default_rng(58)
+        source = np.convolve(rng.normal(0, 1000, 16000), np.ones(8), mode='same')
+        room = RoomReturn(160)
+        # One copy halfway between samples, with a smaller reflected copy.
+        room.response[1920:1922] = .25
+        room.response[2200:2202] = .10
+        echo = np.convolve(source, room.response[:2202])[:len(source)]
+        mic = echo + rng.normal(0, .10 * echo.std(), len(source))
+        for end in range(9600, 12800, 640):
+            block = mic[end - 1920:end]
+            self.assertGreater(np.corrcoef(block, source[end - 3840:end - 1920])[0, 1], .75)
+            self.assertIsNone(room.separate(source[end - 9600:end], block, direct=None, dominant=True))
+
     def test_noisy_reflections_survive_a_strong_waveform_match(self):
         rng = np.random.default_rng(84)
         source = np.convolve(rng.normal(0, 1000, 16000), np.ones(8), mode='same')
