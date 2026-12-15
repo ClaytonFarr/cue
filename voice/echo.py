@@ -36,7 +36,8 @@ class DoubleTalk:
         self.rendering = deque(maxlen=60)
         self.energy = deque(maxlen=12)
         self.quiet = self.hold = 0
-        self.unpaired = 0
+        self.unpaired = self.active = 0
+        self.mixed = 0
         self.gap = False
         self.echo = self.independent = False
         self.restored = 0
@@ -44,6 +45,7 @@ class DoubleTalk:
     def far(self, block):
         self.unpaired += 1
         self.rendering.append(max(block) > 300 or min(block) < -300)
+        self.active += self.rendering[-1]
         self.reference = ((self.reference << self.chunk) | self._signs(block)) & ((1 << (60 * self.chunk)) - 1)
 
     @staticmethod
@@ -56,15 +58,21 @@ class DoubleTalk:
         # WebRTC may omit silent capture frames. A long run of unpaired
         # playback permits a comparison, never a bypass of the echo check.
         if self.unpaired >= 60:
-            self.gap = sum(self.rendering) >= 30
+            self.gap = self.active >= 30
             self.energy.clear()
             self.capture = self.hold = 0
-        self.unpaired = 0
+        self.unpaired = self.active = 0
         if not any(self.rendering):
             self.gap = False
         self.capture = ((self.capture << self.chunk) | self._signs(raw)) & self.mask
         mic = sum(x * x for x in raw)
         self.energy.append((mic, sum(x * x for x in clean)))
+        if self.mixed:
+            self.mixed -= 1
+            self.echo = True
+            self.independent = False
+            self.hold = 0
+            return False
         # Ignore the beginning of playback (the echo may not yet have arrived).
         # Require 300 ms of mic below -60 dBFS while the reference is active.
         if len(self.rendering) == 60 and self.rendering[-1] and mic < self.chunk * 32 ** 2:
@@ -103,6 +111,9 @@ class Canceller:
         self.chunk = rate // 100
         self._apm = rtc.AudioProcessingModule(echo_cancellation=True, high_pass_filter=True)
         self.talk = DoubleTalk(self.chunk)
+        self._render = deque(maxlen=60)
+        self._mic = deque(maxlen=12)
+        self._compare_in = 0
         # Keep the start of the syllable until the 120 ms comparison is in.
         self._pending = deque()
         self._far_rest = np.zeros(0, np.int16)
@@ -113,14 +124,38 @@ class Canceller:
     def _frame(self, a: np.ndarray):
         return self._rtc.AudioFrame(a.tobytes(), self.rate, 1, self.chunk)
 
+    def _contains_playback(self):
+        # A second voice can mask playback in the slope comparison. Check
+        # whether frequency bands still agree on a delay (GCC-PHAT). Taper
+        # the edges so the window cuts themselves don't look like a match.
+        size = 1 << (len(self._render) * self.chunk + len(self._mic) * self.chunk - 1).bit_length()
+        edge = np.hanning(self.chunk)[:self.chunk // 2]
+
+        def spectrum(blocks):
+            samples = np.concatenate(blocks).astype(float)
+            samples[:len(edge)] *= edge
+            samples[-len(edge):] *= edge[::-1]
+            return np.fft.rfft(samples, size)
+
+        cross = spectrum(self._render) * spectrum(self._mic).conj()
+        match = np.fft.irfft(cross / np.maximum(abs(cross), 1e-6))
+        return np.max(abs(match[:(len(self._render) - len(self._mic)) * self.chunk + 1])) > 0.10
+
     def far(self, audio: bytes, rate: int):
         """Puck's audio as it was sent to the page."""
         a = np.concatenate([self._far_rest, resample(np.frombuffer(audio, np.int16), rate, self.rate)])
         whole = len(a) // self.chunk * self.chunk
         for i in range(0, whole, self.chunk):
-            self._apm.process_reverse_stream(self._frame(a[i:i + self.chunk]))
-            self.talk.far(a[i:i + self.chunk].tolist())
-            self._ahead = min(self._ahead + 1, 10)  # mic frames that stop for a while must not leave a long debt
+            # The output sends 40 ms at once. Beyond that, pair missing
+            # capture with silence so AEC3 doesn't lose the playback clock.
+            if self._ahead >= 4:
+                self._apm.process_stream(self._frame(np.zeros(self.chunk, np.int16)))
+            else:
+                self._ahead += 1
+            block = a[i:i + self.chunk]
+            self._render.append(block)
+            self._apm.process_reverse_stream(self._frame(block))
+            self.talk.far(block.tolist())
         self._far_rest = a[whole:]
 
     def near(self, audio: bytes, rate: int) -> bytes:
@@ -133,7 +168,9 @@ class Canceller:
             if self._ahead > 0:
                 self._ahead -= 1
             else:
-                self._apm.process_reverse_stream(self._frame(np.zeros(self.chunk, np.int16)))
+                silence = np.zeros(self.chunk, np.int16)
+                self._render.append(silence)
+                self._apm.process_reverse_stream(self._frame(silence))
                 self.talk.far([0] * self.chunk)
             block = a[i:i + self.chunk]
             frame = self._frame(block)
@@ -143,6 +180,15 @@ class Canceller:
             if self.talk.unpaired >= 60:
                 # Earlier frames do not belong to the resumed input.
                 self._pending.clear()
+                self._mic.clear()
+                self._compare_in = 0
+            self._mic.append(block)
+            if self._compare_in:
+                self._compare_in -= 1
+            elif len(self._mic) >= 9 and len(self._render) == 60 and any(self.talk.rendering):
+                if self._contains_playback():
+                    self.talk.mixed = 60  # protect a full render window, including short pauses
+                self._compare_in = 3
             if self.talk.restore(block.tolist(), clean.tolist()):
                 # AEC3 shifts the signal in time. Mixing raw and processed
                 # samples would cancel some frequencies in the recovered word.

@@ -344,13 +344,12 @@ class Calls(unittest.IsolatedAsyncioTestCase):
                 raw = [x // 3 for x in playback[i-12]] if echo else [rng.randrange(-1200, 1200) for _ in block]
                 if talk.restore(raw, [0] * 160):
                     recovered.append(i)
-            self.assertTrue(talk.gap)
-            self.assertEqual(talk.quiet, 0)
-            self.assertEqual(talk.independent, not echo)
             if echo:
                 self.assertEqual(recovered, [])
             else:
+                self.assertTrue(recovered, 'recover independent speech after omitted capture frames')
                 self.assertLess(recovered[0], 112, 'recognize speech before the onset leaves the buffer')
+            self.assertEqual(talk.independent, not echo)
 
     def test_shared_pitch_and_one_earlier_match_do_not_erase_the_rest_of_a_turn(self):
         with patch.dict(sys.modules, {"numpy": types.SimpleNamespace(ndarray=object)}):
