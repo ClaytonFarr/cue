@@ -8,6 +8,39 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_room_return_and_quiet_interruptions(self):
+        rng = np.random.default_rng(39)
+        playback = rng.integers(-3000, 3000, (660, 160), dtype=np.int16)
+        delayed = np.r_[np.zeros(1920), playback.ravel()]
+        reflections = np.zeros(600)
+        reflections[[0, 90, 210, 380, 560]] = [1, .5, -.35, .25, .15]
+        reflected = np.convolve(delayed, np.convolve(reflections, np.ones(4) / 4))
+        tail = rng.normal(size=800) * np.exp(-np.arange(800) / 160)
+        diffuse = np.convolve(delayed, tail / np.linalg.norm(tail))
+        voice = rng.normal(size=(100, 160))
+        for path, signal in [('direct', delayed), ('room', reflected), ('diffuse', diffuse),
+                             ('saturated', diffuse.clip(-900, 900))]:
+            echo = .35 * signal[:playback.size].reshape(playback.shape)
+            interruption = voice * .25 * echo.std()
+            mic = echo.copy()
+            mic[470:570] += interruption
+            for gap in (False, True):
+                with self.subTest(path=path, gap=gap):
+                    c = Canceller()
+                    output = {}
+                    for i, block in enumerate(playback):
+                        c.far(block.tobytes(), 16000)
+                        if gap and 200 <= i < 360:
+                            continue
+                        audio = c.near(mic[i].astype(np.int16).tobytes(), 16000)
+                        output[i - 11] = np.frombuffer(audio, np.int16)
+                    for start, end in [(360, 460), (580, 640)]:
+                        returned = np.stack([output[i] for i in range(start, end)])
+                        self.assertLess(np.linalg.norm(returned), .1 * np.linalg.norm(echo[start:end]), path)
+                    speech = np.stack([output[i] for i in range(470, 570)]).astype(float)
+                    self.assertAlmostEqual(np.linalg.norm(speech) / np.linalg.norm(interruption), 1, delta=.2)
+                    self.assertGreater(np.corrcoef(speech.ravel(), interruption.ravel())[0, 1], .7)
+
     def test_capture_pause_after_the_canceller_learns_the_echo_path(self):
         rng = np.random.default_rng(11)
         playback = rng.integers(-3000, 3000, (800, 160), dtype=np.int16)
