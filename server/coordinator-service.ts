@@ -11,6 +11,8 @@ import { amp as cli, threadCommands as threads } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
 import { cueCatchUp, CUE_FIRST_DAYS, type CueCaughtUp, type CueSaid } from './cue-producer.ts';
+import { CueClock } from './cue-clock.ts';
+import { events } from './deploy.ts';
 import { startPuck } from './amp/internal.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import Database from 'better-sqlite3';
@@ -238,12 +240,10 @@ const stateFile = (ownerId: string, name: string) => path.join(PATHS.state, `cue
 function loadState(ownerId: string, name: string) { try { return JSON.parse(fs.readFileSync(stateFile(ownerId, name), 'utf8')); } catch { return null; } }
 function saveState(ownerId: string, name: string, v: unknown) { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(stateFile(ownerId, name), JSON.stringify(v), { mode: 0o600 }); }
 
-/**
- * Newly finished work becomes Cue asks, automatically (decided 2026-12-07; flag first since 2026-12-08). The page asks
- * for a catch-up when it opens, when it becomes visible again and every minute while open. The check is Amp's
- * thread list with its waiting flag (no model call); flagged work becomes an ask with no model, and a one-shot Puck
- * reading runs only for finished work without the flag. It never sends to the work threads it reads.
- */
+/** The verified helper owns the clock. Pages observe progress and can still request Try Now. */
+export const cueClock = new CueClock(() => { void Promise.resolve().then(() => cueCatchUpNow()).catch(() => {}); });
+let lastCheck: { ok: boolean; at: number; waiting?: boolean } | null = null;
+export const cueProgress = () => ({ first: cueFirstLook(), running: Boolean(catching), sync: lastCheck });
 let catching: Promise<CueCaughtUp> | null = null;
 /** A failure saved by an earlier run says nothing about this one: the first check after a start reads again at once. */
 let retestedSaved = false;
@@ -262,7 +262,9 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   if (!catching) retestedSaved = true;
   let listed: ReturnType<typeof sidebar> | undefined;
   const items = () => (listed ??= sidebar());
-  catching ??= cueCatchUp(service, {
+  if (catching) return catching;
+  catching = cueCatchUp(service, {
+    onFlag: () => events.emit('cue'),
     look: async threads => {
       const { work } = await items();
       const { threads: found } = await amp.threads({ limit: threads.length, threadIDs: threads, includeArchived: true });
@@ -314,10 +316,18 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
     },
     state: { read: () => loadState(ownerId, 'watch'), write: v => saveState(ownerId, 'watch', v) },
     ...(now || retest ? { gapMs: 0 } : {}),
-  }).catch(e => { console.error(`cue catch-up: ${e.status ?? ''} ${e.message}`); throw e; }).finally(() => {
+  }).then(result => {
+    lastCheck = { ok: !result.failures, at: Date.now(), waiting: Boolean(result.waiting) };
+    return result;
+  }).catch(e => {
+    lastCheck = { ok: false, at: Date.now() };
+    console.error(`cue catch-up: ${e.status ?? ''} ${e.message}`); throw e;
+  }).finally(() => {
     catching = null;
+    events.emit('cue');
     if (retest && loadState(ownerId, 'watch')?.lastReadAt === before?.lastReadAt) retestedSaved = false;
   });
+  events.emit('cue');
   return catching;
 }
 

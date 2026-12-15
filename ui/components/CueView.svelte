@@ -19,7 +19,7 @@
   import Composer, { voiceDraftFiles } from './Composer.svelte';
   import type { Attachment } from '../lib/files.ts';
   import LivePuck from './LivePuck.svelte';
-  import { cueCheckEvery } from '../lib/cue-check.ts';
+  import { cueOpenAsks, cuePressing } from '../../server/cue-rank.ts';
   import { sampleOn } from '../lib/sample-data.ts';
 
   let { active = true, version = 0, workOpen = false, projectNames = {}, titles = {}, onwork, onpuck }: { active?: boolean; version?: number; workOpen?: boolean; projectNames?: Record<string, string>; titles?: Record<string, string>; onwork: (keyboard: boolean) => void; onpuck: () => void } = $props();
@@ -95,7 +95,7 @@
   const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show });
   $effect(() => { if (active && puckCall) call.onAsk = current ? askInfo(current) : null; });
   let pendingAsk = $state<string | null>(null);
-  $effect(() => { const a = snapshot && pendingAsk ? asks.find(x => x.id === pendingAsk) : undefined; if (snapshot) pendingAsk = null; if (a && active && inCall()) void choose(a); });
+  $effect(() => { const a = snapshot && pendingAsk ? asks.find(x => x.id === pendingAsk) : undefined; if (snapshot) pendingAsk = null; if (a && active && inCall()) void choose(a, true); });
   $effect(() => {
     if (!active) return void setFocusHost(null);
     // Not while a pane is open or a reply is being written: the talk then leaves the page, and the header, as they are.
@@ -104,7 +104,7 @@
       if (!snapshot) return void (pendingAsk = ask.id ?? null);
       const a = ask.id ? asks.find(x => x.id === ask.id) : undefined;
       if (!a || pane || (selected && drafts[selected]?.trim()) || (typing && (homeDraft.trim() || document.activeElement === field)) || a.id === selected) return;
-      void choose(a);
+      void choose(a, true);
     });
   });
   const themeIds = Object.keys(CUE_THEMES);
@@ -116,26 +116,13 @@
   const stepTheme = (by: number) => setCueTheme(themeIds[(themeIds.indexOf(cueTheme.id) + by + themeIds.length) % themeIds.length]);
   const asks = $derived(snapshot?.record.asks ?? []);
   const current = $derived(asks.find(a => a.id === selected));
-  const open = $derived(asks.filter(a => a.state === 'open' || (a.state === 'parked' && a.returnAt !== null && a.returnAt <= now)));
-  const pressing = (a: CueAsk) => Boolean(a.blocking || (a.dueAt !== null && a.dueAt <= now + 3 * 86400000));
+  const pressing = (a: CueAsk) => cuePressing(a, now);
+  const provisional = (a: CueAsk) => snapshot?.provisional?.includes(a.id);
   const priorityText = $derived(snapshot?.record.priorities.filter(p => p.retiredAt === null && (p.expiresAt === null || p.expiresAt > now)).at(-1)?.text ?? '');
-  // Ranking (decided 2026-12-08), with no model: work he favours (a project his current priority names, earlier names
-  // first, or work he pinned in Amp), then a due date within 3 days, soonest first, then blocking work, longest waiting
-  // first, then the rest, newest first. A new ask takes its place by the same rule; the open subject never changes.
-  const favour = (a: CueAsk) => {
-    const name = subject(a.subject)?.project?.name;
-    const at = name ? priorityText.search(new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')) : -1;
-    if (at >= 0) return at;
-    return workRead?.work.some(w => w.id === a.sources[0]?.thread && w.pinned) ? priorityText.length : -1;
-  };
-  const tier = (a: CueAsk) => favour(a) >= 0 ? 0 : a.dueAt !== null && a.dueAt <= now + 3 * 86400000 ? 1 : a.blocking ? 2 : 3;
-  const rank = (a: CueAsk, b: CueAsk) => tier(a) - tier(b)
-    || (tier(a) === 0 ? favour(a) - favour(b) : tier(a) === 1 ? a.dueAt! - b.dueAt! : tier(a) === 2 ? a.openedAt - b.openedAt : b.openedAt - a.openedAt)
-    || a.id.localeCompare(b.id);
-  const top = (a: CueAsk) => tier(a) < 3;
-  const ordered = $derived([...open].sort(rank));
-  const cards = $derived(ordered.filter(top).slice(0, 3));
-  const rows = $derived(ordered.filter(a => !cards.some(c => c.id === a.id)));
+  const ordered = $derived(snapshot ? cueOpenAsks(snapshot.record, now, new Set(workRead?.work.filter(w => w.pinned).map(w => w.id))) : []);
+  const urgent = $derived(ordered.filter(pressing));
+  const cards = $derived(urgent.slice(0, 3));
+  const rows = $derived(ordered.filter(a => !pressing(a)));
   const done = $derived(asks.filter(a => a.state === 'resolved'));
   // New: an ask that arrived since Cue first showed Home on this computer, in the last day, that he has not opened.
   let opened = $state<string[]>((() => { try { const v = JSON.parse(store.get('cue:opened') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })());
@@ -153,13 +140,13 @@
   const openThread = (id: string) => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id } }));
   // Home offers its first ask as the reply (prototype): Tab fills it, Enter opens it.
   const suggestion = $derived(!selected && ordered[0] && subject(ordered[0].subject) ? `Start with ${subject(ordered[0].subject)!.title}` : '');
-  const extra = $derived(rows.filter(top));
+  const extra = $derived(urgent.slice(3));
   const priorityLine = $derived(priorityText || 'Default priority');
   // Relative day words, as in the prototype ("Due Friday", "Open since yesterday"); a full date only beyond a week.
   const day = (t: number) => { const d = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86400000); return d === 0 ? 'today' : d === -1 ? 'yesterday' : d === 1 ? 'tomorrow' : Math.abs(d) < 7 ? new Date(t).toLocaleDateString(undefined, { weekday: 'long' }) : new Date(t).toLocaleDateString(); };
   // What waiting costs, when it costs something: the work it blocks, a due date, or an ask left three days or more.
   // A fresh ask says nothing here; its place under Needs You already says it is waiting (metadata audit 2026-12-08).
-  const waitText = (a: CueAsk) => a.blocking ? `Blocking ${a.blocking}` : a.dueAt !== null ? `Due ${day(a.dueAt)}` : now - a.openedAt >= 3 * 86400000 ? `Open since ${day(a.openedAt)}` : '';
+  const waitText = (a: CueAsk) => provisional(a) ? 'Provisional' : a.blocking ? `Blocking ${a.blocking}` : a.dueAt !== null ? `Due ${day(a.dueAt)}` : now - a.openedAt >= 3 * 86400000 ? `Open since ${day(a.openedAt)}` : '';
   // Home's Done rows: a settled ask says how only when it ended without your answer in its work, which is the usual case;
   // an answer given elsewhere names where, and the ask itself quotes it.
   /** Already Handled closes an ask in Cue only (decided 2026-12-09); the work is not told. */
@@ -185,9 +172,9 @@
   const workColumn = (row: { projectId: string | null; projectName: string | null }) => row.projectId ?? namedColumns.get(row.projectName ?? 'Personal') ?? row.projectName ?? 'Personal';
   const parkedNow = (a: CueAsk) => a.state === 'parked' && !(a.returnAt !== null && a.returnAt <= now);
   const bands = $derived([
-    { title: 'Needs You', rows: open, quiet: false },
-    { title: 'Parked', rows: asks.filter(parkedNow), quiet: false },
-    { title: 'Completed', rows: done, quiet: true },
+    { title: 'Urgent', rows: urgent },
+    { title: 'Needs You', rows },
+    { title: 'Parked', rows: asks.filter(parkedNow) },
   ]);
   const columns = $derived.by(() => {
     const seen = new Map<string, { key: string; name: string; id: string | null }>();
@@ -388,11 +375,7 @@
     const t = setInterval(() => void loadDirections(), 1500);
     return () => clearInterval(t);
   });
-  // Catch-up runs automatically (docs/amp-routes.md, Cue catch-up): the helper checks Amp's thread list without a
-  // model call and reads only work that finished since its last look, every minute while Cue is open. "Checking for
-  // updates" shows only while a check takes long enough to notice; a check that worked leaves no line, since one
-  // runs every minute. A failed check says so until one succeeds: an all-clear counts only after a successful check
-  // (README, No false all-clears).
+  // Live checks run in the helper. Only Try Now and the isolated preview request a reading here.
   let reading = $state(false);
   let checking = false;
   /** waiting: finished work not read yet (the next reading comes after a gap), so the quiet headline is not an all-clear. */
@@ -440,17 +423,19 @@
   /** Cue has never checked this account: the first catch-up is under way (GET /api/cue/catch-up), so Home says so. */
   let firstLook = $state(false);
   onMount(() => {
-    // Asked just before the first check starts (the helper records that check only when it ends), and never waited on.
-    api<{ first?: boolean }>('cue/catch-up').then(r => { if (!sync) firstLook = Boolean(r?.first); }, () => {});
-    void catchUp();
-    // The interval is a setting (Settings, Cue); a change applies at once.
-    let every = 0;
-    const start = () => { clearInterval(every); every = window.setInterval(() => { if (active && document.visibilityState === 'visible') void catchUp(); }, cueCheckEvery()); };
-    start();
-    const back = () => { if (active && document.visibilityState === 'visible') void catchUp(); };
-    document.addEventListener('visibilitychange', back);
-    window.addEventListener('cue-check-every', start);
-    return () => { gone = true; clearInterval(every); clearTimeout(retry); document.removeEventListener('visibilitychange', back); window.removeEventListener('cue-check-every', start); };
+    const fixture = FAKE_PREVIEW || sampleOn();
+    const progress = (r: { first: boolean; running: boolean; sync: typeof sync }) => {
+      firstLook = r.first;
+      if (!fixture) { sync = r.sync; reading = r.running; }
+    };
+    const changed = (e: Event) => {
+      progress((e as CustomEvent).detail);
+      if (active) { void refresh(); if (!reading) loadWork(); }
+    };
+    if (!fixture) window.addEventListener('cue-progress', changed);
+    api('cue/catch-up').then(progress, () => { sync = { ok: false, at: Date.now() }; });
+    if (fixture) void catchUp();
+    return () => { gone = true; clearTimeout(retry); window.removeEventListener('cue-progress', changed); };
   });
   async function change(change: CueChange) {
     if (!snapshot || busy) return;
@@ -463,8 +448,12 @@
     work = source; pane = null;
     await tick(); document.getElementById('cue-work-back')?.focus({ preventScroll: true });
   }
-  async function choose(a: CueAsk) {
-    markOpened(a.id);
+  async function choose(a: CueAsk, focusOnly = false) {
+    if (!focusOnly && provisional(a) && !FAKE_PREVIEW) {
+      try { snapshot = await api<Snapshot>(`cue/open/${a.id}`, {}); }
+      catch (e) { error = failure(e); return; }
+    }
+    if (!focusOnly) markOpened(a.id);
     selected = a.id; work = null; pane = null; correcting = null;
     drafts[a.id] ??= store.get(`compose:cue:${a.id}`) ?? '';
     try { split = JSON.parse(store.get(`cue:split:${a.id}`) ?? 'null'); } catch { split = null; }
@@ -579,6 +568,7 @@
           <button class="home-link" onclick={goHome}>‹ Home</button>
           <div class="thing ask">
           <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
+          {#if provisional(current)}<small>Provisional</small>{/if}
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
           <div class="body summary">{@render sum(current)}</div>
@@ -618,31 +608,35 @@
     {:else}
       <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
       {#if look.frame === 'board'}
-        <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if open.length}{@render pri()}{/if}</div>
-          {#if !open.length && (sync || firstLook)}<div class="tile b-quiet">{@render quiet()}</div>{/if}
+        <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if ordered.length}{@render pri()}{/if}</div>
+          {#if !ordered.length && (sync || firstLook)}<div class="tile b-quiet">{@render quiet()}</div>{/if}
+          {#if urgent.length}<h2 style="grid-column:1/-1">Urgent</h2>{/if}
           {#each cards as a (a.id)}{@render tc(a)}{/each}
-          {#if rows.length}<div class="tile b-asks needs"><h2>{cards.length ? 'Any Time' : 'Needs You'}</h2>{#if extra.length}<p class="also">{extra.length} more for now</p>{/if}<div class="ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
+          {#if extra.length}<div class="tile b-asks needs"><p class="also">{extra.length} more for now</p><div class="ask-rows">{#each extra as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
+          {#if rows.length}<div class="tile b-asks needs"><h2>Needs You</h2><div class="ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if finished.length}<div class="tile b-done since"><h2>Finished Since You Looked</h2>{#each finished as w (w.id)}{@render fr(w)}{/each}</div>{/if}
           {#if done.length}<div class="tile b-done done"><h2>Done</h2>{@render doneRows()}</div>{/if}
         </section>
       {:else if look.frame === 'slots'}
         <section class="home f-slots">
           <div class="hero h-greeting"><div class="greet-main"><p class="greet">{greeting}<small>{new Date(now).toLocaleDateString(undefined, { weekday: 'long' })} · {@render pri()}</small></p>{@render status()}</div><div class="greet-side">{@render talk()}{@render puckImage()}</div></div>
-          {#if !open.length}<div class="needs">{@render quiet()}</div>{/if}
-          {#if open.some(top)}<div class="slot now needs"><h3>Now</h3><div class="items pressing">{#each ordered.filter(top) as a (a.id)}{#if cards.includes(a)}{@render tc(a)}{:else}{@render ar(a)}{/if}{/each}</div></div>{/if}
-          {#if open.some(a => !top(a))}<div class="slot"><h3>Any Time</h3><div class="items ask-rows">{#each ordered.filter(a => !top(a)) as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
+          {#if !ordered.length}<div class="needs">{@render quiet()}</div>{/if}
+          {#if urgent.length}<div class="slot now needs"><h3>Urgent</h3><div class="items pressing">{#each urgent as a (a.id)}{#if cards.includes(a)}{@render tc(a)}{:else}{@render ar(a)}{/if}{/each}</div></div>{/if}
+          {#if rows.length}<div class="slot"><h3>Needs You</h3><div class="items ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div></div>{/if}
           {#if finished.length}<div class="slot since"><h3>Finished Since You Looked</h3><div class="items">{#each finished as w (w.id)}{@render fr(w)}{/each}</div></div>{/if}
           {#if done.length}<div class="slot done"><h3>Done</h3><div class="items">{@render doneRows()}</div></div>{/if}
         </section>
       {:else}
         <section class="home">
           <div class="hero">{@render puckImage()}{@render talk()}{@render status()}</div>
-          {#if !open.length}<section class="quiet-home">{@render quiet()}</section>{/if}
-          {#if open.length}<section class="hs needs"><h2><span>Needs You</span>{@render pri()}</h2>
+          {#if !ordered.length}<section class="quiet-home">{@render quiet()}</section>{/if}
+          {#if urgent.length}<section class="hs needs"><h2><span>Urgent</span>{@render pri()}</h2>
             {#if look.pressing === 'spotlight' && cards.length}<div class="spot pressing">{@render tc(cards[0], true)}{#if cards.length > 1}<div class="spot-side">{#each cards.slice(1) as a (a.id)}{@render tc(a)}{/each}</div>{/if}</div>
             {:else if cards.length}<div class="tcards pressing">{#each cards as a (a.id)}{@render tc(a)}{/each}</div>{/if}
-            {#if extra.length}<p class="also">{extra.length} more for now</p>{/if}
-            {#if rows.length}<div class="asks ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div>{/if}
+            {#if extra.length}<p class="also">{extra.length} more for now</p><div class="asks ask-rows">{#each extra as a (a.id)}{@render ar(a)}{/each}</div>{/if}
+          </section>{/if}
+          {#if rows.length}<section class="hs needs"><h2><span>Needs You</span>{#if !urgent.length}{@render pri()}{/if}</h2>
+            <div class="asks ask-rows">{#each rows as a (a.id)}{@render ar(a)}{/each}</div>
           </section>{/if}
           {#if finished.length}<section class="hs since"><h2><span>Finished Since You Looked</span></h2>{#each finished as w (w.id)}{@render fr(w)}{/each}</section>{/if}
           {#if done.length}<section class="hs done"><h2><span>Done</span></h2>{@render doneRows()}</section>{/if}
@@ -710,11 +704,10 @@
         {#if stacked}<nav class="legend" aria-label="Projects">{#each columns as c (c.key)}<button class="lg mk" style={cueProjectStyle(c.id)} onclick={() => side?.querySelector(`.cell[data-key="${CSS.escape(c.key)}"]:has(.orow)`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>{c.name}</button>{/each}</nav>{/if}
         {#each columns as c (c.key)}<h3 style={cueProjectStyle(c.id)}><span class="mk">{c.name}</span></h3>{/each}
         {#snippet orow(a: CueAsk)}{@const st = subject(a.subject)}<button class="orow overview-row" data-ask={a.id} style={cueProjectStyle(st?.project?.id)} onclick={() => choose(a)}>{#if a.id === selected}<em>On now</em>{/if}<b>{st?.title ?? 'Unavailable Subject'}</b><small class="detail">{a.state === 'resolved' ? outcomeText(a) : parkedNow(a) ? `Parked${a.returnAt ? ` until ${stamp(a.returnAt)}` : ''} · Unresolved` : a.blocking ? a.blocking : waitText(a)}</small></button>{/snippet}
-        {#if open.length}<h4 class="band">Needs You</h4>{#each columns as c (c.key)}<div class="cell" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each open.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
+        {#each bands as band}{#if band.rows.length}<h4 class="band">{band.title}</h4>{#each columns as c (c.key)}<div class="cell" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each band.rows.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}{/each}
         {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}<div class="orow work-row" style={cueProjectStyle(c.id)}><em class:failed={row.state === 'error'}>{row.waitingOnInput ? 'Waiting for input' : row.state === 'idle' ? 'Idle' : row.state === 'error' ? 'Error' : row.state ? 'Running' : 'State unknown'}</em><b>{row.title}</b>{#if row.status}<small>{row.status}</small>{/if}</div>{/each}</div>{/each}{/if}
         {#if done.length}<h4 class="band">Completed</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
         {#if dirView?.directions.length}<h4 class="band">Earlier Directions</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each [...dirView.directions].reverse().filter(d => { const a = asks.find(a => a.id === d.ask); return a && column(a) === c.key; }) as d (d.id)}{@const a = asks.find(a => a.id === d.ask)!}<button class="orow direction-row" style={cueProjectStyle(subject(a.subject)?.project?.id)} onclick={() => choose(a)}><b>{subject(a.subject)?.title ?? 'Unavailable Subject'}</b><small class="detail">“{d.text}” · {legSummary(d)}</small></button>{/each}</div>{/each}{/if}
-        {#if asks.some(parkedNow)}<h4 class="band">Parked</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each asks.filter(parkedNow).filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
       </div>
       {#if workError}<p role="status" class="cov">Work status is unavailable: {workError}. Saved asks remain separate.</p>{/if}
       {#if workRead}<p class="cov detail">In Progress comes from Amp: {workRead.coverage.loaded} conversations loaded · Limit {workRead.coverage.limit} · Partial account view · Observed {new Date(workRead.observedAt).toLocaleTimeString()} · <button class="text-btn" aria-controls="work" aria-expanded={workOpen} onclick={e => onwork(e.detail === 0)}>Browse in Work</button></p>{/if}

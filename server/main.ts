@@ -8,6 +8,8 @@ import { APP_ROOT, BASE, LAST_GOOD, MODE, PORT, PORTAL_CHECK, UI_DIR } from './c
 import { sendJSON, serveStatic } from './http.ts';
 import { previewAccess, previewTarget } from './preview-access.ts';
 import { trial } from './trial.ts';
+import { cueClock } from './coordinator-service.ts';
+import { onAccountAuthStop } from './account-auth.ts';
 import { uiRoot } from './deploy.ts';
 import { voiceUpgradeAllowed, voiceWss } from './voice.ts';
 import { ACCOUNT_AUTH, LOCAL_AUTH, VERIFIED_AUTH, accountToken, initializeAccountAuth, stopAccountAuth } from './account-auth.ts';
@@ -51,6 +53,10 @@ if (VERIFIED_AUTH) {
     if (MODE === 'live' && !LAST_GOOD) setTimeout(() => import('./deploy.ts').then(d => d.deployNow()).catch(e => console.error(`deploy while held: ${e.message}`)), 15_000).unref();
   });
   else await initializeAccountAuth();
+  if (!held) {
+    onAccountAuthStop(cueClock.stop);
+    cueClock.tick();
+  }
 }
 const server = http.createServer();
 // Vite must not accept upgrades before the portal authorization dispatcher.

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { cueSourceHash, type CueRecord } from './cue-store.ts';
 import type { CueService } from './cue-service.ts';
+import { CUE_STOP_QUESTION } from './cue-rank.ts';
 
 /**
  * Cue's ask producer (decided 2026-12-08: Amp's waiting flag first). Work that set Amp's "waiting on you" flag after
@@ -22,8 +23,6 @@ export type CueReport = { thread: string; title: string; project: { id: string |
   stoppedAt?: string | null;
   /** The reply answers a message another thread sent, so it goes back to that thread (decided 2026-12-09). */
   relay?: boolean };
-/** The question of an ask raised because the work stopped with an error. */
-export const CUE_STOP_QUESTION = 'It stopped with an error. Retry it, or give it new direction?';
 export type CueProducerPorts = {
   /** Newest completed report per work thread, newest thread first, bounded. Excludes Puck conversations. */
   reports: () => Promise<CueReport[]>;
@@ -255,16 +254,18 @@ export async function cueProduce(service: CueService, ports: CueProducerPorts): 
     throw e;
   }
   const given = new Set(proposals.map(p => p.report));
-  await cueWrite(service, [...proposals, ...flagged.filter(r => !given.has(r)).map(r => cueFlaggedAsk(r, r.asking!))], result, cursor);
+  await cueWrite(service, proposals, result, cursor, 'reading');
+  await cueWrite(service, flagged.filter(r => !given.has(r)).map(r => cueFlaggedAsk(r, r.asking!)), result, cursor);
   done(read);
   return result;
 }
 
-async function cueWrite(service: CueService, proposals: Proposal[], result: CueProduced, cursor: Record<string, string>) {
+async function cueWrite(service: CueService, proposals: Proposal[], result: CueProduced, cursor: Record<string, string>, phase?: 'flag' | 'reading') {
   for (const p of proposals) {
     const { report } = p;
     let read = await service.read();
     const existing = read.record.asks.find(a => a.state !== 'resolved' && a.sources.some(s => s.thread === report.thread));
+    if (existing && phase === 'flag') continue; // New turns on an open ask still require evidence review.
     const fresh = `a-${crypto.createHash('sha256').update(`${report.thread}\n${report.message}${report.stopped ? `\nerror:${report.stoppedAt ?? ''}` : ''}`).digest('hex').slice(0, 24)}`;
     // This exact reply was already an ask the person settled: handled, never raised again.
     if (!existing && read.record.asks.some(a => a.id === fresh && a.state === 'resolved')) continue;
@@ -280,9 +281,14 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
     const unresolved = existing ?? read.record.asks.find(a => a.subject === subject && a.state !== 'resolved');
     const id = unresolved?.id ?? fresh;
     const source = { thread: report.thread, message: report.message, hash: cueSourceHash(JSON.stringify(report.content)) };
+    // A fallback for an already saved turn isn't new evidence. Never put it on hold for review.
+    if (!phase && !report.stopped && unresolved?.sources.some(s => s.thread === source.thread && s.message === source.message && s.hash === source.hash)) {
+      result.asks.push({ id, subject, revision: !read.provisional.includes(id) });
+      continue;
+    }
     try {
-      await service.change(read.generation, read.record.revision, { kind: 'ask', id, subject, content: { question: p.question, summary: p.summary, blocking: p.blocking, dueAt: p.dueAt, sources: [source], ...(p.show ? { show: p.show } : {}) } });
-      result.asks.push({ id, subject, revision: Boolean(unresolved) });
+      await service.change(read.generation, read.record.revision, { kind: 'ask', id, subject, content: { question: p.question, summary: p.summary, blocking: p.blocking, dueAt: p.dueAt, sources: [source], ...(p.show ? { show: p.show } : {}) } }, phase);
+      result.asks.push({ id, subject, revision: Boolean(unresolved) && !read.provisional.includes(id) });
     } catch (e: any) {
       // A source that changed since it was read waits for the next run; other failures stop the run.
       if (e.status !== 409 && e.status !== 404) throw e;
@@ -501,6 +507,7 @@ export type CueWatch = { seen: Record<string, string>; cursor: Record<string, st
   /** The last answer check (cueHeard); absent before the first. */
   heard?: CueHeardState };
 export type CueCatchUpPorts = {
+  onFlag?: () => void;
   /** Finished, idle work threads (no Puck conversations) with their cheap change signal. */
   work: () => Promise<CueWork[]>;
   /** The thread's newest completed reply, or for stopped work its newest reply that ended or failed; only called for threads whose signal changed. */
@@ -560,7 +567,6 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       if (heard && heard !== state.heard) { state.heard = heard; if (write) ports.state.write(state); }
     } catch (e: any) { console.error(`cue answer check skipped: ${e.message}`); }
   };
-  await hear(!first);
   const work = (await ports.work()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   let fresh = work.filter(w => state.seen[w.thread] !== w.signal);
   // The person already wrote to this work after its newest reply (decided 2026-12-08): that reply is handled, not an
@@ -570,12 +576,24 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   fresh = fresh.filter(w => !answered(w));
   if (first) {
     const since = now - CUE_FIRST_DAYS * 86_400_000;
-    for (const w of fresh) if (Date.parse(w.updatedAt) < since) state.seen[w.thread] = w.signal;
-    fresh = fresh.filter(w => Date.parse(w.updatedAt) >= since);
+    for (const w of fresh) if (!w.asking && Date.parse(w.updatedAt) < since) state.seen[w.thread] = w.signal;
+    fresh = fresh.filter(w => w.asking || Date.parse(w.updatedAt) >= since);
   }
-  // Flagged work goes first, so a failed reading still writes the first batch's flagged asks without a model; flagged
-  // work that spills into a later batch waits for the next run (I: needs more than about 15 long flagged reports).
+  // Publish all waiting turns before either kind of model call, even inside the reading cooldown.
   fresh.sort((a, b) => Number(Boolean(b.asking?.trim())) - Number(Boolean(a.asking?.trim())));
+  const early = new Map<CueWork, CueReport>();
+  const raisedNow: CueProduced = { read: 0, asks: [], skipped: [] };
+  for (const w of fresh) {
+    if (!w.asking?.trim()) continue;
+    const r = await ports.report(w.thread, w.stopped);
+    if (!r || (!w.stopped && (!r.text || r.message === state.cursor[w.thread]))) continue;
+    const report = { thread: w.thread, title: w.title, project: w.project, asking: w.asking, ...(w.stopped ? { stopped: true, stoppedAt: w.finishedAt ?? null } : {}), ...r };
+    early.set(w, report);
+    const before = raisedNow.asks.length;
+    await cueWrite(service, [cueFlaggedAsk(report, w.asking)], raisedNow, state.cursor, w.stopped ? undefined : 'flag');
+    if (raisedNow.asks.length > before) ports.onFlag?.();
+  }
+  await hear(!first);
   const quiet = (waiting: number): CueCaughtUp => ({ read: 0, asks: [], skipped: [], checked: work.length, waiting, first, failures: state.failures });
   // After a failure the gap doubles, up to 16 times, so a broken reading cannot call Puck every few minutes.
   const gap = (ports.gapMs ?? CUE_GAP_MS) * 2 ** Math.min(state.failures, 4);
@@ -584,7 +602,7 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   if (!fresh.length && state.failures) { state.failures = 0; ports.state.write(state); }
   if (!fresh.length || (state.lastReadAt !== null && now - state.lastReadAt < gap)) {
     if (first) ports.state.write(state);
-    return quiet(fresh.length);
+    return { ...quiet(fresh.length), asks: raisedNow.asks };
   }
   const total: CueCaughtUp = { read: 0, asks: [], skipped: [], checked: work.length, waiting: 0, first, failures: 0 };
   type Item = { work: CueWork; report: CueReport };
@@ -598,7 +616,7 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
         held = null;
         if (!item) {
           const w = fresh[next++];
-          const r = await ports.report(w.thread, w.stopped);
+          const r = early.get(w) ?? await ports.report(w.thread, w.stopped);
           // No reply yet, or the same reply read before (a title change moves the signal too): seen, without Puck.
           // A new stop is news even on a reply read before, and its failed reply may have no text.
           if (!r || (!w.stopped && (!r.text || state.cursor[w.thread] === r.message))) { state.seen[w.thread] = w.signal; continue; }

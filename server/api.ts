@@ -17,7 +17,7 @@ import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, upd
 import { authFetch, tokenSource } from './token.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
-import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueFirstLook } from './coordinator-service.ts';
+import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueProgress, cueClock } from './coordinator-service.ts';
 
 export type Route = (req: http.IncomingMessage, res: http.ServerResponse, m: RegExpExecArray) => Promise<unknown> | unknown;
 const routes: { method: string; re: RegExp; fn: Route }[] = [];
@@ -126,6 +126,8 @@ route('GET', '/events', (req, res) => {
   let pending: NodeJS.Timeout | undefined;
   const onChange = () => (pending ??= setTimeout(() => ((pending = undefined), send('update', {})), 200));
   const onDeploy = (x: unknown) => send('deploy', x);
+  const onCue = () => send('cue', cueProgress());
+  events.on('cue', onCue);
   events.on('change', onChange);
   events.on('deploy', onDeploy);
   const keep = setInterval(() => res.write(':\n\n'), 25_000);
@@ -136,6 +138,7 @@ route('GET', '/events', (req, res) => {
     clearTimeout(pending);
     events.off('change', onChange);
     events.off('deploy', onDeploy);
+    events.off('cue', onCue);
   });
 });
 
@@ -174,8 +177,17 @@ route('GET', '/cue', () => cueKnowledge().read());
 route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131072)));
 // Cheap check first; Puck (the person's Amp usage) runs only for newly finished work, at most once per gap.
 route('POST', '/cue/catch-up', async req => cueCatchUpNow((await readJSON(req, 1024))?.now === true));
-// Whether the next catch-up is the first look, so Home can say so while it runs.
-route('GET', '/cue/catch-up', () => ({ first: cueFirstLook() }));
+route('GET', '/cue/catch-up', cueProgress);
+route('POST', '/cue/visibility', async req => {
+  const { id, every } = await readJSON(req, 1024);
+  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || ![0, 30000, 60000, 300000].includes(every)) throw httpError(400, 'Invalid Cue page');
+  if (VERIFIED_AUTH) cueClock.page(id, every);
+  return { ok: true };
+});
+route('POST', '/cue/open/(a-[a-f0-9]{24})', (_q, _r, m) => {
+  cueKnowledge().opened(m[1]);
+  return cueKnowledge().read();
+});
 // Direction on an ask. Sending is on unless CUE_SENDING=0 (then planning and sending return 501).
 route('GET', '/cue/directions', () => cueDirections().view());
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));

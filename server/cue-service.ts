@@ -17,6 +17,10 @@ const refused = (status: number, message: string): never => { throw Object.assig
 export class CueService {
   constructor(private store: CueStore, private access: Access) {}
   close() { this.store.close(); }
+  opened(id: string) {
+    this.access.check();
+    this.store.opened(id);
+  }
   private async inspect(record: CueRecord, fresh: boolean | ((ask: CueAsk) => boolean) = false) {
     this.access.check();
     const sources = new Map<string, CueSource>(), now = new Set<string>();
@@ -54,7 +58,8 @@ export class CueService {
     visible.visits = visible.visits.map(v => ({ ...v, prior: v.prior.filter(t => authorizedThreads.has(t)) }));
     const visibleSources = new Set(visible.asks.flatMap(a => [...a.sources, ...(a.pending?.sources ?? [])]).map(s => JSON.stringify(s)));
     this.access.check();
-    return { generation: this.store.generation, record: visible, staleSources: staleSources.filter(s => visibleSources.has(JSON.stringify(s))), unavailable };
+    const provisional = this.store.provisional().filter(id => visible.asks.some(a => a.id === id));
+    return { generation: this.store.generation, record: visible, provisional, staleSources: staleSources.filter(s => visibleSources.has(JSON.stringify(s))), unavailable };
   }
   /**
    * `fresh` re-reads sources now, for decisions that send: every source, or the sources of the asks it picks. Plain
@@ -75,7 +80,7 @@ export class CueService {
     if (typeof value.generation !== 'string' || !Number.isSafeInteger(value.revision) || value.revision < 0) refused(400, 'Invalid Cue generation or revision');
     return this.change(value.generation, value.revision, value.change);
   }
-  async change(generation: string, revision: number, input: unknown) {
+  async change(generation: string, revision: number, input: unknown, phase?: 'flag' | 'reading') {
     this.access.check();
     if (generation !== this.store.generation) refused(409, 'Cue storage changed; reload and review the saved record');
     const change = cueChange(input);
@@ -108,7 +113,7 @@ export class CueService {
       if (sources?.some(s => before.staleSources.some(stale => JSON.stringify(stale) === JSON.stringify(s)))) refused(409, 'The evidence changed; refresh it before answering');
     }
     this.access.check();
-    const record = this.store.change(revision, change);
+    const record = this.store.change(revision, change, Date.now(), phase);
     // No asynchronous gap between the final epoch check and local commit.
     return this.inspect(record);
   }

@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { test } from 'node:test';
+import { CueClock } from '../server/cue-clock.ts';
+import { cueCatchUp, type CueWatch } from '../server/cue-producer.ts';
+import { cueOpenAsks, CUE_STOP_QUESTION } from '../server/cue-rank.ts';
+import { CueService } from '../server/cue-service.ts';
+import { CueStore, type CueAsk } from '../server/cue-store.ts';
+
+test('N1: one helper clock follows the visible page, expires abandoned leases and keeps checking without a page', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const times: number[] = [];
+  const clock = new CueClock(() => times.push(Date.now()));
+  clock.tick();
+  const advance = (seconds: number) => t.mock.timers.tick(seconds * 1000);
+  advance(299);
+  assert.deepEqual(times, [0]);
+  advance(1);
+  clock.page('Home', 30000);
+  advance(20); clock.page('Home', 30000);
+  advance(10);
+  clock.page('Home', 0);
+  for (let i = 0; i < 3; i++) { clock.page('Work', 60000); advance(20); }
+  advance(299);
+  assert.deepEqual(times, [0, 300000, 330000, 390000]);
+  advance(1);
+  assert.equal(times.at(-1), 690000);
+  clock.stop();
+});
+
+for (const action of ['focus', 'open', 'discuss', 'answer']) test(`N2: provisional before interpretation, then ${action}`, async t => {
+  const dir = fs.mkdtempSync('.amp/in/orb-backup/notice-');
+  const scope = { ownerId: 'user_test', kind: 'personal' as const, helperId: 'cue-test-helper', base: '/' };
+  const text = 'Please select the paper stock';
+  const content = [{ type: 'text', text }];
+  const service = new CueService(new CueStore(dir, scope), { check() {}, source: async () => JSON.stringify(content), visit: async () => false });
+  t.after(() => { service.close(); fs.rmSync(dir, { recursive: true }); });
+  let state: CueWatch | null = { cursor: {}, seen: {}, failures: 0, lastReadAt: Date.now() };
+  const run = (gapMs: number) => cueCatchUp(service, {
+    gapMs, state: { read: () => state, write: v => { state = v; } },
+    work: async () => [{ thread: 'T-paper', project: null, title: 'Paper', signal: 'M-paper', updatedAt: new Date().toISOString(), asking: text }],
+    report: async () => ({ message: 'M-paper', text, content, relay: true }),
+    interpret: async () => {
+      assert.equal(gapMs, 0);
+      const { generation, record, provisional } = await service.read();
+      const [ask] = record.asks;
+      assert.deepEqual(provisional, [ask.id]);
+      assert.equal(ask.question, text);
+      if (action === 'open') service.opened(ask.id);
+      if (action === 'discuss') await service.change(generation, record.revision, { kind: 'visit', id: 'v-paper', subject: ask.subject });
+      if (action === 'answer') await service.change(generation, record.revision, { kind: 'direction', direction: { id: 'd-paper', ask: ask.id, text: 'Matte', question: text, corrects: null, legs: [{ operation: 'op-paper', destination: 'T-paper', text: 'Matte' }] } });
+      return JSON.stringify({ asks: [{ report: 1, subject: 'Paper', question: 'Which paper?', summary: 'Matte or gloss', blocking: null, dueAt: null }] });
+    },
+  });
+  await run(300000);
+  const first = (await service.read()).record.asks[0];
+  assert.equal(first.question, text);
+  await run(0);
+  await run(0);
+  const { record, provisional } = await service.read();
+  assert.deepEqual(provisional, []);
+  assert.deepEqual(record.asks.map(a => a.id), [first.id]);
+  assert.equal(record.asks[0].question, action === 'focus' ? 'Which paper?' : text);
+  assert.equal(record.asks[0].summary, 'Matte or gloss');
+  assert.equal(record.asks[0].pending, null);
+});
+
+test('R: priority cannot cross bands, including exactly day three, stops and unequal waits', () => {
+  const ask = (id: string, openedAt: number, fields: Partial<CueAsk> = {}): CueAsk => ({ id, subject: 'other', openedAt, updatedAt: openedAt, state: 'open', sources: [], summary: '', question: id, blocking: null, dueAt: null, outcome: null, returnAt: null, pending: null, ...fields });
+  const asks = [ask('later', 2, { dueAt: 259200101 }), ask('old', 1), ask('priority', 99, { subject: 'a' }),
+    ask('blocked', 7, { blocking: 'Print' }), ask('stop', 5, { question: CUE_STOP_QUESTION }), ask('boundary', 6, { dueAt: 259200100 }),
+    ask('priority-new', 98, { blocking: 'Ship', subject: 'a' }), ask('priority-old', 42, { blocking: 'Mail', subject: 'a' })];
+  const record = { asks, subjects: [{ id: 'a', project: { id: 'p', name: 'Paper' } }], priorities: [{ id: 'p1', origin: 'user' as const, projects: ['p'], text: 'Paper first', expiresAt: null, retiredAt: null }] };
+  assert.deepEqual(cueOpenAsks(record, 100).map(a => a.id), ['priority-old', 'priority-new', 'stop', 'boundary', 'blocked', 'priority', 'old', 'later']);
+});

@@ -16,6 +16,7 @@
   import Icon from './components/Icon.svelte';
   import { setCueBar } from './lib/cue-theme.svelte.ts';
   import CueView from './components/CueView.svelte';
+  import { cueCheckEvery } from './lib/cue-check.ts';
   import Dialogs from './components/Dialogs.svelte';
   import VoiceSetup from './components/VoiceSetup.svelte';
   import type { Box } from './components/RailSide.svelte';
@@ -349,6 +350,21 @@
     return () => (clearInterval(t), window.removeEventListener('focus', onFocus), window.removeEventListener('cue-open', onOpen));
   });
 
+  onMount(() => {
+    if (FAKE_PREVIEW || sampleOn()) return;
+    const id = crypto.randomUUID();
+    const visibility = () => void api('cue/visibility', { id, every: document.hidden ? 0 : cueCheckEvery() }).catch(() => {});
+    visibility();
+    const timer = setInterval(() => { if (!document.hidden) visibility(); }, 10000);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('cue-check-every', visibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('cue-check-every', visibility);
+    };
+  });
+
   // Reload when the served UI changes (after a deploy whose built UI differs), so the page runs the new UI. A docs-only
   // or server-only deploy keeps the page. The open view, typed text, open folds and scroll positions survive.
   $effect(() => {
@@ -364,6 +380,7 @@
     const connect = () => {
       es?.close();
       es = new EventSource(`${BASE}api/events`);
+      es.addEventListener('cue', e => window.dispatchEvent(new CustomEvent('cue-progress', { detail: JSON.parse((e as MessageEvent).data) })));
       es.addEventListener('access-refused', () => refuseAccess('Cue lost its connection to your Amp account.', 'connection'));
       // A hello after the first (the helper restarted, or the page came back) refreshes the views; the first comes as
       // they load, so it would only read everything twice.

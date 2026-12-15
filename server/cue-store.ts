@@ -115,6 +115,8 @@ export class CueStore {
       if (!identity || !/^[a-f0-9-]{36}$/.test(identity.generation) || JSON.parse(fs.readFileSync(manifest, 'utf8')).generation !== identity.generation) unavailable();
       fs.chmodSync(manifest, 0o600);
       this.generation = identity.generation;
+      // Keep the record shape readable by older helpers. Only an unfinished reading needs this extra state.
+      db.exec('CREATE TABLE IF NOT EXISTS cue_provisional (scope TEXT, ask TEXT, locked INTEGER DEFAULT 0, PRIMARY KEY(scope, ask))');
       const empty: CueRecord = { revision: 0, subjects: [], asks: [], priorities: [], visits: [], directions: [] };
       db.transaction(() => {
         const registered = Boolean(db!.prepare('SELECT 1 FROM cue_scopes WHERE scope = ?').get(this.scope));
@@ -178,8 +180,15 @@ export class CueStore {
     } catch { return unavailable(); }
   }
 
+  provisional() {
+    return this.db.prepare('SELECT ask FROM cue_provisional WHERE scope = ?').pluck().all(this.scope) as string[];
+  }
+  opened(id: string) {
+    this.db.prepare('UPDATE cue_provisional SET locked = 1 WHERE scope = ? AND ask = ?').run(this.scope, id);
+  }
+
   /** One atomic change from a service-authorized caller, never a replacement snapshot from a browser. */
-  change(expected: number, input: unknown, now = Date.now()): CueRecord {
+  change(expected: number, input: unknown, now = Date.now(), phase?: 'flag' | 'reading'): CueRecord {
     const change = cueChange(input);
     if (!time(expected) || !time(now)) return invalid();
     return this.db.transaction(() => {
@@ -197,6 +206,13 @@ export class CueStore {
           const old = r.asks.find(a => a.id === change.id);
           if (old) {
             if (old.subject !== change.subject || old.state === 'resolved') return fail(409, 'A resolved ask or its subject cannot be rewritten');
+            if (phase === 'reading' && JSON.stringify(old.sources) === JSON.stringify(change.content.sources)) {
+              const flag = this.db.prepare('DELETE FROM cue_provisional WHERE scope = ? AND ask = ? RETURNING locked').get(this.scope, old.id) as { locked: number } | undefined;
+              if (!flag || old.pending) return r;
+              const question = flag.locked ? old.question : change.content.question;
+              Object.assign(old, change.content, { question, updatedAt: now });
+              break;
+            }
             // New evidence waits for review; don't replace the question under an unfinished answer.
             if (contentKey(old) !== contentKey(change.content)) {
               old.pending = change.content;
@@ -204,6 +220,7 @@ export class CueStore {
             }
           } else {
             if (r.asks.some(a => a.subject === change.subject && a.state !== 'resolved')) return fail(409, 'This subject already has an unresolved ask');
+            if (phase === 'flag') this.db.prepare('INSERT INTO cue_provisional (scope, ask) VALUES (?, ?)').run(this.scope, change.id);
             r.asks.push({ ...change.content, id: change.id, subject: change.subject, state: 'open', returnAt: null, openedAt: now, updatedAt: now, outcome: null, pending: null });
           }
           break;
@@ -274,6 +291,11 @@ export class CueStore {
           break;
         }
       }
+      if (change.kind === 'direction') this.opened(change.direction.ask);
+      if (change.kind === 'visit') for (const a of r.asks) if (a.subject === change.subject) this.opened(a.id);
+      if (change.kind === 'review' || change.kind === 'settle' || change.kind === 'resolve') {
+        this.db.prepare('DELETE FROM cue_provisional WHERE scope = ? AND ask = ?').run(this.scope, change.id);
+      }
       r.revision++;
       const body = JSON.stringify(r);
       if (Buffer.byteLength(body) > 8 * 1024 * 1024) return fail(409, 'Cue record is full; no saved work was removed');
@@ -283,19 +305,5 @@ export class CueStore {
   }
 }
 
-/** No clock mutation is needed to recover parked work after a restart or absence. */
-export function cueOpenAsks(record: CueRecord, now = Date.now()): CueAsk[] {
-  const priorities = record.priorities.filter(p => p.retiredAt === null && (p.expiresAt === null || p.expiresAt > now));
-  const project = (ask: CueAsk) => record.subjects.find(s => s.id === ask.subject)?.project?.id;
-  const preference = (a: CueAsk, b: CueAsk) => {
-    // Newer user corrections precede older assumptions. Unmentioned projects tie, not outrank a named project.
-    for (const p of priorities.filter(p => p.origin === 'user').reverse().concat(priorities.filter(p => p.origin === 'assumed').reverse())) {
-      const ai = p.projects.indexOf(project(a) ?? ''), bi = p.projects.indexOf(project(b) ?? '');
-      if (ai !== bi) return (ai < 0 ? p.projects.length : ai) - (bi < 0 ? p.projects.length : bi);
-    }
-    return 0;
-  };
-  return record.asks.filter(a => a.state === 'open' || (a.state === 'parked' && a.returnAt !== null && a.returnAt <= now)).sort((a, b) => preference(a, b) || Number(cuePressing(b, now)) - Number(cuePressing(a, now)) || a.openedAt - b.openedAt || a.id.localeCompare(b.id));
-}
-export const cuePressing = (ask: CueAsk, now = Date.now()) => Boolean(ask.blocking || (ask.dueAt !== null && ask.dueAt <= now + 3 * 24 * 60 * 60 * 1000));
+export { cueOpenAsks, cuePressing } from './cue-rank.ts';
 export const cueSourceHash = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
