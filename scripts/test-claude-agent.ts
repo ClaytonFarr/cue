@@ -6,6 +6,15 @@ import { test } from 'node:test';
 import { claudeStatus, claudeTurn } from '../server/claude-agent.ts';
 import { modelAccounts } from '../server/model-accounts.ts';
 import { discussion } from '../server/model-discussion.ts';
+import { proveProposal } from './model-proof.ts';
+
+// Studio's network-denied, empty-home replay of 2aa6a3c, not the lost signed-in event.
+// Only the public init fields from installed CLI 2.1.332 are retained.
+const studioInit = {
+  type: 'system', subtype: 'init', apiKeySource: 'none', permissionMode: 'dontAsk',
+  tools: ['mcp__cue__propose'], mcp_servers: [{ name: 'cue', status: 'connected', source: 'sdk' }],
+  plugins: [], skills: [], slash_commands: [],
+};
 
 /** Real SDK, fake installed CLI. The fixture accepts only synthetic input and never uses a network. */
 function setup(t: import('node:test').TestContext) {
@@ -53,13 +62,23 @@ createInterface({input:process.stdin}).on('line', line => {
   const account={email:mode==='changed'?'other@example.org':'private@example.org',apiProvider:mode==='provider'?'bedrock':'firstParty',
     apiKeySource:mode==='switch'?'apiKeyHelper':undefined,tokenSource:mode==='override'?'env':undefined,subscriptionType:mode==='blank'?' ':'pro'};
   const mcpServers=[{name:'cue',status:mode==='down'?'failed':'connected',tools:[{name:mode==='wrong'?'other':'propose'}]}];
-  const response=m.request.subtype==='mcp_status'?{mcpServers}:{account,models:[],commands:[],agents:[]};
+  const commands=mode==='command'?[{name:'private fixture'}]:[];
+  const agents=['claude','Explore','general-purpose','Plan','statusline-setup'].map(name=>({name}));
+  if(mode==='agent') agents.push({name:'private fixture'});
+  const response=m.request.subtype==='mcp_status'?{mcpServers}:{account,models:[],commands,agents};
   send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response}});
  } else if(m.type==='user') {
   record('prompt');
-  if(mode!=='missing' && mode!=='early') send({type:'system',subtype:'init',apiKeySource:mode==='late-key'?'user':'none',permissionMode:'dontAsk',
-    plugins:mode==='plugin'?[{name:'other'}]:[],skills:mode==='skill'?['doctor']:[],
-    tools:mode==='extra'?['Bash','mcp__cue__propose']:['mcp__cue__propose'],mcp_servers:[{name:'cue',status:'connected'}]});
+  const event = ${JSON.stringify(studioInit)};
+  if(mode==='late-key') event.apiKeySource='user';
+  if(mode==='plugin') event.plugins.push({name:'private fixture'},{name:'cc-plugin-tips'});
+  if(mode==='skill') event.skills.push('private fixture','doctor');
+  if(mode==='slash') event.slash_commands.push('private fixture');
+  if(mode==='extra') event.tools.push('Bash');
+  if(mode==='permission') event.permissionMode='default';
+  if(mode==='disconnected') event.mcp_servers[0].status='failed';
+  if(mode==='stream') { console.error('private fixture'); process.exit(1); }
+  if(mode!=='missing' && mode!=='early') send(event);
   if(mode==='proposal' || mode==='early') return send({type:'control_request',request_id:'draft',request:{subtype:'mcp_message',server_name:'cue',
     message:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'propose',arguments:{intent:'answer',text:'Friday.'}}}}});
   send({type:'result',subtype:'success',result:'synthetic response',is_error:false,permission_denials:mode==='denied'?[{tool_name:'Bash'}]:[]});
@@ -82,6 +101,28 @@ test('the SDK only accepts a proposal after the CLI confirms the tool list', asy
   const result = await run();
   assert.deepEqual(calls, [{ intent: 'answer', text: 'Friday.' }]);
   assert.equal(result, label);
+});
+
+test('Studio init replay reaches the fresh-label proof and distinguishes stops before a proposal', async t => {
+  const { mode, log } = setup(t);
+  let stage = '';
+  const run = () => proveProposal((text, propose, signal) => claudeTurn(text, propose, signal, value => { stage = value; }));
+  mode('proposal');
+  await run();
+  assert.equal(stage, 'result');
+  const stops = {
+    missing: 'result before init', stream: 'stream before init', 'late-key': 'init billing',
+    permission: 'init permissions', plugin: 'init plugins (2, cc-plugin-tips)', skill: 'init skills (2, doctor)',
+    slash: 'init commands', extra: 'init tools', disconnected: 'init servers',
+  };
+  const observed: Record<string, string> = {};
+  for (const name of Object.keys(stops)) {
+    mode(name);
+    await assert.rejects(run(), /^Error: Claude Code turn failed/);
+    observed[name] = stage;
+  }
+  assert.equal(log().split('\n').filter(s => s === 'prompt').length, 1 + Object.keys(stops).length);
+  assert.deepEqual(observed, stops);
 });
 
 test('no login, API billing, cloud and unknown credentials do not start inference', async t => {
@@ -136,6 +177,11 @@ test('check SDK billing before releasing the prompt; disable built-in tools and 
     await assert.rejects(turn());
     assert.equal(stage, 'proposal server check');
   }
+  for (const name of ['command', 'agent']) {
+    mode(name);
+    await assert.rejects(turn());
+    assert.equal(stage, `preflight ${name}s`);
+  }
   assert.ok(!log().includes('prompt\n'));
   mode('ok');
   assert.equal(await turn(), 'synthetic response');
@@ -145,10 +191,8 @@ test('check SDK billing before releasing the prompt; disable built-in tools and 
   assert.ok(args.includes('--disable-slash-commands'));
   assert.ok(args.includes('--no-session-persistence'));
   assert.deepEqual(args.filter(a => a.startsWith('--allowedTools')), ['--allowedTools=mcp__cue__propose']);
-  for (const name of ['denied', 'extra', 'missing', 'plugin', 'skill', 'late-key']) {
-    mode(name);
-    await assert.rejects(turn());
-    assert.equal(stage, name === 'denied' ? 'result' : 'init event');
-  }
-  assert.equal(log().split('\n').filter(s => s === 'prompt').length, 7);
+  mode('denied');
+  await assert.rejects(turn());
+  assert.equal(stage, 'result');
+  assert.equal(log().split('\n').filter(s => s === 'prompt').length, 2);
 });

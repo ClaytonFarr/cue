@@ -44,7 +44,13 @@ Studio reproduced that Claude result with the installed Homebrew CLI 2.1.332 in 
 
 The Linux CLI also reported four built-in plugins and three skills despite empty SDK tool and skill lists. Disabling the four plugins and slash commands yielded empty lists and only `mcp__cue__propose`. Cue still checks those lists and requires `apiKeySource: none` on the init event. A network-denied test cannot establish signed-in behavior.
 
-**Next trial: Claude only.** After independent clearance and fresh approval, run `CUE_INSTANCE=models-trial node --import tsx scripts/chatgpt-trial.ts --claude-only` in the reviewed checkout in your own foreground Terminal tab. Separately consent to checking the existing login and to one synthetic proposal. No new login, ChatGPT profile access, alternate billing route or fallback. Report only the fixed stage or success. Do not capture the session.
+**Studio at `2aa6a3c` - live trials stopped.** The Claude-only run passed the subscriber and proposal server checks, then reported “Claude Code init event” without fallback. This is further than the likely pre-prompt stop at `6d6670d`. The init guard did not change. No evidence shows a regression in that guard. The new run reached prompt release, so inference and charges are unknown. No live event was retained.
+
+**Two-failure review.** We assumed the signed-out startup represented a signed-in home and that the stage identified a rejected event. Studio's network-denied, empty-home replay passed the unchanged guard. Its sanitized fields now drive the real SDK test with a simulated subscriber and proposal. Before the diagnostic change, six field mismatches, a premature result and a broken stream all reproduced the same message. None identifies the live cause.
+
+Choose a network-denied comparison using the existing login over relaxing the guard or trying another live turn. The diagnostic candidate checks commands and unexpected agents before prompt release. It separates a stream failure, a premature result and individual init checks. Only counts and known public plugin and skill names can appear. Claude Code 2.1.332's `Vo` registry lists 15 plugins. Disable the 13 optional ones per invocation. Leave security and HIPAA policy intact and stop if any plugin appears. Both the old and new options yielded empty plugin, command and skill lists on Linux with an empty home. Account-dependent plugins remain a hypothesis.
+
+**Blocked before another attempt.** Studio needs separate approval for a network-denied replay with the existing home and OS user. Verify denial first. Compare `2aa6a3c` and the candidate with the same synthetic input. Require a failing then passing replay, sanitized evidence and independent clearance. If the baseline passes, stop. No new login, ChatGPT profile access, live request, alternate billing route or fallback. Keep the helper disabled.
 
 ## Open discussion after the trial
 

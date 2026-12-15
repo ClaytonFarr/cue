@@ -3,9 +3,38 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { createSdkMcpServer, query, resolveSettings, tool, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, query, resolveSettings, tool, type SDKSystemMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { agentInstructions, ClaudeUnavailable } from './model-discussion.ts';
+
+// Claude Code 2.1.332's builtin registry (Vo). Never override security or HIPAA policy.
+const optionalPlugins = [
+  'cc-plugin-agents-md', 'cc-plugin-telemetry', 'cc-plugin-privacy', 'cc-plugin-plugin-authoring',
+  'cc-plugin-mods-guide', 'cc-plugin-tips', 'cc-plugin-mermaid', 'cc-plugin-responsive-mode',
+  'cc-plugin-diff', 'cc-plugin-promos', 'cc-plugin-you-should-know', 'cc-plugin-easel', 'claude-platform',
+];
+const publicPlugins = [...optionalPlugins, 'cc-plugin-sec-default', 'cc-plugin-hipaa-default'];
+const builtinAgents = ['claude', 'Explore', 'general-purpose', 'Plan', 'statusline-setup'];
+
+// Print only counts and known public names. Local plugin and skill names can contain private data.
+function initFailure(event: SDKSystemMessage) {
+  if (event.apiKeySource !== 'none') return 'init billing';
+  if (event.permissionMode !== 'dontAsk') return 'init permissions';
+  if (!Array.isArray(event.plugins)) return 'init plugins';
+  if (event.plugins.length) {
+    const names = publicPlugins.filter(name => event.plugins.some(p => p?.name === name));
+    return `init plugins (${[event.plugins.length, ...names].join(', ')})`;
+  }
+  if (!Array.isArray(event.skills)) return 'init skills';
+  if (event.skills.length) {
+    const names = ['design', 'doctor', 'plugin-authoring'].filter(name => event.skills.includes(name));
+    return `init skills (${[event.skills.length, ...names].join(', ')})`;
+  }
+  if (event.slash_commands?.length !== 0) return 'init commands';
+  if (event.tools?.length !== 1 || event.tools[0] !== 'mcp__cue__propose') return 'init tools';
+  if (event.mcp_servers?.length !== 1 || event.mcp_servers[0]?.name !== 'cue'
+    || event.mcp_servers[0].status !== 'connected') return 'init servers';
+}
 
 /** Claude Code owns sign-in. Never accept a token, substitute the SDK's bundled CLI or silently drop a billing override. */
 async function installed(cwd: string) {
@@ -81,38 +110,38 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
       settings: {
         disableAllHooks: true, autoMemoryEnabled: false, disableBundledSkills: true, disableSkillShellExecution: true,
         syncClaudeAiPlugins: false, syncClaudeAiSkills: false,
-        enabledPlugins: {
-          'cc-plugin-agents-md@builtin': false, 'cc-plugin-telemetry@builtin': false,
-          'cc-plugin-privacy@builtin': false, 'cc-plugin-plugin-authoring@builtin': false,
-        },
+        enabledPlugins: Object.fromEntries(optionalPlugins.map(name => [`${name}@builtin`, false])),
       },
       permissionMode: 'dontAsk', persistSession: false, maxTurns: 2,
       systemPrompt: agentInstructions,
     } });
-    const { account } = await session.initializationResult();
+    const { account, commands, agents } = await session.initializationResult();
     stage?.('account and billing check');
     if (!account || account.email !== login.email || account.apiProvider !== 'firstParty'
       || typeof account.subscriptionType !== 'string' || !account.subscriptionType.trim()
       || (account.apiKeySource !== undefined && account.apiKeySource !== 'none')
       || (account.tokenSource !== undefined && account.tokenSource !== 'claude.ai')) throw new ClaudeUnavailable('unknown');
+    stage?.('preflight commands');
+    if (commands.length) throw Error();
+    stage?.('preflight agents');
+    if (agents.some(agent => !builtinAgents.includes(agent.name))) throw Error();
     // mcp_servers_applied covers serialized servers, not the in-process SDK server.
     stage?.('proposal server check');
     const servers = await session.mcpServerStatus();
     if (servers.length !== 1 || servers[0].name !== 'cue' || servers[0].status !== 'connected'
       || servers[0].tools?.length !== 1 || servers[0].tools[0].name !== 'propose') throw Error();
-    stage?.('init event');
+    stage?.('stream before init');
     release(true);
     for await (const event of session) {
       controller.signal.throwIfAborted();
       if (event.type === 'system' && event.subtype === 'init') {
-        if (event.apiKeySource !== 'none' || event.permissionMode !== 'dontAsk' || event.plugins.length || event.skills.length
-          || event.tools.length !== 1 || event.tools[0] !== 'mcp__cue__propose' || event.mcp_servers.length !== 1
-          || event.mcp_servers[0].name !== 'cue' || event.mcp_servers[0].status !== 'connected') break;
+        const failure = initFailure(event);
+        if (failure) { stage?.(failure); break; }
         initialized = true;
         stage?.('proposal');
       }
       if (event.type !== 'result') continue;
-      if (!initialized) break;
+      if (!initialized) { stage?.('result before init'); break; }
       stage?.('result');
       if (event.subtype !== 'success' || event.is_error || event.permission_denials.length || !event.result.trim()) break;
       return event.result;
