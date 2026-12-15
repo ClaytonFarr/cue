@@ -258,7 +258,8 @@ server.on('request', async (req, res) => {
       if (p === '/cue') return json(res, 200, scenario === 'first' ? await firstCue.read() : await cue.read());
       if (scenario === 'first' && (p === '/coordinator' || p === '/sidebar')) return json(res, 200, p === '/sidebar' ? { pinned: [], projects: [], spaces: [], recent: [] } : { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: [], conversations: [], coverage: { loaded: 0, limit: 200, complete: true }, observedAt: new Date().toISOString() });
       if (p === '/coordinator') return json(res, 200, { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: coordinatorWork, conversations: [puckConversation, olderPuckConversation], coverage: { loaded: coordinatorWork.length, limit: 200, complete: false }, observedAt: new Date().toISOString() });
-      if (p === '/cue/directions') return json(res, 200, await directions.view());
+      const view = /^\/cue\/directions(?:\/([\w-]+))?$/.exec(p);
+      if (view) return json(res, 200, await directions.view(view[1]));
       if (p === '/cue/catch-up') return json(res, 200, { first: scenario === 'first' || watch === null });
       if (p === '/coordinator/operations') return json(res, 200, {generation:operationGeneration, boundaryAcknowledged:false, dispatchEnabled:false, operations:[...operationFixtures.values()]});
       if (p.startsWith('/coordinator/topics/')) {
@@ -336,12 +337,13 @@ server.on('request', async (req, res) => {
         interpret: fixtureReader, state: { read: () => watch, write: v => { watch = v; } } })), fixture: true });
       if (p === '/cue/direction/plan') return json(res, 200, await directions.plan(body));
       if (p === '/cue/direction') return json(res, 200, await directions.send(body));
-      const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/(check|cancel|abandon)$/.exec(p);
-      if (leg) return json(res, 200, await directions.leg(leg[1], leg[2] as 'check' | 'cancel' | 'abandon'));
+      const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/cancel$/.exec(p);
+      if (leg) return json(res, 200, await directions.cancel(leg[1]));
       if (p === '/cue-preview/delivery') {
         if (!chats.has(body.thread) || !['ok', 'late', 'drop'].includes(body.mode)) return json(res, 400, { error: 'Expected a fixture thread and ok, late or drop' });
         delivery.set(body.thread, body.mode);
         if (body.mode === 'ok') for (const k of [...hiddenReceipts]) if (k.startsWith(`${body.thread}/`)) hiddenReceipts.delete(k);
+        await directions.check();
         return json(res, 200, { ok: true, fake: true });
       }
       if (p === '/cue-preview/archive') {

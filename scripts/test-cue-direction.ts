@@ -8,7 +8,7 @@ import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
 import { CoordinatorJournal } from '../server/coordinator-journal.ts';
 import { CoordinatorOperations } from '../server/coordinator-operations.ts';
-import { CueDirections } from '../server/cue-direction.ts';
+import { CueDirections, replyAfter } from '../server/cue-direction.ts';
 
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
@@ -28,11 +28,13 @@ async function setup() {
   // The work side: what actually arrived, by recipient and message ID. "late" arrives but its receipt shows only after reveal().
   const arrived = new Set<string>(), hidden = new Set<string>();
   const modes: Record<string, Mode> = {};
+  const attempts: string[] = [];
   const sends: string[] = [], texts: [string, string][] = [];
   const gone = new Set<string>(); // arrived, then unlisted for a while (vanish), until listLate()
   const transport = {
     create: async () => { throw new Error('directions never create conversations'); },
     send: async (recipient: string, messageId: string, text: string) => {
+      attempts.push(messageId);
       if (modes[recipient] === 'drop') throw new Error('connection dropped before the message arrived');
       sends.push(recipient); texts.push([recipient, text]);
       arrived.add(`${recipient}/${messageId}`);
@@ -47,65 +49,50 @@ async function setup() {
       return !arrived.has(k) ? 'absent' as const : hidden.has(k) ? 'queued' as const : 'present' as const;
     },
   };
-  let lookFails = false, settleAfterMs = 0, confirmAfterMs = 0;
+  let lookFails = false;
   const allowed = new Set(['T-price', 'T-copy']);
   const access = { check: () => {}, recipient: async (t: string) => allowed.has(t), source: async (s: { thread: string; message: string }) => live.has(`${s.thread}/${s.message}`) };
-  let ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction', get settleAfterMs() { return settleAfterMs; }, get confirmAfterMs() { return confirmAfterMs; } });
+  let ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction' });
   const make = () => new CueDirections(service, { operations: () => ops });
   let directions = make();
   const settle = async () => {
     for (let i = 0; i < 100; i++) { const v = await directions.view(); if (!v.directions.some(d => d.legs.some(l => l.state === 'dispatching' || (l.state === 'reserved' && !l.held)))) return v; await new Promise(r => setTimeout(r, 10)); }
     return directions.view();
   };
-  return { dir, live, service, modes, fresh, allowed, vanish: () => { for (const k of hidden) { arrived.delete(k); gone.add(k); } hidden.clear(); }, listLate: () => { for (const k of gone) arrived.add(k); gone.clear(); }, failLooks: (v: boolean) => { lookFails = v; }, waitBeforeAbsent: (ms: number) => { settleAfterMs = ms; }, confirmGap: (ms: number) => { confirmAfterMs = ms; }, sends, texts: (r: string) => texts.filter(x => x[0] === r).map(x => x[1]), get directions() { return directions; }, settle,
+  return { dir, live, service, modes, fresh, allowed, vanish: () => { for (const k of hidden) { arrived.delete(k); gone.add(k); } hidden.clear(); }, listLate: () => { for (const k of gone) arrived.add(k); gone.clear(); }, failLooks: (v: boolean) => { lookFails = v; }, attempts, sends, texts: (r: string) => texts.filter(x => x[0] === r).map(x => x[1]), get directions() { return directions; }, settle,
     reveal: () => hidden.clear(),
-    restart: () => { ops.close(); ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction', get settleAfterMs() { return settleAfterMs; }, get confirmAfterMs() { return confirmAfterMs; } }); directions = make(); },
+    restart: () => { ops.close(); ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction' }); directions = make(); },
     close: () => { ops.close(); service.close(); } };
 }
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
 const D1 = 'd-pricing-0000000000001';
 
-test('the words go as written: straight to the work that asked, or to all open work only when asked, shown first', async () => {
+test('the words go as written: straight to the work that asked only', async () => {
   const t = await setup();
   try {
     const words = 'Check tax first; ready the copy but do not publish.';
     const one = await t.directions.plan({ ask: 'ask-pricing', text: words });
     assert.deepEqual(one.legs, [{ destination: 'T-price', text: words }]);
     assert.equal(one.straight, true);
-    const several = await t.directions.plan({ ask: 'ask-copy', text: words, several: true });
-    assert.deepEqual(several.legs, [{ destination: 'T-copy', text: words }, { destination: 'T-price', text: words }], 'the asking work first, each with the same words');
-    assert.equal(several.straight, false);
-    assert.match(several.why!, /more than one/);
+    await assert.rejects(t.directions.plan({ ask: 'ask-copy', text: words, several: true }), (e: any) => e.status === 400);
     for (const bad of [{ ask: 'ask-pricing', text: words, several: 'yes' }, { ask: 'ask-pricing', text: words, legs: [] }, { ask: 'ask-pricing', text: '  ' }])
       await assert.rejects(t.directions.plan(bad), (e: any) => e.status === 400, JSON.stringify(bad));
-    const nine = Array.from({ length: 9 }, () => ({ destination: 'T-price', text: words }));
-    await assert.rejects(t.directions.send({ id: D1, ask: 'ask-pricing', text: words, corrects: null, legs: nine }), (e: any) => e.status === 400 && /at most 8/.test(e.message));
+    const extra = { destination: 'T-copy', text: words };
+    for (const legs of [[...one.legs, extra], [extra], [{ destination: 'T-price', text: 'Edited' }]])
+      await assert.rejects(t.directions.send({ id: D1, ask: 'ask-pricing', text: words, corrects: null, legs }), (e: any) => e.status === 400);
     assert.equal(t.sends.length, 0, 'planning sends nothing');
   } finally { t.close(); }
 });
 
-test('a split direction reserves one leg per work; a confirmed leg is never resent and an unconfirmed one is only checked', async () => {
+test('a single answer keeps spaces and line breaks and the record holds no delivery state', async () => {
   const t = await setup();
   try {
-    const plan = await t.directions.plan({ ask: 'ask-pricing', text: 'Check tax first; ready the copy but do not publish.', several: true });
-    assert.equal(plan.straight, false);
-    // The person trims each leg in the preview before sending.
-    plan.legs[0].text = 'Check tax first.'; plan.legs[1].text = 'Ready the copy; do not publish.';
-    t.modes['T-copy'] = 'late';
-    await t.directions.send({ id: D1, ask: 'ask-pricing', text: 'Check tax first; ready the copy but do not publish.', corrects: null, legs: plan.legs });
-    let l = legs(await t.settle(), D1);
-    assert.equal(l['T-price'].state, 'received');
-    assert.equal(l['T-copy'].state, 'unconfirmed', 'no receipt is not proof of loss, and not received either');
-    l = legs(await t.directions.leg(`${D1}-2`, 'check'), D1);
-    assert.equal(l['T-copy'].state, 'unconfirmed');
-    t.reveal();
-    l = legs(await t.directions.leg(`${D1}-2`, 'check'), D1);
-    assert.equal(l['T-copy'].state, 'received');
-    await t.directions.leg(`${D1}-1`, 'check');
-    assert.deepEqual(t.sends.sort(), ['T-copy', 'T-price'], 'each leg was sent exactly once');
-    const saved = (await t.service.read()).record.directions;
-    assert.deepEqual(saved.map(d => d.legs.map(x => x.text)), [['Check tax first.', 'Ready the copy; do not publish.']]);
-    assert.equal(JSON.stringify(saved).includes('received'), false, 'the Cue record holds no delivery state');
+    const text = '  Check tax.\nKeep $249. ';
+    const { legs } = await t.directions.plan({ ask: 'ask-pricing', text });
+    await t.directions.send({ id: D1, ask: 'ask-pricing', text, corrects: null, legs });
+    await t.settle();
+    assert.deepEqual(t.texts('T-price'), [text]);
+    assert.equal(JSON.stringify((await t.service.read()).record.directions).includes('received'), false);
   } finally { t.close(); }
 });
 
@@ -161,7 +148,7 @@ test('a correction is a new direction, held behind an unconfirmed one to the sam
     v = await t.settle();
     assert.equal(legs(v, D3)['T-copy'].held, true, 'a newer correction waits behind the older unsent one');
     t.reveal(); t.modes['T-copy'] = 'ok';
-    await t.directions.leg(`${D1}-1`, 'check');
+    await t.directions.check();
     v = await t.settle();
     assert.equal(legs(v, D2)['T-copy'].state, 'received', 'once the earlier leg is confirmed, the held correction goes by itself');
     assert.equal(legs(v, D3)['T-copy'].state, 'received');
@@ -181,9 +168,8 @@ test('changed evidence holds direction; the browser record route cannot write di
     assert.equal(t.sends.length, 0);
     // The hold covers the work itself, not only its own ask: another ask cannot direct it, and it is not offered.
     await assert.rejects(t.directions.send({ id: 'd-copy-to-price-000000001', ask: 'ask-copy', text: 'Change the price now.', corrects: null, legs: [{ destination: 'T-price', text: 'Change the price now.' }] }), (e: any) => e.status === 409);
-    const plan = await t.directions.plan({ ask: 'ask-copy', text: 'Ready the copy and change the price.', several: true });
+    const plan = await t.directions.plan({ ask: 'ask-copy', text: 'Ready the copy and change the price.' });
     assert.deepEqual(plan.legs.map(l => l.destination), ['T-copy']);
-    assert.equal(plan.straight, false, 'Send to More Work shows its preview even with one piece of work');
     assert.equal(t.sends.length, 0);
     const r = await t.service.read();
     await assert.rejects(t.service.update({ generation: r.generation, revision: r.record.revision, change: { kind: 'direction', direction: { id: D1, ask: 'ask-copy', text: 'x', corrects: null, legs: [{ operation: 'op-000000000000000001', destination: 'T-copy', text: 'x' }] } } }), (e: any) => e.status === 400);
@@ -225,7 +211,7 @@ test('a queued leg waits while its work has changed evidence, and goes after Rev
     t.live.set('T-price/M-price2', next);
     await t.service.change(r.generation, r.record.revision, { kind: 'ask', id: 'ask-pricing', subject: 'pricing', content: { question: 'Keep $290?', summary: 'Changed.', blocking: null, dueAt: null, sources: [{ thread: 'T-price', message: 'M-price2', hash: cueSourceHash(next) }] } });
     t.reveal(); t.modes['T-price'] = 'ok';
-    await t.directions.leg(`${D1}-1`, 'check');
+    await t.directions.check();
     let v = await t.settle();
     assert.equal(legs(v, D2)['T-price'].state, 'reserved');
     assert.equal(legs(v, D2)['T-price'].review, true);
@@ -247,7 +233,7 @@ test('a cancelled correction does not use up the one correction', async () => {
     await t.settle();
     const D2 = 'd-copy-correction-000002';
     await t.directions.send({ id: D2, ask: 'ask-copy', text: 'Hold it.', corrects: D1, legs: [{ destination: 'T-copy', text: 'Hold it.' }] });
-    await t.directions.leg(`${D2}-1`, 'cancel');
+    await t.directions.cancel(`${D2}-1`);
     await t.directions.send({ id: 'd-copy-correction-000003', ask: 'ask-copy', text: 'Publish Monday.', corrects: D1, legs: [{ destination: 'T-copy', text: 'Publish Monday.' }] });
     const both = await Promise.allSettled([
       t.directions.send({ id: 'd-copy-race-a-0000000004', ask: 'ask-copy', text: 'A.', corrects: 'd-copy-correction-000003', legs: [{ destination: 'T-copy', text: 'A.' }] }),
@@ -279,7 +265,7 @@ test('a send refused after its legs were reserved is never delivered; a retry wi
   } finally { t.close(); }
 });
 
-test('a split refused before the evidence changed asks for a fresh split instead of failing forever', async () => {
+test('a split refused before the evidence changed asks for a fresh answer instead of failing forever', async () => {
   const t = await setup();
   try {
     const change = t.service.change.bind(t.service);
@@ -300,10 +286,10 @@ test('a split refused before the evidence changed asks for a fresh split instead
     await assert.rejects(t.directions.send(split), (e: any) => e.status === 409);
     const r = await t.service.read();
     await t.service.change(r.generation, r.record.revision, { kind: 'review', id: 'ask-pricing' });
-    await assert.rejects(t.directions.send(split), (e: any) => e.status === 409 && /fresh split/.test(e.message));
+    await assert.rejects(t.directions.send(split), (e: any) => e.status === 409 && /fresh answer/.test(e.message));
     await t.directions.send({ ...split, id: 'd-pricing-fresh-00000002' });
     await t.settle();
-    assert.deepEqual(t.texts('T-price'), ['Set $290 now.'], 'the fresh split is sent once; the stale one never');
+    assert.deepEqual(t.texts('T-price'), ['Set $290 now.'], 'the fresh answer is sent once; the stale one never');
   } finally { t.close(); }
 });
 
@@ -337,8 +323,8 @@ test('a direction to archived work is refused before anything is reserved or sen
   const t = await setup();
   try {
     const closed = new CueDirections(t.service, { operations: () => (t.directions as any).ports.operations(), open: async thread => thread !== 'T-copy' });
-    await assert.rejects(closed.send({ id: 'd-archived-000000000001', ask: 'ask-pricing', text: 'Keep $249 and publish.', corrects: null,
-      legs: [{ destination: 'T-price', text: 'Keep $249.' }, { destination: 'T-copy', text: 'Publish.' }] }), (e: any) => e.status === 409 && /archived/.test(e.message));
+    await assert.rejects(closed.send({ id: 'd-archived-000000000001', ask: 'ask-copy', text: 'Publish.', corrects: null,
+      legs: [{ destination: 'T-copy', text: 'Publish.' }] }), (e: any) => e.status === 409 && /archived/.test(e.message));
     const v = await t.settle();
     assert.equal(v.directions.length, 0, 'no direction is recorded');
     assert.deepEqual(t.sends, [], 'no leg goes, not even the one to open work');
@@ -357,7 +343,7 @@ test('a queued leg to work archived since stays reserved and cancellable, never 
     await d.send({ id: 'd-arch-second-0000000001', ask: 'ask-pricing', text: 'Also note it.', corrects: null, legs: [{ destination: 'T-price', text: 'Also note it.' }] });
     archived.add('T-price');
     t.reveal();
-    await d.leg('d-arch-first-00000000001-1', 'check');
+    await d.check();
     for (let i = 0; i < 20; i++) { await d.view(); await new Promise(r => setTimeout(r, 10)); }
     const v = await d.view();
     assert.equal(legs(v, 'd-arch-first-00000000001')['T-price'].state, 'received');
@@ -365,7 +351,7 @@ test('a queued leg to work archived since stays reserved and cancellable, never 
     assert.equal(legs(v, 'd-arch-second-0000000001')['T-price'].archived, true, 'the view says why it waits');
     assert.equal(legs(v, 'd-arch-first-00000000001')['T-price'].archived, false, 'a received leg is never marked waiting');
     assert.equal(t.sends.length, 1, 'nothing more went to archived work');
-    assert.equal((await d.leg('d-arch-second-0000000001-1', 'cancel')).directions.find(x => x.id === 'd-arch-second-0000000001')!.legs[0].state, 'cancelled');
+    assert.equal((await d.cancel('d-arch-second-0000000001-1')).directions.find(x => x.id === 'd-arch-second-0000000001')!.legs[0].state, 'cancelled');
   } finally { t.close(); }
 });
 
@@ -396,101 +382,105 @@ test('Not confirmed and queued legs to work that is gone since block nothing, an
     assert.equal(legs(v, 'd-gone2-second-000000001')['T-copy'].state, 'reserved');
     assert.equal(legs(v, 'd-gone2-second-000000001')['T-copy'].archived, true, 'the view says it waits on unavailable work');
     assert.equal(legs(v, 'd-gone2-price-0000000001')['T-price'].state, 'received', 'other work still takes direction');
-    v = await t.directions.leg('d-gone2-second-000000001-1', 'cancel');
+    v = await t.directions.cancel('d-gone2-second-000000001-1');
     assert.equal(legs(v, 'd-gone2-second-000000001')['T-copy'].state, 'cancelled');
     assert.equal(t.texts('T-copy').length, 1, 'nothing more went to the work that is gone');
   } finally { t.close(); }
 });
 
-const look = (v: Awaited<ReturnType<CueDirections['view']>>, id: string, to: string) => legs(v, id)[to];
+const price = { id: D1, ask: 'ask-pricing', text: 'Check tax.', corrects: null, legs: [{ destination: 'T-price', text: 'Check tax.' }] };
 
-test('Mark Not Sent: offered only after a look finds the words absent, then lets later direction go; never resent', async () => {
+test('one Uncertain notice at ten minutes, no replay, two complete absent looks two minutes apart', async ctx => {
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const t = await setup();
   try {
     t.modes['T-price'] = 'drop';
-    await t.directions.send({ id: 'd-drop-first-00000000001', ask: 'ask-pricing', text: 'Keep $249.', corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] });
+    await t.directions.send(price);
+    await t.settle();
+    const tick = async (ms: number, count: number, state = 'unconfirmed') => {
+      ctx.mock.timers.tick(ms);
+      await t.directions.check();
+      const rows = (await t.directions.view()).directions.flatMap(d => d.legs);
+      assert.equal(rows.filter(l => l.uncertain).length, count);
+      assert.equal(rows[0].state, state);
+      assert.equal(t.attempts.length, 1);
+    };
+    await tick(599_999, 0);
+    t.failLooks(true);
+    await tick(1, 1);
+    await tick(120_000, 1);
+    t.failLooks(false);
+    await tick(0, 1);
+    t.restart();
+    await tick(120_000, 1);
+    await tick(119_999, 1);
+    await tick(1, 0, 'cancelled');
+    await tick(600_000, 0, 'cancelled');
+  } finally { t.close(); }
+});
+
+test('queue sighting restarts the margin and late history wins over absence', async ctx => {
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const t = await setup();
+  try {
+    t.modes['T-price'] = 'late';
+    await t.directions.send(price);
+    await t.settle();
+    ctx.mock.timers.tick(600_000);
+    await t.directions.check();
+    t.vanish();
+    ctx.mock.timers.tick(599_999);
+    await t.directions.check();
+    assert.equal(legs(await t.directions.view(), D1)['T-price'].uncertain, false);
+    ctx.mock.timers.tick(1);
+    await t.directions.check();
+    assert.equal(legs(await t.directions.view(), D1)['T-price'].uncertain, true);
+    t.listLate();
+    ctx.mock.timers.tick(120_000);
+    await t.directions.check();
+    assert.equal(legs(await t.directions.view(), D1)['T-price'].state, 'received');
+    assert.equal(t.attempts.length, 1);
+  } finally { t.close(); }
+});
+
+test('an unrelated ask on the same worker passes a held correction without replaying either answer', async () => {
+  const t = await setup();
+  try {
+    const r = await t.service.read();
+    const source = r.record.asks.find(a => a.id === price.ask)!.sources[0];
+    await t.service.change(r.generation, r.record.revision, { kind: 'subject', subject: { id: 'color', title: 'Button color', project: null } });
+    await t.service.change(r.generation, r.record.revision + 1, { kind: 'ask', id: 'ask-color', subject: 'color', content: { question: 'Button color?', summary: 'Choose.', blocking: null, dueAt: null, sources: [source] } });
+    t.modes['T-price'] = 'late';
+    await t.directions.send(price);
     await t.settle();
     t.modes['T-price'] = 'ok';
-    await t.directions.send({ id: 'd-drop-second-0000000001', ask: 'ask-pricing', text: 'And note why.', corrects: null, legs: [{ destination: 'T-price', text: 'And note why.' }] });
-    let v = await t.settle();
-    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').state, 'unconfirmed');
-    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').look, null, 'not offered before a look');
-    assert.equal(look(v, 'd-drop-second-0000000001', 'T-price').state, 'reserved', 'later direction waits');
-    v = await t.directions.leg('d-drop-first-00000000001-1', 'check');
-    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').look, 'too-soon', 'one absent look is not enough');
-    v = await t.directions.leg('d-drop-first-00000000001-1', 'check');
-    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').look, 'absent');
-    v = await t.directions.leg('d-drop-first-00000000001-1', 'abandon');
-    assert.equal(look(v, 'd-drop-first-00000000001', 'T-price').state, 'cancelled');
-    v = await t.settle();
-    assert.equal(look(v, 'd-drop-second-0000000001', 'T-price').state, 'received', 'the waiting leg goes');
-    assert.deepEqual(t.texts('T-price'), ['And note why.'], 'the abandoned words were never sent');
-  } finally { t.close(); }
-});
-
-test('Mark Not Sent never marks words that arrived, are not listed yet, are too recent, or could not be looked for', async () => {
-  const t = await setup();
-  try {
-    t.modes['T-price'] = 'late';
-    await t.directions.send({ id: 'd-late-look-00000000001', ask: 'ask-pricing', text: 'Keep $249.', corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] });
-    let v = await t.settle();
-    assert.equal(look(v, 'd-late-look-00000000001', 'T-price').state, 'unconfirmed');
-    v = await t.directions.leg('d-late-look-00000000001-1', 'abandon');
-    assert.equal(look(v, 'd-late-look-00000000001', 'T-price').state, 'unconfirmed', 'arrived but not listed: not marked');
-    assert.equal(look(v, 'd-late-look-00000000001', 'T-price').look, 'queued');
+    const correction = 'd-price-correction-0001';
+    const other = 'd-color-answer-0001';
+    await t.directions.send({ ...price, id: correction, text: 'Check VAT.', corrects: D1, legs: [{ destination: 'T-price', text: 'Check VAT.' }] });
+    await t.directions.send({ ...price, id: other, ask: 'ask-color', text: 'Green.', legs: [{ destination: 'T-price', text: 'Green.' }] });
+    await t.settle();
+    t.restart();
+    await t.directions.check();
+    const v = await t.directions.view();
+    assert.equal(legs(v, correction)['T-price'].held, true);
+    assert.equal(legs(v, other)['T-price'].state, 'received');
+    assert.deepEqual(t.texts('T-price'), ['Check tax.', 'Green.']);
     t.reveal();
-    v = await t.directions.leg('d-late-look-00000000001-1', 'abandon');
-    assert.equal(look(v, 'd-late-look-00000000001', 'T-price').state, 'received', 'a listed message records the receipt instead');
-
-    t.modes['T-copy'] = 'drop';
-    await t.directions.send({ id: 'd-soon-look-00000000001', ask: 'ask-copy', text: 'Publish.', corrects: null, legs: [{ destination: 'T-copy', text: 'Publish.' }] });
+    await t.directions.check();
     await t.settle();
-    t.waitBeforeAbsent(60_000);
-    v = await t.directions.leg('d-soon-look-00000000001-1', 'abandon');
-    assert.equal(look(v, 'd-soon-look-00000000001', 'T-copy').state, 'unconfirmed', 'too recent: not marked');
-    assert.equal(look(v, 'd-soon-look-00000000001', 'T-copy').look, 'too-soon');
-    t.waitBeforeAbsent(0); t.failLooks(true);
-    await assert.rejects(t.directions.leg('d-soon-look-00000000001-1', 'abandon'));
-    v = await t.directions.view();
-    assert.equal(look(v, 'd-soon-look-00000000001', 'T-copy').state, 'unconfirmed', 'a failed read is never absence');
-    t.failLooks(false);
-    await assert.rejects(t.directions.leg('d-late-look-00000000001-1', 'abandon'), (e: any) => e.status === 409, 'only a Not Confirmed leg');
+    assert.deepEqual(t.texts('T-price'), ['Check tax.', 'Green.', 'Check VAT.']);
+    assert.equal(new Set(t.attempts).size, 3);
+    assert.equal(t.attempts.length, 3);
   } finally { t.close(); }
 });
 
-test('a leg seen on its way waits the full time again before it can be marked not sent', async () => {
-  const t = await setup();
-  try {
-    t.modes['T-price'] = 'late';
-    await t.directions.send({ id: 'd-moving-look-0000000001', ask: 'ask-pricing', text: 'Keep $249.', corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] });
-    await t.settle();
-    await new Promise(r => setTimeout(r, 60));
-    t.waitBeforeAbsent(40); // the leg is already older than this
-    let v = await t.directions.leg('d-moving-look-0000000001-1', 'check');
-    assert.equal(look(v, 'd-moving-look-0000000001', 'T-price').look, 'queued');
-    t.vanish(); // taken for a turn, not listed yet: reads as absent
-    v = await t.directions.leg('d-moving-look-0000000001-1', 'abandon');
-    assert.equal(look(v, 'd-moving-look-0000000001', 'T-price').state, 'unconfirmed', 'seen on its way moments ago: not marked');
-    assert.equal(look(v, 'd-moving-look-0000000001', 'T-price').look, 'too-soon');
-  } finally { t.close(); }
-});
-
-test('words taken from the queue between looks and listed late are found by the second look, not marked', async () => {
-  const t = await setup();
-  try {
-    t.modes['T-price'] = 'late';
-    await t.directions.send({ id: 'd-gap-look-000000000001', ask: 'ask-pricing', text: 'Keep $249.', corrects: null, legs: [{ destination: 'T-price', text: 'Keep $249.' }] });
-    await t.settle();
-    t.confirmGap(40);
-    // Arrived but not listed, and no look saw it queued: the fake reads it absent until reveal().
-    t.vanish();
-    let v = await t.directions.leg('d-gap-look-000000000001-1', 'check');
-    assert.equal(look(v, 'd-gap-look-000000000001', 'T-price').look, 'too-soon');
-    v = await t.directions.leg('d-gap-look-000000000001-1', 'abandon');
-    assert.equal(look(v, 'd-gap-look-000000000001', 'T-price').state, 'unconfirmed', 'second look too soon: not marked');
-    await new Promise(r => setTimeout(r, 60));
-    t.listLate();
-    v = await t.directions.leg('d-gap-look-000000000001-1', 'abandon');
-    assert.equal(look(v, 'd-gap-look-000000000001', 'T-price').state, 'received', 'the later look finds it listed');
-  } finally { t.close(); }
+test('reply belongs to the exact answer and stops at the next prompt', () => {
+  const answer = { role: 'user', protocolMessageID: 'M-answer', content: [{ type: 'text', text: 'Answer' }] };
+  const reply = { role: 'assistant', content: [{ type: 'text', text: 'Done' }, { type: 'text', hidden: true, text: 'Hidden' }], state: { type: 'complete', stopReason: 'end_turn' } };
+  const tool = { ...reply, state: { type: 'complete', stopReason: 'tool_use' }, content: [{ type: 'text', text: 'Checking' }] };
+  const result = { role: 'user', content: [{ type: 'tool_result' }] };
+  const other = { ...answer, protocolMessageID: 'M-later' };
+  assert.equal(replyAfter([reply, answer, tool, result, reply, other, reply], 'M-answer'), 'Done');
+  assert.equal(replyAfter([answer, tool, result, other, reply], 'M-answer'), null);
+  assert.equal(replyAfter([other, reply], 'M-answer'), null);
 });

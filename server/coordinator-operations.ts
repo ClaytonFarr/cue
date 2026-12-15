@@ -39,6 +39,7 @@ export class CoordinatorOperations {
   /** First absent look per Not Confirmed operation, in memory: losing it on restart only asks for another look. */
   private absentSince = new Map<string, number>();
   private get cue() { return this.opts.profile === 'cue-direction'; }
+  get settleAfterMs() { return this.opts.settleAfterMs ?? 600_000; }
   close() { if (this.closed) return; this.closed = true; this.journal.close(); }
   private check() { this.access.check(); if (this.closed) throw unavailable(); }
   private async authorize(input: Pick<Reservation, 'recipient' | 'source'>) {
@@ -123,7 +124,7 @@ export class CoordinatorOperations {
     if (found !== 'absent') this.absentSince.delete(id);
     if (found === 'present') { this.journal.recordReceipt(id, op.recipient, op.messageId); return 'received'; }
     if (found === 'queued') { this.journal.seen(id); return 'queued'; }
-    if (Date.now() - op.updated < (this.opts.settleAfterMs ?? 600_000)) return 'too-soon';
+    if (Date.now() - op.updated < this.settleAfterMs) return 'too-soon';
     // Two absent looks, at least `confirmAfterMs` (default 2 minutes) apart. A message that left the queue between two
     // looks is in no socket log, and Amp lists it about a minute late (O 2026-12-08): the second look finds it.
     // A first look older than 30 minutes no longer counts: the pair must bracket a recent stretch.
@@ -150,7 +151,8 @@ export class CoordinatorOperations {
   }
   private async attempt(id: string) {
     await this.operation(id); this.check();
-    const claimed = this.journal.claim(id);
+    // Cue guards dependencies by ask. The coordinator still serializes all uncertainty by recipient.
+    const claimed = this.journal.claim(id, Date.now(), this.cue);
     if (!claimed) return;
     try {
       let recipient = claimed.recipient;

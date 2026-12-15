@@ -36,21 +36,22 @@ const sourceCache = new Map<string, { hash: string; at: number }>();
  */
 const reads = new Map<string, { at: number; messages: Promise<any[]> }>();
 const RECHECK_MS = 15_000;
+function sourceHistory(thread: string, fresh = false) {
+  const hit = reads.get(thread);
+  if (!fresh && hit && Date.now() - hit.at < RECHECK_MS) return hit.messages;
+  const mine = { at: Date.now(), messages: allMessages(thread) };
+  reads.set(thread, mine);
+  const drop = () => { if (reads.get(thread) === mine) reads.delete(thread); };
+  mine.messages.then(() => setTimeout(drop, RECHECK_MS).unref?.(), drop);
+  return mine.messages;
+}
 async function sourceMessage(thread: string, message: string) {
-  const read = () => {
-    const mine = { at: Date.now(), messages: allMessages(thread) };
-    reads.set(thread, mine);
-    // Kept only for its 15 seconds: a whole history is large.
-    const drop = () => { if (reads.get(thread) === mine) reads.delete(thread); };
-    mine.messages.then(() => setTimeout(drop, RECHECK_MS).unref?.(), drop);
-    return mine;
-  };
   const find = (ms: any[]) => ms.find(m => (m.role === 'user' || m.role === 'assistant') && (m.protocolMessageID ?? m.messageId) === message);
   const hit = reads.get(thread);
-  if (!hit || Date.now() - hit.at >= RECHECK_MS) return find(await read().messages);
-  // A read started before this message finished may lack it, or hold it unfinished: read the thread once more.
-  const found = find(await hit.messages);
-  return found && (found.role !== 'assistant' || found.state?.type === 'complete') ? found : find(await read().messages);
+  const found = find(await sourceHistory(thread));
+  // A cached read may predate this message or its completion.
+  if (hit && hit === reads.get(thread) && (!found || (found.role === 'assistant' && found.state?.type !== 'complete'))) return find(await sourceHistory(thread, true));
+  return found;
 }
 /** A source rechecked within a minute is reused: the page refreshes every 15 seconds and a saved message rarely changes. */
 const SOURCE_FRESH_MS = 60_000;
@@ -152,6 +153,7 @@ let directions: CueDirections | undefined;
 let sending: CoordinatorOperations | null | undefined;
 export function cueDirections() {
   return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
+    history: async id => (await workThread(id, accountUserId())) ? sourceHistory(id) : [],
     open: async (id, fresh) => (await workThread(id, accountUserId(), fresh))?.archived === false });
 }
 /**

@@ -1,4 +1,4 @@
-// Milestone 3 on the fixture preview: words as written, Send to More Work, receipts per leg, unconfirmed check, correction,
+// Cue delivery on the fixture preview: one destination, automatic receipts and dependent corrections.
 // held evidence, coming back. Production direction code, journal and store; only the work transport is a fixture stand-in.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,29 +14,16 @@ const get=p=>JSON.parse(execFileSync('curl',['-s',base+'api/'+p],{encoding:'utf8
 const type=(sel,v)=>ev(`const t=document.querySelector(${JSON.stringify(sel)});t.focus();t.value=${JSON.stringify(v)};t.dispatchEvent(new Event("input",{bubbles:true}))`);
 const enter=sel=>ev(`document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))`);
 const click=(text,scope='section.cue')=>ev(`const b=[...document.querySelectorAll(${JSON.stringify(scope+' button')})].find(b=>b.innerText.trim()===${JSON.stringify(text)}&&!b.disabled);if(!b)throw Error("no button "+${JSON.stringify(text)});b.click()`);
-// The More menu's Send to More Work: the draft, as written, to every piece of work with an open ask, shown first.
-const moreWork=()=>{ab('click','.dock .cplus');wait('document.querySelector(".dock .cmenu").matches(":popover-open")');click('Send to More Work','.dock .cmenu');wait('!!document.querySelector(".handoff:not(.sent)")');};
-const legHeads=()=>ev('return [...document.querySelectorAll(".handoff:not(.sent) .leg .leg-h")].map(h=>h.innerText.trim())');
-const keepOnly=(...names)=>ev(`for(;;){const l=[...document.querySelectorAll(".handoff:not(.sent) .leg")].find(l=>!${JSON.stringify(names)}.some(n=>l.querySelector(".leg-h").innerText.includes(n)));if(!l)break;[...l.querySelectorAll("button")].find(b=>b.innerText.trim()==="Leave Out").click();await new Promise(r=>setTimeout(r,80));}`);
-const split2=()=>{moreWork();keepOnly('Annual Pricing','Launch Copy');wait('document.querySelectorAll(".handoff:not(.sent) .leg").length===2');};
 const openAsk=id=>{ev(`document.querySelector('[data-ask="${id}"]').click()`);wait('!!document.querySelector("#cue-draft")');};
 try{
   ab('open',base);ab('set','viewport','1280','900','2');ev('localStorage.clear()');ab('open',base);wait('!!document.querySelector(".hero")');
   ck(get('cue/directions').enabled===true&&get('cue/directions').directions.length===0,'the fixture enables direction and starts with none');
-  // 1. Send to More Work shows every open piece of work first, with the words as written; Don't Send keeps the draft.
   openAsk('ask-pricing');
   const words='Check tax before any price change, and keep the launch copy ready but unpublished.';
-  type('#cue-draft',words);moreWork();
-  const open=new Set(get('cue').record.asks.filter(a=>a.state!=='resolved').map(a=>a.sources[0].thread)).size;
-  ck(ev('return document.querySelectorAll(".handoff:not(.sent) .leg").length')===open&&legHeads()[0].includes('Annual Pricing'),'Send to More Work lists every piece of work with an open ask, the asking work first');
-  ck(ev(`return [...document.querySelectorAll(".handoff:not(.sent) .leg-text")].every(t=>t.value===${JSON.stringify(words)})`),'every leg starts with the words exactly as written');
-  keepOnly('Annual Pricing','Launch Copy');
-  ck(/Annual Pricing[\s\S]*Launch Copy/.test(ev('return document.querySelector(".handoff:not(.sent)").innerText'))&&ev('return document.querySelectorAll(".handoff:not(.sent) .leg").length')===2,'Leave Out narrows it to the work it is for; each leg names its work by subject');
-  ck(/more than one piece of work/.test(ev('return document.querySelector(".ho-why").innerText')),'the split says why it is shown before sending');
-  shot('split-before-send');
-  click("Don’t Send");
-  wait('!document.querySelector(".handoff:not(.sent)")');
-  ck(ev('return document.querySelector("#cue-draft").value')===words&&get('cue/directions').directions.length===0,"Don't Send keeps the draft and records nothing");
+  type('#cue-draft',words);
+  ab('click','.dock .cplus');wait('document.querySelector(".dock .cmenu").matches(":popover-open")');
+  ck(!ev('return document.querySelector(".dock .cmenu").textContent.includes("Send to More Work")'),'the ask menu offers no multi-send');
+  ab('press','Escape');
   // Text typed while What's in Play is open over an ask is a Puck draft, never direction to that ask's work.
   ev('document.querySelector(".play").click()');wait('!!document.querySelector(".side.over")');
   ck(ev('return document.querySelector("#cue-home")?.placeholder??""').startsWith('What changed?'),"with What's in Play open the box is Puck's, not the ask's");
@@ -47,37 +34,9 @@ try{
   click('Details');wait("!!document.querySelector('.side .evidence-view')");click('Open the whole chat','.side');ev('await new Promise(r=>setTimeout(r,300))');
   ck(ev('return document.activeElement?.id')==='cue-work-back','Open the whole chat puts focus on its named Back button');
   ev('document.activeElement.click()');wait('!!document.querySelector("#cue-draft")');
-  split2();
-  ev('document.querySelector(".leg-text").focus();document.querySelector(".leg-text").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
-  wait('!document.querySelector(".handoff:not(.sent)")');
-  ck(get('cue/directions').directions.length===0,'Escape in the split works as Don\'t Send');
-  split2();
-  click('Leave Out');ev('await new Promise(r=>setTimeout(r,200))');
-  ck(ev('return document.activeElement?.classList.contains("leg-text")')&&ev('return document.querySelectorAll(".handoff:not(.sent) .leg").length')===1,'Leave Out removes the leg and focus moves to the remaining leg');
-  click("Don’t Send");wait('!document.querySelector(".handoff:not(.sent)")');
-  // 2. Edit a leg, send both; Launch Copy's receipt is delayed.
-  ck((await post('api/cue-preview/delivery',{thread:'T-preview-field',mode:'late'})).status===200,'Launch Copy will receive without a visible receipt');
-  split2();
-  ev('const t=document.querySelectorAll(".leg-text")[0];t.value="Check tax first. Do not change checkout yet.";t.dispatchEvent(new Event("input",{bubbles:true}))');
-  click('Send Both');
-  wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===1&&document.querySelectorAll(".handoff.sent .leg[data-state=unconfirmed]").length===1');
-  const sent=ev('return document.querySelector(".handoff.sent").innerText');
-  ck(/Received/.test(sent)&&/Not confirmed/.test(sent)&&/Confirmed\. Not resent\./.test(sent)&&!/didn.t arrive|lost|failed/i.test(sent),'receipts are per leg: one received, one not confirmed, and no receipt is not called lost');
-  ck(/Check tax first\. Do not change checkout yet\./.test(sent),'the sent leg shows the edited words');
-  ck(ev('return document.querySelector("#cue-draft").value')==='','the draft clears once it is sent');
-  ck(ev('return document.activeElement?.classList.contains("sent")'),'focus moves to the direction just sent');
-  ck(ev('return [...document.querySelectorAll(".handoff")].pop().classList.contains("sent")'),'sent history reads in order, oldest first');
-  shot('receipts-unconfirmed');
+  enter('#cue-draft');wait('!!document.querySelector(".leg[data-state=received]")');
   const d1=get('cue/directions').directions[0];
-  ck(d1.legs.find(l=>l.destination==='T-preview-client').text==='Check tax first. Do not change checkout yet.','the journal leg holds the edited, immutable text');
-  // 3. Check Again only looks; once the receipt shows, it is Received, and nothing went twice.
-  click('Check Again');ev('await new Promise(r=>setTimeout(r,600))');
-  ck(ev('return document.activeElement?.dataset.leg?.length>0'),'after Check Again focus stays on that leg');
-  ck(ev('return document.querySelectorAll(".handoff.sent .leg[data-state=unconfirmed]").length')===1,'checking without a receipt leaves the leg not confirmed');
-  await post('api/cue-preview/delivery',{thread:'T-preview-field',mode:'ok'});
-  click('Check Again');wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===2');
-  ck(get('cue/directions').directions[0].legs.every(l=>l.state==='received'),'after the receipt appears, both legs are received');
-  ck(d1.legs.length===2&&new Set(d1.legs.map(l=>l.operation)).size===2,'each leg has its own delivery record');
+  ck(d1.legs.length===1 && d1.legs[0].destination==='T-preview-client' && d1.legs[0].text===words,'the asking worker alone received the unchanged answer');
   shot('receipts-received');
   // 3b. A correction held behind an unconfirmed leg goes by itself once that leg is received.
   click('‹ Home');wait('!!document.querySelector(\'[data-ask="ask-copy"]\')');openAsk('ask-copy');
@@ -85,12 +44,17 @@ try{
   type('#cue-draft','Hold the copy for now.');enter('#cue-draft');
   wait('document.querySelectorAll(".handoff.sent .leg[data-state=unconfirmed]").length===1');
   ck((()=>{const d=get('cue/directions').directions.filter(d=>d.ask==='ask-copy');return d.length===1&&d[0].legs.length===1&&d[0].legs[0].destination==='T-preview-field'&&d[0].legs[0].text==='Hold the copy for now.';})(),'Enter sends the words exactly as written to the work that asked, with no preview');
+  const warning = () => ev('return [...document.querySelectorAll(".leg-res")].filter(p=>p.innerText.includes("act twice")).length');
+  ck(warning()===1 && !/Check Again|Mark Not Sent/.test(ev('return document.querySelector("section.cue").textContent')),'one warning with no manual receipt actions');
+  shot('uncertain');
+  ab('reload');wait('!!document.querySelector(".hero")');openAsk('ask-copy');wait('!!document.querySelector(".leg[data-state=unconfirmed]")');
+  ck(warning()===1,'reloading does not duplicate the warning');
   click('Send a Correction');type('#cue-draft','Publish the copy on Monday.');enter('#cue-draft');
-  wait('/once the earlier one is received/.test(document.querySelector(".handoff.sent:last-of-type, section.cue").innerText)');
-  ck(/It goes by itself once the earlier one is received/.test(ev('return document.querySelector("section.cue").innerText')),'a correction behind an unconfirmed direction waits, and says it will go by itself');
+  wait('document.querySelector(".leg[data-state=reserved]")?.innerText.includes("waits until Cue settles")');
+  ck(ev('return document.querySelectorAll(".leg[data-state=reserved] .leg-res").length===1'),'the correction has one hold notice');
+  shot('held');
   await post('api/cue-preview/delivery',{thread:'T-preview-field',mode:'ok'});
-  click('Check Again');
-  wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===2');
+  ab('wait','--fn','document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===2','--timeout','22000');
   ck(true,'once the first is received, the held correction is sent and received without another click');
   // A newer reply after the correction: Send a Correction moves to it, so only one reply ever offers it.
   type('#cue-draft','Keep it unpublished until the tax check is done.');enter('#cue-draft');
@@ -100,14 +64,8 @@ try{
   // 4. Correction: a new direction, the first one unchanged.
   click('Send a Correction');
   ck(ev('return document.querySelector("#cue-draft").placeholder')==='Correct your direction'&&ev('return document.activeElement?.id')==='cue-draft','Send a Correction puts focus in the composer, labelled as a correction');
-  type('#cue-draft','Go ahead with the price change after the tax check.');moreWork();keepOnly('Annual Pricing');
-  ck(/Here’s the correction/.test(ev('return document.querySelector(".handoff:not(.sent)").innerText')),'a correction sent through Send to More Work is shown first, as a correction');
-  // Reload during the split: same split comes back, with the same ID.
-  const before=JSON.parse(ev('return Object.entries(localStorage).find(([k])=>k.includes("cue:split:ask-pricing"))?.[1]??"null"'));
-  ab('open',base);wait('!!document.querySelector(".hero")');openAsk('ask-pricing');wait('!!document.querySelector(".handoff:not(.sent)")');
-  const after=JSON.parse(ev('return Object.entries(localStorage).find(([k])=>k.includes("cue:split:ask-pricing"))?.[1]??"null"'));
-  ck(before&&after&&before.id===after.id&&before.corrects===d1.id,'a reload keeps the unsent split with its ID and what it corrects');
-  click('Send');wait('document.querySelectorAll(".handoff.sent").length===2');
+  type('#cue-draft','Go ahead with the price change after the tax check.');enter('#cue-draft');
+  wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===2');
   const all=get('cue/directions').directions.filter(d=>d.ask==='ask-pricing');
   ck(all.length===2&&all[1].corrects===d1.id&&all[0].text===words,'the correction is a second direction; the first is unchanged');
   ck(/Corrects your earlier (direction|reply)/.test(ev('return document.querySelectorAll(".handoff.sent")[1].innerText')),'the correction says what it corrects');

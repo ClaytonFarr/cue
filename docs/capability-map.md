@@ -24,7 +24,7 @@ Counts and call sites checked 2026-12-12 against `e6c6ab2`. Each row compares Am
 | [Client only](#client-only) | 30 | 15 | - | 15 | - |
 | **Total** | **100** | **55** | **7** | **27** | **11** |
 
-- **In the client:** Built; 39 verified end to end with proof, 4 partly, 12 No.
+- **In the client:** Built; 39 verified end to end with proof, 5 partly, 11 No.
 - **Done another way:** 3 Ask in chat (an agent does the work), 4 Open in Amp (Amp's page does it).
 - **Not yet:** 2 Planned, 25 Idea (no decision to build).
 - **No:** 10 Not planned (Amp has a route; no plan uses it), 1 Not possible (no route in Amp).
@@ -458,7 +458,7 @@ Cue is the home: it turns finished work into asks and sends the person's directi
 | Capability | Exposure | Amp's app | Client | Verified | Note |
 | --- | --- | --- | --- | --- | --- |
 | Asks from finished work: provisional waiting questions before Puck, Urgent above Needs You | **Unpublished `listSidebarRecentThreads`, `listThreads`, `getThreadMessagesPage`, `POST /api/thread-actors`, `updateThread`, `client_append_user_msg`**; **CLI `amp threads archive`, `amp threads export`** (export only for restricted workers) | ? | Built | Partly · 2026-12-15 · fdc75f6 · M1 live opening and wording recheck | [M1 checks](m1.md). The helper checks on every screen (default 30 seconds), every five minutes out of view. Stops need no model. O: the flag covered 3 of 11 asks on the owner's account, so readings stay. Cue archives each Cue (background) reading. Account-wide coverage and cross-thread settlement remain open. |
-| Direction on an ask: words as written, automatic receipt checks including restart | **Unpublished `client_append_user_msg`, `getThreadMessagesPage`, `listThreads`, `client_resume`** | ? | Built | No | Only owned work, never Puck, a Space or archived work. O: live send on throwaway threads Dec 8. Restart simulated in `scripts/test-cue-direction.ts`. [M2 checks](m2.md) include removal of multi-send and manual checks. Not Sent is simulated only. |
+| Direction on an ask: words as written, automatic receipt checks including restart, worker reply with the ask | **Unpublished `client_append_user_msg`, `getThreadMessagesPage`, `listThreads`, `client_resume`** | ? | Built | Partly · 2026-12-15 · 5a2bb4f · M2 interrupted live receipt | Only owned work, never Puck, a Space or archived work. O: live send on throwaway threads Dec 8. O: one user message before and after restart in the independent worker export. See [early trial](m2.md). [M2 checks](m2.md) include removal of multi-send and manual checks. Not Sent is simulated only. |
 | Startup, catch-up and reconnect states: opening, reconnecting and signing in again; Sign In to Amp when this computer is signed out, through Amp's browser sign-in; catch-up status under Talk; a zero state when nothing needs you | **Own**; **CLI `amp login`** (Sign In with Amp) | ? | Built | No | Fixture preview and Demo States only. Signed out, the helper answers `AMP_SIGNED_OUT`; Sign In with Amp runs `amp login` and returns its device link and code (shown on the orb up to the link; confirming in Amp untested), with `amp login` in Terminal as the fallback; the page continues once a key appears (adb5332). "You're all set" shows once a check has answered; after a failed check the line above it says so, and while finished work waits to be read the line says that |
 
 ### Shaper (set aside)

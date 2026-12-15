@@ -189,10 +189,10 @@ route('POST', '/cue/open/(a-[a-f0-9]{24})', (_q, _r, m) => {
   return cueKnowledge().read();
 });
 // Direction on an ask. Sending is on unless CUE_SENDING=0 (then planning and sending return 501).
-route('GET', '/cue/directions', () => cueDirections().view());
+route('GET', '/cue/directions(?:/([\\w-]+))?', (_q, _r, m) => cueDirections().view(m[1]));
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));
-route('POST', '/cue/direction/legs/([\\w-]{16,100})/(check|cancel|abandon)', (_q, _r, m) => cueDirections().leg(m[1], m[2] as 'check' | 'cancel' | 'abandon'));
+route('POST', '/cue/direction/legs/([\\w-]{16,100})/cancel', (_q, _r, m) => cueDirections().cancel(m[1]));
 /** Incremental coordinator read slice. No new dispatch route is enabled here. */
 route('GET', '/coordinator', async () => {
   if (!VERIFIED_AUTH) throw httpError(503, 'Coordinator scope is not verified on this helper');

@@ -146,7 +146,7 @@
   const day = (t: number) => { const d = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86400000); return d === 0 ? 'today' : d === -1 ? 'yesterday' : d === 1 ? 'tomorrow' : Math.abs(d) < 7 ? new Date(t).toLocaleDateString(undefined, { weekday: 'long' }) : new Date(t).toLocaleDateString(); };
   // What waiting costs, when it costs something: the work it blocks, a due date, or an ask left three days or more.
   // A fresh ask says nothing here; its place under Needs You already says it is waiting (metadata audit 2026-12-08).
-  const waitText = (a: CueAsk) => provisional(a) ? 'Provisional' : a.blocking ? `Blocking ${a.blocking}` : a.dueAt !== null ? `Due ${day(a.dueAt)}` : now - a.openedAt >= 3 * 86400000 ? `Open since ${day(a.openedAt)}` : '';
+  const waitText = (a: CueAsk) => deliveryStatus(a.id) || (provisional(a) ? 'Provisional' : a.blocking ? `Blocking ${a.blocking}` : a.dueAt !== null ? `Due ${day(a.dueAt)}` : now - a.openedAt >= 3 * 86400000 ? `Open since ${day(a.openedAt)}` : '');
   // Home's Done rows: a settled ask says how only when it ended without your answer in its work, which is the usual case;
   // an answer given elsewhere names where, and the ask itself quotes it.
   /** Already Handled closes an ask in Cue only (decided 2026-12-09); the work is not told. */
@@ -210,7 +210,12 @@
   let split = $state<CueSplit | null>(null);
   let correcting = $state<string | null>(null);
   let sending = $state(false);
-  const loadDirections = () => api<typeof dirView>('cue/directions').then(v => { dirView = v; }, () => {});
+  let directionRequest = 0;
+  const loadDirections = async () => {
+    const request = ++directionRequest;
+    const view = await api<typeof dirView>(selected ? `cue/directions/${selected}` : 'cue/directions').catch(() => null);
+    if (view && request === directionRequest) dirView = view;
+  };
   const askDirections = $derived(dirView?.directions.filter(d => d.ask === selected) ?? []);
   // A split is kept per ask with its ID, so a reload or a repeated Send uses the same record and cannot send twice.
   $effect(() => { if (selected) store.set(`cue:split:${selected}`, split && split.ask === selected ? JSON.stringify(split) : null); });
@@ -220,10 +225,14 @@
     return { title: s?.title || titles[thread] || 'This work', project: s?.project ?? null };
   };
   const workName = (thread: string) => workOf(thread).title;
+  function deliveryStatus(ask: string) {
+    const leg = dirView?.directions.filter(d => d.ask === ask).at(-1)?.legs[0];
+    return leg?.uncertain ? 'Uncertain' : leg?.held ? 'Answer held' : leg?.state === 'cancelled' ? 'Not Sent' : '';
+  }
   const legSummary = (d: CueDirectionView) => {
     const n = (s: string) => d.legs.filter(l => l.state === s).length, all = d.legs.length;
     if (n('received') === all) return all === 1 ? 'Received' : 'All received';
-    return [n('received') && `${n('received')} received`, n('unconfirmed') && `${n('unconfirmed')} not confirmed`, (n('reserved') + n('dispatching')) && `${n('reserved') + n('dispatching')} sending or waiting`, n('cancelled') && `${n('cancelled')} not sent`].filter(Boolean).join(' · ');
+    return [n('received') && `${n('received')} received`, n('unconfirmed') && `${n('unconfirmed')} checking delivery`, (n('reserved') + n('dispatching')) && `${n('reserved') + n('dispatching')} sending or waiting`, n('cancelled') && `${n('cancelled')} not sent`].filter(Boolean).join(' · ');
   };
   /**
    * The options a question names, such as "D, A or C?", "Light or dark?" or "Next round: small agencies or solo
@@ -309,26 +318,25 @@
   /** An answer button sends its option to the work that asked, as a reply; words already in the box go with it, after it. */
   function answer(option: string) {
     if (!current) return;
-    const draft = (drafts[current.id] ?? '').trim();
-    void direct(false, draft ? `${option}\n\n${draft}` : option);
+    const draft = drafts[current.id] ?? '';
+    void direct(draft.trim() ? `${option}\n\n${draft}` : option);
   }
-  /** Sends the draft as written to the work that asked; `several` first shows it going to every piece of work with an open ask. */
-  async function direct(several = false, typed?: string) {
+  async function direct(typed?: string) {
     if (!current || sending) return;
     // An answer button passes its words; they never enter the box, so a refused answer can't ride along with a later one.
-    const text = typed ?? (drafts[current.id] ?? '').trim();
-    if (!text) return several ? say('Write the direction first, then choose Send to More Work.') : undefined;
+    const text = typed ?? (drafts[current.id] ?? '');
+    if (!text.trim()) return;
     if (!dirView?.enabled) return say('Sending direction is not enabled here yet. Your draft is kept.');
     if (composer?.busy()) return say('Finish or discard the dictation first.');
-    if (split) return say('Send or discard the split above first. Your draft is kept.');
+    if (split) return say('Finish the pending answer first. Your draft is kept.');
     sending = true;
     try {
-      const plan = await api<{ legs: CueSplit['legs']; why: string | null; straight: boolean }>('cue/direction/plan', { ask: current.id, text, ...(several ? { several } : {}) });
-      split = { id: `d-${crypto.randomUUID()}`, ask: current.id, text, corrects: correcting, why: plan.why, legs: plan.legs };
-      error = '';
-      // The split's Send must be visible above the dock; focus stays in the composer with the draft.
-      if (!plan.straight) { toast = ''; await tick(); document.querySelector('.handoff:not(.sent) .chips')?.scrollIntoView({ block: 'nearest' }); }
-      if (plan.straight) { sending = false; await commit(); }
+      const ask = current.id, corrects = correcting;
+      const plan = await api<{ legs: CueSplit['legs'] }>('cue/direction/plan', { ask, text });
+      if (current?.id !== ask) return;
+      split = { id: `d-${crypto.randomUUID()}`, ask, text, corrects, legs: plan.legs };
+      error = ''; sending = false;
+      await commit();
     } catch (e: any) { error = `${failure(e)} Nothing was sent.`; }
     finally { sending = false; }
   }
@@ -338,29 +346,23 @@
     sending = true;
     try {
       dirView = await api('cue/direction', { id: s.id, ask: s.ask, text: s.text, corrects: s.corrects, legs: s.legs.map(l => ({ destination: l.destination, text: l.text })) });
+      directionRequest++;
       split = null; correcting = null; error = '';
       drafts[s.ask] = ''; store.set(`compose:cue:${s.ask}`, null);
       await tick(); const sentNow = document.querySelector(`[data-direction="${s.id}"]`) as HTMLElement | null;
       sentNow?.scrollIntoView({ block: 'nearest' }); sentNow?.focus({ preventScroll: true });
-      const mine = dirView?.directions.find(d => d.id === s.id)?.legs ?? [];
-      const waiting = mine.filter(l => l.state === 'reserved' && (l.held || l.review));
-      // A reply to one piece of work shows its own status where it was sent, so it needs no toast.
-      if (waiting.length) say(`${waiting.map(l => workName(l.destination)).join(' and ')} waits behind your earlier direction; it goes once that one is received.`);
-      else if (s.legs.length > 1) say(`Sent to ${s.legs.length} pieces of work, each with its own receipt.`);
     } catch (e: any) {
       // The split keeps its ID: if the first try did arrive, sending again finds the same record and sends nothing new.
       error = e instanceof TypeError ? 'Cue could not reach the helper, so it is not known whether this was sent. Send again checks first and cannot send twice.' : failure(e);
-      // A split made before the evidence changed cannot be reused; the draft stays for a fresh split.
-      if (e.status === 409 && /fresh split/.test(e.message)) split = null;
+      // A split made before the evidence changed cannot be reused; the draft stays for a fresh answer.
+      if (e.status === 409 && /fresh answer/.test(e.message)) split = null;
     } finally { sending = false; }
   }
-  async function leg(operation: string, action: 'check' | 'cancel' | 'abandon') {
+  async function leg(operation: string) {
     sending = true;
     try {
-      dirView = await api(`cue/direction/legs/${operation}/${action}`, {}); error = '';
-      const now = dirView?.directions.flatMap(d => d.legs).find(l => l.operation === operation);
-      if (action === 'check') say(now?.state === 'received' ? 'Received.' : now?.look === 'absent' ? 'Not in that work. You can mark it not sent.' : 'Still not confirmed. Nothing was sent again.');
-      if (action === 'abandon') say(now?.state === 'cancelled' ? 'Marked not sent. Later direction to this work can go.' : now?.state === 'received' ? 'It had arrived after all: Received.' : 'Not marked: Cue could not confirm it is absent. Nothing was sent.');
+      dirView = await api(`cue/direction/legs/${operation}/cancel`, {}); error = '';
+      directionRequest++;
     } catch (e: any) { error = failure(e); } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.
     await tick(); (document.querySelector(`[data-leg="${operation}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
@@ -455,6 +457,7 @@
     }
     if (!focusOnly) markOpened(a.id);
     selected = a.id; work = null; pane = null; correcting = null;
+    void loadDirections();
     drafts[a.id] ??= store.get(`compose:cue:${a.id}`) ?? '';
     try { split = JSON.parse(store.get(`cue:split:${a.id}`) ?? 'null'); } catch { split = null; }
     // Opened by the talk under Talk mode, the page must not take focus from it.
@@ -672,7 +675,6 @@
           <button class="citem" onclick={() => { close(); change({ kind: 'park', id: current!.id, until: null }); }}>Park Until You Bring It Back</button>
           <button class="citem" onclick={() => { close(); const t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); change({ kind: 'park', id: current!.id, until: t.getTime() }); }}>Park Until Tomorrow Morning</button>
           {#if current!.sources[0]}<button class="citem" onclick={() => { close(); openPane('evidence', current!.sources[0]); }}>Open Source Conversation</button>{/if}
-          <button class="citem" onclick={() => { close(); void direct(true); }}>Send to More Work</button>
         {/snippet}
       {/if}
       {#if cueBar.open}

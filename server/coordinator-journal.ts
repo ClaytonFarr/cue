@@ -147,7 +147,7 @@ export class CoordinatorJournal {
   }
 
   /** The one winning caller may attempt the effect. All other callers inspect the original row. */
-  claim(id: string, now = Date.now()): Operation | null {
+  claim(id: string, now = Date.now(), cueDirection = false): Operation | null {
     return this.db.transaction(() => {
       if (!this.boundaryAcknowledged) throw unavailable();
       const op = this.get(id);
@@ -155,7 +155,8 @@ export class CoordinatorJournal {
       const topic = this.db.prepare('SELECT recipient, creator FROM topics WHERE scope = ? AND topic = ?').get(this.scope, op.topic) as { recipient: string | null; creator: string | null };
       if (topic.recipient === null && topic.creator !== id) return null;
       const blocked = this.db.prepare(`SELECT 1 FROM operations WHERE scope = ? AND state IN ('dispatching','unconfirmed') AND
-        (topic = ? OR (recipient IS NOT NULL AND recipient = ?) OR (? IS NULL AND recipient IS NULL)) LIMIT 1`).get(this.scope, op.topic, topic.recipient, topic.recipient);
+        (topic = ? OR (recipient = ? AND (state = 'dispatching' OR ? = 0)) OR (? IS NULL AND recipient IS NULL)) LIMIT 1`)
+        .get(this.scope, op.topic, topic.recipient, Number(cueDirection), topic.recipient);
       if (blocked) return null;
       const result = this.db.prepare("UPDATE operations SET state = 'dispatching', recipient = ?, updated = ? WHERE scope = ? AND id = ? AND state = 'reserved'").run(topic.recipient, now, this.scope, id);
       return result.changes === 1 ? this.get(id) : null;
