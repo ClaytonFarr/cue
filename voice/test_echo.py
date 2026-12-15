@@ -62,7 +62,7 @@ class SpeakerAudio(unittest.TestCase):
 
     def test_playback_jitter_keeps_the_partial_mic_block(self):
         c = Canceller()
-        c.speaking = True
+        c.append_speech = self.fail
         samples = np.arange(640, dtype=np.int16)
         c.far(samples.tobytes(), 16000)
         c.near(samples[:464].tobytes(), 16000)  # two blocks plus 144 samples
@@ -75,7 +75,7 @@ class SpeakerAudio(unittest.TestCase):
         for extra in (0, 112):
             with self.subTest(extra=extra):
                 c = Canceller()
-                c.speaking = True
+                c.append_speech = self.fail
                 mic = np.zeros(16000 + extra, np.int16)
                 mic[-128:] = rng.integers(-8000, 8000, 128)
                 c.near(mic.tobytes(), 16000)

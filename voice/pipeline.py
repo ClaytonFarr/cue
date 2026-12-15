@@ -485,12 +485,12 @@ def build(transport, cfg: Config, brain, on_event=None, recorder=None):
     @user_agg._vad_controller.event_handler("on_speech_started")
     def start_capture(_):
         if far is not None:
-            near._c.speaking = True
+            near._c.append_speech = stt._speech_buffer.append
 
     @user_agg._vad_controller.event_handler("on_speech_stopped")
     def reset_after_idle(_):
         if far is not None:
-            near._c.speaking = False
+            near._c.append_speech = None
         # Pipecat 1.17 forces a stop after a second without audio but leaves
         # Silero mid-word. Reset its counters, partial window and recurrent
         # context together. Parakeet keeps its own pre-roll untouched.

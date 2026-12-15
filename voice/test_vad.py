@@ -123,7 +123,10 @@ class CallIdle(unittest.IsolatedAsyncioTestCase):
     async def test_speaker_resume_does_not_replay_the_previous_word(self):
         await self.check_resume('speakers')
 
-    async def check_resume(self, route):
+    async def test_short_playback_gap_keeps_the_word_in_the_open_segment(self):
+        await self.check_resume('speakers', playback_gap=True)
+
+    async def check_resume(self, route, playback_gap=False):
         transport = Mock(input=FrameProcessor, output=FrameProcessor)
         stt = FrameProcessor()
         buffer = stt._speech_buffer = SpeechSegmentBuffer()
@@ -169,6 +172,23 @@ class CallIdle(unittest.IsolatedAsyncioTestCase):
             await feed(voiced[:608])
             for _ in range(37):
                 await feed(voiced)
+            if playback_gap:
+                # Playback advanced enough to save the word, but capture
+                # resumes before the one-second forced stop.
+                playback = struct.pack('<640h', *(int(4096 * math.sin(i * math.pi / 8)) for i in range(640)))
+                for _ in range(18):
+                    canceller.far(playback, 16000)
+                saved = canceller._gap_tail
+                self.assertTrue(any(saved))
+                resumed = await feed(voiced)
+                self.assertTrue(buffer._buffer.endswith(saved + resumed))
+                for _ in range(36):
+                    await feed(voiced)
+                self.assertEqual(buffer._buffer.count(saved), 1)
+                await asyncio.wait_for(stopped.wait(), timeout=2)
+                self.assertEqual(len(segments), 1)
+                self.assertEqual(segments[0].count(saved), 1)
+                return
             await asyncio.wait_for(stopped.wait(), timeout=2)
             if canceller:
                 # Retain the delayed end of the word in the original segment.

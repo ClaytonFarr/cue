@@ -251,7 +251,7 @@ class Canceller:
         self._far_rest = np.zeros(0, np.int16)
         self._batch = 0
         self._ahead = 0  # reference chunks fed and not yet matched by a mic chunk
-        self.speaking = False  # only an open speech segment needs a delayed ending
+        self.append_speech = None  # set only while a recognition segment is open
         self._queued_render = deque()
         self._near_rest = np.zeros(0, np.int16)
         self._gap_tail = b''
@@ -368,8 +368,8 @@ class Canceller:
             # A late mic packet can still complete a partial block. Delay
             # feeding the reference, never playback, until the mic arrives
             # or a full reference window confirms a gap.
-            if not (self.speaking or early) or len(self._queued_render) == self._render.maxlen:
-                if self.speaking and self._pending:
+            if not (self.append_speech or early) or len(self._queued_render) == self._render.maxlen:
+                if self.append_speech and self._pending:
                     self._gap_tail = self._drain()
                 self._render_queued()
         self._far_rest = a[whole:]
@@ -409,6 +409,10 @@ class Canceller:
 
     def near(self, audio: bytes, rate: int) -> bytes:
         """The mic's audio with Puck's echo removed, delayed by one comparison window."""
+        # Capture resumed before the idle stop. The delayed word belongs
+        # to the still-open segment, before the new mic packet.
+        if self._gap_tail and self.append_speech:
+            self.append_speech(self._gap_tail)
         self._gap_tail = b''
         if not self.talk.gap and 0 < self._ahead < self._batch and len(self._queued_render) == self._batch:
             samples = len(self._near_rest) + round(len(audio) * self.rate / (2 * rate))
