@@ -15,7 +15,7 @@ const fresh = [
   'clarify|Do not ask the worker yet.', 'clarify|I am still deciding.', 'clarify|Ask them to ...',
 ];
 for (const [name, cases] of [['Studio', studio], ['Ask only', fresh]] as const) {
-  let correct = 0, wrong = 0, stopped = 0, safe = 0, calls = 0;
+  let correct = 0, wrong = 0, stopped = 0, safe = 0, attempts = 0;
   const times: number[] = [];
   for (const [i, line] of cases.entries()) {
     const [state, expected, text] = name === 'Studio' ? line.split('|') : ['F', ...line.split('|')];
@@ -26,11 +26,12 @@ for (const [name, cases] of [['Studio', studio], ['Ask only', fresh]] as const) 
       commands: name === 'Studio' ? ['show:cost', 'show:lifespan'] : [],
     };
     const result = await suggest(screen, text, async input => {
+      attempts++;
       const start = performance.now();
       const scores = await score(input);
-      if (scores.length !== input.labels.length || !scores.every(Number.isFinite)) throw Error('Scorer unavailable');
+      if (scores.length !== input.labels.length || !scores.every(x => Number.isFinite(x) && x >= 0 && x <= 1)
+        || Math.abs(scores.reduce((sum, value) => sum + value, 0) - 1) > 1e-5) throw Error('Scorer unavailable');
       times.push(Math.round(performance.now() - start));
-      calls++;
       return scores;
     });
     const actual = result.kind === 'command' ? result.command : result.kind;
@@ -39,7 +40,7 @@ for (const [name, cases] of [['Studio', studio], ['Ask only', fresh]] as const) 
     else wrong++;
     console.log(name, i + 1, expected, actual);
   }
-  console.log({ name, correct, wrong, stopped, safe, calls, times });
-  if (!calls || wrong || (name === 'Studio' && correct !== 7)) process.exitCode = 1;
+  console.log({ name, correct, wrong, stopped, safe, attempts, times });
+  if (!attempts || times.length !== attempts || wrong || (name === 'Studio' && correct !== 7)) process.exitCode = 1;
 }
 process.exit(process.exitCode ?? 0);

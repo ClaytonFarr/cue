@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**Local routing trial:** `POST /api/cue/suggest` scores a draft and question locally if GLiNER is installed. It has no Amp calls and cannot send. [Connected plugin generation](model-jobs.md#connected-plugin-trial---dec-15) was a synthetic experiment outside the app.
+
 **M3 observation (O, `55608d4`):** Three [samples](m3.md) used existing unpublished identity, list, sidebar, metadata and message-page reads. The orb sampler has no CLI, socket or Puck access. A zero-limit Studio trial retains only scoped worker exports and reads, no reading creation or send recovery. No new Amp calls.
 
 **Correction approval (M3):** Local `POST /api/cue/direction/legs/<op>/approve` dispatches the existing reservation only for a correction awaiting approval after Not Sent. The helper checks the ask, source and destination again. Approval cannot change the message or resend the original.

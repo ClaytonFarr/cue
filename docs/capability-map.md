@@ -1,5 +1,7 @@
 # Capability map
 
+**Local routing trial:** [GLiNER suggestions](router-studio.md#advisory-trial---linux-orb-dec-15) are advisory only. No new Amp capability, call or verification credit.
+
 **M3 (O, `55608d4`):** The [three read-only samples](m3.md) contained no waiting flags or open asks. They give no positive discovery or origin evidence. The successor requires approval for corrections after Not Sent (simulated). No new Amp call or verification credit.
 
 **M0 (O, Dec 15):** [Live baseline and independent review](m0-baseline.md) on `32dfda9` covered disposable workers only. No account-wide coverage claim.
