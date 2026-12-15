@@ -26,12 +26,14 @@ test('only a single exact choice can be offered', () => {
 test('offer advice only while the same private question and draft are current', async t => {
   fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
   const dir = fs.mkdtempSync('.amp/in/orb-backup/advice-');
+  let store: CueStore | undefined;
+  t.after(() => { store?.close(); fs.rmSync(dir, { recursive: true }); });
   const ownerId = 'user_test', question = 'What day?', message = 'M-question';
   let source: string | undefined = question;
-  const knowledge = new CueService(new CueStore(dir, { ownerId, kind: 'personal', helperId: 'advice-test', base: '/' }), {
+  store = new CueStore(dir, { ownerId, kind: 'personal', helperId: 'advice-test', base: '/' });
+  const knowledge = new CueService(store, {
     check() {}, visit: async () => false, source: async () => source,
   });
-  t.after(() => { knowledge.close(); fs.rmSync(dir, { recursive: true }); });
   const { generation } = await knowledge.read();
   const change = async (input: unknown) => knowledge.change(generation, (await knowledge.read()).record.revision, input);
   await change({ kind: 'subject', subject: { id: 'day', title: 'Day', project: null } });
@@ -53,6 +55,10 @@ test('offer advice only while the same private question and draft are current', 
   for (const patch of [{ ask: 'absent' }, { revision: -1 }, { generation: 'old' }]) assert.equal(await run(patch), 'clarify');
   for (const patch of [{ private: false }, { collaborators: 1 }, { open: false }, { blocked: true }, { owner: 'other' }, { latest: 'M-new' }]) {
     state = { ...work, ...patch };
+    assert.equal(await run(), 'clarify');
+  }
+  for (const collaborators of [undefined, null, '0', false, -1, 2]) {
+    state = JSON.parse(JSON.stringify({ ...work, collaborators }));
     assert.equal(await run(), 'clarify');
   }
   state = work;

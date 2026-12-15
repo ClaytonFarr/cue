@@ -144,6 +144,8 @@ These are Cue's local routes. They add no Amp call; each reuses calls in the tab
 
 Checked 2026-12-09 against Amp's news post "Threads HTTP API" (2026-12-02) and the OpenAPI spec at `https://ampcode.com/api/v2/openapi.json`, documented at `ampcode.com/api/external` (D unless marked).
 
+**Private visibility does not exclude collaborators (D, Dec 15).** `GET /api/v2/threads?visibility=private` includes the creator and anyone granted access directly. `GET /api/v2/threads/{threadID}/metadata` exposes neither visibility nor a list of grants. `amp threads share` changes access. No documented read proves both conditions for [Suggest Action](advisory-routing.md). The unpublished metadata call is not evidence of exclusivity (I). Cue does not send drafts for advice.
+
 **What it is:** Amp has one public HTTP API, `https://ampcode.com/api/v2`. The "Threads HTTP API" is not a second API: it announced thread routes in v2 for personal access tokens. The spec lists a deprecated personal-token scope name (`amp.api:threads:create`), so some of these routes predate the post (I). The rest of v2 serves workspace admin integrations: an admin-made machine-to-machine (M2M) app reads workspace threads, members, projects, groups, entitlements, model provider keys and usage. The spec's intro still says to use the CLI or SDK "for integrations and automations using the Amp product itself". It does not replace the CLI, the SDK, Puck MCP or the private calls.
 
 | Credential | Who makes it | What it reaches in v2 |

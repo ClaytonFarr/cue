@@ -32,7 +32,9 @@ O: Studio `8b9f755`, one standalone run. All 20 clear drafts correct and all 10 
 | Puck | Clarify | 9:15297 24:10175 |
 | Local | Clarify | 3:0 6:0 12:0 16:0 17:0 21:0 27:0 29:0 |
 
-**No active router.** Keep Answer, Discuss and Ask Worker. The proposed Suggest Action must be explicit because of latency and because disclosing a draft requires consent. The helper checks at `d4bd324` use real Cue storage with simulated worker authority and generation. They do not establish live private visibility, absence of collaborator grants, or browser cancellation. O: Tier 1 checks ownership and access, not exclusive visibility. The Dec 15 public Amp v2 thread schemas showed visibility on creation only. The CLI share command changes permissions. Neither establishes the required current read. Until the helper can verify both conditions, send no draft for advice. No user-facing endpoint enabled.
+**No active router.** Keep Answer, Discuss and Ask Worker. Independent review confirmed the 30 outcomes, 275,640 ms total and timing percentiles without further sends. The proposed Suggest Action must be explicit because of latency and because disclosing a draft requires consent. The helper checks use real Cue storage with simulated worker authority and generation. They do not establish live privacy or browser cancellation.
+
+D: [Amp v2](https://ampcode.com/api/v2/openapi.json) defines `GET /threads?visibility=private` as including anyone with a direct grant. Thread metadata has no visibility or grant field. The CLI share command changes permissions. O: Tier 1 verifies ownership and access, not exclusivity. `e4e2fca` requires both private visibility and exactly zero collaborators. No supported current read verifies both. Do not infer zero from unpublished metadata. Keep Suggest Action unavailable and send no context until both can be verified at request time.
 
 ## Isolated Studio check
 
