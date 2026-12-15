@@ -4,14 +4,15 @@ import { createServer } from 'node:http';
 import type { ChatGPT } from './chatgpt.ts';
 
 /** Give the system browser a one-use loopback URL. No OAuth parameters in process arguments. */
-export async function login(client: ChatGPT, open: (url: string) => Promise<void>, account?: number) {
+export async function login(client: ChatGPT, open: (url: string) => Promise<void>, account?: number, owner?: AbortSignal) {
   const server = createServer();
   const entry = `/${randomUUID()}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 300_000);
+  const timeout = AbortSignal.timeout(300_000);
+  const signal = owner ? AbortSignal.any([owner, timeout]) : timeout;
   try {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
+    signal.throwIfAborted();
     const address = server.address();
     if (!address || typeof address === 'string') throw Error('No local listener');
     const host = `127.0.0.1:${address.port}`;
@@ -19,7 +20,7 @@ export async function login(client: ChatGPT, open: (url: string) => Promise<void
     const auth = client.begin(origin + '/auth/callback', account);
     let opened = false, received = false;
     const callback = new Promise<URLSearchParams>((resolve, reject) => {
-      controller.signal.addEventListener('abort', () => reject(Error('Sign-in expired')), { once: true });
+      signal.addEventListener('abort', () => reject(Error('Sign-in expired')), { once: true });
       server.on('request', (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Referrer-Policy', 'no-referrer');
@@ -38,9 +39,9 @@ export async function login(client: ChatGPT, open: (url: string) => Promise<void
       });
     });
     const [params] = await Promise.all([callback, open(origin + entry)]);
-    return await client.finish(params);
+    signal.throwIfAborted();
+    return await client.finish(params, signal);
   } finally {
-    clearTimeout(timer);
     server.close();
     server.closeAllConnections();
   }

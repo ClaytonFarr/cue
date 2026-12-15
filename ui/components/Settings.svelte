@@ -4,6 +4,8 @@
   import { showThread } from '../lib/optimistic.svelte.ts';
   import Icon from './Icon.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
+  import ModelAccounts from './ModelAccounts.svelte';
+  import type { AccountStatus } from '../../server/model-accounts.ts';
   import { CUE_THEMES, cueTheme, setCueTheme } from '../lib/cue-theme.svelte.ts';
   import { CUE_CHECK_EVERY, cueCheckEvery, setCueCheckEvery } from '../lib/cue-check.ts';
 
@@ -16,7 +18,7 @@
   /** A link to a Preferences section, such as ?settings=1#voice-heading from the voice setup panel, shows that tab and scrolls there. */
   async function showHash() {
     const id = location.hash.slice(1);
-    if (!id || !['account-heading', 'appearance-heading', 'cue-heading', 'voice-heading', 'updates-heading'].includes(id)) return;
+    if (!id || !['account-heading', 'model-heading', 'appearance-heading', 'cue-heading', 'voice-heading', 'updates-heading'].includes(id)) return;
     tab = 'preferences';
     await nextTick();
     document.getElementById(id)?.scrollIntoView({ block: 'start' });
@@ -31,6 +33,14 @@
   let error = $state<string | null>(null);
   let account = $state<{ name: string | null; email: string | null; picture: string | null } | null>(null);
   let pictureFailed = $state(false);
+  let agents = $state<AccountStatus>();
+  onMount(() => {
+    if (location.hostname !== '127.0.0.1') return;
+    api<AccountStatus>('agent-accounts').then(value => {
+      agents = value;
+      if (location.hash === '#model-heading') void showHash();
+    }).catch(() => {});
+  });
   $effect(() => { api('account').then((a) => (account = a)).catch(() => (account = { name: null, email: null, picture: null })); });
 
   /** Updates (server/deploy.ts): only in the Mac app. */
@@ -157,6 +167,10 @@
         <p class="note account-note">Change models, Puck and connections in Amp Settings.</p>
       </div>
     </section>
+
+    {#if agents}
+      <ModelAccounts initial={agents} change={async request => agents = await api<AccountStatus>('agent-accounts', request)} />
+    {/if}
 
     <section class="group" aria-labelledby="appearance-heading">
       <h2 id="appearance-heading">Appearance</h2>

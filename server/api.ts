@@ -17,6 +17,7 @@ import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, upd
 import { authFetch, tokenSource } from './token.ts';
 import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
+import { modelSetup } from './model-setup.ts';
 import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueProgress, cueClock } from './coordinator-service.ts';
 
 export type Route = (req: http.IncomingMessage, res: http.ServerResponse, m: RegExpExecArray) => Promise<unknown> | unknown;
@@ -94,6 +95,8 @@ function liveState() {
     update: updateState(),
   };
 }
+route('GET', '/agent-accounts', modelSetup);
+route('POST', '/agent-accounts', modelSetup);
 route('GET', '/settings', () => appSettings());
 // Cheap check for the page's sign-in screen: throws AMP_SIGNED_OUT until this computer is signed in to Amp.
 route('GET', '/signed-in', () => ({ ok: Boolean(tokenSource()) }));

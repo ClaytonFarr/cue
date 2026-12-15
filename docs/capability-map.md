@@ -1,5 +1,7 @@
 # Capability map
 
+**Local agent selection:** [Preferences and offline checks](tier3-signin.md) cover signed-in agents and Puck. This does not change Amp's own chat model picker, add Amp calls or establish live provider access. No row or verification count changes.
+
 **Local routing trial:** [GLiNER failed the usefulness check](router-recheck.md) and stays offline. No new Amp capability, call or verification credit.
 
 **M3 (O, `55608d4`):** The [three read-only samples](m3.md) contained no waiting flags or open asks. They give no positive discovery or origin evidence. The successor requires approval for corrections after Not Sent (simulated). No new Amp call or verification credit.

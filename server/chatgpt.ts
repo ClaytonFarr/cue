@@ -32,6 +32,7 @@ export class ChatGPT {
   }
 
   get accounts() { return this.profile.accounts.map((_, i) => `ChatGPT account ${i + 1}`); }
+  get saved() { return this.profile.accounts.map(a => !!this.profile.read(a.client)); }
   get active() {
     const s = this.session;
     if (!s || this.profile.read(s.client)?.id !== s.id) return null;
@@ -93,7 +94,7 @@ export class ChatGPT {
       expires: saved + grant.expires_in * 1000 };
   }
 
-  async finish(params: URLSearchParams) {
+  async finish(params: URLSearchParams, signal?: AbortSignal) {
     const attempt = this.pending, generation = this.generation;
     this.pending = undefined;
     const code = params.get('code');
@@ -107,6 +108,7 @@ export class ChatGPT {
       grant = await this.exchange(client, { grant_type: 'authorization_code', code, redirect_uri: attempt.redirect,
         code_verifier: attempt.verifier }, undefined, attempt.nonce, token => issued = token);
       await this.profile.update(client, async current => {
+        signal?.throwIfAborted();
         if (generation !== this.generation || current?.id !== attempt.previous || attempt.expires <= Date.now()) throw Error('Sign-in changed');
         return grant;
       });
