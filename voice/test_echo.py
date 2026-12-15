@@ -8,6 +8,25 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_shared_pitch_cannot_suppress_the_next_syllable(self):
+        # A single shared fundamental gives a strong waveform match but
+        # no common delay across the other frequencies.
+        rng = np.random.default_rng(37)
+        playback = rng.normal(0, 500, (260, 160))
+        mic = rng.normal(0, 500, playback.shape)
+        phase = 2 * np.pi * np.arange(1920).reshape(12, 160) / 83
+        playback[160:172] += 1500 * np.sin(phase)
+        mic[160:172] += 1500 * np.cos(phase)
+        mic = mic.astype(np.int16)
+        c = Canceller()
+        result = []
+        for i, frame in enumerate(playback.astype(np.int16)):
+            c.far(frame.tobytes(), 16000)
+            if i >= 160:
+                result.append(np.frombuffer(c.near(mic[i].tobytes(), 16000), np.int16))
+        aligned = np.stack(result)[11:]
+        np.testing.assert_array_equal(aligned[32:56], mic[192:216])
+
     def test_noisy_and_distorted_speakers_keep_quiet_interruption(self):
         rng = np.random.default_rng(73)
         playback = rng.integers(-3000, 3000, (740, 160), dtype=np.int16)

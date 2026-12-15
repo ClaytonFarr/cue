@@ -303,10 +303,10 @@ class Canceller:
         # A phase peak alone can occur between unrelated voiced syllables.
         # Require agreement in the waveform before learning a return path.
         offset = peak if score[peak] > .95 else self._playback_offset(ref, mic, size)
-        measured = offset is not None and score[offset] > .15
-        if measured:
+        # A shared pitch can dominate one window. Suppress that window
+        # below, but only hold suppression for a measured return path.
+        if offset is not None and score[offset] > .15:
             self._path = offset, abs(dot[offset] / energy[offset])
-        if dominant or measured:
             self.talk.mixed = 60
             self.talk.independent = False
 
