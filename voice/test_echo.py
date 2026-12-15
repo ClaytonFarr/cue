@@ -16,8 +16,8 @@ class SpeakerAudio(unittest.TestCase):
         old[:1920] = 0
         moved = np.roll(ref, 3109) * .45 - np.roll(ref, 3711) * .22
         voice = rng.normal(0, moved.std() * 10 ** (-10 / 20), len(ref) - onset)
-        for speaking in (False, True):
-            with self.subTest(speaking=speaking):
+        for speaking, late in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(speaking=speaking, late=late):
                 mic = old.copy()
                 mic[onset:] = moved[onset:]
                 if speaking:
@@ -25,10 +25,15 @@ class SpeakerAudio(unittest.TestCase):
                 c = Canceller()
                 out = []
                 for i in range(0, len(ref), 160):
-                    c.far(ref[i:i + 160].tobytes(), 16000)
+                    # One playback callback follows the mic instead of preceding it.
+                    swapped = late and i == onset + 16 * 160
+                    if not swapped:
+                        c.far(ref[i:i + 160].tobytes(), 16000)
                     if 200 * 160 <= i < onset:
                         continue
                     audio = c.near(mic[i:i + 160].astype(np.int16).tobytes(), 16000)
+                    if swapped:
+                        c.far(ref[i:i + 160].tobytes(), 16000)
                     if i >= onset:
                         out.append(audio)
                 recovered = np.frombuffer(b''.join(out[11:]), np.int16)
