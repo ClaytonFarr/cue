@@ -28,8 +28,9 @@ export function route(method: string, pattern: string, fn: Route) {
 export async function handleApi(req: http.IncomingMessage, res: http.ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://x');
   const p = url.pathname.slice(`${BASE}api`.length);
-  if (trial && !/^\/(?:health|status|signed-in|events|settings|sidebar|puck\/(?:settings|avatar\/[\w-]+)|cue(?:\/.*)?)$/.test(p)) {
-    return sendJSON(res, 403, { error: 'Outside the Cue trial allowlist' });
+  if (trial && !/^\/(?:health|status|signed-in|events|settings|sidebar|amp-theme|composer-settings|coordinator|puck\/(?:settings|avatar\/[\w-]+)|cue(?:\/.*)?)$/.test(p)) {
+    // 403 signs the whole page out. An unavailable trial feature does not invalidate the owner session.
+    return sendJSON(res, 501, { error: 'Outside the Cue trial allowlist' });
   }
   for (const r of routes) {
     const m = r.re.exec(p);

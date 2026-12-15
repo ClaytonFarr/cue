@@ -32,7 +32,7 @@ export class Trial {
   }
 
   cli(args: string[]) {
-    if (args.join(' ') === 'projects list --json' || args.slice(0, 3).join(' ') === 'threads search puck:true') return '[]';
+    if (args.join(' ') === 'projects list --json' || args[0] === 'threads' && args[1] === 'search') return '[]';
     if (args.length !== 3 || args[0] !== 'threads' || args[1] !== 'archive' || !this.readings.has(args[2])) denied();
   }
 
