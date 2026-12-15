@@ -13,6 +13,12 @@ type Connection = { client: string; id: string; controller: AbortController };
 type Attempt = { account?: Account; previous?: string; verifier: string; state: string; nonce: string; redirect: string; expires: number };
 const signedOut = () => Error('Sign in to ChatGPT');
 
+export class RejectedGrant extends Error {
+  constructor(revoked: boolean) {
+    super(revoked ? 'Sign-in failed. New grant revoked.' : 'Sign-in failed. Remote revocation unconfirmed. Check ChatGPT Settings.');
+  }
+}
+
 export class ChatGPT {
   private readonly profile: ChatGPTProfile;
   private pending?: Attempt;
@@ -96,12 +102,18 @@ export class ChatGPT {
     if (params.has('error')) throw new PlanError(0, params.get('error'));
     if (!code || !client || client === registration || (attempt.account && client !== attempt.account.client)
       || ['code', 'state', 'client_id'].some(k => params.getAll(k).length > 1)) throw Error('Invalid sign-in response');
-    const grant = await this.exchange(client, { grant_type: 'authorization_code', code, redirect_uri: attempt.redirect,
-      code_verifier: attempt.verifier }, undefined, attempt.nonce);
-    await this.profile.update(client, async current => {
-      if (generation !== this.generation || current?.id !== attempt.previous || attempt.expires <= Date.now()) throw Error('Sign-in changed');
-      return grant;
-    });
+    let issued = '', grant: Grant;
+    try {
+      grant = await this.exchange(client, { grant_type: 'authorization_code', code, redirect_uri: attempt.redirect,
+        code_verifier: attempt.verifier }, undefined, attempt.nonce, token => issued = token);
+      await this.profile.update(client, async current => {
+        if (generation !== this.generation || current?.id !== attempt.previous || attempt.expires <= Date.now()) throw Error('Sign-in changed');
+        return grant;
+      });
+    } catch (error) {
+      if (issued) throw new RejectedGrant(await this.revoke(client, issued));
+      throw error;
+    }
     if (generation !== this.generation) throw Error('Sign-in changed');
     this.session?.controller.abort();
     this.session = { client, id: grant.id, controller: new AbortController() };

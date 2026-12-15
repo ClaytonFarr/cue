@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { promisify } from 'node:util';
-import { ChatGPT } from '../server/chatgpt.ts';
+import { ChatGPT, RejectedGrant } from '../server/chatgpt.ts';
 import { PlanError } from '../server/chatgpt-http.ts';
 import { login } from '../server/chatgpt-login.ts';
 
@@ -38,7 +38,7 @@ async function run() {
   console.log('Cue test: one synthetic lookup. No work data. This can use ChatGPT plan limits or credits.');
   console.log('Use only an eligible account and workspace you control. Manage access at https://chatgpt.com/settings/usage');
   console.log('Cue stores credentials locally until disconnect. OpenAI receives the test request and tool result. Cue keeps the account registration for later sign-in.');
-  console.log('Claude is unavailable until Anthropic approves Cue. Puck remains available in Cue.');
+  console.log('Puck remains available in Cue. No automatic retry with another provider.');
   const choice = a.accounts.length ? await terminal.question(`${a.accounts.join(', ')}. Choose an account number or type new: `) : 'new';
   if (await terminal.question('Continue with ChatGPT? [y/N] ') !== 'y') return;
   try {
@@ -50,8 +50,10 @@ async function run() {
       console.log('One lookup and its fresh label matched. Verify usage separately in ChatGPT Settings.');
     }
   } finally {
-    const revoked = await a.disconnect();
-    console.log(revoked ? 'Disconnected locally. ChatGPT acknowledged revocation.' : 'No local session. Revocation unconfirmed. Check ChatGPT Settings.');
+    if (a.active !== null) {
+      const revoked = await a.disconnect();
+      console.log(revoked ? 'Disconnected locally. ChatGPT acknowledged revocation.' : 'No local session. Revocation unconfirmed. Check ChatGPT Settings.');
+    }
     await offline(a, b, profile('a'), profile('b'));
     console.log('Disconnected profiles refused requests without transport.');
   }
@@ -59,7 +61,7 @@ async function run() {
 
 try { await run(); }
 catch (e) {
-  console.error(e instanceof PlanError ? e.message : 'Cue could not complete the test.', 'No fallback request was sent.');
+  console.error(e instanceof PlanError || e instanceof RejectedGrant ? e.message : 'Cue could not complete the test.', 'No fallback request was sent.');
   process.exitCode = 1;
 }
 finally { terminal.close(); }
