@@ -567,7 +567,9 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
       if (heard && heard !== state.heard) { state.heard = heard; if (write) ports.state.write(state); }
     } catch (e: any) { console.error(`cue answer check skipped: ${e.message}`); }
   };
-  const work = (await ports.work()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // A waiting flag can arrive after the idle turn was already read as a report.
+  const work = (await ports.work()).map(w => w.asking && !w.stopped ? { ...w, signal: `waiting:${w.signal}` } : w)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   let fresh = work.filter(w => state.seen[w.thread] !== w.signal);
   // The person already wrote to this work after its newest reply (decided 2026-12-08): that reply is handled, not an
   // ask, and costs no reading. The work's next reply moves its signal and is read then.
@@ -586,12 +588,15 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   for (const w of fresh) {
     if (!w.asking?.trim()) continue;
     const r = await ports.report(w.thread, w.stopped);
-    if (!r || (!w.stopped && (!r.text || r.message === state.cursor[w.thread]))) continue;
+    if (!r || (!w.stopped && !r.text)) continue;
     const report = { thread: w.thread, title: w.title, project: w.project, asking: w.asking, ...(w.stopped ? { stopped: true, stoppedAt: w.finishedAt ?? null } : {}), ...r };
     early.set(w, report);
     const before = raisedNow.asks.length;
     await cueWrite(service, [cueFlaggedAsk(report, w.asking)], raisedNow, state.cursor, w.stopped ? undefined : 'flag');
-    if (raisedNow.asks.length > before) ports.onFlag?.();
+    if (raisedNow.asks.length > before) {
+      delete state.cursor[w.thread];
+      ports.onFlag?.();
+    }
   }
   await hear(!first);
   const quiet = (waiting: number): CueCaughtUp => ({ read: 0, asks: [], skipped: [], checked: work.length, waiting, first, failures: state.failures });
@@ -601,7 +606,7 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
   // must not keep saying it couldn't check.
   if (!fresh.length && state.failures) { state.failures = 0; ports.state.write(state); }
   if (!fresh.length || (state.lastReadAt !== null && now - state.lastReadAt < gap)) {
-    if (first) ports.state.write(state);
+    if (first || raisedNow.asks.length) ports.state.write(state);
     return { ...quiet(fresh.length), asks: raisedNow.asks };
   }
   const total: CueCaughtUp = { read: 0, asks: [], skipped: [], checked: work.length, waiting: 0, first, failures: 0 };
@@ -619,7 +624,11 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
           const r = early.get(w) ?? await ports.report(w.thread, w.stopped);
           // No reply yet, or the same reply read before (a title change moves the signal too): seen, without Puck.
           // A new stop is news even on a reply read before, and its failed reply may have no text.
-          if (!r || (!w.stopped && (!r.text || state.cursor[w.thread] === r.message))) { state.seen[w.thread] = w.signal; continue; }
+          if (!r || (!w.stopped && !r.text)) {
+            if (!w.asking) state.seen[w.thread] = w.signal;
+            continue;
+          }
+          if (!w.stopped && state.cursor[w.thread] === r.message) { state.seen[w.thread] = w.signal; continue; }
           item = { work: w, report: { thread: w.thread, title: w.title, project: w.project, asking: w.asking ?? null, ...(w.stopped ? { stopped: true, stoppedAt: w.finishedAt ?? null } : {}), ...r } };
         }
         // A stop costs no reading; every other report counts against a reading's size.

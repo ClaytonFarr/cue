@@ -261,7 +261,7 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   const retest = !catching && !retestedSaved && (before?.failures ?? 0) > 0;
   if (!catching) retestedSaved = true;
   let listed: ReturnType<typeof sidebar> | undefined;
-  const items = () => (listed ??= sidebar());
+  const items = () => (listed ??= sidebar(true));
   if (catching) return catching;
   catching = cueCatchUp(service, {
     onFlag: () => events.emit('cue'),

@@ -160,11 +160,13 @@ export async function spaceIds() {
  * After a write (a pin, a rename) a read starts fresh, so it never returns the list from before the change.
  */
 let reading: ReturnType<typeof readSidebar> | null = null;
-export function sidebar() {
-  const mine = (reading ??= readSidebar().finally(() => { if (reading === mine) reading = null; }));
+export function sidebar(check = false) {
+  // A trial export is a full thread read. The helper refreshes it once per check; page requests share that result.
+  if (trial && check) reading = null;
+  const mine = (reading ??= readSidebar().finally(() => { if (!trial && reading === mine) reading = null; }));
   return mine;
 }
-export function sidebarChanged() { reading = null; }
+export function sidebarChanged() { if (!trial) reading = null; }
 
 async function readSidebar() {
   me ??= await currentUserId();
@@ -174,13 +176,13 @@ async function readSidebar() {
     const { id, meta, updatedAt, messages } = JSON.parse(await cli(['threads', 'export', t.id], { timeoutMs: 15000 }));
     if (id !== t.id) denied();
     const owner = messages.findLast((m: any) => m.role === 'user' && m.meta?.fromUserID === me && !m.meta.fromToolUseID && !m.meta.fromExecutorThreadID);
-    if (typeof owner?.meta.sentAt === 'number') {
-      meta.lastUserMessageAt = new Date(owner.meta.sentAt).toISOString();
-      meta.lastUserMessageBy = me;
-    }
     t.parentThreadID ??= messages[0]?.meta?.fromExecutorThreadID;
     t.statusMessage = meta?.statusMessage;
-    t.meta = meta;
+    t.meta = {
+      deleted: meta?.deleted, lastKnownAgentState: meta?.lastKnownAgentState,
+      lastUserMessageAt: typeof owner?.meta.sentAt === 'number' ? new Date(owner.meta.sentAt).toISOString() : undefined,
+      lastUserMessageBy: owner?.meta.fromUserID,
+    };
     t.updatedAt = updatedAt;
   }));
   noteThreads(side.recentThreads);

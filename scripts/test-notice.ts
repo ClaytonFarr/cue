@@ -35,9 +35,11 @@ for (const action of ['focus', 'open', 'discuss', 'answer']) test(`N2: provision
   const content = [{ type: 'text', text }];
   const service = new CueService(new CueStore(dir, scope), { check() {}, source: async () => JSON.stringify(content), visit: async () => false });
   t.after(() => { service.close(); fs.rmSync(dir, { recursive: true }); });
-  let state: CueWatch | null = { cursor: {}, seen: {}, failures: 0, lastReadAt: Date.now() };
+  // Include a delayed flag on a turn already read as progress, as well as completely new turns.
+  const prior: Record<string, string> = action === 'focus' ? { 'T-paper': 'M-paper' } : {};
+  let state: CueWatch | null = { cursor: { ...prior }, seen: { ...prior }, failures: 0, lastReadAt: Date.now() };
   const run = (gapMs: number) => cueCatchUp(service, {
-    gapMs, state: { read: () => state, write: v => { state = v; } },
+    gapMs, state: { read: () => structuredClone(state), write: v => { state = structuredClone(v); } },
     work: async () => [{ thread: 'T-paper', project: null, title: 'Paper', signal: 'M-paper', updatedAt: new Date().toISOString(), asking: text }],
     report: async () => ({ message: 'M-paper', text, content, relay: true }),
     interpret: async () => {
