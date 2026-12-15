@@ -8,6 +8,22 @@ from echo import Canceller, RoomReturn
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_stale_room_estimate_cannot_pass_a_new_playback_copy(self):
+        rng = np.random.default_rng(97)
+        playback = rng.integers(-4000, 4000, (295, 160), dtype=np.int16)
+        echo = playback[260:275] // 2 + playback[256:271] // 4
+        c = Canceller()
+        resumed = []
+        for i, ref in enumerate(playback):
+            c.far(ref.tobytes(), 16000)
+            if i < 120:
+                c.near((playback[i - 12] // 2).tobytes() if i >= 12 else bytes(320), 16000)
+            elif i >= 280:
+                # Playback returns at a different delay after missing capture.
+                resumed.append(c.near(echo[i - 280].tobytes(), 16000))
+        first = np.frombuffer(b''.join(resumed[11:]), np.int16)
+        self.assertLess(first.std(), .1 * echo[:4].std())
+
     def test_fractional_delay_does_not_validate_a_noisy_playback_copy(self):
         rng = np.random.default_rng(58)
         source = np.convolve(rng.normal(0, 1000, 16000), np.ones(8), mode='same')
