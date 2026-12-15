@@ -21,12 +21,16 @@ function setup(t: import('node:test').TestContext) {
   const requests: string[] = [];
   const issued = randomUUID();
   let params: URLSearchParams;
-  const controls = { nonce: '', subject: 'one', scope, audience: client, issuer, revoked: true, badSignature: false, incomplete: false, item: 'pine',
+  const controls = { nonce: '', subject: 'one', scope, audience: client as string | string[], azp: undefined as string | undefined,
+    nbf: 0, jwksFailure: false, issuer, revoked: true, badSignature: false, incomplete: false, item: 'pine',
     expires: 3600, extra: false, failure: '', refreshError: '', revoke: [] as number[], nonempty: false, rotated: false };
   const transport: typeof fetch = async (url, options) => {
     requests.push(String(url));
     assert.equal(options?.redirect, 'error');
-    if (url === issuer + '/.well-known/jwks.json') return Response.json({ keys: [{ ...await exportJWK(keys.publicKey), kid: 'test' }] });
+    if (url === issuer + '/.well-known/jwks.json') {
+      if (controls.jwksFailure) throw Error(issued);
+      return Response.json({ keys: [{ ...await exportJWK(keys.publicKey), kid: 'test' }] });
+    }
     if (url === issuer + '/api/accounts/oauth/token') {
       const form = new URLSearchParams(String(options?.body));
       assert.equal(form.get('client_id'), client);
@@ -40,7 +44,7 @@ function setup(t: import('node:test').TestContext) {
       }
       assert.equal(form.get('redirect_uri'), params.get('redirect_uri'));
       assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('base64url'), params.get('code_challenge'));
-      const jwt = await new SignJWT({ nonce: controls.nonce || params.get('nonce') })
+      const jwt = await new SignJWT({ nonce: controls.nonce || params.get('nonce'), azp: controls.azp, nbf: controls.nbf })
         .setProtectedHeader({ alg: 'RS256', kid: 'test' }).setSubject(controls.subject).setAudience(controls.audience)
         .setIssuer(controls.issuer).setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
       return Response.json({ id_token: controls.badSignature ? jwt + 'x' : jwt, scope: controls.scope,
@@ -148,6 +152,17 @@ test('signed grant, inert lookup, local isolation, disconnect and restart', asyn
   assert.throws(() => profile('a').resume(0));
 });
 
+test('signed ID token accepts the issued client in an audience list with the required authorized party', async t => {
+  for (const audience of [[client], ['another', client]]) {
+    const { a, begin, controls } = setup(t);
+    controls.audience = audience;
+    if (audience.length > 1) controls.azp = client;
+    await a.finish(begin());
+    assert.equal(a.active, 0);
+    assert.ok(await a.disconnect());
+  }
+});
+
 test('reject unrelated callbacks before transport and invalid identity or scope before inference', async t => {
   const { a, begin, requests, controls } = setup(t);
   for (const patch of [{state:'wrong'}, {client_id:''}, {client_id:'dynamic_agent_client'}, {error:'access_denied'}]) {
@@ -157,12 +172,19 @@ test('reject unrelated callbacks before transport and invalid identity or scope 
   }
   assert.equal(requests.length, 0);
   const original = {...controls};
-  for (const patch of [{issuer:'other'}, {audience:'other'}, {scope:'openid'}, {nonce:'wrong'}, {badSignature:true}]) {
+  const cases = [
+    [{issuer:'other'}, 'issuer'], [{audience:'other'}, 'audience'], [{scope:'openid'}, 'plan scope'],
+    [{nonce:'wrong'}, 'nonce'], [{badSignature:true}, 'signature'], [{jwksFailure:true}, 'signing keys'],
+    [{audience:[client,'other']}, 'authorized party'], [{azp:'other'}, 'authorized party'],
+    [{audience:['other'], azp:client}, 'audience'], [{audience:[client, 1], azp:client}, 'audience'],
+    [{nbf:Math.floor(Date.now()/1000)+120}, 'token time'], [{expires:0}, 'access lifetime'],
+  ] as const;
+  for (const [patch, stage] of cases) {
     Object.assign(controls, original, patch);
-    await assert.rejects(a.finish(begin()));
+    await assert.rejects(a.finish(begin()), { message: `Sign-in failed at ${stage}. New grant revoked.` });
     await assert.rejects(a.prove(), /sign in/i);
   }
-  assert.equal(requests.filter(r => r.endsWith('/revoke')).length, 5);
+  assert.equal(requests.filter(r => r.endsWith('/revoke')).length, cases.length);
   assert.ok(!requests.some(r => r.startsWith(resource)));
 });
 
@@ -173,7 +195,7 @@ test('a failed local write revokes the issued grant and reports only the confirm
     const db = new Database(`${root}/a/sessions.db`);
     db.exec(`CREATE TRIGGER reject BEFORE UPDATE ON accounts BEGIN SELECT RAISE(ABORT, 'private fixture'); END`);
     db.close();
-    await assert.rejects(a.finish(begin()), { message: revoked ? 'Sign-in failed. New grant revoked.' : 'Sign-in failed. Remote revocation unconfirmed. Check ChatGPT Settings.' });
+    await assert.rejects(a.finish(begin()), { message: 'Sign-in failed at local storage. ' + (revoked ? 'New grant revoked.' : 'Remote revocation unconfirmed. Check ChatGPT Settings.') });
     assert.equal(requests.filter(r => r.endsWith('/revoke')).length, 1);
     assert.deepEqual(profile('a').accounts, []);
     assert.equal(a.active, null);
