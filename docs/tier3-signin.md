@@ -2,7 +2,7 @@
 
 ## Current decision and proof
 
-Choose a signed-in ChatGPT account through Codex or the local Claude Code login. Otherwise use Amp/Puck. No API key route. Never send a failed turn to another agent. Opening Preferences does not start login or probe Claude Code. A new helper starts on Puck. Selecting an account ends the previous discussion. Disconnecting ChatGPT removes its local grant even if remote revocation is unconfirmed.
+Choose a signed-in ChatGPT account through Codex or the local Claude Code login. Otherwise use Amp/Puck. No API key route. Never send a failed turn to another agent. Opening Preferences does not start login or probe Claude Code. A new helper starts on Puck. Selecting an account ends the previous discussion. If the selected login lapses, keep that selection and block new turns until the user restores access or chooses another agent. Disconnecting ChatGPT removes its local grant even if remote revocation is unconfirmed.
 
 The verified local helper exposes account setup only on its own loopback origin, outside trial, preview, read-only and portal modes. The server-side `localModels().start(access, puck)` binds an ask discussion to one selection. The engine supplies its trusted work lookup and Puck turn. M8 owns the typed and spoken entry points, delivery checks and outcome. There is no public model-turn endpoint. Puck readings stay separate.
 
@@ -10,7 +10,7 @@ Offline checks: `scripts/test-model-setup.ts` exercises the HTTP handler with a 
 
 ## Local trial - Dec 15
 
-Studio on `f482348` reached the callback and received a refresh token. Cue rejected the grant before Codex selection. Revocation was acknowledged. Both stores retained zero grants or accounts. The old error did not identify the failed check. No token values were collected.
+Studio on `f482348` reached the callback and received a refresh token. Cue rejected the grant before Codex selection. Revocation was acknowledged. Both stores retained zero grants or accounts. The old error did not identify the failed check. No token values were collected. Independent review cleared `2d9b33e` for an isolated retry after all 20 ChatGPT checks passed offline on Studio.
 
 Two signed offline cases reproduced that error: an ID token with a one-element audience list, and a not-before time two seconds ahead. Neither proves which check failed live. Follow the [OpenAI identity examples](https://developers.openai.com/siwc/website) with five seconds of clock tolerance. Require the issued client in the audience, and matching `azp` for multiple audiences or when present. Require plan permission from the [token response](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), never the callback. On rejection report only the fixed check name and revocation outcome. Retry only after independent clearance.
 

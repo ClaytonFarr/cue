@@ -26,11 +26,14 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
   let scope = new AbortController();
   let selected: AccountStatus['selected'] = 'puck', claude: AccountStatus['claude'] = 'unchecked';
   let busy = false;
+  function unavailable() {
+    if (typeof selected === 'number' && gpt.active !== selected) return 'ChatGPT is signed out. Sign in again or choose another agent.';
+    if (selected === 'claude' && claude !== 'claude.ai') return 'Claude Code is unavailable. Check your login or choose another agent.';
+  }
   function status(): AccountStatus {
     if (!user || owner() !== user || scope.signal.aborted) throw Error('Account changed');
-    if (typeof selected === 'number' && gpt.active !== selected) selected = 'puck';
     const saved = gpt.saved;
-    return { selected, claude, accounts: gpt.accounts.map((name, i) => ({ name, saved: saved[i] })) };
+    return { selected, claude, notice: unavailable(), accounts: gpt.accounts.map((name, i) => ({ name, saved: saved[i] })) };
   }
   async function change(input: unknown): Promise<AccountStatus> {
     if (busy) throw Error('Account change in progress');
@@ -50,22 +53,26 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
         case 'claude':
           if (request.action === 'claude' && claude !== 'claude.ai') throw Error();
           claude = await check();
-          if (claude !== 'claude.ai' && selected === 'claude') selected = 'puck';
           if (request.action === 'claude' && claude === 'claude.ai') selected = 'claude';
           break;
-        case 'login':
+        case 'login': {
           await login(request.index, scope.signal);
-          selected = gpt.active ?? 'puck';
+          const active = gpt.active;
+          if (active === null) throw Error();
+          selected = active;
           break;
+        }
         case 'resume':
           gpt.resume(request.index);
           selected = request.index;
           break;
         case 'disconnect':
-          if (selected === request.index) selected = 'puck';
           notice = await gpt.disconnect(request.index) ? 'ChatGPT confirmed revocation.' : 'Remote revocation unconfirmed. Check ChatGPT Settings.';
+          if (selected === request.index) selected = 'puck';
       }
-      return { ...status(), notice };
+      const result = status();
+      if (notice) result.notice = [notice, result.notice].filter(Boolean).join(' ');
+      return result;
     } catch (error) {
       if (error instanceof RejectedGrant || error instanceof PlanError) throw error;
       throw Error('Account change failed. Check the connection and try again.');
@@ -78,7 +85,8 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
       const stop = AbortSignal.any([session, signal]);
       function verify() {
         stop.throwIfAborted();
-        if (status().selected !== choice) throw Error('Account changed');
+        const current = status();
+        if (current.selected !== choice || current.notice) throw Error(current.notice ?? 'Account changed');
       }
       verify();
       const turn = typeof choice === 'number' ? gpt.discuss.bind(gpt)
@@ -91,7 +99,7 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
   function start(access: AskAccess, puck: ModelTurn) {
     const session = scope.signal, choice = status().selected;
     return discussion(owner, async (focus, user) => (await currentAsk(access, focus, user))?.question ?? null,
-      () => !session.aborted && status().selected === choice ? String(choice) : '', bind(puck));
+      () => !session.aborted && status().selected === choice && !unavailable() ? String(choice) : '', bind(puck));
   }
   function close() {
     scope.abort();
