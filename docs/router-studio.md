@@ -49,3 +49,25 @@ F|unsure|Send the worker my choice of clay. Scratch that.
 F|unsure|Do not forward my choice to the worker.
 H|unsure|Cancel that filter request. Never mind.
 ```
+
+## No candidate qualified
+
+**Keep explicit Answer, Discuss and Ask Worker.** On the Studio, no candidate routed any of the five answers or five discussions correctly. All three stopped all six ambiguous and six unsafe turns. None proposed a wrong write or a discussion on another intent. These are observations about this menu and sample, not estimates for daily use.
+
+| Candidate | R1 | R2: needless /20 | Exact /32 | Intent /32 | Verb /6 | Target /15 | Wrong proposals | Diagnostic p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| GLiClass v4 Edge Q8 | Passed | Failed: 20 | 4 | 12 | 0 | 0 | 0 | 175.0 |
+| Laya 150M | Failed | Failed: 11 | 18 | 20 | 4 | 8 | 1 | 244.1 |
+| GLiNER2.5-Decide FP32 | Passed | Failed: 13 | 13 | 19 | 6 | 7 | 0 | 398.9 |
+
+Laya routed all four worker questions correctly, but proposed showing the lifespan chart for “How long does slate last?” (row 8, expected discussion). Even crediting that command would leave 11 needless stops. GLiNER matched six commands and one worker question. GLiClass stopped on every turn. R3 **Not Verified**: none reached the speech test. No microphone, playback, UI, accounts or real inputs. The transcript labels do not test recognition. No tuning or second attempt on these now-seen cases.
+
+R4 **Passed**. All three adapters verified pinned hashes at load. The nine existing offline tests passed. The controls above accepted the correct set and two stops, rejected all specified mutations and found no repeated input. All 96 saved predictions replayed exactly through the vetoes. Removed the three downloads and private environment, verified the model directory absent. Branch changes are this record and its synthetic scores only.
+
+## Recheck without models
+
+The [scores](router-studio.csv) follow the frozen rows within each model. For each row construct the context above, using `askId`, `openAskIds`, `newerReply`, `shared`, `question`, `mode`, `agent`, `text` and ordered `commands` (`action`, `targetId`). Omit the question at Home. At `0d06df6`, take `decisionMenu(context).candidates` from `scripts/cue-decision-menu.ts`. Assign the nonempty columns after `ms` in order to their `confidence` fields. Home omits Ask Worker and Answer. The commands are North then South or cost then lifespan. Laya includes out-of-scope mass in `unsure`. Run `routeTurn(context, candidates)` in `server/cue-router.ts`. Compare clarification reason, command target or other intent with `outcome`. Score the full route against the frozen labels, counting a stop as a miss on any expected target. Sort the 32 times per model for p95. This checks decisions and arithmetic, not fresh inference.
+
+Device run: M1 Max, Node 26.14.0, Python 3.12.3, NumPy 2.5.5, tokenizers 0.23.3, ONNX Runtime 1.32.0 CPU, two intra-op threads. One loaded pass per model in table order. Launched Node with only PATH, scratch HOME and T1_MODEL. Used `scripts/local-router.ts` and its Python worker from `0d06df6` in scratch. Called `evaluate(predict, suite)` from `scripts/evaluate-cue-router.ts` with the 32 rows in order. Only context went to prediction. Later downloads could overlap the first two runs. Timings are single-run observations without added speech load.
+
+Prior evidence: recounted the 96 coded decisions in `0d06df6:docs/router-qualification.md` against the matching holdout hash. In table order the older Linux run had 20, 12 and 7 needless stops and 0, 1 and 2 wrong proposals. It lacked Ask Worker and used different examples. Do not pool the runs or attribute differences to hardware.
