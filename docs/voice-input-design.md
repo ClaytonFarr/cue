@@ -19,11 +19,13 @@ On Mac, only the installer or an explicit Settings action (`POST /voice/setup`) 
 
 ## Capture gaps on Mac
 
-O: Pipecat 1.17.0 ends speech after a second without mic frames but leaves Silero mid-word. On that forced stop Cue resets Silero’s speech state, partial window and model context on both routes. A natural stop leaves them alone. Parakeet retains its own pre-roll for the next word. On `6bd8ec9` speakers failed three of eight silent resumes because the filter released the old word into the next turn. Cue now drains the delayed audio into the ending segment before processing the queued stop. If playback has already advanced AEC3 through a gap, Cue uses the processed queue only. See the [offline resume controls](t1.md#idle-stop-is-separate-from-echo). Recheck these internal hooks on a Pipecat upgrade.
+O: Pipecat 1.17.0 ends speech after a second without mic frames but leaves Silero mid-word. On that forced stop Cue resets Silero’s speech state, partial window and model context on both routes. A natural stop leaves them alone. Parakeet retains its own pre-roll for the next word. On `6bd8ec9` speakers failed three of eight silent resumes because the filter released the old word into the next turn. Cue now drains delayed audio into the ending segment before processing the queued stop. See the [offline resume controls](t1.md#idle-stop-is-separate-from-echo). Recheck these internal hooks on a Pipecat upgrade.
+
+During detected speech, Cue keeps the reference for echo cancellation until the next mic packet or 600 ms of playback, whichever comes first. Playback itself does not wait. At a full gap, finish buffered speech against the original reference before processing later playback. Keep that cleaned ending for the forced stop only. Outside speech, advance the reference normally. Draining a partial mic block during silence can make Cue hear its own reply.
 
 ## Interruption on speakers
 
-**Failed on stored Studio audio.** The following describes the rejected `aba9efc` implementation, still on the Tier 1 branch. It loses speech on cold input and can reintroduce playback after WebRTC suppressed it. See the [replay gate](t1.md#remaining-gate).
+**Offline evidence only.** The [replay gate](t1.md#remaining-gate) counts correct requests and unwanted turns separately. Stored and synthetic audio cannot prove operation with a physical microphone and loudspeakers.
 
 Dec 15, Tier 1. WebRTC can omit silent mic frames. After one 40 ms playback batch without corresponding input, feed silence to AEC3 only. After 600 ms without input including 300 ms of active playback, Cue can compare speech on resume even without silent frames. The gap alone cannot start a turn. If AEC3 cannot load, the fallback gate still shuts the mic during playback and its tail.
 
@@ -35,7 +37,7 @@ Cue keeps the last good estimate while a second filter adapts. The second filter
 
 Sustained independent speech keeps one signal through the syllable rather than switching between a mic and a time-shifted copy. It still needs three words to interrupt. On speakers during playback, Cue checks a copy of the segment once after 800 ms of captured audio following speech detection. Three words can stop playback early. Only the final recognition enters the chat or counts across segments. A capture gap does not advance the check. Speech end, playback end or interruption cancels the check. `echo_path` logs detection, capture gaps and suppression recovery counts without audio. In the voice environment `python voice/test_echo.py` tests the actual LiveKit output before and after learning an echo path, including speech, both polarities, later replies and a disappearing return.
 
-On both routes, if speech resumes before recognition finishes, the earlier words remain in the turn. Neither the short-phrase rule nor the recognition timer can close that turn using the earlier segment alone. The outer idle timeout still applies.
+On both routes, if speech resumes before recognition finishes, the earlier words remain in the turn. Neither the short-phrase rule nor the recognition timer can close that turn using the earlier segment alone. If the final transcript supplies the three words after a pause, Cue keeps Smart Turn’s decision about that pause. The outer idle timeout still applies.
 
 O: The Studio operator's injected speech on `43f3f3a` split or lost words on interruption, as on main. An isolated headphones control preserved the words. O: Synthetic delayed echo and independent input exercise both branches in `voice/test_calls.py`. I: A quiet return path does not prove there is no echo in a real room. See [Tier 1](t1.md) for device evidence. Do not treat a loopback result as physical microphone proof.
 

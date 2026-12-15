@@ -244,6 +244,7 @@ class Canceller:
         self._far_rest = np.zeros(0, np.int16)
         self._batch = 0
         self._ahead = 0  # reference chunks fed and not yet matched by a mic chunk
+        self.speaking = False  # only an open speech segment needs a delayed ending
         self._queued_render = deque()
         self._near_rest = np.zeros(0, np.int16)
         self._gap_tail = b''
@@ -355,8 +356,8 @@ class Canceller:
             # A late mic packet can still complete a partial block. Delay
             # feeding the reference, never playback, until the mic arrives
             # or a full reference window confirms a gap.
-            if len(self._queued_render) == self._render.maxlen:
-                if self._pending:
+            if not self.speaking or len(self._queued_render) == self._render.maxlen:
+                if self.speaking and self._pending:
                     self._gap_tail = self._drain()
                 self._render_queued()
         self._far_rest = a[whole:]

@@ -8,8 +8,21 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_quiet_capture_gap_does_not_drain_an_utterance(self):
+        c = Canceller()
+        samples = np.arange(640, dtype=np.int16)
+        for _ in range(20):
+            c.far(samples.tobytes(), 16000)
+            c.near(samples.tobytes(), 16000)
+        c.near(samples[:144].tobytes(), 16000)
+        for _ in range(25):
+            c.far(samples.tobytes(), 16000)
+        self.assertEqual(c.talk.unpaired, 100)
+        np.testing.assert_array_equal(c._near_rest, samples[:144])
+
     def test_playback_jitter_keeps_the_partial_mic_block(self):
         c = Canceller()
+        c.speaking = True
         samples = np.arange(640, dtype=np.int16)
         c.far(samples.tobytes(), 16000)
         c.near(samples[:464].tobytes(), 16000)  # two blocks plus 144 samples
@@ -22,6 +35,7 @@ class SpeakerAudio(unittest.TestCase):
         for extra in (0, 112):
             with self.subTest(extra=extra):
                 c = Canceller()
+                c.speaking = True
                 mic = np.zeros(16000 + extra, np.int16)
                 mic[-128:] = rng.integers(-8000, 8000, 128)
                 c.near(mic.tobytes(), 16000)
