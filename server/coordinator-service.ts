@@ -180,6 +180,14 @@ function workThread(id: string, ownerId: string, fresh = false) {
   found.catch(() => works.delete(key));
   return found;
 }
+export async function sendDirection(socket: Pick<ReturnType<typeof threadSocket>, 'hold' | 'open' | 'mode' | 'sendBlocks'>, messageId: string, text: string, mode: string) {
+  const release = socket.hold();
+  try {
+    // A timeout while opening cannot have appended this message. The same error after submission is ambiguous.
+    try { await socket.open(); } catch { return 'never-submitted' as const; }
+    await socket.sendBlocks([{ type: 'text', text }], socket.mode() ?? mode, { messageId });
+  } finally { release(); }
+}
 function cueSending() {
   if (sending !== undefined) return sending;
   if (readOnly || (process.env.CUE_SENDING ?? process.env.CUE_CUE_SENDING) === '0') return sending = null;
@@ -196,12 +204,11 @@ function cueSending() {
     source: async source => Boolean(await sourceMessage(source.thread, source.message)),
   }, {
     create: async () => { throw new Error('Directions never create conversations'); },
-    // No new lookup here: the recipient was authorized just before the claim, and any failure from now on leaves the
-    // leg unconfirmed. The agent mode is the one that lookup found.
+    // Use the mode from the authorization just before the claim. Never replay an append on reconnect.
     send: async (id, messageId, text) => {
       const t = knownWork.get(`${ownerId}/${id}`);
-      if (!t) throw Object.assign(new Error('This work is unavailable'), { status: 404 });
-      await threadSocket(id).call(s => s.sendBlocks([{ type: 'text', text }], threadSocket(id).mode() ?? t.agentMode, { messageId }));
+      if (!t) return 'never-submitted';
+      return sendDirection(threadSocket(id), messageId, text, t.agentMode);
     },
     // Amp may not list a message the moment it is accepted (O 2026-12-08: both legs of the first live send read as
     // missing right after sending, then present). Two looks, not more: each is a full read of the work, which Amp limits.

@@ -8,12 +8,13 @@ import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
 import { CoordinatorJournal } from '../server/coordinator-journal.ts';
 import { CoordinatorOperations } from '../server/coordinator-operations.ts';
+import { sendDirection } from '../server/coordinator-service.ts';
 import { CueDirections, externalAfterQuestion, replyAfter } from '../server/cue-direction.ts';
 import { cueCatchUp, cueHeard, cueStale, type CueWatch } from '../server/cue-producer.ts';
 
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
-type Mode = 'ok' | 'late' | 'stall' | 'drop';
+type Mode = 'ok' | 'late' | 'stall' | 'drop' | 'connect';
 
 async function setup() {
   const dir = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/cue-direction-test-'));
@@ -35,6 +36,10 @@ async function setup() {
   const transport = {
     create: async () => { throw new Error('directions never create conversations'); },
     send: async (recipient: string, messageId: string, text: string) => {
+      if (modes[recipient] === 'connect') return sendDirection({
+        hold: () => () => {}, open: async () => { throw new Error('timeout'); }, mode: () => null,
+        sendBlocks: async () => { attempts.push(messageId); },
+      }, messageId, text, 'test');
       attempts.push(messageId);
       if (modes[recipient] === 'drop') throw new Error('connection dropped before the message arrived');
       sends.push(recipient); texts.push([recipient, text]);
@@ -506,6 +511,25 @@ test('Not confirmed and queued legs to work that is gone since block nothing, an
 });
 
 const price = { id: D1, ask: 'ask-pricing', text: 'Check tax.', corrects: null, legs: [{ destination: 'T-price', text: 'Check tax.' }] };
+
+test('only a timeout before submission is immediately Not Sent', async () => {
+  const t = await setup();
+  try {
+    t.modes['T-price'] = 'connect';
+    await t.directions.send(price);
+    assert.equal(legs(await t.settle(), D1)['T-price'].state, 'cancelled');
+    t.restart();
+    await t.directions.check();
+    assert.equal(legs(await t.settle(), D1)['T-price'].state, 'cancelled');
+    assert.deepEqual(t.attempts, []);
+    let attempts = 0;
+    await assert.rejects(sendDirection({
+      hold: () => () => {}, open: async () => {}, mode: () => null,
+      sendBlocks: async () => { attempts++; throw new Error('timeout'); },
+    }, 'M-answer', 'Yes', 'test'), /timeout/);
+    assert.equal(attempts, 1);
+  } finally { t.close(); }
+});
 
 for (const fault of ['missing original', 'earlier unsettled answer']) test(`approval refuses a correction with ${fault}`, async () => {
   const D2 = 'd-pricing-0000000000002', D3 = 'd-pricing-0000000000003';

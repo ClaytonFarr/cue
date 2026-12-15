@@ -8,7 +8,7 @@ export type OperationAccess = {
 };
 export type OperationTransport = {
   create(): Promise<string>;
-  send(recipient: string, messageId: string, text: string): Promise<void>;
+  send(recipient: string, messageId: string, text: string): Promise<void | 'never-submitted'>;
   receipt(recipient: string, messageId: string): Promise<boolean>;
   /**
    * A strict look for the message: 'present' in the recipient's history, 'queued' in its queue, else 'absent'. Throws
@@ -166,8 +166,12 @@ export class CoordinatorOperations {
       // Creation identity is durable before actor submission; current authority is checked again (Cue direction: only
       // for a newly created recipient, see the constructor).
       if (created || !this.cue) { await this.authorize({recipient, source:payload.source}); this.check(); }
-      await this.transport.send(recipient, claimed.messageId, payload.text);
+      const result = await this.transport.send(recipient, claimed.messageId, payload.text);
       this.check();
+      if (this.cue && result === 'never-submitted') {
+        this.journal.neverSubmitted(id);
+        return;
+      }
       const found = await this.transport.receipt(recipient, claimed.messageId);
       this.check();
       if (found) this.journal.recordReceipt(id, recipient, claimed.messageId);

@@ -201,6 +201,10 @@ export class CoordinatorJournal {
   seen(id: string, now = Date.now()) {
     return this.db.prepare("UPDATE operations SET updated = ? WHERE scope = ? AND id = ? AND state = 'unconfirmed'").run(now, this.scope, id).changes === 1;
   }
+  /** Only for a failed connection before submission. Never overwrites uncertainty after a restart. */
+  neverSubmitted(id: string, now = Date.now()) {
+    return this.db.prepare("UPDATE operations SET state = 'cancelled', updated = ? WHERE scope = ? AND id = ? AND state = 'dispatching'").run(now, this.scope, id).changes === 1;
+  }
   unconfirmed(id: string, now = Date.now()) {
     return this.db.prepare("UPDATE operations SET state = 'unconfirmed', updated = ? WHERE scope = ? AND id = ? AND state = 'dispatching'").run(now, this.scope, id).changes === 1;
   }
