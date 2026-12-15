@@ -39,10 +39,12 @@ const send = x => console.log(JSON.stringify(x));
 createInterface({input:process.stdin}).on('line', line => {
  const m = JSON.parse(line);
  if(m.type==='control_request') {
-  const account={apiProvider:'firstParty',apiKeySource:mode==='switch'?'apiKeyHelper':'none',tokenSource:'claude.ai',subscriptionType:'pro'};
+  const account={email:mode==='changed'?'other@example.org':'private@example.org',apiProvider:'firstParty',apiKeySource:mode==='switch'?'apiKeyHelper':'none',tokenSource:mode==='override'?'env':'claude.ai',subscriptionType:'pro'};
   send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{account,models:[],commands:[],agents:[],mcp_servers_applied:true}}});
  } else if(m.type==='user') {
   record('prompt');
+  if(mode!=='missing') send({type:'system',subtype:'init',apiKeySource:'none',permissionMode:'dontAsk',plugins:[],skills:[],
+    tools:mode==='extra'?['Bash','mcp__cue__propose']:['mcp__cue__propose'],mcp_servers:[{name:'cue',status:'connected'}]});
   send({type:'result',subtype:'success',result:'synthetic response',is_error:false,permission_denials:mode==='denied'?[{tool_name:'Bash'}]:[]});
  }
 });`, { mode: 0o700 });
@@ -65,8 +67,10 @@ test('no login, API billing, cloud and unknown credentials do not start inferenc
 test('check SDK billing before releasing the prompt; disable built-in tools and inherited settings', async t => {
   const { mode, log } = setup(t);
   const turn = () => claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000));
-  mode('switch');
-  await assert.rejects(turn());
+  for (const name of ['switch', 'changed', 'override']) {
+    mode(name);
+    await assert.rejects(turn());
+  }
   assert.ok(!log().includes('prompt\n'));
   mode('ok');
   assert.equal(await turn(), 'synthetic response');
@@ -75,7 +79,9 @@ test('check SDK billing before releasing the prompt; disable built-in tools and 
   assert.ok(args.includes('--strict-mcp-config'));
   assert.ok(args.includes('--no-session-persistence'));
   assert.deepEqual(args.filter(a => a.startsWith('--allowedTools')), ['--allowedTools=mcp__cue__propose']);
-  mode('denied');
-  await assert.rejects(turn());
-  assert.equal(log().split('\n').filter(s => s === 'prompt').length, 2);
+  for (const name of ['denied', 'extra', 'missing']) {
+    mode(name);
+    await assert.rejects(turn());
+  }
+  assert.equal(log().split('\n').filter(s => s === 'prompt').length, 4);
 });
