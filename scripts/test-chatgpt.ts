@@ -84,6 +84,19 @@ function setup(t: import('node:test').TestContext) {
   return { a, b, begin, profile, requests, controls, root, issued, transport, authorize(url: URL) { params = url.searchParams; } };
 }
 
+test('ending the owner session closes a pending browser handoff before token exchange', async t => {
+  const { a, requests } = setup(t);
+  const controller = new AbortController();
+  let entry = '';
+  await assert.rejects(login(a, async url => {
+    entry = url;
+    controller.abort();
+  }, undefined, controller.signal), /Sign-in expired/);
+  assert.ok(entry);
+  await assert.rejects(fetch(entry));
+  assert.equal(requests.length, 0);
+});
+
 test('browser handoff uses one local redirect, ignores unrelated callbacks and closes', async t => {
   const { a, authorize, requests } = setup(t);
   let entry = '';
