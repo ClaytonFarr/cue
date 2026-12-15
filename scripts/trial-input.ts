@@ -1,5 +1,15 @@
-/** Read bytes identically whether the Studio launcher pipes stdout or uses Terminal directly.
- * Drain typeahead before each prompt. Never edit escape sequences out of an answer. */
+// Only recognize complete reports at the edges. Never search a control payload for a choice.
+function parseLine(line: string) {
+  const edges = /^(?:[ \t]|\x1b\[[fFIO])+|(?:[ \t]|\x1b\[[fFIO])+$/g;
+  const input = line.replace(edges, '');
+  const match = /^([^\r\n]+)(?:\r\n|\r|\n)$/.exec(input);
+  if (!match) return;
+  const value = match[1].replace(edges, '');
+  const paste = /^\x1b\[200~[ \t]*([a-zA-Z0-9]+)[ \t]*\x1b\[201~$/.exec(value);
+  return paste ? paste[1] : value;
+}
+
+/** Drain typeahead before each prompt. Read bytes identically with Terminal or piped stdout. */
 export async function choose(prompt: string, choices: string[]) {
   const input = process.stdin;
   const raw = input.isRaw;
@@ -35,8 +45,8 @@ export async function choose(prompt: string, choices: string[]) {
         clearTimeout(timer);
         // A multiline paste can arrive in several chunks. Reject the whole answer.
         timer = setTimeout(() => {
-          const answer = line.replace(/\r\n$|[\r\n]$/, '');
-          if (line.length < 64 && choices.includes(answer)) {
+          const answer = line.length < 64 && parseLine(line);
+          if (answer && choices.includes(answer)) {
             stop();
             process.stdout.write(answer + '\r\n');
             resolve(answer);
@@ -56,8 +66,8 @@ export async function choose(prompt: string, choices: string[]) {
 }
 
 export async function confirm(question: string, action: string) {
-  const answer = await choose(`${question} [y/n] `, ['y', 'n']);
-  if (answer === 'y') return true;
+  const answer = await choose(`${question} [y/n] `, ['y', 'Y', 'n', 'N']);
+  if (answer === 'y' || answer === 'Y') return true;
   console.log(`${action} skipped.`);
   return false;
 }
