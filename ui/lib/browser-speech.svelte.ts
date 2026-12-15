@@ -280,7 +280,7 @@ export const speechChoice = $state({ systemVoice: '', neuralVoice: store.get('vo
   engine: (store.get('voice:natural') === 'on' ? 'neural' : 'system') as 'system' | 'neural' });
 export const neuralSpeech = $state({ status: 'off' as 'off' | 'loading' | 'ready' | 'generating' | 'error', progress: '', error: '',
   backend: null as 'webgpu' | 'cpu' | null });
-/** English voices from gradium/phonon-voices, pinned; each is fetched (about 0.3 MB) the first time it speaks. */
+/** English voices from gradium/phonon-voices, pinned; selected in Settings, never fetched while speaking. */
 const VOICE_BASE = 'https://huggingface.co/gradium/phonon-voices/resolve/0ee17205f254b5abc43b266c8a0f215565c352f7/voices/';
 export const NEURAL_VOICES = [
   ['default', 'Reuben'], ['Zoey', 'NbpkqMVS3CJeq2j8'], ['Harper', '4SZHfMpw-p46Ywgs'], ['Everly', 'vjFyp2BcCyTlUmYb'],
@@ -305,22 +305,42 @@ function release() {
 /** Settings › Voice: Lifelike's Download (which shows the size), or a later speak() once it is on: then it loads from the browser's cache. */
 export async function loadNeuralSpeech() {
   stopSpeech();
-  await loadModel();
+  await loadModel(true);
 }
 let modelLoad: Promise<void> | null = null;
-function loadModel() {
-  const run = modelLoad = loadModelNow().finally(() => { if (modelLoad === run) modelLoad = null; });
+function loadModel(download = false) {
+  const run = modelLoad = loadModelNow(download).finally(() => { if (modelLoad === run) modelLoad = null; });
   return run;
 }
-async function loadModelNow() {
+// phonon-tts 0.8.2 resolves its model with an online lookup even on a cache hit, and
+// silently downloads on eviction. On reload give its worker only local blob URLs.
+async function cachedPhonon(source: string, urls: string[]) {
+  const cache = await caches.open('phonon-tts-v1');
+  const root = source.replace('hf://', 'https://huggingface.co/').replace('@', '/resolve/') + '/';
+  async function local(...names: string[]) {
+    for (const name of names) {
+      const hit = await cache.match(root + name);
+      if (!hit?.ok) continue;
+      const url = URL.createObjectURL(await hit.blob());
+      urls.push(url);
+      return url;
+    }
+    throw new Error('Lifelike voice files are missing. Download them again in Settings › Voice.');
+  }
+  return { weights: { q8: await local('model.q8.gguf', 'model.safetensors') }, tokenizer: await local('tokenizer.json'),
+    config: await local('config.json'), voices: { default: await local('voices/default.safetensors', 'embeddings/default.safetensors', 'default-voice.safetensors') } };
+}
+async function loadModelNow(download: boolean) {
   release();
   const id = loadGeneration;
   speechChoice.engine = 'neural'; store.set('voice:natural', 'on');
   neuralSpeech.status = 'loading'; neuralSpeech.error = '';
+  const urls: string[] = [];
   try {
-    const { PhononTTS } = await import('phonon-tts');
+    const { PhononTTS, DEFAULT_MODEL } = await import('phonon-tts');
     const loaded: Record<string, [number, number]> = {};
-    const model = await PhononTTS.load({ lang: 'en', quant: 'q8', device: 'auto', onProgress: ({ file, loaded: done, total }) => {
+    const model = await PhononTTS.load({ lang: 'en', quant: 'q8', device: 'auto',
+      ...(!download && { model: await cachedPhonon(DEFAULT_MODEL, urls), cache: false }), onProgress: ({ file, loaded: done, total }) => {
       if (id !== loadGeneration) return;
       loaded[file] = [done, total ?? done];
       const [a, b] = Object.values(loaded).reduce(([x, y], [p, q]) => [x + p, y + q], [0, 0]);
@@ -328,12 +348,19 @@ async function loadModelNow() {
     } });
     if (id !== loadGeneration) return model.dispose();
     tts = model;
+    const voice = NEURAL_VOICES.find(v => v.id === speechChoice.neuralVoice);
+    if (voice?.url) {
+      const hit = !download && await (await caches.open('phonon-tts-v1')).match(voice.url);
+      if (!download && !hit) throw new Error('Download this voice again in Settings › Voice.');
+      await model.addVoice(voice.id, hit ? await hit.blob() : voice.url);
+    }
+    if (id !== loadGeneration) return;
     neuralSpeech.backend = model.device;
     neuralSpeech.status = 'ready'; neuralSpeech.progress = '';
   } catch (error) {
     if (id !== loadGeneration) return;
     release(); neuralSpeech.status = 'error'; neuralSpeech.error = error instanceof Error ? error.message : String(error);
-  }
+  } finally { urls.forEach(url => URL.revokeObjectURL(url)); }
 }
 /** Settings › Voice: choosing Built-In unloads the natural voice and deletes its download. */
 export function useSystemSpeech() {
@@ -341,7 +368,18 @@ export function useSystemSpeech() {
   store.set('voice:natural', null);
   void import('phonon-tts').then((m) => m.clearCache()).catch(() => {});
 }
-export function chooseNeuralVoice(id: string) { stopSpeech(); speechChoice.neuralVoice = id; store.set('voice:natural-voice', id); }
+export function chooseNeuralVoice(id: string) {
+  stopSpeech(); speechChoice.neuralVoice = id; store.set('voice:natural-voice', id);
+  const voice = NEURAL_VOICES.find(v => v.id === id);
+  if (!tts || !voice?.url || tts.voices.includes(id)) return;
+  const model = tts;
+  neuralSpeech.status = 'loading';
+  modelLoad = model.addVoice(id, voice.url).then(() => {
+    if (tts === model) neuralSpeech.status = 'ready';
+  }).catch(error => {
+    if (tts === model) { neuralSpeech.status = 'error'; neuralSpeech.error = String(error); }
+  }).finally(() => { if (tts === model) modelLoad = null; });
+}
 export function unloadNeuralSpeech() { stopSpeech(); release(); neuralSpeech.error = ''; }
 
 export function stopSpeech() {
@@ -365,7 +403,7 @@ async function speakNeural(text: string, id: number) {
   const model = tts;
   if (neuralSpeech.status !== 'ready' || !model) throw new Error('The lifelike voice is not loaded. Download it in Settings › Voice, or choose Built-In.');
   const voice = NEURAL_VOICES.find(v => v.id === speechChoice.neuralVoice) ?? NEURAL_VOICES[0];
-  if (voice.url && !model.voices.includes(voice.id)) await model.addVoice(voice.id, voice.url);
+  if (voice.url && !model.voices.includes(voice.id)) throw new Error('Download this voice in Settings › Voice.');
   if (id !== speechGeneration) return;
   const audio = context = new AudioContext({ sampleRate: model.sampleRate });
   const out = meter = audio.createAnalyser();

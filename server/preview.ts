@@ -181,7 +181,8 @@ const openOperations = () => fixtureOperations !== undefined ? fixtureOperations
   absence: async (thread, messageId) => !workMessage(thread, messageId) ? 'absent' : hiddenReceipts.has(`${thread}/${messageId}`) ? 'queued' : 'present',
   // No two-minute wait in the fixture: a dropped message here is known never to have arrived.
 }, { profile: 'cue-direction', settleAfterMs: 0, confirmAfterMs: 0 }); } catch { return null; } })());
-const directions = new CueDirections(cue, { operations: openOperations, open: async thread => !archivedWork.has(thread) });
+const directions = new CueDirections(cue, { operations: openOperations, open: async thread => !archivedWork.has(thread),
+  discuss: async () => 'Preview: Puck would discuss this decision here. Nothing went to the worker.' });
 process.once('exit', () => { fixtureOperations?.close(); cue.close(); firstCue.close(); });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const subscriptions = new Map<import('ws').WebSocket, string>();
@@ -337,6 +338,7 @@ server.on('request', async (req, res) => {
         interpret: fixtureReader, state: { read: () => watch, write: v => { watch = v; } } })), fixture: true });
       if (p === '/cue/direction/plan') return json(res, 200, await directions.plan(body));
       if (p === '/cue/direction') return json(res, 200, await directions.send(body));
+      if (p === '/cue/discuss') return json(res, 200, await directions.discuss(body));
       const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/(cancel|approve)$/.exec(p);
       if (leg) return json(res, 200, await (leg[2] === 'approve' ? directions.approve(leg[1]) : directions.cancel(leg[1])));
       if (p === '/cue-preview/delivery') {

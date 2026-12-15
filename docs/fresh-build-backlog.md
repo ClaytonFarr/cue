@@ -36,7 +36,7 @@ Open, nonblocking findings from [M0 independent review](m0-baseline.md) on `32df
 
 ## P1: Correction after Not Sent
 
-**Fixed in the M3 candidate, pending independent review.** Opus observed automatic release in a simulation on `df41f99` (Dec 15). The worker may receive a correction without the original context. Not Sent is a judgment from repeated absence, not proof that Amp cannot deliver later. Cue now holds the correction across restart until the person chooses Send Correction Anyway or Don’t Send. Received still releases the correction automatically.
+**Fixed and independently reviewed offline on `a013986`.** Opus observed automatic release in a simulation on `df41f99` (Dec 15). The worker may receive a correction without the original context. Not Sent is a judgment from repeated absence, not proof that Amp cannot deliver later. Cue now holds the correction across restart until the person chooses Send Correction Anyway or Don’t Send. Received still releases the correction automatically.
 
 Sanitized offline reproducer for the old behavior on `df41f99` using the fixture in `scripts/test-cue-direction.ts` and a mocked `Date` clock:
 

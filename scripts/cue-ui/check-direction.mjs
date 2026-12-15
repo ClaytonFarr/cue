@@ -34,22 +34,24 @@ try{
   click('Details');wait("!!document.querySelector('.side .evidence-view')");click('Open the whole chat','.side');ev('await new Promise(r=>setTimeout(r,300))');
   ck(ev('return document.activeElement?.id')==='cue-work-back','Open the whole chat puts focus on its named Back button');
   ev('document.activeElement.click()');wait('!!document.querySelector("#cue-draft")');
-  enter('#cue-draft');wait('!!document.querySelector(".leg[data-state=received]")');
+  enter('#cue-draft');ev('await new Promise(r=>setTimeout(r,500))');
+  ck(get('cue/directions').directions.length===0 && ev('return document.querySelector("#cue-draft").value')===words,'Enter alone does not pick a route');
+  click('Answer','.dock');wait('!!document.querySelector(".leg[data-state=received]")');
   const d1=get('cue/directions').directions[0];
   ck(d1.legs.length===1 && d1.legs[0].destination==='T-preview-client' && d1.legs[0].text===words,'the asking worker alone received the unchanged answer');
   shot('receipts-received');
   // 3b. A correction held behind an unconfirmed leg goes by itself once that leg is received.
   click('‹ Home');wait('!!document.querySelector(\'[data-ask="ask-copy"]\')');openAsk('ask-copy');
   await post('api/cue-preview/delivery',{thread:'T-preview-field',mode:'late'});
-  type('#cue-draft','Hold the copy for now.');enter('#cue-draft');
+  type('#cue-draft','Hold the copy for now.');click('Answer','.dock');
   wait('document.querySelectorAll(".handoff.sent .leg[data-state=unconfirmed]").length===1');
-  ck((()=>{const d=get('cue/directions').directions.filter(d=>d.ask==='ask-copy');return d.length===1&&d[0].legs.length===1&&d[0].legs[0].destination==='T-preview-field'&&d[0].legs[0].text==='Hold the copy for now.';})(),'Enter sends the words exactly as written to the work that asked, with no preview');
+  ck((()=>{const d=get('cue/directions').directions.filter(d=>d.ask==='ask-copy');return d.length===1&&d[0].intent==='answer'&&d[0].legs.length===1&&d[0].legs[0].destination==='T-preview-field'&&d[0].legs[0].text==='Hold the copy for now.';})(),'Answer sends the words exactly as written to the work that asked, with no preview');
   const warning = () => ev('return [...document.querySelectorAll(".leg-res")].filter(p=>p.innerText.includes("act twice")).length');
   ck(warning()===1 && !/Check Again|Mark Not Sent/.test(ev('return document.querySelector("section.cue").textContent')),'one warning with no manual receipt actions');
   shot('uncertain');
   ab('reload');wait('!!document.querySelector(".hero")');openAsk('ask-copy');wait('!!document.querySelector(".leg[data-state=unconfirmed]")');
   ck(warning()===1,'reloading does not duplicate the warning');
-  click('Send a Correction');type('#cue-draft','Publish the copy on Monday.');enter('#cue-draft');
+  click('Send a Correction');type('#cue-draft','Publish the copy on Monday.');click('Send Correction','.dock');
   wait('document.querySelector(".leg[data-state=reserved]")?.innerText.includes("waits until Cue settles")');
   ck(ev('return document.querySelectorAll(".leg[data-state=reserved] .leg-res").length===1'),'the correction has one hold notice');
   shot('held');
@@ -57,14 +59,14 @@ try{
   ab('wait','--fn','document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===2','--timeout','22000');
   ck(true,'once the first is received, the held correction is sent and received without another click');
   // A newer reply after the correction: Send a Correction moves to it, so only one reply ever offers it.
-  type('#cue-draft','Keep it unpublished until the tax check is done.');enter('#cue-draft');
+  type('#cue-draft','Keep it unpublished until the tax check is done.');click('Answer','.dock');
   wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===3');
   ck(ev('const s=[...document.querySelectorAll(".handoff.sent")];return s.filter(x=>/Send a Correction/.test(x.innerText)).length===1&&/Send a Correction/.test(s.at(-1).innerText)'),'after a newer reply, only that reply offers Send a Correction');
   click('‹ Home');wait('!!document.querySelector(\'[data-ask="ask-pricing"]\')');openAsk('ask-pricing');
   // 4. Correction: a new direction, the first one unchanged.
   click('Send a Correction');
   ck(ev('return document.querySelector("#cue-draft").placeholder')==='Correct your direction'&&ev('return document.activeElement?.id')==='cue-draft','Send a Correction puts focus in the composer, labelled as a correction');
-  type('#cue-draft','Go ahead with the price change after the tax check.');enter('#cue-draft');
+  type('#cue-draft','Go ahead with the price change after the tax check.');click('Send Correction','.dock');
   wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===2');
   const all=get('cue/directions').directions.filter(d=>d.ask==='ask-pricing');
   ck(all.length===2&&all[1].corrects===d1.id&&all[0].text===words,'the correction is a second direction; the first is unchanged');
@@ -93,7 +95,7 @@ try{
   ck((await post('api/cue-preview/incoming')).status===200,'a report changes the pricing evidence while a draft is open');
   ev('await new Promise(r=>setTimeout(r,16000))');
   ck(/Evidence changed/.test(ev('return document.querySelector(".hold")?.innerText??""'))&&ev('return document.querySelector("#cue-draft").value')==='Change it now.','the new evidence is held for review and the draft is kept');
-  const n=get('cue/directions').directions.length;enter('#cue-draft');ev('await new Promise(r=>setTimeout(r,800))');
+  const n=get('cue/directions').directions.length;click('Answer','.dock');ev('await new Promise(r=>setTimeout(r,800))');
   ck(get('cue/directions').directions.length===n&&/evidence changed/i.test(ev('return document.querySelector(".error")?.innerText??""')),'sending is refused until the update is reviewed; nothing was sent');
   // 8. Coming back: a parked ask returns as asked, back in Needs You.
   const c=get('cue');const until=Date.now()+1500;
@@ -106,16 +108,22 @@ try{
   openAsk('ask-research');
   const row=()=>ev('return [...document.querySelectorAll(".chips.actions button")].map(b=>b.innerText.trim())');
   const r0=row();
-  ck(r0[0]==='Answer'&&JSON.stringify(r0.slice(-3))===JSON.stringify(['Decide Later','Already Handled','Details']),'an open question leads with Answer; Decide Later, Already Handled and Details follow');
+  ck(JSON.stringify(r0)===JSON.stringify(['Decide Later','Already Handled','Details']),'an open question keeps its decision controls separate from the composer');
   ck(ev('return [...document.querySelectorAll(".summary b")].map(b=>b.textContent).join("|")')==='small teams'&&!/\*\*/.test(ev('return document.querySelector(".summary").textContent')),'a phrase the reading marks with ** shows in bold, without the marks');
-  click('Answer');ck(ev('return document.activeElement?.id')==='cue-draft'&&ev('return document.querySelector("#cue-draft").placeholder')==='Write your answer','Answer puts you in the box, which asks for your answer');
+  ck(ev('return [...document.querySelectorAll(".dock .composer button.btn")].map(b=>b.innerText.trim()).join("|")')==='Answer|Discuss|Ask Worker','the ask composer has three explicit destinations');
+  type('#cue-draft','Publish now.');click('Discuss','.dock');wait('document.querySelector("[aria-label=\\"Discussion with Puck\\"]")?.innerText.includes("Preview:")');
+  ck(get('cue/directions').directions.length===n,'Discuss sends nothing to any worker');
+  const question='  How many people?\nWho participated?  ';
+  type('#cue-draft',question);click('Ask Worker','.dock');wait('!!document.querySelector(".leg[data-state=received]")');
+  const questions=get('cue/directions').directions.filter(d=>d.ask==='ask-research');
+  ck(questions.length===1&&questions[0].intent==='ask-worker'&&questions[0].legs.length===1&&questions[0].legs[0].text===question&&questions[0].legs[0].destination===get('cue').record.asks.find(a=>a.id==='ask-research').sources[0].thread,'Ask Worker sends the exact question once to the asking worker');
   click('‹ Home');wait('!!document.querySelector(\'[data-ask="ask-comments"]\')');openAsk('ask-comments');
   ck(ev('return document.querySelector(".shown pre code")?.textContent.trim()')==='pnpm export --include-private-comments'&&ev('return [...document.querySelectorAll(".shown button")].some(b=>b.innerText.trim()==="Copy")'),'an ask shows its block of code as written, with Copy');
-  ck(JSON.stringify(row().slice(0,2))===JSON.stringify(['Yes','No'])&&ev('return document.querySelector("#cue-draft").placeholder')==='Or answer in your own words','a yes/no question offers Yes and No first');
+  ck(JSON.stringify(row().slice(0,2))===JSON.stringify(['Yes','No'])&&ev('return document.querySelector("#cue-draft").placeholder')==='Write an answer or question','a yes/no question offers Yes and No first');
   shot('answers-yes-no');
   click('No');wait('document.querySelectorAll(".handoff.sent .leg[data-state=received]").length===1');
   ck((()=>{const d=get('cue/directions').directions.filter(d=>d.ask==='ask-comments');return d.length===1&&d[0].text==='No'&&d[0].legs.length===1&&d[0].legs[0].destination==='T-preview-wait';})(),'an answer button sends its word, as a reply, to the work that asked');
-  ck(!row().includes('Yes')&&!row().includes('Answer')&&ev('return document.querySelector("#cue-draft").placeholder').startsWith('Reply about '),'once an answer has gone, the ask offers no second answer; Send a Correction changes it');
+  ck(!row().includes('Yes')&&!row().includes('No')&&ev('return document.querySelector(".handoff.sent").innerText.includes("Send a Correction")'),'once an answer has gone, the quick choices disappear and Send a Correction changes it');
   ab('open',base);wait('!!document.querySelector(".hero")');
   // 9. A settled ask is read-only: it says how it ended, offers no parking or correction, and its box is Puck's.
   // A reply being written when the ask settles stays in view, so nothing typed after it goes to Puck by mistake.

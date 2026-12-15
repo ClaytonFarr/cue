@@ -68,16 +68,18 @@
   function say(text: string) { toast = text; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => (toast = ''), 7000); }
   // Voice is the shared composer's (docs/voice-input-design.md): its mic, and Talk, which calls Puck from Home.
   async function talkNow(onAsk: boolean, from?: HTMLElement | null) {
-    if (onAsk) return say('Talking about one ask comes with direction. Talk on Home calls Puck.');
     if (FAKE_PREVIEW) return say('Voice is off in this preview. In the app, Talk starts a call with Puck.');
     // The call shows in the floating call bar, which opens its Puck conversation; Cue stays where it is.
     // Puck opens with what is on deck, in Home's order (Clayton, 2026-12-09); Cue writes it, so it comes at once.
     const working = (workRead?.work ?? []).filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && w.state && !['idle', 'error'].includes(w.state)).length;
     // Before Home has read the asks it cannot say what is on deck: that call opens as any other.
-    const deck = ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
-    const opening = snapshot ? talkOpening(deck, working) : undefined;
+    const queue = onAsk && current ? [current, ...ordered.filter(a => a.id !== current?.id)] : ordered;
+    const deck = queue.map(askInfo).map(a => ({ ...a, project: a.project?.name ?? null }));
+    const opening = onAsk && current ? `Let's talk about ${deck[0].title}. What's on your mind?`
+      : !deck.length && dialogs.length ? 'There’s a dialog to check in Amp. What do you want to talk about?'
+      : snapshot && (deck.length || sync?.ok && !sync.waiting && workRead && !workError) ? talkOpening(deck, working) : undefined;
     await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
-      asks: snapshot ? ordered.slice(0, 10).map(a => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show })) : undefined }), from);
+      asks: snapshot ? queue.slice(0, 10).map(askInfo) : undefined }), from);
   }
   // A minimized Puck call lives in Cue itself (Clayton, 2026-12-09): on Home under Home's Puck, where Talk was; on an
   // ask in place of the composer, with Puck. The corner bar is for other pages, and for Cue while a pane covers it.
@@ -115,6 +117,8 @@
   const closeBar = async () => { setCueBar(false); await tick(); (document.querySelector('#cue-draft, #cue-home') as HTMLElement | null)?.focus({ preventScroll: true }); };
   const stepTheme = (by: number) => setCueTheme(themeIds[(themeIds.indexOf(cueTheme.id) + by + themeIds.length) % themeIds.length]);
   const asks = $derived(snapshot?.record.asks ?? []);
+  const dialogs = $derived(workRead?.work.filter(w => w.dialog) ?? []);
+  const starter = $derived(workRead?.work.find(w => w.id === current?.sources[0]?.thread)?.starter);
   const current = $derived(asks.find(a => a.id === selected));
   const pressing = (a: CueAsk) => cuePressing(a, now);
   const provisional = (a: CueAsk) => snapshot?.provisional?.includes(a.id);
@@ -227,7 +231,7 @@
   const workName = (thread: string) => workOf(thread).title;
   function deliveryStatus(ask: string) {
     const leg = dirView?.directions.filter(d => d.ask === ask).at(-1)?.legs[0];
-    return leg?.uncertain ? 'Uncertain' : leg?.held ? 'Answer held' : leg?.state === 'cancelled' ? 'Not Sent' : '';
+    return leg?.uncertain ? 'Uncertain' : leg?.held ? 'Delivery held' : leg?.state === 'cancelled' ? 'Not Sent' : '';
   }
   const legSummary = (d: CueDirectionView) => {
     const n = (s: string) => d.legs.filter(l => l.state === s).length, all = d.legs.length;
@@ -311,30 +315,42 @@
    * that went or may still go), or while a correction is being written; Send a Correction covers a change of mind.
    */
   const offered = $derived(!current || current.state === 'resolved' || current.pending || stale(current) || correcting
-    || askDirections.some(d => d.legs.some(l => l.state !== 'cancelled')) ? null : answers(current.question));
+    || askDirections.some(d => d.intent !== 'ask-worker' && d.legs.some(l => l.state !== 'cancelled')) ? null : answers(current.question));
   // With a recommendation, it leads as the one filled button and the other options are secondary (Clayton, 2026-12-09).
   const pick = $derived(current ? recommended(current) : null);
   const orderedAnswers = $derived(offered && pick ? [pick, ...offered.filter(o => o !== pick)] : offered);
-  /** An answer button sends its option to the work that asked, as a reply; words already in the box go with it, after it. */
-  function answer(option: string) {
-    if (!current) return;
-    const draft = drafts[current.id] ?? '';
-    void direct(draft.trim() ? `${option}\n\n${draft}` : option);
+  const discussions = $state<Record<string, { text: string; reply?: string; error?: string }>>({});
+  const discussion = $derived(current && discussions[current.id]);
+  const discussing = $derived(Boolean(discussion && !discussion.reply && !discussion.error));
+  function clearSent(ask: string, text: string) {
+    if (drafts[ask] !== text) return;
+    drafts[ask] = ''; store.set(`compose:cue:${ask}`, null);
   }
-  async function direct(typed?: string) {
-    if (!current || sending) return;
+  async function discuss() {
+    if (!current || sending || discussing || split || correcting || composer?.busy()) return;
+    const ask = current.id, text = drafts[ask];
+    if (!text?.trim()) return;
+    discussions[ask] = { text };
+    try {
+      const { reply } = await api<{ reply: string }>('cue/discuss', { ask, text });
+      discussions[ask] = { text, reply };
+      clearSent(ask, text);
+    } catch (e) { discussions[ask] = { text, error: failure(e) }; }
+  }
+  async function direct(intent: CueSplit['intent'], typed?: string) {
+    if (!current || sending || discussing) return;
     // An answer button passes its words; they never enter the box, so a refused answer can't ride along with a later one.
     const text = typed ?? (drafts[current.id] ?? '');
     if (!text.trim()) return;
     if (!dirView?.enabled) return say('Sending direction is not enabled here yet. Your draft is kept.');
     if (composer?.busy()) return say('Finish or discard the dictation first.');
-    if (split) return say('Finish the pending answer first. Your draft is kept.');
+    if (split) return say('Finish the pending delivery first. Your draft is kept.');
     sending = true;
     try {
       const ask = current.id, corrects = correcting;
       const plan = await api<{ legs: CueSplit['legs'] }>('cue/direction/plan', { ask, text });
       if (current?.id !== ask) return;
-      split = { id: `d-${crypto.randomUUID()}`, ask, text, corrects, legs: plan.legs };
+      split = { id: `d-${crypto.randomUUID()}`, intent, ask, text, corrects, legs: plan.legs };
       error = ''; sending = false;
       await commit();
     } catch (e: any) { error = `${failure(e)} Nothing was sent.`; }
@@ -345,17 +361,19 @@
     const s = split;
     sending = true;
     try {
-      dirView = await api('cue/direction', { id: s.id, ask: s.ask, text: s.text, corrects: s.corrects, legs: s.legs.map(l => ({ destination: l.destination, text: l.text })) });
+      dirView = await api('cue/direction', { id: s.id, intent: s.intent, ask: s.ask, text: s.text, corrects: s.corrects, legs: s.legs.map(l => ({ destination: l.destination, text: l.text })) });
       directionRequest++;
+      store.set(`cue:split:${s.ask}`, null);
+      clearSent(s.ask, s.text);
+      if (current?.id !== s.ask) return;
       split = null; correcting = null; error = '';
-      drafts[s.ask] = ''; store.set(`compose:cue:${s.ask}`, null);
       await tick(); const sentNow = document.querySelector(`[data-direction="${s.id}"]`) as HTMLElement | null;
       sentNow?.scrollIntoView({ block: 'nearest' }); sentNow?.focus({ preventScroll: true });
     } catch (e: any) {
       // The split keeps its ID: if the first try did arrive, sending again finds the same record and sends nothing new.
       error = e instanceof TypeError ? 'Cue could not reach the helper, so it is not known whether this was sent. Send again checks first and cannot send twice.' : failure(e);
       // A split made before the evidence changed cannot be reused; the draft stays for a fresh answer.
-      if (e.status === 409 && /fresh answer/.test(e.message)) split = null;
+      if (split?.id === s.id && e.status === 409 && /fresh answer/.test(e.message)) split = null;
     } finally { sending = false; }
   }
   async function leg(operation: string, action: 'cancel' | 'approve' = 'cancel') {
@@ -544,7 +562,7 @@
   {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}</div>{/snippet}
 <!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
 {#snippet quiet()}{#if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
-  {:else if sync?.ok && !sync.waiting}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
+  {:else if sync?.ok && !sync.waiting && !dialogs.length && workRead && !workError}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
 {#snippet fr(w: (typeof finished)[number])}<button class="ur finished" data-thread={w.id} style={cueProjectStyle(w.projectId)} onclick={() => openThread(w.id)}><span class="lp">{w.projectName ?? 'Personal'}</span><span class="t"><b>{w.title}</b>{#if w.status}{` · ${w.status}`}{/if}</span><span class="when">{w.commits ? `${w.commits} commit${w.commits === 1 ? '' : 's'}` : new Date(w.finishedAt!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></button>{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
@@ -571,6 +589,7 @@
           <button class="home-link" onclick={goHome}>‹ Home</button>
           <div class="thing ask">
           <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
+          {#if starter}<p>Started from <a href={`https://ampcode.com/threads/${starter.id}`} target="_blank" rel="noopener noreferrer">{starter.title}</a></p>{/if}
           {#if provisional(current)}<small>Provisional</small>{/if}
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
@@ -584,13 +603,10 @@
           {#if current.dueAt !== null}<p class="reason">External due date: {stamp(current.dueAt)}</p>{/if}
           {/if}
           {#if current.state !== 'resolved' && (current.pending || stale(current))}<section class="hold" role="status"><p>Evidence changed. Your draft is retained; direction is on hold.</p>{#if current.pending}<p>{unbold(current.pending.summary).replace(/\n+/g, ' ')}</p><button disabled={busy} onclick={() => change({ kind: 'review', id: current.id })}>Review Update</button>{:else}<p>A new source-grounded readout is needed before answering.</p>{/if}</section>{/if}
-          <!-- What settles the ask comes first (Clayton's review 2026-12-09): its answers (the options its question names, or
-               Yes and No), else Answer, which puts you in the box; then Decide Later and Already Handled. Details only adds to the decision, so it
-               is a quiet link at the end. Answering in your own words is the box below. -->
+          <!-- Quick answers never carry along words intended for discussion. -->
           <div class="chips actions">
             {#if offered}
-              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
-              {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
+              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending || discussing || Boolean(split || drafts[current.id]?.trim())} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}`} onclick={() => direct('answer', o)}>{o[0].toUpperCase() + o.slice(1)}</button>{/each}
             {/if}
             <!-- The quiet actions and Details wrap as one group, so they never split across lines. An ask whose return time
                  has passed is back, so it offers Decide Later again, not Bring Back Now. -->
@@ -602,6 +618,12 @@
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
           {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
+          {#if discussion}
+            <section class="handoff" aria-label="Discussion with Puck" role="status">
+              <p class="meta">Discuss · Puck only</p><p class="msg">{discussion.text}</p>
+              <p class="msg">{discussion.error ?? discussion.reply ?? 'Waiting for Puck…'}</p>
+            </section>
+          {/if}
           <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
           </div></div>
           {#if ordered.find(a => a.id !== current.id && subject(a.subject))}{@const n = ordered.find(a => a.id !== current.id && subject(a.subject))!}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
@@ -610,6 +632,10 @@
       </div>
     {:else}
       <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
+      {#each dialogs as item (item.id)}
+        <p class="dialog-wait" role="status">{item.title} · {item.dialog === 'pending' ? 'Dialog waiting' : 'Couldn’t check for a dialog'}
+          <a href={`https://ampcode.com/threads/${item.id}`} target="_blank" rel="noopener noreferrer">Open in Amp</a></p>
+      {/each}
       {#if look.frame === 'board'}
         <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if ordered.length}{@render pri()}{/if}</div>
           {#if !ordered.length && (sync || firstLook)}<div class="tile b-quiet">{@render quiet()}</div>{/if}
@@ -662,15 +688,24 @@
           bind:text={() => value, (v) => { if (onAsk) { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); } else homeDraft = v; }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
           attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
-          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : !offered ? `Reply about ${subject(current!.subject)?.title}` : offered.length ? 'Or answer in your own words' : 'Write your answer') : 'Ask or give direction'}
-          suggestion={sug} label="Send" title={onAsk ? (dirView?.enabled ? 'Send direction' : 'Sending direction is not enabled here yet') : 'Send to Puck'}
-          disabled={sending || !value.trim()} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
+          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : 'Write an answer or question') : 'Ask or give direction'}
+          suggestion={sug} label="Send" title="Send to Puck" choices={onAsk ? askChoices : undefined}
+          disabled={sending || !value.trim() || (onAsk && (discussing || Boolean(split) || current?.state === 'resolved'))} onsubmit={() => { if (!onAsk) continueWithPuck(); }}
           ontalk={from => talkNow(onAsk, from)}
           onkey={(e) => { if (e.key === 'Escape' && onAsk && correcting) { e.preventDefault(); e.stopPropagation(); correcting = null; } }}
           menu={onAsk && current?.state !== 'resolved' ? askMenu : undefined}>
           <!-- Text from Home goes to Puck, so its model menu is Puck's. A reply to an ask goes to that ask's work, which keeps its own model. -->
           {#snippet tools()}{#if !onAsk}<AgentModelPicker kind="puck" />{/if}{/snippet}
         </Composer>
+        {#snippet askChoices(disabled: boolean)}
+          <button class="btn answer" {disabled} title="Send your answer to the worker" onclick={() => direct('answer')}>{correcting ? 'Send Correction' : 'Answer'}</button>
+          {#if correcting}
+            <button class="btn" disabled={sending} onclick={() => correcting = null}>Cancel Correction</button>
+          {:else}
+            <button class="btn" {disabled} title="Discuss with Puck only" onclick={discuss}>Discuss</button>
+            <button class="btn" {disabled} title="Ask the worker a question and keep this decision open" onclick={() => direct('ask-worker')}>Ask Worker</button>
+          {/if}
+        {/snippet}
         {#snippet askMenu(close: () => void)}
           <button class="citem" onclick={() => { close(); change({ kind: 'park', id: current!.id, until: null }); }}>Park Until You Bring It Back</button>
           <button class="citem" onclick={() => { close(); const t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); change({ kind: 'park', id: current!.id, until: t.getTime() }); }}>Park Until Tomorrow Morning</button>
@@ -719,10 +754,10 @@
       <!-- Details is the conversation the ask came from, its message marked (decided 2026-12-09: a summary tab repeated the
            card). One line above it says what the card does not: which work asked, what started that work, and when. -->
       <p class="crumb" style={cueProjectStyle(es?.project?.id)}><span class="mk">{es?.project?.name ?? 'Personal'}</span>{es?.title ?? ''}</p><h2>Details</h2>
-      {#if current?.sources[0] && evidence}{@const src = current.sources[0]}{@const by = workRead?.work.find(x => x.id === src.thread)?.startedBy}{@const starter = by ? workRead?.work.find(x => x.id === by) : null}{@const space = by ? (starter?.title ?? titles[by] ?? null) : null}
+      {#if current?.sources[0] && evidence}{@const src = current.sources[0]}{@const space = starter?.title}
         <!-- The line names the work that asked, even after a thread link in the transcript opened another chat here. -->
         <p class="asked">Asked by <b>{titles[src.thread] ?? workName(src.thread)}</b>{#if space}{' · '}started from {space}{/if}{' · '}{stamp(current.openedAt)}</p>
-        <p class="asked-links">{#if evidence.thread !== src.thread}<button class="text-btn" onclick={() => evidence = src}>‹ Back to the ask's chat</button>{:else}<button class="text-btn" onclick={() => openWork(src)}>Open the whole chat</button>{/if}{#if by && space}<button class="text-btn" onclick={() => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id: by, space: starter?.kind === 'space' } }))}>Open {space}</button>{/if}</p>
+        <p class="asked-links">{#if evidence.thread !== src.thread}<button class="text-btn" onclick={() => evidence = src}>‹ Back to the ask's chat</button>{:else}<button class="text-btn" onclick={() => openWork(src)}>Open the whole chat</button>{/if}{#if starter}<a href={`https://ampcode.com/threads/${starter.id}`} target="_blank" rel="noopener noreferrer">Open {space} in Amp</a>{/if}</p>
         {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending?.sources[0] && current.pending.sources[0].message !== evidence.message} <button class="text-btn" onclick={() => evidence = current.pending!.sources[0]}>Show the new message</button>{/if}</p>{/if}
       {/if}{/if}
     {#if pane === 'evidence' && evidence}<div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}{#await views.chat() then { default: ChatView }}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} />{:catch}{@render unopened()}{/await}{/key}</div>{/if}
@@ -730,6 +765,8 @@
 </section>
 
 <style>
+  .dialog-wait { margin: var(--sp-3) auto; width: min(100%, 42rem); overflow-wrap: anywhere; }
+  .dialog-wait a { margin-inline-start: var(--sp-2); white-space: nowrap; }
   .cue { height:100%; display:flex; min-width:0; }
   .primary { flex:1; min-width:0; display:flex; flex-direction:column; }
   .identity { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }

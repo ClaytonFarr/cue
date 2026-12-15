@@ -8,7 +8,8 @@ import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
 import { CoordinatorJournal } from '../server/coordinator-journal.ts';
 import { CoordinatorOperations } from '../server/coordinator-operations.ts';
-import { CueDirections, replyAfter } from '../server/cue-direction.ts';
+import { CueDirections, externalAfterQuestion, replyAfter } from '../server/cue-direction.ts';
+import { cueCatchUp, cueHeard, cueStale, type CueWatch } from '../server/cue-producer.ts';
 
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
@@ -66,6 +67,122 @@ async function setup() {
 }
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
 const D1 = 'd-pricing-0000000000001';
+
+test('Discuss uses Puck alone, never accepts a destination and never falls back to sending', async () => {
+  const t = await setup();
+  try {
+    const prompts: string[] = [];
+    const d = new CueDirections(t.service, { operations: t.directions['ports'].operations, discuss: async prompt => {
+      prompts.push(prompt);
+      if (prompts.length > 1) throw new Error('Puck unavailable');
+      return 'Consider tax.';
+    } });
+    const ask = 'ask-pricing', text = 'Change the price now.';
+    await assert.rejects(d.discuss({ ask, text, destination: 'T-price' }), { status: 400 });
+    await assert.rejects(d.discuss({ ask: 'missing', text }), { status: 404 });
+    assert.deepEqual(await d.discuss({ ask, text }), { reply: 'Consider tax.' });
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0], /Change checkout\?/);
+    assert.ok(prompts[0].includes(text));
+    assert.doesNotMatch(prompts[0], /T-price|T-copy|Publish copy/);
+    await assert.rejects(d.discuss({ ask, text }), /Puck unavailable/);
+    assert.deepEqual(t.attempts, []);
+    assert.deepEqual((await d.view()).directions, []);
+    await d.send({ id: D1, intent: 'answer', ask, text, legs: [{ destination: 'T-price', text }], corrects: null });
+    assert.equal((await t.settle()).directions[0].intent, 'answer');
+    assert.deepEqual(t.texts('T-price'), [text]);
+    assert.equal(prompts.length, 2, 'Answer made no call to Puck');
+  } finally { t.close(); }
+});
+
+test('Ask Worker survives a lost receipt, restart, worker reply and repeated checks; only the later answer settles', async () => {
+  const t = await setup();
+  try {
+    const ask = 'ask-pricing', text = '  Why $249?\nWhat about tax?  ', destination = 'T-price';
+    const q = { id: D1, intent: 'ask-worker', ask, text, corrects: null, legs: [{ destination, text }] };
+    for (const bad of [{ intent: 'discuss' }, { legs: [{ destination: 'T-copy', text }] }, { legs: [{ destination, text: text.trim() }] }, { legs: [...q.legs, { destination: 'T-copy', text }] }])
+      await assert.rejects(t.directions.send({ ...q, ...bad }), { status: 400 });
+    assert.deepEqual(t.attempts, []);
+    t.modes[destination] = 'late';
+    await Promise.all([t.directions.send(q), t.directions.send(q)]);
+    assert.equal((await t.settle()).directions[0].legs[0].state, 'unconfirmed');
+    t.restart(); t.reveal();
+    await t.directions.check();
+    await t.directions.send(q);
+    await assert.rejects(t.directions.send({ ...q, intent: 'answer' }), { status: 409 });
+    await assert.rejects(t.directions.send({ ...q, intent: 'answer', id: D1 + '2', corrects: D1 }), { status: 400 });
+    const [question] = (await t.settle()).directions;
+    assert.equal(question.intent, 'ask-worker');
+    assert.equal(question.legs[0].state, 'received');
+    assert.deepEqual(t.sends, [destination]);
+    assert.deepEqual(t.texts(destination), [text]);
+    assert.equal(t.attempts.length, 1);
+    const sentAt = Date.now() + 1000, answeredAt = new Date(sentAt).toISOString();
+    const latest = { message: 'M-explanation', at: new Date(sentAt + 1000).toISOString() };
+    const prompt = { role: 'user', messageId: t.attempts[0], meta: { fromUserID: scope.ownerId, sentAt }, content: JSON.parse(body(text)) };
+    const reply = { role: 'assistant', messageId: latest.message, state: { type: 'complete', stopReason: 'end_turn' }, content: JSON.parse(body('Tax is included.')) };
+    const ops = t.directions['ports'].operations;
+    const d = new CueDirections(t.service, { operations: ops, history: async () => [prompt, reply] });
+    assert.equal((await d.view(ask)).directions[0].legs[0].reply, 'Tax is included.');
+    const operations = (await ops()!.discover()).operations;
+    assert.equal(externalAfterQuestion([prompt, reply], operations, scope.ownerId, answeredAt), undefined);
+    const external = { ...prompt, messageId: 'M-external', meta: { ...prompt.meta, sentAt: sentAt + 2000 } };
+    const later = new Date(external.meta.sentAt).toISOString();
+    assert.equal(externalAfterQuestion([external], operations, scope.ownerId, later), undefined);
+    assert.equal(externalAfterQuestion([prompt, reply, external], operations, 'another-user', later), undefined);
+    const externalAfter = externalAfterQuestion([prompt, reply, external], operations, scope.ownerId, later);
+    assert.equal(externalAfter, question.legs[0].operation);
+    const record = (await t.service.read()).record;
+    assert.equal(cueStale(record, new Map([[destination, { gone: false, answeredAt: later, latest, externalAfter }]]))[0]?.outcome, 'Settled: you replied in its work.');
+    let watch: CueWatch | null = null;
+    const readings: string[] = [];
+    const check = (replyToOperation?: string) => cueCatchUp(t.service, {
+      look: async () => new Map([[destination, { gone: false, answeredAt, latest, replyToOperation }]]),
+      work: async () => [{ thread: destination, title: 'Pricing', project: null, signal: latest.message, updatedAt: latest.at }],
+      report: async () => ({ message: latest.message, text: 'Tax is included.', content: reply.content }),
+      interpret: async p => { readings.push(p); return '{"asks":[]}'; },
+      delivered: async () => new Set([question.legs[0].operation]),
+      state: { read: () => watch, write: v => { watch = v; } }, gapMs: 0,
+    });
+    await check(); await check(question.legs[0].operation);
+    assert.equal(readings.length, 1);
+    assert.doesNotMatch(readings[0], /my-direction-to-it|Why \$249/);
+    const state = async () => (await t.service.read()).record.asks.find(a => a.id === ask)?.state;
+    assert.equal(await state(), 'open');
+    t.modes[destination] = 'ok';
+    const answer = 'Keep $249.';
+    await d.send({ ...q, id: D1 + '3', intent: 'answer', text: answer, legs: [{ destination, text: answer }] });
+    const answered = (await t.settle()).directions[1];
+    await check();
+    assert.equal(await state(), 'open', 'the earlier explanation cannot count for Answer');
+    assert.deepEqual(t.texts(destination), [text, answer]);
+    const answeredHistory = [prompt, reply, { ...prompt, messageId: t.attempts[1] }, { ...reply, messageId: 'M-done' }];
+    assert.equal(replyAfter(answeredHistory, t.attempts[1], latest.message), null);
+    latest.message = 'M-done';
+    assert.equal(replyAfter(answeredHistory, t.attempts[1], latest.message), 'Tax is included.');
+    await check(answered.legs[0].operation);
+    assert.equal(await state(), 'resolved');
+  } finally { t.close(); }
+});
+
+test('discussion is not an answer elsewhere, but a later independent decision still settles after Ask Worker', async () => {
+  const t = await setup();
+  try {
+    const text = 'Explain tax?';
+    await t.directions.send({ id: D1, intent: 'ask-worker', ask: 'ask-pricing', text, corrects: null, legs: [{ destination: 'T-price', text }] });
+    await t.settle();
+    const now = Date.now() + 10000;
+    const said = { thread: 'T-elsewhere', title: 'Other', message: 'M-other', at: now - 1, text: 'Keep $249.' };
+    const hear = (words: string) => cueHeard(t.service, {
+      said: async () => [{ ...said, text: words }],
+      interpret: async p => { assert.doesNotMatch(p, /Cue discussion/); return JSON.stringify({ answered: [{ ask: 1, said: 1, quote: said.text }] }); },
+    }, undefined, now, 0, a => a.openedAt);
+    await hear('Cue discussion. Keep $249.');
+    assert.equal((await t.service.read()).record.asks[0].state, 'open');
+    await hear(said.text);
+    assert.equal((await t.service.read()).record.asks[0].state, 'resolved');
+  } finally { t.close(); }
+});
 
 test('the words go as written: straight to the work that asked only', async () => {
   const t = await setup();

@@ -3,7 +3,7 @@
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
 
   /** Keep a pending send's ID across a lost response or reload. */
-  export type CueSplit = { id: string; ask: string; text: string; corrects: string | null; legs: { destination: string; text: string }[] };
+  export type CueSplit = { id: string; intent: CueDirectionView['intent']; ask: string; text: string; corrects: string | null; legs: { destination: string; text: string }[] };
   type Work = { title: string; project: { id: string | null; name: string } | null };
   /** done: the ask is settled, so nothing more can be sent on it and no correction is offered. */
   let { split = $bindable(), directions, question, done = false, busy, work, onsend, oncancel, onleg, oncorrect }: {
@@ -15,7 +15,7 @@
     unconfirmed: l.uncertain ? 'Uncertain' : 'Checking delivery…', cancelled: 'Not Sent', missing: 'Delivery record unavailable' })[l.state];
   const when = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   /** Only the newest reply that went (or may still go) offers a correction; a correction after it, or a newer reply, takes its place. */
-  const newest = $derived(directions.filter(d => d.legs.some(l => l.state !== 'cancelled')).at(-1)?.id);
+  const newest = $derived(directions.filter(d => d.intent !== 'ask-worker' && d.legs.some(l => l.state !== 'cancelled')).at(-1)?.id);
   /** A reply sent as written to one piece of work reads as one sent message; a split to several shows each leg. */
   const single = (d: CueDirectionView) => d.legs.length === 1 && d.legs[0].text === d.text;
   /** A leg about to go, with nothing in its way: on a single reply its Don't Send sits on the status line, so the line doesn't jump when it goes. */
@@ -33,7 +33,7 @@
       {:else if l.approval && !done}
         <span style="flex-basis: 100%">Your correction could arrive without the original reply.</span>
         <button class="btn primary" disabled={busy} onclick={() => onleg(l.operation, 'approve')}>Send Correction Anyway</button>
-      {:else if l.held && !done}This waits until Cue settles your earlier answer.{/if}
+      {:else if l.held && !done}This waits until Cue settles your earlier delivery.{/if}
       <button class="btn quiet" aria-disabled={busy} onclick={() => !busy && onleg(l.operation)}>Don’t Send</button>
     </p>
   {:else if l.reply}
@@ -45,9 +45,10 @@
   {#if single(d)}{@const l = d.legs[0]}
   <section class="handoff sent one" tabindex="-1" data-direction={d.id} aria-label="Your reply at {when(d.createdAt)}">
     <div class="leg one" data-leg={l.operation} data-state={l.state} tabindex="-1">
+      {#if d.intent === 'ask-worker'}<p class="meta">Ask Worker · Not an answer</p>{/if}
       <p class="msg">{d.text}</p>
       <p class="meta">{when(d.createdAt)} · to {work(l.destination).title}{d.corrects ? ' · Corrects your earlier reply' : ''} · <span class="st st-{l.state}" role="status">{label(l)}</span>{#if plain(l)}{' · '}<button class="text-btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation)}>Don’t Send</button>{/if}</p>
-      {#if d.question && d.question !== question}<p class="meta">Answered an earlier version: “{d.question}”</p>{/if}
+      {#if d.question && d.question !== question}<p class="meta">{d.intent === 'ask-worker' ? 'Asked about' : 'Answered'} an earlier version: “{d.question}”</p>{/if}
       {@render resolve(d, l)}
     </div>
     {@render more(d)}
@@ -68,10 +69,10 @@
   {/if}
 {/each}
 {#if split && !done}
-  <section class="handoff" aria-label="Pending answer">
+  <section class="handoff" aria-label="Pending delivery">
     <p class="ho-you">{split.text}</p>
     <div class="chips">
-      {#if split.legs.length === 1 && split.legs[0].text === split.text}<button class="btn primary" disabled={busy} onclick={onsend}>Send</button>{/if}
+      {#if split.legs.length === 1 && split.legs[0].text === split.text}<button class="btn primary" disabled={busy} onclick={onsend}>{split.intent === 'ask-worker' ? 'Ask Worker' : 'Answer'}</button>{/if}
       <button class="btn quiet" disabled={busy} onclick={oncancel}>Keep Draft</button>
     </div>
   </section>

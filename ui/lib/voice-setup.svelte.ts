@@ -1,10 +1,10 @@
-import { BROWSER_SPEECH } from './api.ts';
+import { api, BROWSER_SPEECH } from './api.ts';
 import { availability, browserSpeechPack, installBrowserSpeech, localRecognition } from './browser-speech.svelte.ts';
 import { checkParakeet, parakeet, setParakeet } from './browser-stt.svelte.ts';
 import { downloadTurnModels, mb, turnModelsCached, TURN_BYTES } from './voice-models.ts';
 
 /**
- * First use of the mic or Talk in the browser (docs/voice-input-design.md). When something they need is not on this
+ * First use of the mic or Talk (docs/voice-input-design.md). When something they need is not on this
  * device yet, a panel opens beside the button with one choice and its size. Its download shows progress there and then
  * goes on into what was asked for. Settings › Voice is the fallback for other choices.
  */
@@ -54,7 +54,6 @@ async function missing(purpose: Purpose): Promise<{ words: 'pack' | 'parakeet' |
  * else the focused control. A click does not always focus its button (Safari, a shortcut), so callers pass it.
  */
 export async function requestVoice(purpose: Purpose, go: () => unknown, from?: HTMLElement | null) {
-  if (!BROWSER_SPEECH) return go();
   // A shortcut pressed inside the open panel keeps its place and its opener.
   const inside = voiceSetup.purpose !== null && document.activeElement?.closest('.voice-setup');
   const focused = inside ? opener : from?.getClientRects().length ? from : document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -68,6 +67,17 @@ export async function requestVoice(purpose: Purpose, go: () => unknown, from?: H
     return;
   }
   const id = ++checking;
+  if (!BROWSER_SPEECH) {
+    // Never start recording, capture a call destination or ask for mic permission during a repair.
+    const status = await api('voice/status').catch((e: Error) => ({ state: 'error', error: e.message }));
+    if (id !== checking) return;
+    if (['ready', 'starting', 'off'].includes(status.state)) return go();
+    opener = focused;
+    Object.assign(voiceSetup, { purpose, anchor, phase: 'offer', error: status.state === 'setup'
+      ? 'Voice setup is in progress. Check its progress in Voice Settings.'
+      : status.error || 'Set up voice in Settings before calling or dictating.' });
+    return;
+  }
   const need = await missing(purpose);
   if (id !== checking || inflight) return;
   if (need !== 'unsupported' && !need.words && !need.turn) return go();
@@ -81,6 +91,7 @@ export async function requestVoice(purpose: Purpose, go: () => unknown, from?: H
 
 /** The panel's one choice: download what is missing, then go on into what was asked for, if the panel is still open. */
 export function acceptVoiceSetup() {
+  if (!BROWSER_SPEECH) return openVoiceSettings();
   const { purpose, words, turn } = voiceSetup;
   if (!purpose || inflight) return;
   Object.assign(voiceSetup, { phase: 'downloading', error: '', fraction: null });
@@ -134,20 +145,15 @@ export function openVoiceSettings() {
   closeVoiceSetup(false);
   const url = new URL(location.href);
   url.searchParams.set('settings', '1');
+  url.hash = 'voice-heading';
   history.pushState(null, '', url);
   dispatchEvent(new PopStateEvent('popstate'));
-  let tries = 0;
-  const scroll = () => {
-    const heading = document.getElementById('voice-heading');
-    if (heading) heading.scrollIntoView({ block: 'start' });
-    else if (++tries < 20) setTimeout(scroll, 50);
-  };
-  setTimeout(scroll, 0);
 }
 
 /** The panel's words: what runs here, and what the one choice downloads. */
 export function setupText(s: typeof voiceSetup) {
   const talk = s.purpose === 'talk';
+  if (!BROWSER_SPEECH) return { title: 'Set Up Voice', body: s.error, action: 'Voice Settings' };
   if (s.phase === 'unsupported') return { title: talk ? 'Talk Needs Chrome' : 'Dictation Needs Chrome',
     body: "This browser can't turn speech into text on this device. Open Cue in desktop Chrome." };
   // Settings' words: Built-In is turned on (Chrome adds English once); More Accurate and the turn models download.

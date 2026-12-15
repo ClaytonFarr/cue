@@ -1,6 +1,6 @@
 # Cue fresh build
 
-Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan and permission list via Puck); [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2`; Dec 15 build brief and repo and global guidance. Start `cue-next` at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. [M1 passed](m1.md) after focused recheck on `fdc75f6`. [M2 passed independent review](m2.md) on `df41f99`. M3 and later checks remain **Not Verified**. Open questions keep main's behavior in Tier 1. Keep saved records readable by main throughout Tier 1.
+Decided Dec 15, 2026. Cue fresh build plan revision 3 and [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2`. `cue-next` started at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. [M1 passed](m1.md) on `fdc75f6`. [M2 passed](m2.md) on `df41f99`. [M3 review closed](m3.md) without a blocker. First use was partial. [Tier 1 closeout](t1.md) must prove the loop independently, including setup, call parity and the fallback controls. Keep saved records readable by main.
 
 ## Spec and acceptance checks
 
@@ -31,7 +31,7 @@ Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan a
 | M2 (8 h) | A/C/F live: automatic receipt and one CLI match normally and after stopping between send and receipt. Reply survives restart. Three controls absent | Simulate lost send: no notice before ten minutes, one Uncertain notice, no resend. Unrelated answer proceeds, dependent correction waits with notice |
 | M3 (8 h, one elapsed day) | [Revised Dec 15](m3.md): three real waiting snapshots and Clayton’s first use in place of the rest. Log misses with cause, false and stale asks, count by origin. Device: Studio trial finds hidden-window ask | Observation: 501 and no Cue message in sampled histories. Compare daily files and processes. First use: separate Cue Next, approval before sending a correction after Not Sent |
 
-M2 proved the loop on restricted workers. M3 adds [approval after Not Sent](fresh-build-backlog.md#p1-correction-after-not-sent) before Clayton tries a separate local Cue Next. Installation and first use do not approve distribution or merge. M0 to M3 run in order. Findings-only lane P after M0, Tier 3 spikes after M2. See [later exit checks](m3.md#later-exit-checks) for the Lane P fallbacks.
+After Tier 1 proof, continue through [Tier 2 and Tier 3](m3.md#later-exit-checks) without a feedback gate. Do not rerun closed spikes. Stop at Tier 4 for one release decision on main, packaging and migration. Installation and first use do not approve release.
 
 ## Permission boundary
 
@@ -40,7 +40,7 @@ Dec 15 approval, only owner can change. One fresh Astra 6.3 builder and one fres
 - Orb access token via secret only. Existing Cue calls on a new trial profile. M0 to M2 enforce a read and send allowlist in code. M3 alone permits one real read-only day.
 - Create and archive up to 12 low-cost workers titled `Cue test` and one throwaway Space per milestone. At most 40 live sends per milestone, only to build-created threads. Trial-created Puck chats and `Cue (background)` readings only, archive each reading. No other Puck messages in M0.
 - Push `cue-next` or milestone branches from it (M0 only `cue-next`). No real sends or edits, daily install or profile changes, main pushes or merges, deletion of anything not created by the build, Satellite, larger orb, API key or Claude sign-in.
-- Studio only, one task at a time, isolated builds, `pnpm test:mac-install` and throwaway instances. Unlocked visuals, calls and prompts. Fixed trial name for one roughly 15-minute sitting at M0 start: notifications, microphone, Keychain if needed, runner Screen Recording and Accessibility if needed. M0 does not wait. Speech models 2.8 GB and up to three temporary router candidates removed after spike. ChatGPT sign-in only at Tier 3 spike.
+- Studio only, one task at a time, isolated builds, speech models, scoped recordings and throwaway instances. No virtual audio device without approval. No new credentials, Spaces or account sampling. Keep daily profiles and rollback intact.
 
 ## Change rules
 
@@ -56,4 +56,4 @@ Track active hours, no dollar caps. M0 planned 4 h, plan change at 6 h (1.5 time
 
 Save sanitized live proof and mark each check Passed, Failed or Not Verified on one candidate SHA. Independent review gets spec, diff and proof without builder verdict, reruns and reads Amp independently. Only exit failures, wrong send, lost data or privacy leaks block. Record others in backlog. Recheck affected checks and controls after fixes. All must pass before advancing. Update matching docs, routes and capability map with evidence. After CLI upgrades the architecture requires full smoke; never run unrestricted smoke against trial data.
 
-Only the coordinating Space relays through Puck: milestone pass, Tier 1 decision after M3, plan change (including fallback changing Tier 1), permission gap, real wrong send or data loss (stop immediately), or setup (secure entry, sitting, locked screen as last check). Keep private identifiers, credentials and account details out of the repo.
+Only the coordinating Space relays through Puck: milestone pass with proof, Tier 1 proof, plan change, permission gap, real wrong send or data loss (stop immediately), or required setup as the last blocker. Keep private identifiers, credentials and account details out of the repo. Integrate approved milestones into `cue-next`, remove milestone branches and archive finished trials.

@@ -52,6 +52,7 @@
     tall = false,
     autofocus = false,
     onsubmit,
+    choices,
     tools,
     extra,
     voiceTarget,
@@ -77,6 +78,8 @@
     tall?: boolean;
     autofocus?: boolean;
     onsubmit: (other: boolean) => void;
+    /** Explicit destinations replace the send button. Enter adds a line, never picks a destination. */
+    choices?: Snippet<[disabled: boolean]>;
     tools?: Snippet;
     extra?: Snippet;
     voiceTarget?: CallTarget;
@@ -227,7 +230,7 @@
     onkey?.(e);
     if (e.defaultPrevented) return;
     if (e.key === 'Tab' && !e.shiftKey && !text && suggestion) { e.preventDefault(); text = suggestion; onedit?.(); return; }
-    if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
+    if (choices || e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
     const mod = e.metaKey || e.ctrlKey;
     if (composerSettings.enterKey === 'newline' && !mod) return;
     e.preventDefault();
@@ -289,7 +292,9 @@
       {#if voiceTarget && live}<VoiceControls target={voiceTarget} />{/if}
       <button type="button" class="cb cmic" onpointerenter={() => !FAKE_PREVIEW && prewarmVoice()} onclick={(e) => dictate(e.currentTarget)} disabled={FAKE_PREVIEW || inCall() || dictation.active || browserDictation.active} aria-label="Dictate" title={FAKE_PREVIEW ? 'Voice is off in this preview' : inCall() ? 'The call is using the mic' : BROWSER_SPEECH ? `Dictate · Dictation Type: ${parakeet.enabled ? 'More Accurate' : 'Built-In'} (⇧⌘D)` : 'Dictate (⇧⌘D)'}>{@render g('mic')}</button>
     {/if}
-    {#if stopFirst}
+    {#if choices}
+      {@render choices(sendDisabled)}
+    {:else if stopFirst}
       <button type="button" class="cb cgo stop" onclick={() => onstop?.()} aria-label="Stop" title="Stop the agent">{@render g('stop')}</button>
     {:else if talkFirst}
       <button type="button" class="cb cgo talk" onclick={(e) => talk(e.currentTarget)} disabled={!ontalk && Boolean(talkOff)} aria-label="Talk" title={(!ontalk && talkOff) || (voiceTarget?.kind === 'space' ? 'Talk in the Space · members see your words (⌃⇧/)' : 'Talk (⌃⇧/)')}>{@render g('talk')}<span class="lbl">Talk</span></button>

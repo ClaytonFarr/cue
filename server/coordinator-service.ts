@@ -18,7 +18,7 @@ import { threadSocket } from './amp/threadSocket.ts';
 import Database from 'better-sqlite3';
 import { CueStore, cueSourceHash } from './cue-store.ts';
 import { CueService } from './cue-service.ts';
-import { CueDirections } from './cue-direction.ts';
+import { CueDirections, externalAfterQuestion, replyAfter, workerQuestion } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
 import { trial, readOnly } from './trial.ts';
 
@@ -153,6 +153,7 @@ let directions: CueDirections | undefined;
 let sending: CoordinatorOperations | null | undefined;
 export function cueDirections() {
   return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
+    discuss: readOnly || (process.env.CUE_SENDING ?? process.env.CUE_CUE_SENDING) === '0' ? undefined : prompt => askPuck(CUE_BACKGROUND, prompt),
     history: async id => (await workThread(id, accountUserId())) ? sourceHistory(id) : [],
     open: async (id, fresh) => (await workThread(id, accountUserId(), fresh))?.archived === false });
 }
@@ -279,20 +280,32 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   };
   const items = () => (listed ??= list());
   if (catching) return catching;
+  const delivery = async () => (await cueSending()?.discover())?.operations ?? [];
   catching = cueCatchUp(service, {
     flagsOnly: readOnly,
     onFlag: () => events.emit('cue'),
     look: async threads => {
       const { work } = await items();
       const { threads: found } = await amp.threads({ limit: threads.length, threadIDs: threads, includeArchived: true });
-      return new Map(threads.map(id => {
+      const operations = await delivery();
+      const questions = new Set(operations.filter(o => workerQuestion(o.id)).map(o => o.recipient));
+      return new Map(await Promise.all(threads.map(async id => {
         const t = found.find(t => t.id === id), w = work.find(w => w.id === id);
         // A thread missing from one reply is unknown, not gone: deleted work already reads as unavailable.
         const gone = Boolean(t && (t.archived || t.creatorUserID !== ownerId));
-        return [id, { gone, answeredAt: w?.answeredAt ?? null, latest: w?.finished && w.finishedAt ? { message: w.finished, at: w.finishedAt } : null }];
-      }));
+        const latest = w?.finished && w.finishedAt ? { message: w.finished, at: w.finishedAt } : null;
+        let replyToOperation: string | undefined, externalAfter: string | undefined;
+        if (t && !gone && w?.answeredAt && questions.has(id)) {
+          const history = await sourceHistory(id).catch(() => []);
+          const sent = operations.filter(o => o.recipient === id);
+          externalAfter = externalAfterQuestion(history, sent, ownerId, w.answeredAt);
+          const answer = sent.filter(o => o.state === 'received' && !workerQuestion(o.id)).at(-1);
+          if (answer && latest && replyAfter(history, answer.messageId, latest.message)) replyToOperation = answer.id;
+        }
+        return [id, { gone, answeredAt: w?.answeredAt ?? null, latest, replyToOperation, externalAfter }] as const;
+      })));
     },
-    inFlight: async () => new Set((await cueSending()?.discover())?.operations.filter(o => ['reserved', 'dispatching', 'unconfirmed'].includes(o.state)).map(o => o.id)),
+    inFlight: async () => new Set((await delivery()).filter(o => ['reserved', 'dispatching', 'unconfirmed'].includes(o.state)).map(o => o.id)),
     work: async () => {
       const { work } = await items();
       // A finished turn: idle, with the ID of the turn Amp last saw finish; the update time only when that is unknown.
@@ -322,7 +335,9 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
         const part = newest.slice(i, i + 6);
         (await Promise.all(part.map(([id, t]) => ownWords(id, ownerId, since, t.activity)))).forEach((ws, k) => out.push(...ws.map(w => ({ thread: part[k][0], title: part[k][1].title, ...w }))));
       }
-      return out;
+      // A question to one worker is not an answer elsewhere, even before its receipt is visible.
+      const questions = new Set((await delivery()).filter(o => workerQuestion(o.id)).map(o => o.messageId));
+      return out.filter(w => !questions.has(w.message));
     },
     report: lastReply,
     interpret: prompt => askPuck(CUE_BACKGROUND, prompt),

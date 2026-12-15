@@ -1,8 +1,10 @@
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { amp } from './amp/internal.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
@@ -78,19 +80,34 @@ function downloadedBytes() {
   return Math.min(n, MODEL_BYTES);
 }
 
-/** Whether the first start still has to install the Python packages and download the speech models (about 2.8 GB). */
-function firstStart() {
-  // A model's folders appear before its download starts: it is there once a snapshot has weights and no part is unfinished.
-  const missing = (m: string) => list(path.join(HUB, m, 'blobs')).some((f) => f.endsWith('.incomplete'))
-    || !list(path.join(HUB, m, 'snapshots')).some((c) => list(path.join(HUB, m, 'snapshots', c)).some((f) => f.endsWith('.safetensors')));
-  return !fs.existsSync(path.join(VOICE_DIR, '.venv')) || MODELS.some(missing);
+/** Only an offline inference check writes this manifest. A directory or a partially downloaded snapshot isn't enough. */
+export function voicePrepared(dir = VOICE_DIR) {
+  try {
+    const { lock, files } = JSON.parse(fs.readFileSync(path.join(dir, '.venv/voice-ready.json'), 'utf8'));
+    const python = path.join(dir, '.venv/bin/python');
+    fs.accessSync(python, fs.constants.X_OK);
+    return lock === crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'uv.lock'))).digest('hex')
+      && files[python] > 0 && MODELS.every(m => Object.keys(files).some(f => f.includes(`/${m}/snapshots/`) && f.endsWith('.safetensors')))
+      && Object.entries(files).every(([file, bytes]) => fs.statSync(file).size === bytes);
+  } catch { return false; }
 }
 
 let starting: Promise<void> | null = null;
 let startError: string | null = null;
-/** Starts the voice job if it is not running for this server. The first start installs Python packages and
- *  downloads about 2.8 GB of models; later starts load the models in about 3.5 s. */
+let setup: 'environment' | 'models' | 'verifying' | null = null;
+const repair = 'Set up voice in Settings › Voice before calling or dictating.';
+
+/** The only runtime command is the checked interpreter, never uv run (which can install packages). */
+export function voiceRuntime(dir: string) {
+  if (!voicePrepared(dir)) return null;
+  return {
+    program: path.join(dir, '.venv/bin/python'),
+    env: { HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', UV_OFFLINE: '1', PIP_NO_INDEX: '1', HF_HOME: path.join(os.homedir(), '.cache/huggingface') },
+  };
+}
+
 function ensureJob() {
+  if (setup || !voicePrepared()) return Promise.resolve();
   starting ??= (async () => {
     startError = null;
     // The running job is reused while it serves this server and runs this code; a deploy that changed voice/
@@ -106,8 +123,8 @@ function ensureJob() {
       if (!ours) throw new Error('A call from another copy of the client is using the voice process. End it, then call again.');
       return; // the same server, older code: restart on a later call
     }
-    const uv = uvPath();
-    if (!uv) throw new Error('uv is not installed: brew install uv, or see https://docs.astral.sh/uv/');
+    const runtime = voiceRuntime(VOICE_DIR);
+    if (!runtime) throw new Error(repair);
     fs.mkdirSync(STAMP_DIR, { recursive: true });
     // bootout returns before the old process exits, and bootstrap fails while it is still loaded ("5: Input/output error").
     if ((await jobInfo(LABEL)).loaded) {
@@ -119,10 +136,10 @@ function ensureJob() {
     fs.chmodSync(STAMP, 0o600); // the mode above applies only to a new file
     await startJob({
       label: LABEL,
-      program: uv,
-      args: ['run', '--frozen', '--project', VOICE_DIR, 'python', 'server.py', '--port', String(VOICE_PORT), '--bridge', BRIDGE],
+      program: runtime.program,
+      args: ['server.py', '--port', String(VOICE_PORT), '--bridge', BRIDGE],
       cwd: VOICE_DIR,
-      env: { CUE_VOICE_KEY: key, PATH: jobPath(), HOME: process.env.HOME ?? '', CUE_HOME: PATHS.home, PYTHONUNBUFFERED: '1' },
+      env: { ...runtime.env, CUE_VOICE_KEY: key, PATH: jobPath(), HOME: process.env.HOME ?? '', CUE_HOME: PATHS.home, PYTHONUNBUFFERED: '1' },
       keepAlive: 'crash',
     });
   })()
@@ -133,21 +150,17 @@ function ensureJob() {
   return starting;
 }
 
-/** The start's state while the job is not ready: with the first download's progress while it runs. */
-function startingState() {
-  const downloading = firstStart();
-  return { state: 'starting' as const, downloading, ...(downloading && { bytes: downloadedBytes(), total: MODEL_BYTES }) };
-}
-
 /** off: not started. starting: the job runs but the models are loading. ready. error: with the log's last lines. */
 async function status() {
+  if (setup) return { state: 'setup' as const, setup, ...(setup === 'models' && { bytes: downloadedBytes(), total: MODEL_BYTES }) };
+  if (!voicePrepared()) return startError ? { state: 'error' as const, error: startError } : { state: 'missing' as const };
   // While ensureJob runs, the old process can still answer: it may be about to restart.
-  if (starting) return startingState();
+  if (starting) return { state: 'starting' as const };
   if (startError) return { state: 'error' as const, error: startError };
   const h = await health();
   if (h?.loaded) return { state: 'ready' as const, calls: h.calls, exitIn: h.exit_in ?? null, memory: h.memory };
   const job = await jobInfo(LABEL);
-  if (job.pid) return startingState();
+  if (job.pid) return { state: 'starting' as const };
   if (job.loaded && job.lastExit) {
     const tail = fs.existsSync(logFile(LABEL)) ? fs.readFileSync(logFile(LABEL), 'utf8').trim().split('\n').slice(-3).join('\n') : '';
     return { state: 'error' as const, error: `The voice process stopped (exit ${job.lastExit}). ${tail}` };
@@ -162,19 +175,45 @@ function sameSite(req: http.IncomingMessage) {
   if (site && site !== 'same-origin' && site !== 'none') throw httpError(403, 'Only for the client page');
   if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw httpError(403, 'Only for the client page');
 }
+/** Separate setup from start: no other route can run the installer, including on a cache miss. */
+route('POST', '/voice/setup', async (req) => {
+  sameSite(req);
+  if (setup) return status();
+  if (!uvPath()) throw httpError(409, 'Install uv with brew install uv, then try again.');
+  if (starting || await health() || (await jobInfo(LABEL)).pid) throw httpError(409, 'Stop the speech engine in Settings › Voice before repairing it.');
+  if (setup || starting) return status();
+  fs.mkdirSync(PATHS.logs, { recursive: true });
+  setup = 'environment';
+  startError = null;
+  const child = spawn('/bin/sh', ['setup.sh'], {
+    cwd: VOICE_DIR, env: { PATH: jobPath(), HOME: os.homedir() }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30 * 60_000,
+  });
+  createInterface({ input: child.stdout }).on('line', phase => {
+    if (phase === 'models' || phase === 'verifying') setup = phase;
+  });
+  child.stderr.pipe(fs.createWriteStream(logFile(LABEL), { flags: 'a' }).on('error', () => child.stderr.resume()));
+  child.on('error', e => { startError = e.message; });
+  child.on('close', code => {
+    if (code !== 0 || !voicePrepared()) startError ??= `Voice setup failed during ${setup}. Check your connection and disk space, then retry.`;
+    setup = null;
+  });
+  return status();
+});
+
+async function runtimeStatus() {
+  const s = await status();
+  return s.state === 'missing' || s.state === 'setup' ? { state: 'error' as const, error: repair } : s;
+}
 route('POST', '/voice/start', async (req) => {
   sameSite(req);
-  // A pointer on the mic or Talk loads the models ahead of the click, but never starts the first download unasked.
-  const body: any = await readJSON(req).catch(() => ({}));
-  if (body?.prewarm && firstStart()) return status();
   void ensureJob();
-  return status();
+  return runtimeStatus();
 });
 
 route('POST', '/voice/warm', async (req, res) => {
   sameSite(req);
   await ensureJob();
-  const state = await status();
+  const state = await runtimeStatus();
   if (state.state !== 'ready') return state;
   try {
     const r = await fetch(`http://127.0.0.1:${VOICE_PORT}/warm`, { method: 'POST', signal: AbortSignal.timeout(2000) });
@@ -193,7 +232,7 @@ route('POST', '/voice/stop', async (req) => {
 });
 export const WAV_MAX = 19_200_000 + 65_536; // ten minutes PCM plus bounded WAV metadata
 export async function transcribeVoice(req: http.IncomingMessage, res: http.ServerResponse,
-  deps = { ensureJob, status, fetch: globalThis.fetch }) {
+  deps = { ensureJob, status: runtimeStatus, fetch: globalThis.fetch }) {
   sameSite(req);
   const chunks: Buffer[] = [];
   let size = 0;
@@ -249,6 +288,7 @@ route('POST', '/voice/typed', (req, res) => typedVoice(req, res));
 /** WebRTC signalling, forwarded as is: POST is the offer (the answer comes back), PATCH adds ICE candidates. */
 async function forward(req: http.IncomingMessage, res: http.ServerResponse) {
   sameSite(req);
+  if (req.method === 'POST' && (setup || !voicePrepared())) throw httpError(409, repair);
   const body = await readJSON(req);
   try {
     const r = await fetch(`http://127.0.0.1:${VOICE_PORT}/offer`, {

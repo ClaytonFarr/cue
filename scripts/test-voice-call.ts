@@ -1,9 +1,12 @@
 /** Isolated bridge tests: injected sockets/APIs, no Amp, runner or launchd calls. */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { Bridge, WAV_MAX, voiceWss, transcribeVoice, typedVoice, TYPED_MAX, VOICE_NOTE, openedNote } from '../server/voice.ts';
+import { Bridge, WAV_MAX, voiceWss, transcribeVoice, typedVoice, TYPED_MAX, VOICE_NOTE, openedNote, voiceRuntime } from '../server/voice.ts';
 // The first spoken turn of a call carries the voice note after his words; later turns and typed input do not.
 const noted = (text: string) => `${text}\n\n${VOICE_NOTE}`;
 import fs from 'node:fs';
@@ -249,10 +252,64 @@ async function request(endpoint: string, body: Buffer, headers: any = {}) {
   return { status, data };
 }
 test('all modifying voice routes reject cross-origin before touching services', async () => {
-  for (const endpoint of ['warm', 'stop', 'transcribe', 'start', 'offer', 'typed']) {
+  for (const endpoint of ['setup', 'warm', 'stop', 'transcribe', 'start', 'offer', 'typed']) {
     assert.equal((await request(endpoint, Buffer.alloc(0), { 'sec-fetch-site': 'cross-site' })).status, 403);
     assert.equal((await request(endpoint, Buffer.alloc(0), { origin: 'https://evil.test', host: 'localhost:4317' })).status, 403);
   }
+});
+test('Mac setup: failed download, retry, offline warm restart, cache eviction and lock change', t => {
+  const base = path.resolve('.amp/in/orb-backup');
+  fs.mkdirSync(base, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(base, 'voice-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const write = (name: string, data: string) => {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data, { mode: 0o700 });
+    return file;
+  };
+  fs.copyFileSync(new URL('../voice/setup.sh', import.meta.url), path.join(dir, 'setup.sh'));
+  write('uv.lock', 'locked');
+  write('uv', '#!/bin/sh\ntest "$*" = "sync --frozen" || exit 1\nmkdir -p .venv/bin && cp python .venv/bin/python');
+  const python = path.join(dir, '.venv/bin/python');
+  const fake = `#!/bin/sh
+set -eu
+case "$2" in
+  --prepare) test -z "\${HF_HUB_OFFLINE:-}" && test -f permit && touch cached ;;
+  --check) test "$HF_HUB_OFFLINE:$TRANSFORMERS_OFFLINE:$UV_OFFLINE:$PIP_NO_INDEX" = 1:1:1:1 && test -f cached && cp manifest .venv/voice-ready.json ;;
+  --port) test "$HF_HUB_OFFLINE:$TRANSFORMERS_OFFLINE:$UV_OFFLINE:$PIP_NO_INDEX" = 1:1:1:1 ;;
+  *) exit 1 ;;
+esac`;
+  write('python', fake);
+  const stt = write('models--mlx-community--parakeet-tdt-0.6b-v3/snapshots/current/model.safetensors', 'stt');
+  const tts = write('models--mlx-community--Kokoro-82M-bf16/snapshots/current/model.safetensors', 'tts');
+  const voice = write('models--mlx-community--Kokoro-82M-bf16/snapshots/current/voices/af_heart.safetensors', 'voice');
+  write('manifest', JSON.stringify({ lock: createHash('sha256').update('locked').digest('hex'),
+    files: { [python]: fake.length, [stt]: 3, [tts]: 3, [voice]: 5 } }));
+  const run = () => spawnSync('/bin/sh', ['setup.sh'], { cwd: dir, env: { HOME: dir, PATH: `${dir}:/usr/bin:/bin` }, encoding: 'utf8' });
+  assert.equal(voiceRuntime(dir), null);
+  assert.notEqual(run().status, 0);
+  assert.equal(voiceRuntime(dir), null);
+  write('permit', '');
+  const retry = run();
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.equal(retry.stdout, 'environment\nverifying\nmodels\nverifying\n');
+  fs.unlinkSync(path.join(dir, 'permit'));
+  fs.rmSync(path.join(dir, '.venv'), { recursive: true });
+  assert.equal(run().stdout, 'environment\nverifying\n', 'full cache needs an environment, not a model download');
+  for (let i = 0; i < 2; i++) {
+    const runtime = voiceRuntime(dir)!;
+    assert.equal(runtime.program, python);
+    assert.equal(spawnSync(runtime.program, ['server.py', '--port', '0'], { env: runtime.env }).status, 0);
+  }
+  fs.unlinkSync(voice);
+  assert.equal(voiceRuntime(dir), null);
+  fs.writeFileSync(voice, 'voice');
+  fs.truncateSync(stt, 1);
+  assert.equal(voiceRuntime(dir), null);
+  fs.writeFileSync(stt, 'stt');
+  write('uv.lock', 'different');
+  assert.equal(voiceRuntime(dir), null);
 });
 test('dictation rejects malformed and oversized WAV without starting anything', async () => {
   assert.equal((await request('transcribe', Buffer.from('not wav'))).status, 400);

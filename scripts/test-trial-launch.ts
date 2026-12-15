@@ -69,6 +69,11 @@ test('M1: an old launcher cannot start unrestricted Cue, and the trial checks co
   }
   fs.writeFileSync(path.join(state, 'trial.json'), JSON.stringify({ workers: [worker], limit: 1 }));
   launch(args, true);
+  git('branch', 'cue-next-t1');
+  launch(['origin/cue-next-t1', '--trial'], true);
+  git('checkout', '-b', 'other');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '--no-gpg-sign', '-m', 'other');
+  launch(['origin/other', '--trial']);
   launch(args, false, true);
   launch(['origin/cue-next']);
   launch([]);

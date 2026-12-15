@@ -1,6 +1,5 @@
 import { untrack } from 'svelte';
 import { api } from './api.ts';
-import { confirmAction } from './dialog.svelte.ts';
 import { wire, type Attachment } from './files.ts';
 import { markdown } from './markdown.ts';
 import { ThreadState, type Message } from './thread.svelte.ts';
@@ -9,7 +8,6 @@ import { availability, browserSpeech, localRecognition, speak, speechEngine, spo
 import { transcribe } from './browser-stt.svelte.ts';
 import { dbfs, openMic, type Mic } from './mic.ts';
 import { TurnTaker } from './turn-taking.ts';
-import { TURN_BYTES, mb, turnModelsCached } from './voice-models.ts';
 
 /**
  * The browser's hands-free call, all on this device (docs/voice-input-design.md): the mic goes to Silero VAD and
@@ -126,10 +124,7 @@ function show(s: Session) {
   call.state = s.hearing ? 'hearing' : s.speaking ? 'speaking' : s.pending ? 'working' : 'listening';
 }
 
-/**
- * Starts the call; false when the person declined the download. Downloads only after a dialog that names each
- * model's size. `gone` turns true when the call is hung up while it starts.
- */
+/** Setup completed before the call. The worker is cache-only, even on eviction during startup. */
 export async function startBrowserCall(target: CallTarget, gone: () => boolean): Promise<boolean> {
   const engine = await speechEngine();
   if (engine === 'chrome') {
@@ -138,9 +133,6 @@ export async function startBrowserCall(target: CallTarget, gone: () => boolean):
     if (pack !== 'available') throw new Error(pack === 'unavailable' ? 'This browser has no built-in dictation. Choose More Accurate in Settings › Voice › Dictation.'
       : 'Talk needs dictation. Turn on Built-In in Settings › Voice › Dictation.');
   }
-  if (gone()) return true;
-  if (!(await turnModelsCached()) && !(await confirmAction({ title: 'Download Turn-Taking Models?',
-    body: `Calls run on this device. The first call downloads ${mb(TURN_BYTES)} to hear when you finish speaking.`, action: 'Download and Call' }))) return false;
   if (gone()) return true;
   const models = new TurnWorker();
   try {

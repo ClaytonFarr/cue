@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { cueSourceHash, type CueRecord } from './cue-store.ts';
+import { workerQuestion } from './cue-direction.ts';
 import type { CueService } from './cue-service.ts';
 import { CUE_STOP_QUESTION } from './cue-rank.ts';
 
@@ -151,7 +152,7 @@ export function cueProducerPrompt(reports: CueReport[], record: Pick<CueRecord, 
       fit(r.text),
       ...(() => { const b = cueBlocks(r.text); return b.length ? [`<blocks>\n${b.map((x, k) => `<block n="${k + 1}" kind="${x.kind}">${clip(x.text.split('\n').find(l => l.trim() && !/^\s*```/.test(l))?.trim() ?? '', 80)}</block>`).join('\n')}\n</blocks>`] : []; })(),
       prior ? `<already-open-ask>${prior.question}</already-open-ask>` : '',
-      prior && sent ? `<my-direction-to-it>${sent.text}</my-direction-to-it>` : '',
+      prior && sent && !workerQuestion(sent.operation) ? `<my-direction-to-it>${sent.text}</my-direction-to-it>` : '',
       '</report>'].filter(Boolean).join('\n');
   }).join('\n\n');
   return `Cue ask reading. Do not run tools, change anything, or message any thread. Reply with JSON only.
@@ -303,7 +304,9 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
  * person's last message to it (Amp's `lastUserMessageAt`; a Cue direction counts too), null when unknown. `latest`: the
  * newest reply the work finished, while it is idle (`meta.lastKnownAgentState`), else null.
  */
-export type CueWorkNow = { gone: boolean; answeredAt: string | null; latest: { message: string; at: string } | null };
+export type CueWorkNow = { gone: boolean; answeredAt: string | null; latest: { message: string; at: string } | null;
+  /** History ties the reply to an Answer, or the owner's later external message to an earlier Ask Worker. */
+  replyToOperation?: string; externalAfter?: string };
 /**
  * Asks whose work moved on without Cue (decided 2026-12-08): its work is archived or gone, or the person wrote to it
  * after the reply the ask came from (or, when that reply's time is unknown, after Cue raised the ask), in Amp or through
@@ -320,16 +323,21 @@ export function cueStale(record: Pick<CueRecord, 'asks' | 'directions'>, now: Ma
     const thread = a.sources[0].thread, w = now.get(thread);
     if (!w) continue;
     if (w.gone) { out.push({ id: a.id, thread, outcome: 'Settled: its work was archived or is no longer available.', reread: false }); continue; }
-    // A stop ask settles once the work finishes a new reply after it, however it was restarted; that reply is read afresh.
-    if (a.question === CUE_STOP_QUESTION && w.latest && w.latest.message !== a.sources[0].message && Date.parse(w.latest.at) > a.openedAt) {
-      out.push({ id: a.id, thread, outcome: 'Settled: it ran again.', reread: true }); continue;
-    }
     // A message after the ask's own reply counts even when it came before Cue wrote the ask (while Puck was reading).
     const replied = Math.min(a.openedAt, w.latest && a.sources[0].message === w.latest.message ? Date.parse(w.latest.at) : a.openedAt);
     // A direction counts for this ask when it was given on it, or reached its work through Send to More Work after
     // that reply; an older direction to the same work answered an earlier reply. A minute of slack covers a Cue clock
     // behind Amp's, which would otherwise drop a later direction and settle the ask wrongly.
     const directed = record.directions.filter(d => d.ask === a.id || (d.createdAt >= replied - CLOCK_SLACK_MS && d.legs.some(l => l.destination === thread)));
+    // Ask Worker moves lastUserMessageAt exactly like Answer, including on another ask for this
+    // worker. Only a later independent owner message or a reply to a later Answer can settle it.
+    const question = directed.filter(d => workerQuestion(d.legs[0].operation)).at(-1);
+    const external = question && w.externalAfter === question.legs[0].operation;
+    if (question && !external && !directed.slice(directed.indexOf(question) + 1).some(d => d.legs.some(l => l.operation === w.replyToOperation))) continue;
+    // A stop ask settles once the work finishes a new reply after it, however it was restarted; that reply is read afresh.
+    if (a.question === CUE_STOP_QUESTION && w.latest && w.latest.message !== a.sources[0].message && Date.parse(w.latest.at) > a.openedAt) {
+      out.push({ id: a.id, thread, outcome: 'Settled: it ran again.', reread: true }); continue;
+    }
     if (directed.some(d => d.legs.some(l => legsInFlight.has(l.operation)))) continue;
     const answered = w.answeredAt ? Date.parse(w.answeredAt) : NaN;
     if (!(answered > replied)) continue;
@@ -337,8 +345,9 @@ export function cueStale(record: Pick<CueRecord, 'asks' | 'directions'>, now: Ma
     if (since && a.sources[0].message === w.latest!.message) continue;
     // A Cue direction also moves Amp's last-message time; that ask stays (with its receipts and Correct This) until the
     // work replies to it.
-    if (directed.length && !since) continue;
-    out.push({ id: a.id, thread, outcome: directed.length ? 'Settled: the work replied to your direction.' : 'Settled: you replied in its work.', reread: since });
+    const throughCue = directed.length && !external;
+    if (throughCue && !since) continue;
+    out.push({ id: a.id, thread, outcome: throughCue ? 'Settled: the work replied to your direction.' : 'Settled: you replied in its work.', reread: since });
   }
   return out;
 }
@@ -348,6 +357,8 @@ export async function cueSettle(service: CueService, now: Map<string, CueWorkNow
   const again: string[] = [];
   for (const s of cueStale((await service.read()).record, now, legsInFlight)) {
     const read = await service.read();
+    // A question could have been recorded while another ask was settling.
+    if (!cueStale({ asks: read.record.asks.filter(a => a.id === s.id), directions: read.record.directions }, now, legsInFlight).length) continue;
     try { await service.change(read.generation, read.record.revision, { kind: 'settle', id: s.id, outcome: s.outcome }); }
     catch (e: any) { if (e.status !== 409 && e.status !== 404) throw e; continue; }
     if (s.reread) { again.push(s.thread); onReread?.(s.thread); }
@@ -439,7 +450,8 @@ export async function cueHeard(service: CueService, ports: { said: (since: numbe
   dated: (a: CueRecord['asks'][number]) => boolean = () => true): Promise<CueHeardState | undefined> {
   const { record } = await service.read();
   // An ask with a Cue direction waits for its work's reply (cueStale), so its receipts and Send a Correction stay.
-  const open = record.asks.filter(a => a.state !== 'resolved' && !record.directions.some(d => d.ask === a.id || d.legs.some(l => l.destination === a.sources[0].thread && d.createdAt >= askedAt(a) - CLOCK_SLACK_MS)));
+  const answers = record.directions.filter(d => !workerQuestion(d.legs[0].operation));
+  const open = record.asks.filter(a => a.state !== 'resolved' && !answers.some(d => d.ask === a.id || d.legs.some(l => l.destination === a.sources[0].thread && d.createdAt >= askedAt(a) - CLOCK_SLACK_MS)));
   if (!open.length) return state;
   const prior: CueHeardState = state?.checked ? state : { at: 0, checked: {} };
   // An ask the look could not date waits for the gap like the rest, so the hour it waits costs at most one check per gap.
@@ -448,14 +460,15 @@ export async function cueHeard(service: CueService, ports: { said: (since: numbe
   if (now - prior.at < gapMs * 2 ** Math.min(prior.failed ?? 0, 4) && !(fresh && !prior.failed)) return state;
   const asks = open.map(ask => {
     const subject = record.subjects.find(s => s.id === ask.subject);
-    return { ask, title: subject && 'title' in subject ? subject.title : '', at: askedAt(ask) };
+    const question = record.directions.filter(d => d.ask === ask.id && workerQuestion(d.legs[0].operation)).at(-1);
+    return { ask, title: subject && 'title' in subject ? subject.title : '', at: Math.max(askedAt(ask), question?.createdAt ?? 0) };
   });
   // Each ask needs only words newer than it was checked against; a minute more covers a device clock behind.
   const seen = (h: Heard) => prior.checked[h.ask.id] ?? -Infinity;
   const from = (h: Heard) => Math.max(h.at, seen(h) - CLOCK_SLACK_MS, now - CUE_HEARD_DAYS * 86_400_000);
   const since = Math.min(...asks.map(from));
   try {
-    const said = (await ports.said(since)).filter(s => s.at > since && s.text.trim()).sort((a, b) => a.at - b.at);
+    const said = (await ports.said(since)).filter(s => s.at > since && s.text.trim() && !s.text.startsWith('Cue discussion.')).sort((a, b) => a.at - b.at);
     const newest = Math.max(-Infinity, ...said.map(s => s.at));
     const checked = { ...prior.checked };
     for (const h of asks) checked[h.ask.id] = Math.max(seen(h), newest, h.at);
@@ -471,6 +484,7 @@ export async function cueHeard(service: CueService, ports: { said: (since: numbe
       if (!these.length) continue;
       for (const m of cueParseHeard(await ports.interpret(cueHeardPrompt(these, part)), these, part)) {
         const read = await service.read();
+        if (read.record.directions.slice(record.directions.length).some(d => d.ask === m.ask.id)) continue; // Sent while Puck was reading.
         const outcome = `Settled: you answered it in ${m.said.title}: "${clip(m.quote, 200)}"`;
         try { await service.change(read.generation, read.record.revision, { kind: 'settle', id: m.ask.id, outcome }); settled.add(m.ask.id); }
         catch (e: any) {

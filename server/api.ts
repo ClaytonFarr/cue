@@ -193,6 +193,7 @@ route('POST', '/cue/open/(a-[a-f0-9]{24})', (_q, _r, m) => {
 route('GET', '/cue/directions(?:/([\\w-]+))?', (_q, _r, m) => cueDirections().view(m[1]));
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));
+route('POST', '/cue/discuss', async req => cueDirections().discuss(await readJSON(req, 65536)));
 route('POST', '/cue/direction/legs/([\\w-]{16,100})/approve', (_q, _r, m) => cueDirections().approve(m[1]));
 route('POST', '/cue/direction/legs/([\\w-]{16,100})/cancel', (_q, _r, m) => cueDirections().cancel(m[1]));
 /** Incremental coordinator read slice. No new dispatch route is enabled here. */

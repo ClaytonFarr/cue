@@ -2,6 +2,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TurnTaker, FRAME, shortComplete } from '../ui/lib/turn-taking.ts';
+import { cachedTurnModel, downloadTurnModels, TURN_MODELS, turnModelsCached } from '../ui/lib/voice-models.ts';
+
+test('turn models: only setup fetches; reject truncated files, retry and handle eviction offline', async t => {
+  const saved = new Map<string, Response>();
+  const old = globalThis.caches;
+  t.after(() => { globalThis.caches = old; });
+  globalThis.caches = { open: async () => ({ match: async (url: string) => saved.get(url)?.clone(),
+    put: async (url: string, response: Response) => { saved.set(url, response); } }) } as any;
+  let truncate = true;
+  const fetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const { bytes } = Object.values(TURN_MODELS).find(m => m.url === url)!;
+    return new Response(new Uint8Array(truncate ? 1 : bytes));
+  });
+  assert.equal(await turnModelsCached(), false);
+  assert.equal(fetch.mock.callCount(), 0);
+  await assert.rejects(downloadTurnModels(() => {}), /Incomplete/);
+  truncate = false;
+  await downloadTurnModels(() => {});
+  assert.equal(await turnModelsCached(), true);
+  saved.delete(TURN_MODELS.vad.url);
+  assert.equal(await cachedTurnModel(TURN_MODELS.vad), null);
+  assert.equal(fetch.mock.callCount(), 3);
+});
 
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 const secs = (s: number) => Math.round(s / (FRAME / 16000));
