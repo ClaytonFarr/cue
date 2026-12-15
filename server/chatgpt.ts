@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createLocalJWKSet, jwtVerify } from 'jose';
+import { createLocalJWKSet, errors, jwtVerify } from 'jose';
 import { ChatGPTProfile, type Account, type Grant } from './chatgpt-profile.ts';
 import { completed, PlanError, request } from './chatgpt-http.ts';
 import { codexModel, codexTurn } from './codex-agent.ts';
@@ -13,9 +13,35 @@ type Connection = { client: string; id: string; controller: AbortController };
 type Attempt = { account?: Account; previous?: string; verifier: string; state: string; nonce: string; redirect: string; expires: number };
 const signedOut = () => Error('Sign in to ChatGPT');
 
+const clockTolerance = 5;
+type Stage = 'signing keys' | 'signature' | 'ID token' | 'issuer' | 'audience' | 'authorized party' | 'nonce' | 'subject'
+  | 'not-before time' | 'issue time' | 'expiration' | 'plan scope' | 'token type' | 'access lifetime' | 'access token'
+  | 'refresh token' | 'local storage' | 'session change';
+
+// Never carry a JOSE error (which can contain the full payload) across the sign-in boundary.
+class GrantCheck extends Error {
+  constructor(readonly stage: Stage) { super(stage); }
+}
+
+function identityFailure(error: unknown): GrantCheck {
+  if (error instanceof errors.JWTExpired) return new GrantCheck('expiration');
+  if (error instanceof errors.JWTClaimValidationFailed) {
+    switch (error.claim) {
+      case 'iss': return new GrantCheck('issuer');
+      case 'aud': return new GrantCheck('audience');
+      case 'sub': return new GrantCheck('subject');
+      case 'nbf': return new GrantCheck('not-before time');
+      case 'iat': return new GrantCheck('issue time');
+      case 'exp': return new GrantCheck('expiration');
+    }
+  }
+  if (error instanceof errors.JWKSNoMatchingKey || error instanceof errors.JWKSInvalid) return new GrantCheck('signing keys');
+  return new GrantCheck('signature');
+}
+
 export class RejectedGrant extends Error {
-  constructor(revoked: boolean) {
-    super(revoked ? 'Sign-in failed. New grant revoked.' : 'Sign-in failed. Remote revocation unconfirmed. Check ChatGPT Settings.');
+  constructor(readonly stage: Stage, revoked: boolean) {
+    super(`Sign-in failed at ${stage}. ` + (revoked ? 'New grant revoked.' : 'Remote revocation unconfirmed. Check ChatGPT Settings.'));
   }
 }
 
@@ -80,16 +106,30 @@ export class ChatGPT {
     const identity = grant.id_token ?? previous?.identity;
     let subject = previous?.subject;
     if (!previous || grant.id_token !== undefined) {
-      const keys = await request(this.transport, `${issuer}/.well-known/jwks.json`);
-      const { payload } = await jwtVerify(identity, createLocalJWKSet(await keys.json()), {
-        algorithms: ['RS256'], issuer, audience: client, requiredClaims: ['exp', 'sub', 'iat'],
-      });
-      if (payload.aud !== client || (nonce && payload.nonce !== nonce) || (previous && payload.sub !== previous.subject)) throw Error('ChatGPT identity mismatch');
+      if (typeof identity !== 'string' || !identity) throw new GrantCheck('ID token');
+      let keys;
+      try {
+        const response = await request(this.transport, `${issuer}/.well-known/jwks.json`);
+        keys = createLocalJWKSet(await response.json());
+      } catch { throw new GrantCheck('signing keys'); }
+      const { payload } = await jwtVerify(identity, keys, {
+        algorithms: ['RS256'], issuer, audience: client, requiredClaims: ['exp', 'sub', 'iat'], clockTolerance,
+      }).catch(error => { throw identityFailure(error); });
+      // jwtVerify already requires client membership for either form of aud.
+      const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+      if (audiences.some(a => typeof a !== 'string' || !a)) throw new GrantCheck('audience');
+      if ((audiences.length > 1 || payload.azp !== undefined) && payload.azp !== client) throw new GrantCheck('authorized party');
+      if (payload.iat! > Math.floor(Date.now() / 1000) + clockTolerance) throw new GrantCheck('issue time');
+      if (nonce && payload.nonce !== nonce) throw new GrantCheck('nonce');
+      if (typeof payload.sub !== 'string' || !payload.sub.trim() || (previous && payload.sub !== previous.subject)) throw new GrantCheck('subject');
       subject = payload.sub;
     }
-    if (!subject || !scope?.split(' ').includes('chatgpt.tokens.use.direct') || grant.token_type?.toLowerCase() !== 'bearer'
-      || typeof grant.access_token !== 'string' || !grant.access_token || typeof refresh !== 'string' || !refresh
-      || !Number.isSafeInteger(grant.expires_in) || grant.expires_in <= 0) throw Error('ChatGPT plan access not confirmed');
+    if (!subject) throw new GrantCheck('subject');
+    if (typeof scope !== 'string' || !scope.split(' ').includes('chatgpt.tokens.use.direct')) throw new GrantCheck('plan scope');
+    if (typeof grant.token_type !== 'string' || grant.token_type.toLowerCase() !== 'bearer') throw new GrantCheck('token type');
+    if (typeof grant.access_token !== 'string' || !grant.access_token) throw new GrantCheck('access token');
+    if (typeof refresh !== 'string' || !refresh) throw new GrantCheck('refresh token');
+    if (!Number.isSafeInteger(grant.expires_in) || grant.expires_in <= 0) throw new GrantCheck('access lifetime');
     return { client, subject, id: previous?.id ?? randomUUID(), access: grant.access_token, refresh, identity, scope,
       expires: saved + grant.expires_in * 1000 };
   }
@@ -108,12 +148,13 @@ export class ChatGPT {
       grant = await this.exchange(client, { grant_type: 'authorization_code', code, redirect_uri: attempt.redirect,
         code_verifier: attempt.verifier }, undefined, attempt.nonce, token => issued = token);
       await this.profile.update(client, async current => {
-        signal?.throwIfAborted();
-        if (generation !== this.generation || current?.id !== attempt.previous || attempt.expires <= Date.now()) throw Error('Sign-in changed');
+        if (signal?.aborted || generation !== this.generation || current?.id !== attempt.previous || attempt.expires <= Date.now()) throw new GrantCheck('session change');
+        if (attempt.account && grant.subject !== attempt.account.subject) throw new GrantCheck('subject');
         return grant;
       });
     } catch (error) {
-      if (issued) throw new RejectedGrant(await this.revoke(client, issued));
+      if (issued) throw new RejectedGrant(error instanceof GrantCheck ? error.stage : 'local storage', await this.revoke(client, issued));
+      if (error instanceof GrantCheck) throw new RejectedGrant(error.stage, false);
       throw error;
     }
     if (generation !== this.generation) throw Error('Sign-in changed');

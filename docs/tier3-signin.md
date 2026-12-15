@@ -10,6 +10,10 @@ Offline checks: `scripts/test-model-setup.ts` exercises the HTTP handler with a 
 
 ## Local trial - Dec 15
 
+Studio on `f482348` reached the callback and received a refresh token. Cue rejected the grant before Codex selection. Revocation was acknowledged. Both stores retained zero grants or accounts. The old error did not identify the failed check. No token values were collected.
+
+Two signed offline cases reproduced that error: an ID token with a one-element audience list, and a not-before time two seconds ahead. Neither proves which check failed live. Follow the [OpenAI identity examples](https://developers.openai.com/siwc/website) with five seconds of clock tolerance. Require the issued client in the audience, and matching `azp` for multiple audiences or when present. Require plan permission from the [token response](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), never the callback. On rejection report only the fixed check name and revocation outcome. Retry only after independent clearance.
+
 **Puck remains the app's agent.** The isolated ChatGPT client uses the [open-source registration flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) as Cue. One optional synthetic turn per provider. No provider receives real asks, automatic work or a failed request to another provider. No signed test in an orb. Live eligibility, plan usage, successful tool execution and remote revocation are unverified.
 
 `pnpm exec tsx --test scripts/test-chatgpt.ts` uses signed fixtures and a real loopback listener. The provider and browser are simulated. Checks cover callback host, replay and expiry, PKCE, issued client ID, signature, issuer, audience, nonce, grant scopes, profile isolation, lookup arguments, failed or stalled streams and disconnect. The request deadline is 30 seconds to open a stream. The inactivity limit is two minutes. The trial prints HTTP status and known provider codes only, never a raw provider message.

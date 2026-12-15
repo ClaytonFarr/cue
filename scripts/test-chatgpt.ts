@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { get } from 'node:http';
 import { test } from 'node:test';
 import Database from 'better-sqlite3';
-import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 import { ChatGPT } from '../server/chatgpt.ts';
 import { login } from '../server/chatgpt-login.ts';
 import { PlanError, completed, request } from '../server/chatgpt-http.ts';
@@ -45,9 +45,11 @@ function setup(t: import('node:test').TestContext) {
       assert.equal(form.get('redirect_uri'), params.get('redirect_uri'));
       assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('base64url'), params.get('code_challenge'));
       const now = Math.floor(Date.now() / 1000);
-      const jwt = await new SignJWT({ nonce: controls.nonce || params.get('nonce'), azp: controls.azp, nbf: controls.nbf })
-        .setProtectedHeader({ alg: 'RS256', kid: 'test' }).setSubject(controls.subject).setAudience(controls.audience)
-        .setIssuer(controls.issuer).setIssuedAt(now + controls.skew).setExpirationTime(now + controls.lifetime).sign(keys.privateKey);
+      // Sign even malformed claims so the verifier, not the fixture producer, rejects them.
+      const claims = { nonce: controls.nonce || params.get('nonce'), azp: controls.azp, nbf: controls.nbf,
+        sub: controls.subject, aud: controls.audience, iss: controls.issuer, iat: now + controls.skew, exp: now + controls.lifetime };
+      const jwt = await new CompactSign(Buffer.from(JSON.stringify(claims)))
+        .setProtectedHeader({ alg: 'RS256', kid: 'test' }).sign(keys.privateKey);
       return Response.json({ id_token: controls.badSignature ? jwt + 'x' : jwt, scope: controls.scope,
         access_token: issued, refresh_token: 'renew', token_type: controls.tokenType, expires_in: controls.expires });
     }
