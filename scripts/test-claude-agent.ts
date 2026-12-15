@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { claudeStatus, claudeTurn } from '../server/claude-agent.ts';
+import { modelAccounts } from '../server/model-accounts.ts';
+import { discussion } from '../server/model-discussion.ts';
 
 /** Real SDK, fake installed CLI. The fixture accepts only synthetic input and never uses a network. */
 function setup(t: import('node:test').TestContext) {
@@ -81,6 +83,31 @@ test('no login, API billing, cloud and unknown credentials do not start inferenc
   assert.equal(await claudeStatus(), 'api-key');
   await assert.rejects(claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000)));
   assert.equal(log(), 'status\n'.repeat(6));
+});
+
+test('Claude preflight updates the selected account and the discussion without a manual status check', async t => {
+  const { mode, log } = setup(t);
+  const accounts = modelAccounts(() => 'owner', {
+    accounts: [], active: null, saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+  }, async () => { throw Error(); }, claudeStatus);
+  let puck = 0;
+  for (const [name, expected] of [['out', 'signed-out'], ['key', 'api-key'], ['changed', 'unknown']]) {
+    mode('ok');
+    await accounts.change({ action: 'check' });
+    await accounts.change({ action: 'claude' });
+    const turn = accounts.bind(async () => { puck++; return 'Puck'; });
+    const chat = discussion(() => 'owner', async () => 'When?', () => 'current', turn);
+    mode(name);
+    await assert.rejects(chat({ generation: 'one', revision: 1, ask: 'day' }, 'Friday', AbortSignal.timeout(5000)), /Claude Code is unavailable/);
+    assert.equal(accounts.status().selected, 'claude');
+    assert.equal(accounts.status().claude, expected);
+    assert.match(accounts.status().notice!, /Claude Code is unavailable/);
+    const before = log();
+    await assert.rejects(turn('again', async () => '', AbortSignal.timeout(5000)));
+    assert.equal(log(), before);
+  }
+  assert.equal(puck, 0);
+  assert.ok(!log().includes('prompt\n'));
 });
 
 test('check SDK billing before releasing the prompt; disable built-in tools and inherited settings', async t => {

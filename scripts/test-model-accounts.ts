@@ -27,9 +27,15 @@ test('provider selection is explicit, local to the owner and never retries anoth
   await assert.rejects(turn('fail', async () => '', AbortSignal.timeout(1000)), /Stopped/);
   const off = await accounts.change({ action: 'disconnect', index: 0 });
   await assert.rejects(turn('question', async () => '', AbortSignal.timeout(1000)));
-  assert.equal(await accounts.bind(async () => 'Puck')('question', async () => '', AbortSignal.timeout(1000)), 'Puck');
-  assert.equal(off.selected, 'puck');
+  assert.equal(off.selected, 0);
   assert.match(off.notice!, /unconfirmed/);
+  assert.match(off.notice!, /signed out/);
+  let attempts = 0;
+  const send = () => accounts.bind(async () => { attempts++; return 'Puck'; })('question', async () => '', AbortSignal.timeout(1000));
+  await assert.rejects(send(), /signed out/);
+  assert.equal(attempts, 0);
+  await accounts.change({ action: 'puck' });
+  assert.equal(await send(), 'Puck');
   await assert.rejects(accounts.change({ action: 'login' }), { message: 'Account change failed. Check the connection and try again.' });
   assert.equal(logins, 1);
   owner = 'two';
