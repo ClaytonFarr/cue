@@ -1,4 +1,4 @@
-"""Exercise the real consent reader under both Terminal and piped launcher output."""
+"""Drive the trial launcher under a PTY. Replace all provider imports before it loads."""
 import os
 import pty
 import select
@@ -6,23 +6,45 @@ import subprocess
 import time
 
 driver = '''
-import { confirm, choose } from './scripts/trial-input.ts';
-if (await confirm('Continue with ChatGPT?', 'ChatGPT')) {
-  console.log('OPEN');
-  console.log(await choose('Action: ', ['codex', 'lookup', '']));
-}
-if (await confirm('Check Claude?', 'Claude')) console.log('CHECK');
+import { registerHooks } from 'node:module';
+const stub = `
+  export class ChatGPT {
+    accounts = []; active = null;
+    async disconnect() { this.active = null; return true; }
+    async prove() { if (this.active === null) throw Error('Sign in'); console.log('LOOKUP'); }
+    async discuss() { if (this.active === null) throw Error('Sign in'); console.log('CODEX'); }
+  }
+  export class RejectedGrant extends Error {}
+  export class PlanError extends Error {}
+  export async function login(a) {
+    console.log('OPEN');
+    if (process.env.FAIL) throw Error('private fixture');
+    a.active = 0;
+    return 'Fixture';
+  }
+  export async function claudeStatus() { console.log('CHECK'); return 'claude.ai'; }
+  export async function claudeTurn() { console.log('CLAUDE'); }
+  export async function proveProposal(turn) { await turn(); }
+`;
+registerHooks({resolve(specifier, context, next) {
+  if (specifier.startsWith('../server/') || specifier === './model-proof.ts')
+    return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(stub) };
+  return next(specifier, context);
+}});
+Object.defineProperty(process, 'platform', {value:'darwin'});
+await import('./scripts/chatgpt-trial.ts');
 console.log('END');
 '''
 
 
-def run(piped, buffered, steps):
+def run(piped, buffered, steps, fail=False):
     master, slave = pty.openpty()
     try:
         if buffered:
             os.write(master, buffered)
         with subprocess.Popen(['node', '--import', 'tsx', '--input-type=module', '-e', driver],
-                              stdin=slave, stdout=subprocess.PIPE if piped else slave) as child:
+                              env={'PATH': os.environ['PATH'], 'CUE_INSTANCE': 'models-trial', 'FAIL': '1' if fail else ''},
+                              stdin=slave, stderr=subprocess.STDOUT, stdout=subprocess.PIPE if piped else slave) as child:
             try:
                 output = child.stdout.fileno() if piped else master
                 pending = b''
@@ -34,10 +56,11 @@ def run(piped, buffered, steps):
                         assert data, expected
                         pending += data
                     before, pending = pending.split(expected, 1)
-                    assert b'OPEN' not in before and b'CHECK' not in before, 'unexpected consent'
+                    for marker in (b'OPEN', b'CHECK', b'CLAUDE', b'CODEX', b'LOOKUP', b'private fixture', b'Optional local Claude'):
+                        assert marker not in before, marker
                     if answer:
                         os.write(master, answer)
-                assert child.wait(timeout=3) == 0
+                assert child.wait(timeout=3) == int(fail)
             finally:
                 if child.poll() is None:
                     child.kill()
@@ -46,15 +69,21 @@ def run(piped, buffered, steps):
         os.close(slave)
 
 
-prompt = b'Continue with ChatGPT? [y/N] '
-claude = b'Check Claude? [y/N] '
+prompt = b'Continue with ChatGPT? [y/n] '
+action = b'Type codex, lookup or skip: '
+claude = b'Check the installed Claude Code login method? [y/n] '
+proposal = b'Use Claude Code for one synthetic proposal? [y/n] '
+invalid = (b'Unrecognized answer', None)
+end = (b'END', None)
 for piped in (False, True):
     for prefix in (b'\x1b[f', b'\x1b[F', b'\x1b[I', b'y\r', b'y\ry\r', b'y'):
-        run(piped, prefix, [(prompt, b'n\r'), (b'ChatGPT skipped.', None), (claude, b'\r'),
-                            (b'Claude skipped.', None), (b'END', None)])
-    run(piped, b'', [(prompt, b'\x1b[fy\r'), (b'Invalid input', None), (prompt, b'y garbage\r'),
-                     (b'Invalid input', None), (prompt, b'y\ry\r'), (b'Invalid input', None),
-                     (prompt, b'y\r'), (b'OPEN', None), (b'Action: ', b'codex!\r'),
-                     (b'Invalid input', None), (b'Action: ', b'codex\r'), (b'codex', None),
-                     (claude, b'y\r'), (b'CHECK', None), (b'END', None)])
-print('14 PTY journeys passed: Terminal and piped stdout')
+        run(piped, prefix, [(prompt, b'n\r'), (b'ChatGPT skipped.', None), end])
+    bad = [b'\x1b[fy', b'\x1by', b'y garbage', b'y\ry', b'Y', b'yes', b'', b' y', b'y\x00']
+    reject = [step for answer in bad for step in [(prompt, answer+b'\r'), invalid]]
+    run(piped, b'\x1b[f', reject + [(prompt, b'y\r'), (b'OPEN', None), (action, b'codex!\r'), invalid,
+        (action, b'codex\r'), (b'CODEX', None), (b'Optional local Claude', None), (claude, b'\r'), invalid,
+        (claude, b'y\r'), (b'CHECK', None), (proposal, b'yes\r'), invalid, (proposal, b'n\r'),
+        (b'Claude Code proposal skipped.', None), end])
+    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'skip\r'), (b'ChatGPT test skipped.', None), end])
+    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (b'Cue stopped at local sign-in listener.', None), end], fail=True)
+print('18 launcher PTY journeys passed: Terminal and piped stdout')
