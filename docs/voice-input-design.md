@@ -17,6 +17,10 @@ On Mac, only the installer or an explicit Settings action (`POST /voice/setup`) 
 - Home, hover, calls and dictation only launch the checked `.venv/bin/python`, with model libraries offline and package indexes disabled. An installed but idle engine is **Installed / Not running**; it need not be running to be ready for use. In Chrome the turn worker reads only complete cached files, and remembered Lifelike voices load from cached files without a hub lookup. Select additional voices in Settings before use.
 - **O (orb, simulated):** `scripts/test-voice-call.ts` exercises the setup script with stand-in `uv` and Python, failed setup, retry, a fresh environment over cached files, offline restarts, missing voice, truncated weights and a changed lock. `scripts/test-turn-taking.ts` and `scripts/test-browser-speech.mjs` use fake storage and audio. **I:** these do not verify MLX, Studio launchd, real downloads, microphone permission, recorded audio or an actual call.
 
+## Capture gaps on Mac
+
+O: Pipecat 1.17.0 ends speech after a second without mic frames but leaves Silero mid-word. On that forced stop Cue resets Silero’s speech state, partial window and model context on both routes. A natural stop leaves them alone. Parakeet retains its own pre-roll for the next word. See the [offline resume controls](t1.md#idle-stop-is-separate-from-echo). Recheck these internal hooks on a Pipecat upgrade.
+
 ## Interruption on speakers
 
 **Failed on stored Studio audio.** The following describes the rejected `aba9efc` implementation, still on the Tier 1 branch. It loses speech on cold input and can reintroduce playback after WebRTC suppressed it. See the [replay gate](t1.md#remaining-gate).

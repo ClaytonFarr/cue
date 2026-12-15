@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.audio.vad.vad_analyzer import VADParams, VADState
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
@@ -425,13 +425,25 @@ def build(transport, cfg: Config, brain, on_event=None, recorder=None):
     gate = LOW_GATE if cfg.route == "headphones" else cfg.vad_min_volume
     # The recording keeps the echo (mic is before the canceller), so a call's log still shows what the mic heard.
     near, far = echo_processors(on_event) if cfg.route == "speakers" else (None, None)
+    vad = SileroVADAnalyzer(params=VADParams(stop_secs=cfg.vad_stop_secs, min_volume=gate))
     user_agg, assistant_agg = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=cfg.vad_stop_secs, min_volume=gate)),
+            vad_analyzer=vad,
             user_turn_strategies=make_turn_strategies(cfg, far.talk if far is not None else None),
         ),
     )
+
+    @user_agg._vad_controller.event_handler("on_speech_stopped")
+    def reset_after_idle(_):
+        # Pipecat 1.17 forces a stop after a second without audio but leaves
+        # Silero mid-word. Reset its counters, partial window and recurrent
+        # context together. Parakeet keeps its own pre-roll untouched.
+        if vad._vad_state != VADState.QUIET:
+            vad.set_params(vad.params)
+            vad._vad_buffer = b""
+            vad._model.reset_states()
+
     mic = Tap(record=recorder.mic if recorder else None)
     heard = Tap(on_event, log={"transcript"})  # each Parakeet segment, before the turn logic joins them
     turn = Tap(on_event, log={"vad_started", "vad_stopped", "interruption", "bot_started", "bot_stopped"})

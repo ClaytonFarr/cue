@@ -59,14 +59,19 @@ class CallIdle(unittest.IsolatedAsyncioTestCase):
                 await feed(bytes(640))
             self.assertEqual(len(segments), 1, 'resumed silence became a second segment')
 
+            # Stop mid-word again, this time with no silence before the new word.
+            stopped.clear()
+            for _ in range(25):
+                await feed(voiced)
+            await asyncio.wait_for(stopped.wait(), timeout=2)
             opening = voiced[::-1]
             await feed(opening)
             for _ in range(24):
                 await feed(voiced)
             for _ in range(20):
                 await feed(bytes(640))
-            self.assertEqual(len(segments), 2)
-            self.assertIn(opening + voiced * 24, segments[1])
+            self.assertEqual(len(segments), 3)
+            self.assertTrue(segments[2].startswith(opening + voiced * 24))
 
 
 if __name__ == '__main__':
