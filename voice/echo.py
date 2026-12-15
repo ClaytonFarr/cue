@@ -351,12 +351,15 @@ class Canceller:
         whole = len(a) // self.chunk * self.chunk
         if whole:
             self._batch = whole // self.chunk
+        # One render batch can arrive just before the mic consumes the
+        # previous batch. Don't fill that mic packet with silence instead.
+        early = 0 < self._ahead < self._batch and not self._queued_render
         for i in range(0, whole, self.chunk):
             self._queued_render.append(a[i:i + self.chunk])
             # A late mic packet can still complete a partial block. Delay
             # feeding the reference, never playback, until the mic arrives
             # or a full reference window confirms a gap.
-            if not self.speaking or len(self._queued_render) == self._render.maxlen:
+            if not (self.speaking or early) or len(self._queued_render) == self._render.maxlen:
                 if self.speaking and self._pending:
                     self._gap_tail = self._drain()
                 self._render_queued()
@@ -398,6 +401,12 @@ class Canceller:
     def near(self, audio: bytes, rate: int) -> bytes:
         """The mic's audio with Puck's echo removed, delayed by one comparison window."""
         self._gap_tail = b''
+        if 0 < self._ahead < self._batch and len(self._queued_render) == self._batch:
+            samples = len(self._near_rest) + round(len(audio) * self.rate / (2 * rate))
+            if samples // self.chunk <= self._ahead:
+                clean = self._capture(audio, rate)
+                self._render_queued()
+                return clean
         self._render_queued()
         return self._capture(audio, rate)
 

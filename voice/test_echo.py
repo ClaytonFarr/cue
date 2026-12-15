@@ -8,6 +8,26 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_early_playback_does_not_displace_unconsumed_reference(self):
+        rng = np.random.default_rng(4)
+        playback = rng.integers(-2000, 2000, 640 * 45, dtype=np.int16)
+        mic = (.4 * np.roll(playback, 1920)).astype(np.int16)
+
+        def replay(early):
+            c = Canceller()
+            c.near(bytes(2 * 144), 16000)
+            output = []
+            for i in range(0, len(mic), 320):
+                if i % 640 == 0 and not (early and i == 16000):
+                    c.far(playback[i:i + 640].tobytes(), 16000)
+                if early and i == 15680:
+                    c.far(playback[16000:16640].tobytes(), 16000)
+                output.append(c.near(mic[i:i + 320].tobytes(), 16000))
+            return b''.join(output)
+
+        np.testing.assert_array_equal(np.frombuffer(replay(True), np.int16),
+                                      np.frombuffer(replay(False), np.int16))
+
     def test_quiet_capture_gap_does_not_drain_an_utterance(self):
         c = Canceller()
         samples = np.arange(640, dtype=np.int16)

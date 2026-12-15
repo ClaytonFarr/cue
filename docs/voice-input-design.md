@@ -21,7 +21,7 @@ On Mac, only the installer or an explicit Settings action (`POST /voice/setup`) 
 
 O: Pipecat 1.17.0 ends speech after a second without mic frames but leaves Silero mid-word. On that forced stop Cue resets Silero’s speech state, partial window and model context on both routes. A natural stop leaves them alone. Parakeet retains its own pre-roll for the next word. On `6bd8ec9` speakers failed three of eight silent resumes because the filter released the old word into the next turn. Cue now drains delayed audio into the ending segment before processing the queued stop. See the [offline resume controls](t1.md#idle-stop-is-separate-from-echo). Recheck these internal hooks on a Pipecat upgrade.
 
-During detected speech, Cue keeps the reference for echo cancellation until the next mic packet or 600 ms of playback, whichever comes first. Playback itself does not wait. At a full gap, finish buffered speech against the original reference before processing later playback. Keep that cleaned ending for the forced stop only. Outside speech, advance the reference normally. Draining a partial mic block during silence can make Cue hear its own reply.
+If a playback batch arrives early and the previous batch still covers the next mic packet, Cue finishes that packet against the previous batch. Playback itself does not wait. During detected speech, Cue keeps the reference until the next mic packet or 600 ms of playback, whichever comes first. At a full gap, finish buffered speech against the original reference before processing later playback. Keep that cleaned ending for the forced stop only. Outside speech, do not drain a partial mic block. Doing so can make Cue hear its own reply.
 
 ## Interruption on speakers
 
