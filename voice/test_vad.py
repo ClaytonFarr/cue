@@ -1,6 +1,8 @@
 """Offline call checks with Pipecat's real audio idle timer. Run in the voice environment."""
 
 import asyncio
+import math
+import struct
 import sys
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -17,16 +19,27 @@ with patch.dict(sys.modules, {"stt_parakeet": Mock()}):
 
 class CallIdle(unittest.IsolatedAsyncioTestCase):
     async def test_idle_stop_requires_fresh_speech_and_preserves_its_opening(self):
+        await self.check_resume('headphones')
+
+    async def test_speaker_resume_does_not_replay_the_previous_word(self):
+        await self.check_resume('speakers')
+
+    async def check_resume(self, route):
         transport = Mock(input=FrameProcessor, output=FrameProcessor)
-        with patch.object(pipeline, 'ParakeetMLXSTTService', return_value=FrameProcessor()), \
+        stt = FrameProcessor()
+        buffer = stt._speech_buffer = SpeechSegmentBuffer()
+        buffer.set_sample_rate(16000)
+        with patch.object(pipeline, 'ParakeetMLXSTTService', return_value=stt), \
              patch.object(pipeline, 'make_tts', return_value=FrameProcessor()):
-            _, user = pipeline.build(transport, pipeline.Config(route='headphones'), FrameProcessor())
+            call, user = pipeline.build(transport, pipeline.Config(route=route), FrameProcessor())
+        canceller = None
+        if route == 'speakers':
+            near = next(p for p in call.processors if isinstance(p, pipeline.EchoCancel))
+            canceller = near._c
         # Capture recognition input instead of running MLX. Keep the aggregator's
         # controller, frame boundaries, speech state machine and real idle stop.
         user.queue_frame = user.push_frame = AsyncMock()
         controller = user._vad_controller
-        buffer = SpeechSegmentBuffer()
-        buffer.set_sample_rate(16000)
         segments = []
         stopped = asyncio.Event()
 
@@ -40,8 +53,11 @@ class CallIdle(unittest.IsolatedAsyncioTestCase):
             stopped.set()
 
         async def feed(audio):
+            if canceller:
+                audio = canceller.near(audio, 16000)
             buffer.append(audio)
             await controller.process_frame(InputAudioRawFrame(audio=audio, sample_rate=16000, num_channels=1))
+            return audio
 
         tasks = TaskManager(loop=asyncio.get_running_loop())
         await controller.setup(FrameProcessorSetup(clock=SystemClock(), task_manager=tasks, pipeline_worker=None))
@@ -49,14 +65,21 @@ class CallIdle(unittest.IsolatedAsyncioTestCase):
         await controller.start()
         # Deterministic speech scores, with 368 voiced samples left in the
         # 512-sample analysis window when capture stops mid-word.
-        voiced = b'\x00\x20\x00\xe0' * 160
+        voiced = struct.pack('<320h', *(int(8192 * math.sin(i * math.pi / 20)) for i in range(320)))
         with patch.object(pipeline.SileroVADAnalyzer, 'voice_confidence', lambda _, b: float(any(b))):
             await feed(voiced[:608])
             for _ in range(37):
                 await feed(voiced)
             await asyncio.wait_for(stopped.wait(), timeout=2)
-            for _ in range(20):
-                await feed(bytes(640))
+            if canceller:
+                # Retain the delayed end of the word in the original segment.
+                tail = segments[0][608 + 37 * 640:]
+                self.assertGreaterEqual(len(tail), 11 * 320)
+                self.assertGreater(max(map(abs, memoryview(tail)[-640:].cast('h'))), 1000)
+            silence = b''.join([await feed(bytes(640)) for _ in range(20)])
+            # AEC3 can carry a partial 10 ms frame and a short filter tail.
+            # It must not release a queued syllable into the next turn.
+            self.assertLess(max(map(abs, memoryview(silence)[3200:].cast('h'))), 100)
             self.assertEqual(len(segments), 1, 'resumed silence became a second segment')
 
             # Stop mid-word again, this time with no silence before the new word.
@@ -65,13 +88,14 @@ class CallIdle(unittest.IsolatedAsyncioTestCase):
                 await feed(voiced)
             await asyncio.wait_for(stopped.wait(), timeout=2)
             opening = voiced[::-1]
-            await feed(opening)
-            for _ in range(24):
-                await feed(voiced)
+            resumed = await feed(opening)
+            resumed += b''.join([await feed(voiced) for _ in range(24)])
+            if not canceller:
+                self.assertEqual(resumed, opening + voiced * 24)
             for _ in range(20):
                 await feed(bytes(640))
             self.assertEqual(len(segments), 3)
-            self.assertTrue(segments[2].startswith(opening + voiced * 24))
+            self.assertTrue(segments[2].startswith(resumed))
 
 
 if __name__ == '__main__':
