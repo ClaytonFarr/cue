@@ -8,6 +8,29 @@ from echo import Canceller, RoomReturn
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_continuous_move_keeps_quiet_opening_under_louder_playback(self):
+        rng = np.random.default_rng(19)
+        playback = rng.integers(-4000, 4000, 320 * 160, dtype=np.int16)
+        first = np.r_[np.zeros(1920), playback] * .5
+        moved = np.r_[np.zeros(3237), playback] * .5
+        moved[:len(playback)] += np.r_[np.zeros(2597), playback][:len(playback)] * .25
+        onset = 280 * 160
+        mic = first[:len(playback)].copy()
+        mic[onset:] = moved[onset:len(playback)]
+        t = np.arange(len(mic) - onset) / 16000
+        speech = 500 * np.sin(2 * np.pi * (160 * t + 75 * t ** 2))
+        mic[onset:] += speech
+        c = Canceller()
+        out = []
+        for ref, audio in zip(playback.reshape(-1, 160), mic.astype(np.int16).reshape(-1, 160)):
+            c.far(ref.tobytes(), 16000)
+            out.append(c.near(audio.tobytes(), 16000))
+        # Allow for the additional time shift inside AEC3.
+        opening = np.frombuffer(b''.join(out[293:309]), np.int16).astype(float)
+        self.assertGreater(opening.std(), .25 * speech.std())
+        match = np.correlate(speech[:3200], opening, 'valid')
+        self.assertGreater(match.max(), .4 * len(opening) * opening.std() * speech.std())
+
     def test_stale_room_estimate_cannot_pass_a_new_playback_copy(self):
         rng = np.random.default_rng(97)
         playback = rng.integers(-4000, 4000, (295, 160), dtype=np.int16)
