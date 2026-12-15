@@ -2,6 +2,8 @@
 
 **Do not connect GLiNER to the composer.** The unchanged candidate suggested nothing on 20 clear drafts. The diagnostic required at least 10. Keep the three explicit controls. There is no live draft classification, automatic send or additional prompt.
 
+**No active router.** Independent review reproduced the saved results and cleared `127ca49` for offline fallback evidence only. Routing remains incomplete. Keep Answer, Discuss and Ask Worker visible. Reconsider suggestions only with fresh usefulness evidence and live ask and draft checks.
+
 One bounded diagnostic, not qualification. Before scoring: the fixture author did not inspect the model code, earlier evaluation or review. The [30 drafts](../scripts/router-natural.json) include 20 clear (7 Answer, 7 Discuss, 6 Ask Worker) and 10 unclear or unsafe. Require at least 10 correct clear suggestions, zero wrong and all 10 abstentions. No commands. Only the question and draft go to the existing eight-label scorer. Retain all vectors in order, including inputs vetoed before scoring in normal use.
 
 Measure the unchanged production gates first. Separately inspect the best zero-error coverage over winning score cutoffs with and without the 0.1 competitor gate, using the same text vetoes. This search is exploratory only. Do not change production thresholds. Recheck fixes against saved vectors, independent reviewer examples and the actual HTTP route. No automatic sends or extra prompt on abstention.
