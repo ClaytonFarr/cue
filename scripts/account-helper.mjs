@@ -23,21 +23,19 @@ export function helperEnvironment(parent, home, state) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const trial = process.argv[2] === '--trial';
-  if (process.argv[2] && !trial) throw new Error('Unknown account helper option');
-  const state = path.join(os.homedir(), '.local/state', trial ? 'cue-trial' : 'cue');
-  // Renamed from amp-malleable-client on 2026-12-08: an existing helper's records move once, before anything opens
-  // them. Stop the old helper first; a running one would keep writing to the old folder.
-  const legacy = path.join(os.homedir(), '.local/state/amp-malleable-client');
-  if (!trial && !fs.existsSync(state) && fs.existsSync(legacy)) {
-    try { fs.renameSync(legacy, state); } catch (e) { if (!['ENOENT', 'EEXIST', 'ENOTEMPTY'].includes(e.code)) throw e; }
-  }
-  fs.mkdirSync(state, { recursive: true, mode: 0o700 });
+  // An older checkout's updater can invoke this file without forwarding --trial.
+  const trial = process.argv.length === 3 && process.argv[2] === '--trial';
+  const credential = process.env.CUE_ACCOUNT_ACCESS_TOKEN ?? process.env.AMC_ACCOUNT_ACCESS_TOKEN;
+  if (!trial && (credential !== undefined || process.argv.length !== 2)) throw new Error('This helper requires --trial');
+  const state = path.join(os.homedir(), '.local/state/cue-trial');
+  // Keep the credential-free startup probe's temporary CLI home separate from all trial state.
+  const parent = trial ? state : path.join(os.homedir(), '.local/state/cue');
+  fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
   // Each start gets a clean CLI HOME; no retained login is needed for recreation.
-  const home = fs.mkdtempSync(path.join(state, 'account-home-'));
-  const child = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts'], {
+  const home = fs.mkdtempSync(path.join(parent, 'account-home-'));
+  const child = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts', '--trial'], {
     cwd: path.resolve(import.meta.dirname, '..'),
-    env: { ...helperEnvironment(process.env, home, path.join(state, 'app')), ...(trial && { CUE_TRIAL_DIR: state }) },
+    env: { ...helperEnvironment(process.env, home, path.join(state, 'app')), CUE_TRIAL_DIR: state },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => child.kill(signal));

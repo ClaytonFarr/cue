@@ -50,4 +50,6 @@ export class Trial {
   }
 }
 
-export const trial = process.env.CUE_TRIAL_DIR === undefined ? null : new Trial(process.env.CUE_TRIAL_DIR);
+const dir = process.env.CUE_TRIAL_DIR;
+if (process.argv.includes('--trial') && !dir) denied();
+export const trial = dir === undefined ? null : new Trial(dir);

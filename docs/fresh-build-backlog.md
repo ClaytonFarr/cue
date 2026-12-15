@@ -2,6 +2,8 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
+M1 review follow-ups (Dec 15): reduce repeated history reads near the rate limit, investigate a deadline missing from a reading, and distinguish an answer-check failure from failed discovery on Home. The [launch incident and failed reading](m1.md#review-incident-and-isolation-controls) require focused recheck.
+
 Additional checks outside the M1 notice loop, identical failures on `f2e4386` and `3d15fc1` (O, Dec 15):
 
 - `pnpm check:theme` reports three color matches in `ui/lib/live-puck.ts` at 159, 213 and 219. The separate Cue theme contrast audit passes.
