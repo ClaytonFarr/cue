@@ -8,6 +8,36 @@ from echo import Canceller, RoomReturn
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_quiet_speech_after_a_gap_and_a_moved_return(self):
+        rng = np.random.default_rng(107)
+        ref = rng.integers(-4000, 4000, 400 * 160, dtype=np.int16)
+        onset = 280 * 160
+        old = np.roll(ref, 1920) * .5
+        old[:1920] = 0
+        moved = np.roll(ref, 3109) * .45 - np.roll(ref, 3711) * .22
+        voice = rng.normal(0, moved.std() * 10 ** (-10 / 20), len(ref) - onset)
+        for speaking in (False, True):
+            with self.subTest(speaking=speaking):
+                mic = old.copy()
+                mic[onset:] = moved[onset:]
+                if speaking:
+                    mic[onset:] += voice
+                c = Canceller()
+                out = []
+                for i in range(0, len(ref), 160):
+                    c.far(ref[i:i + 160].tobytes(), 16000)
+                    if 200 * 160 <= i < onset:
+                        continue
+                    audio = c.near(mic[i:i + 160].astype(np.int16).tobytes(), 16000)
+                    if i >= onset:
+                        out.append(audio)
+                recovered = np.frombuffer(b''.join(out[11:]), np.int16)
+                if speaking:
+                    for part in (slice(0, 3200), slice(3200, len(recovered))):
+                        self.assertLess((recovered[part] - voice[part]).std(), .25 * voice.std())
+                else:
+                    self.assertLess(recovered.std(), .05 * moved.std())
+
     def test_continuous_move_keeps_quiet_opening_under_louder_playback(self):
         rng = np.random.default_rng(19)
         playback = rng.integers(-4000, 4000, 320 * 160, dtype=np.int16)
