@@ -304,9 +304,9 @@ class Canceller:
         direct = (peak, dot[peak] / energy[peak]) if score[peak] > .9999 else None
         dominant = score[peak] > .75
         separated = self._room.separate(paired, mic, direct, dominant)
-        if separated is None and direct is None and self._room.stable is not None:
-            # A moved speaker invalidates the old delay. Leave AEC3's
-            # output intact while the trial filter learns the new path.
+        if separated is None and not dominant and self._room.stable is not None:
+            # Keep AEC3 while relearning a moved speaker, unless the
+            # current window itself identifies dominant playback below.
             return
         if separated is not None:
             self.talk.mixed = 60
