@@ -8,6 +8,39 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_capture_pause_after_the_canceller_learns_the_echo_path(self):
+        rng = np.random.default_rng(11)
+        playback = rng.integers(-3000, 3000, (600, 160), dtype=np.int16)
+        speech = rng.integers(-1900, 1900, playback.shape, dtype=np.int16)
+        echo = (.35 * np.roll(playback, 12, axis=0)).astype(np.int16)
+        for mixed in (False, True):
+            with self.subTest(mixed=mixed):
+                c = Canceller()
+                mic = echo.copy()
+                if mixed:
+                    mic[360:] += speech[360:]
+                result = []
+                for i, block in enumerate(playback):
+                    c.far(block.tobytes(), 16000)
+                    if 200 <= i < 360:
+                        continue
+                    audio = c.near(mic[i].tobytes(), 16000)
+                    if i >= 360:
+                        result.append(np.frombuffer(audio, np.int16))
+                first = np.concatenate(result[11:111]).astype(float)
+                if not mixed:
+                    self.assertLess(np.linalg.norm(first), .05 * np.linalg.norm(echo[360:460]))
+                    continue
+                # AEC3 shifts the signal, so compare across lags, not just at zero.
+                def correlation(signal):
+                    ref = signal[356:464].flatten().astype(float)
+                    dot = np.correlate(ref, first, 'valid')
+                    power = np.r_[0, np.cumsum(ref * ref)]
+                    return np.max(abs(dot) / np.sqrt((power[len(first):] - power[:-len(first)]) * (first @ first)))
+
+                self.assertGreater(correlation(speech), .7)
+                self.assertLess(correlation(echo), .2)
+
     def test_resumed_speech_does_not_reintroduce_playback(self):
         rng = np.random.default_rng(67)
         playback = rng.integers(-3000, 3000, (400, 160), dtype=np.int16)
