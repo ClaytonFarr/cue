@@ -422,22 +422,28 @@ class Canceller:
             # A late mic packet can still complete a partial block. Delay
             # feeding the reference, never playback, until the mic arrives
             # or a full reference window confirms a gap.
-            if not (self.append_speech or early) or len(self._queued_render) == self._render.maxlen:
+            wait_for_mic = self.append_speech or early or 0 < self._missing <= 4
+            if not wait_for_mic or len(self._queued_render) == self._render.maxlen:
                 if self.append_speech and self._pending:
                     self._gap_tail = self._drain()
                 self._render_queued()
         self._far_rest = a[whole:]
 
     def _render_queued(self):
+        if not self._queued_render:
+            return
+        # A real pause resumes with one current packet. Only repair the
+        # history if the intervening callbacks supplied the missing audio
+        # in addition to that packet before the next mic input.
+        extra = len(self._queued_render) - self._batch
+        repair = extra if 0 < extra == self._missing <= 4 else 0
+        self._missing = 0
         while self._queued_render:
             block = self._queued_render.popleft()
-            if 0 < self._missing <= 4:
-                # The mic already advanced this slot. Repair the buffered
-                # reference without shifting every subsequent reflection.
-                self._render[-self._missing] = block
-                self._missing -= 1
+            if repair:
+                self._render[-repair] = block
+                repair -= 1
             else:
-                self._missing = 0
                 if self._ahead >= 4:
                     self._apm.process_stream(self._frame(np.zeros(self.chunk, np.int16)))
                 else:
