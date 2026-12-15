@@ -1,60 +1,88 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createLocalJWKSet, jwtVerify } from 'jose';
+import { ChatGPTProfile, type Account, type Grant } from './chatgpt-profile.ts';
+import { completed, PlanError, request } from './chatgpt-http.ts';
 
 const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
 const registration = 'dynamic_agent_client';
 const secret = () => randomBytes(32).toString('base64url');
-type Account = { client: string; subject: string };
-type Connection = { client: string; access: string; refresh: string; expires: number; controller: AbortController };
-type Attempt = { account?: Account; verifier: string; state: string; nonce: string; redirect: string; expires: number };
+type Connection = { client: string; id: string; controller: AbortController };
+type Attempt = { account?: Account; previous?: string; verifier: string; state: string; nonce: string; redirect: string; expires: number };
+const signedOut = () => Error('Sign in to ChatGPT');
 
-/** Single local sign-in session. Only registration metadata survives disconnect or process exit. */
 export class ChatGPT {
-  private readonly file: string;
-  private readonly registrations: { host: string; accounts: Account[] };
+  private readonly profile: ChatGPTProfile;
   private pending?: Attempt;
   private session?: Connection;
   private generation = 0;
   private readonly transport: typeof fetch;
 
-  constructor(directory: string, transport = fetch) {
+  constructor(directory: string, transport: typeof fetch) {
     this.transport = transport;
-    this.file = path.join(directory, 'registrations.json');
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    if (!fs.existsSync(this.file)) {
-      fs.writeFileSync(this.file, JSON.stringify({ host: `urn:uuid:${randomUUID()}`, accounts: [] }), { flag: 'wx', mode: 0o600 });
-    }
-    this.registrations = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+    this.profile = new ChatGPTProfile(directory);
   }
 
-  get accounts() { return this.registrations.accounts.map((_, i) => `ChatGPT account ${i + 1}`); }
+  get accounts() { return this.profile.accounts.map((_, i) => `ChatGPT account ${i + 1}`); }
+  get active() {
+    const s = this.session;
+    if (!s || this.profile.read(s.client)?.id !== s.id) return null;
+    return this.profile.accounts.findIndex(a => a.client === s.client);
+  }
+
+  /** Selecting a saved registration is explicit. A new instance never picks an account by itself. */
+  resume(index: number) {
+    const account = this.profile.accounts[index];
+    const grant = account && this.profile.read(account.client);
+    if (!grant) throw signedOut();
+    this.generation++;
+    this.pending = undefined;
+    this.session?.controller.abort();
+    this.session = { client: grant.client, id: grant.id, controller: new AbortController() };
+    return this.accounts[index];
+  }
 
   begin(redirect: string, index?: number) {
-    const account = index === undefined ? undefined : this.registrations.accounts[index];
-    if (this.session || (index !== undefined && !account) || !/^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/.test(redirect)) throw Error('Invalid sign-in request');
+    const account = index === undefined ? undefined : this.profile.accounts[index];
+    if ((index !== undefined && !account) || !/^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/.test(redirect)) throw Error('Invalid sign-in request');
+    const previous = account && this.profile.read(account.client);
     this.generation++;
     const verifier = secret(), state = secret(), nonce = secret();
-    this.pending = { account, verifier, state, nonce, redirect, expires: Date.now() + 300_000 };
+    this.pending = { account, previous: previous?.id, verifier, state, nonce, redirect, expires: Date.now() + 300_000 };
     const url = new URL('/api/accounts/authorize', issuer);
     url.search = new URLSearchParams({
-      client_id: account?.client ?? registration, ext_agent_host_id: this.registrations.host,
+      client_id: account?.client ?? registration, ext_agent_host_id: this.profile.host,
       response_type: 'code', redirect_uri: redirect, resource, state, nonce,
       scope: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
       code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     }).toString();
     if (!account) url.searchParams.set('agent_name_hint', 'Cue');
+    if (previous) url.searchParams.set('id_token_hint', previous.identity);
     return url;
   }
 
-  private async request(url: string, options: RequestInit = {}) {
-    const timeout = AbortSignal.timeout(30_000);
-    const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
-    const response = await this.transport(url, { ...options, signal, redirect: 'error' });
-    if (!response.ok) throw Error(`ChatGPT request failed (${response.status})`);
-    return response;
+  private async exchange(client: string, fields: Record<string, string>, previous?: Grant, nonce?: string): Promise<Grant> {
+    const response = await request(this.transport, `${issuer}/api/accounts/oauth/token`, { method: 'POST',
+      body: new URLSearchParams({ ...fields, client_id: client, resource }) });
+    const saved = Date.now();
+    const grant = await response.json();
+    const scope = grant.scope ?? previous?.scope, refresh = grant.refresh_token ?? previous?.refresh;
+    const identity = grant.id_token ?? previous?.identity;
+    let subject = previous?.subject;
+    if (!previous || grant.id_token !== undefined) {
+      const keys = await request(this.transport, `${issuer}/.well-known/jwks.json`);
+      const { payload } = await jwtVerify(identity, createLocalJWKSet(await keys.json()), {
+        algorithms: ['RS256'], issuer, audience: client, requiredClaims: ['exp', 'sub', 'iat'],
+      });
+      if (payload.aud !== client || (nonce && payload.nonce !== nonce) || (previous && payload.sub !== previous.subject)) throw Error('ChatGPT identity mismatch');
+      subject = payload.sub;
+    }
+    if (!subject || !scope?.split(' ').includes('chatgpt.tokens.use.direct') || grant.token_type?.toLowerCase() !== 'bearer'
+      || typeof grant.access_token !== 'string' || !grant.access_token || typeof refresh !== 'string' || !refresh
+      || !Number.isSafeInteger(grant.expires_in) || grant.expires_in <= 0) throw Error('ChatGPT plan access not confirmed');
+    return { client, subject, id: previous?.id ?? randomUUID(), access: grant.access_token, refresh, identity, scope,
+      expires: saved + grant.expires_in * 1000 };
   }
 
   async finish(params: URLSearchParams) {
@@ -62,32 +90,20 @@ export class ChatGPT {
     this.pending = undefined;
     const code = params.get('code');
     const client = params.get('client_id') ?? attempt?.account?.client;
-    if (!attempt || attempt.expires <= Date.now() || params.get('state') !== attempt.state || params.has('error')
-      || !code || !client || client === registration || (attempt.account && client !== attempt.account.client)
+    if (!attempt || attempt.expires <= Date.now() || params.get('state') !== attempt.state) throw Error('Invalid sign-in response');
+    if (params.has('error')) throw new PlanError(0, params.get('error'));
+    if (!code || !client || client === registration || (attempt.account && client !== attempt.account.client)
       || ['code', 'state', 'client_id'].some(k => params.getAll(k).length > 1)) throw Error('Invalid sign-in response');
-    const response = await this.request(`${issuer}/api/accounts/oauth/token`, { method: 'POST', body: new URLSearchParams({
-      grant_type: 'authorization_code', client_id: client, code, resource, redirect_uri: attempt.redirect, code_verifier: attempt.verifier,
-    }) });
-    const grant = await response.json();
-    const keys = await this.request(`${issuer}/.well-known/jwks.json`);
-    const { payload } = await jwtVerify(grant.id_token, createLocalJWKSet(await keys.json()), {
-      algorithms: ['RS256'], issuer, audience: client, requiredClaims: ['exp', 'sub', 'nonce', 'iat'],
+    const grant = await this.exchange(client, { grant_type: 'authorization_code', code, redirect_uri: attempt.redirect,
+      code_verifier: attempt.verifier }, undefined, attempt.nonce);
+    await this.profile.update(client, async current => {
+      if (generation !== this.generation || current?.id !== attempt.previous || attempt.expires <= Date.now()) throw Error('Sign-in changed');
+      return grant;
     });
-    const known = this.registrations.accounts.find(a => a.client === client);
-    if (generation !== this.generation || !payload.sub || payload.nonce !== attempt.nonce || payload.aud !== client
-      || (known && known.subject !== payload.sub) || !grant.scope?.split(' ').includes('chatgpt.tokens.use.direct')
-      || grant.token_type?.toLowerCase() !== 'bearer' || !grant.access_token || !grant.refresh_token
-      || !Number.isFinite(grant.expires_in) || grant.expires_in <= 0) throw Error('ChatGPT plan access not confirmed');
-    if (!known) {
-      const temp = `${this.file}.${randomUUID()}`;
-      const account = { client, subject: payload.sub };
-      fs.writeFileSync(temp, JSON.stringify({ host: this.registrations.host, accounts: [...this.registrations.accounts, account] }), { flag: 'wx', mode: 0o600 });
-      fs.renameSync(temp, this.file);
-      this.registrations.accounts.push(account);
-    }
-    this.session = { client, access: grant.access_token, refresh: grant.refresh_token,
-      expires: Date.now() + grant.expires_in * 1000, controller: new AbortController() };
-    return this.accounts[this.registrations.accounts.findIndex(a => a.client === client)];
+    if (generation !== this.generation) throw Error('Sign-in changed');
+    this.session?.controller.abort();
+    this.session = { client, id: grant.id, controller: new AbortController() };
+    return this.accounts[this.active!];
   }
 
   async disconnect() {
@@ -97,59 +113,95 @@ export class ChatGPT {
     this.session = undefined;
     if (!session) return false;
     session.controller.abort();
-    const body = new URLSearchParams({ client_id: session.client, token: session.refresh, token_type_hint: 'refresh_token' });
-    try {
-      const r = await this.request(`${issuer}/api/accounts/oauth/revoke`, { method: 'POST', body });
-      return r.status === 200 && !(await r.text());
-    } catch { return false; }
-  }
-
-  private async plan(session: Connection, endpoint: 'models' | 'responses', body?: object) {
-    if (session !== this.session || Date.now() >= session.expires) throw Error('Sign in to ChatGPT');
-    return this.request(`${resource}/${endpoint}`, {
-      method: body ? 'POST' : 'GET', signal: session.controller.signal,
-      headers: { Authorization: `Bearer ${session.access}`, 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body),
+    let token = '';
+    await this.profile.update(session.client, async current => {
+      if (current?.id !== session.id) return current ?? null;
+      token = current.refresh;
+      return null;
     });
-  }
-
-  /** A text delta or a closed socket is not a completed turn. */
-  private async respond(session: Connection, model: string, input: unknown[], tools: unknown[]) {
-    const r = await this.plan(session, 'responses', { model, input, tools, stream: true, store: false });
-    const lines = (await r.text()).split(/\r?\n/);
-    for (const line of lines) {
-      if (!line.startsWith('data:') || line.slice(5).trim() === '[DONE]') continue;
-      const event = JSON.parse(line.slice(5));
-      if (event.type === 'response.completed' && event.response.status === 'completed' && this.session === session) {
-        return event.response.output.filter((item: { type: string }) => item.type !== 'reasoning');
-      }
-      if (['error', 'response.failed', 'response.incomplete'].includes(event.type)) break;
+    if (!token) return false;
+    const body = new URLSearchParams({ client_id: session.client, token, token_type_hint: 'refresh_token' });
+    for (const wait of [0, 250, 1000]) {
+      if (wait) await delay(wait);
+      try {
+        const r = await request(this.transport, `${issuer}/api/accounts/oauth/revoke`, { method: 'POST', body });
+        return r.status === 200 && !(await r.text());
+      } catch (e) { if (!(e instanceof PlanError) || (e.status && e.status < 500)) break; }
     }
-    throw Error('ChatGPT did not complete the request');
+    return false;
   }
 
-  /** The signed trial exposes one inert function, never Cue's actual tools or account data. */
-  async prove() {
+  private current(session: Connection) {
+    const grant = this.profile.read(session.client);
+    if (this.session !== session || session.id !== grant?.id) throw signedOut();
+    return grant;
+  }
+
+  private async renew(session: Connection) {
+    let expired: PlanError | undefined;
+    await this.profile.update(session.client, async current => {
+      if (this.session !== session || current?.id !== session.id) throw signedOut();
+      if (current.expires > Date.now() + 60_000) return current;
+      try {
+        return await this.exchange(session.client, { grant_type: 'refresh_token', refresh_token: current.refresh }, current);
+      } catch (e) {
+        if (!(e instanceof PlanError) || !e.refreshExpired) throw e;
+        expired = e;
+        return null;
+      }
+    });
+    if (expired) throw expired;
+  }
+
+  /** Bind every tool round to the same account, including after an asynchronous read. */
+  async turn(input: unknown[], tools: object[], handle: (name: string, args: unknown) => Promise<string>, signal?: AbortSignal) {
     const session = this.session;
-    if (!session) throw Error('Sign in to ChatGPT');
-    const catalog = await (await this.plan(session, 'models')).json();
+    if (!session) throw signedOut();
+    const stop = signal ? AbortSignal.any([session.controller.signal, signal]) : session.controller.signal;
+    const plan = async (body?: object) => {
+      stop.throwIfAborted();
+      if (this.current(session).expires <= Date.now() + 60_000) await this.renew(session);
+      const grant = this.current(session);
+      stop.throwIfAborted();
+      if (grant.expires <= Date.now()) throw signedOut();
+      return request(this.transport, `${resource}/${body ? 'responses' : 'models'}`, {
+        method: body ? 'POST' : 'GET', signal: stop,
+        headers: { Authorization: `Bearer ${grant.access}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+      });
+    };
+    const catalog = await (await plan()).json();
     const model = catalog.models.find((m: { visibility: string }) => m.visibility === 'list')?.slug;
     if (!model) throw Error('No available ChatGPT model');
-    const input = [{ role: 'user', content: 'Call cue.lookup once for item pine. Return only its label, exactly as given.' }];
-    const tools = [{ type: 'namespace', name: 'cue', description: 'Synthetic test', tools: [{
+    const history = [...input], used = new Set<string>();
+    for (;;) {
+      const remaining = tools.filter((tool: any) => !used.has(tool.name));
+      const response = await plan({ model, input: history, stream: true, store: false, include: ['reasoning.encrypted_content'],
+        tools: remaining.length ? [{ type: 'namespace', name: 'cue', description: 'Cue', tools: remaining }] : [] });
+      const output = await completed(response, stop);
+      stop.throwIfAborted();
+      this.current(session);
+      const actions = output.filter(item => item.type !== 'reasoning');
+      if (actions.length !== 1) throw Error('Unexpected ChatGPT output');
+      const item = actions[0];
+      if (item.type === 'message' && item.role === 'assistant' && item.content.length === 1 && item.content[0].type === 'output_text'
+        && typeof item.content[0].text === 'string') return { model: model as string, text: item.content[0].text as string };
+      if (item.type !== 'function_call' || item.namespace !== 'cue' || !item.call_id || !remaining.some((t: any) => t.name === item.name)) throw Error('Unexpected ChatGPT tool');
+      used.add(item.name);
+      const result = await handle(item.name, JSON.parse(item.arguments));
+      history.push(...output, { type: 'function_call_output', call_id: item.call_id, output: result });
+    }
+  }
+
+  async prove() {
+    let label: string | undefined;
+    const result = await this.turn([{ role: 'user', content: 'Call cue.lookup once for item pine. Return only its label, exactly as given.' }], [{
       type: 'function', name: 'lookup', description: 'Find the test label.', strict: true,
       parameters: { type: 'object', properties: { item: { type: 'string' } }, required: ['item'], additionalProperties: false },
-    }] }];
-    const calls = await this.respond(session, model, input, tools);
-    const call = calls[0];
-    if (calls.length !== 1 || call.type !== 'function_call' || call.namespace !== 'cue' || call.name !== 'lookup'
-      || !call.call_id || JSON.stringify(JSON.parse(call.arguments)) !== '{"item":"pine"}') throw Error('Unexpected lookup');
-    const label = randomUUID();
-    const result = { type: 'function_call_output', call_id: call.call_id, output: label };
-    const reply = await this.respond(session, model, [...input, call, result], []);
-    const message = reply[0];
-    if (reply.length !== 1 || message.type !== 'message' || message.role !== 'assistant' || message.content.length !== 1
-      || message.content[0].type !== 'output_text' || message.content[0].text !== label) throw Error('Lookup result not confirmed');
-    return model as string;
+    }], async (_, args) => {
+      if (JSON.stringify(args) !== '{"item":"pine"}') throw Error('Unexpected lookup');
+      return label = randomUUID();
+    });
+    if (!label || result.text !== label) throw Error('Lookup result not confirmed');
+    return result.model;
   }
 }

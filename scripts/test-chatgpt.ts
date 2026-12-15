@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import { get } from 'node:http';
 import { test } from 'node:test';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { ChatGPT } from '../server/chatgpt.ts';
 import { login } from '../server/chatgpt-login.ts';
+import { PlanError, completed, request } from '../server/chatgpt-http.ts';
 
 const keys = await generateKeyPair('RS256');
 const issuer = 'https://auth.openai.com';
@@ -12,12 +14,14 @@ const resource = 'https://api.openai.com/v1';
 const scope = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 const client = 'oaiapp_trial';
 function setup(t: import('node:test').TestContext) {
+  fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
   const root = fs.mkdtempSync('.amp/in/orb-backup/chatgpt-');
   t.after(() => fs.rmSync(root, { recursive: true }));
   const requests: string[] = [];
   const issued = randomUUID();
   let params: URLSearchParams;
-  const controls = { nonce: '', subject: 'one', scope, audience: client, issuer, revoked: true, badSignature: false, incomplete: false, item: 'pine' };
+  const controls = { nonce: '', subject: 'one', scope, audience: client, issuer, revoked: true, badSignature: false, incomplete: false, item: 'pine',
+    expires: 3600, extra: false, failure: '', refreshError: '', revoke: [] as number[], nonempty: false, rotated: false };
   const transport: typeof fetch = async (url, options) => {
     requests.push(String(url));
     assert.equal(options?.redirect, 'error');
@@ -26,21 +30,30 @@ function setup(t: import('node:test').TestContext) {
       const form = new URLSearchParams(String(options?.body));
       assert.equal(form.get('client_id'), client);
       assert.equal(form.get('resource'), resource);
+      if (form.get('grant_type') === 'refresh_token') {
+        assert.equal(form.has('scope'), false);
+        assert.equal(form.get('refresh_token'), 'renew');
+        if (controls.refreshError) return Response.json({error:controls.refreshError}, {status:400});
+        controls.rotated = true;
+        return Response.json({ access_token: 'new', refresh_token: 'rotated', token_type: 'Bearer', expires_in: 3600 });
+      }
       assert.equal(form.get('redirect_uri'), params.get('redirect_uri'));
       assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('base64url'), params.get('code_challenge'));
       const jwt = await new SignJWT({ nonce: controls.nonce || params.get('nonce') })
         .setProtectedHeader({ alg: 'RS256', kid: 'test' }).setSubject(controls.subject).setAudience(controls.audience)
         .setIssuer(controls.issuer).setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
       return Response.json({ id_token: controls.badSignature ? jwt + 'x' : jwt, scope: controls.scope,
-        access_token: issued, refresh_token: 'renew', token_type: 'Bearer', expires_in: 3600 });
+        access_token: issued, refresh_token: 'renew', token_type: 'Bearer', expires_in: controls.expires });
     }
     if (url === issuer + '/api/accounts/oauth/revoke') {
       const form = new URLSearchParams(String(options?.body));
-      assert.equal(form.get('token'), 'renew');
+      assert.equal(form.get('token'), controls.rotated ? 'rotated' : 'renew');
       assert.equal(form.get('client_id'), client);
-      return new Response(null, { status: controls.revoked ? 200 : 400 });
+      const status = controls.revoke.shift() ?? (controls.revoked ? 200 : 400);
+      if (!status) throw Error(issued);
+      return new Response(controls.nonempty ? 'no' : null, { status });
     }
-    assert.equal(new Headers(options?.headers).get('Authorization'), `Bearer ${issued}`);
+    assert.equal(new Headers(options?.headers).get('Authorization'), `Bearer ${controls.rotated ? 'new' : issued}`);
     if (url === resource + '/models') return Response.json({models: [{slug:'hidden'}, {visibility:'list', slug:'eligible'}]});
     assert.equal(url, resource + '/responses');
     const body = JSON.parse(String(options?.body));
@@ -49,9 +62,11 @@ function setup(t: import('node:test').TestContext) {
     assert.equal(body.model, 'eligible');
     const first = body.input.length === 1;
     if (first) assert.equal(body.tools[0].type, 'namespace');
-    const output = first ? [{type:'function_call', namespace:'cue', name:'lookup', call_id:'1', arguments:JSON.stringify({item:controls.item})}]
+    const output: object[] = first ? [{type:'function_call', namespace:'cue', name:'lookup', call_id:'1', arguments:JSON.stringify({item:controls.item})}]
       : [{type:'message', role:'assistant', content:[{type:'output_text',text:body.input.at(-1).output}]}];
-    return new Response(controls.incomplete ? 'data: [DONE]\n\n' : `event: response.completed\r\ndata: ${JSON.stringify({type:'response.completed',response:{status:'completed',output}})}\r\n\r\n`);
+    if (controls.extra) output.push(output[0]);
+    const prefix = controls.failure ? `data: ${JSON.stringify({type:controls.failure})}\n\n` : '';
+    return new Response(controls.incomplete ? 'data: [DONE]\n\n' : prefix + `event: response.completed\r\ndata: ${JSON.stringify({type:'response.completed',response:{status:'completed',output}})}\r\n\r\n`);
   };
   const profile = (name: string) => new ChatGPT(`${root}/${name}`, transport);
   const a = profile('a'), b = profile('b');
@@ -65,7 +80,7 @@ function setup(t: import('node:test').TestContext) {
     assert.equal(params.get('scope'), scope);
     return new URLSearchParams({state:params.get('state')!, code:'temporary', client_id:client});
   }
-  return { a, b, begin, profile, requests, controls, root, issued, authorize(url: URL) { params = url.searchParams; } };
+  return { a, b, begin, profile, requests, controls, root, issued, transport, authorize(url: URL) { params = url.searchParams; } };
 }
 
 test('browser handoff uses one local redirect, ignores unrelated callbacks and closes', async t => {
@@ -73,6 +88,10 @@ test('browser handoff uses one local redirect, ignores unrelated callbacks and c
   let entry = '';
   const active = await login(a, async url => {
     entry = url;
+    const wrong = await new Promise<number | undefined>((resolve, reject) => get(url, { headers: { host: 'invalid.example' } }, r => {
+      r.resume(); resolve(r.statusCode);
+    }).once('error', reject));
+    assert.equal(wrong, 400);
     const redirect = await fetch(url, { redirect: 'manual' });
     assert.equal(redirect.status, 302);
     assert.equal((await fetch(url, {redirect:'manual'})).status, 404);
@@ -87,6 +106,7 @@ test('browser handoff uses one local redirect, ignores unrelated callbacks and c
     callback.searchParams.set('state', auth.searchParams.get('state')!);
     const done = await fetch(callback);
     assert.equal(done.status, 200);
+    assert.equal((await fetch(callback)).status, 400);
     assert.equal((await done.text()).includes('temporary'), false);
   });
   assert.equal(active, 'ChatGPT account 1');
@@ -109,8 +129,9 @@ test('signed grant, inert lookup, local isolation, disconnect and restart', asyn
   assert.equal(requests.length, 6);
   for (const copy of [a, b, profile('a'), profile('b')]) await assert.rejects(copy.prove(), /sign in/i);
   assert.equal(requests.length, 6);
-  assert.equal(fs.readFileSync(`${root}/a/registrations.json`, 'utf8').includes(issued), false);
-  assert.equal(fs.statSync(`${root}/a/registrations.json`).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(`${root}/a/sessions.db`).includes(issued), false);
+  assert.equal(fs.statSync(`${root}/a/sessions.db`).mode & 0o777, 0o600);
+  assert.throws(() => profile('a').resume(0));
 });
 
 test('reject unrelated callbacks before transport and invalid identity or scope before inference', async t => {
@@ -143,4 +164,137 @@ test('wrong tool input, truncated stream, failed revocation and changed identity
   controls.subject = 'two';
   await assert.rejects(a.finish(begin(0)));
   await assert.rejects(a.prove(), /sign in/i);
+});
+
+const redirect = 'http://127.0.0.1:15455/auth/callback';
+test('two concurrent registrations share a host, not tokens or identities', async t => {
+  const { root, a, begin, profile } = setup(t);
+  const other = setup(t);
+  const first = begin();
+  const second = new ChatGPT(`${root}/a`, async (url, options) => {
+    if (String(url).endsWith('/token')) {
+      const form = new URLSearchParams(String(options?.body));
+      assert.equal(form.get('client_id'), 'oaiapp_two');
+      form.set('client_id', client);
+      return other.transport(url, { ...options, body: form });
+    }
+    return other.transport(url, options);
+  });
+  const auth = second.begin(redirect);
+  const host = auth.searchParams.get('ext_agent_host_id');
+  assert.match(host!, /^urn:uuid:[a-f0-9-]{36}$/);
+  other.authorize(auth);
+  other.controls.audience = 'oaiapp_two';
+  await Promise.all([a.finish(first), second.finish(new URLSearchParams({ state: auth.searchParams.get('state')!, code:'two', client_id:'oaiapp_two' }))]);
+  const restart = profile('a');
+  assert.equal(restart.accounts.length, 2);
+  assert.notEqual(a.active, second.active);
+  const returning = restart.begin(redirect, a.active!).searchParams;
+  assert.equal(returning.get('ext_agent_host_id'), host);
+  assert.equal(returning.get('client_id'), client);
+  assert.ok(returning.has('id_token_hint'));
+  await a.disconnect();
+  assert.equal(restart.begin(redirect, 1 - second.active!).searchParams.has('id_token_hint'), false);
+  assert.equal(restart.begin(redirect, second.active!).searchParams.get('client_id'), 'oaiapp_two');
+});
+
+test('expired attempts stop before exchange; restarted copies serialize one rotation and revoke its replacement', async t => {
+  const { a, begin, requests, controls, profile } = setup(t);
+  const stale = begin();
+  const clock = t.mock.method(Date, 'now', () => new Date().getTime() + 301_000);
+  await assert.rejects(a.finish(stale));
+  assert.equal(requests.length, 0);
+  clock.mock.restore();
+  controls.expires = 1;
+  await a.finish(begin());
+  const restart = profile('a');
+  await assert.rejects(restart.prove(), /sign in/i);
+  restart.resume(0);
+  await Promise.all([a.prove(), restart.prove()]);
+  assert.equal(requests.filter(r => r.endsWith('/token')).length, 2);
+  assert.equal(await restart.disconnect(), true);
+  assert.equal(a.active, null);
+  await assert.rejects(a.prove(), /sign in/i);
+});
+
+test('terminal refresh failures clear the account, transient errors retain it, neither uses expired access', async t => {
+  const { a, controls, begin, requests, profile } = setup(t);
+  controls.expires = 1;
+  await a.finish(begin());
+  t.mock.method(Date, 'now', () => new Date().getTime() + 2000);
+  controls.refreshError = 'invalid_client';
+  await assert.rejects(a.prove(), /invalid_client/);
+  assert.equal(a.active, 0);
+  controls.refreshError = 'invalid_grant';
+  await assert.rejects(a.prove(), /invalid_grant/);
+  assert.equal(a.active, null);
+  assert.throws(() => profile('a').resume(0));
+  assert.ok(!requests.some(r => r.startsWith(resource)));
+});
+
+test('bounded revoke retries, empty 200 only, local logout even when unconfirmed', async t => {
+  for (const [statuses, nonempty, expected] of [[[0, 503, 200], false, true], [[502, 503, 500], false, false], [[200], true, false], [[202], false, false]] as const) {
+    const { a, controls, begin, requests, profile } = setup(t);
+    await a.finish(begin());
+    controls.revoke = [...statuses]; controls.nonempty = nonempty;
+    assert.equal(await a.disconnect(), expected);
+    assert.equal(requests.filter(r => r.endsWith('/revoke')).length, statuses.length);
+    assert.throws(() => profile('a').resume(0));
+  }
+});
+
+test('status and recognized provider codes survive but messages and arbitrary codes cannot leak', async () => {
+  for (const [status, code] of [[403,'subscription_sharing_user_not_eligible'], [403,'unsupported_country_region_territory'], [503,'subscription_sharing_usage_unavailable'], [401,'invalid_token'], [400,'private-data']] as const) {
+    await assert.rejects(request(async () => Response.json({ error: { code, message:'private-data' } }, {status}), resource), e =>
+      e instanceof PlanError && e.status === status && !e.message.includes('private-data') && (code === 'private-data' || e.message.includes(code)));
+  }
+});
+
+test('failed events and extra calls cannot be followed by success', async t => {
+  const { a, begin, controls, requests } = setup(t);
+  await a.finish(begin());
+  for (controls.failure of ['response.failed', 'response.incomplete', 'error', '']) {
+    controls.extra = !controls.failure;
+    await assert.rejects(a.prove());
+  }
+  assert.equal(requests.filter(r => r.endsWith('/responses')).length, 4);
+});
+
+test('disconnect aborts an outstanding request and discards even a late completion', async t => {
+  const { a, begin, root, transport } = setup(t);
+  await a.finish(begin());
+  let start!: (signal: AbortSignal) => void, release!: () => void;
+  const started = new Promise<AbortSignal>(resolve => start = resolve);
+  const ready = new Promise<void>(resolve => release = resolve);
+  const copy = new ChatGPT(`${root}/a`, async (url, init) => {
+    if (String(url).endsWith('/responses') && JSON.parse(String(init?.body)).tools.length === 0) {
+      start(init!.signal!); await ready;
+    }
+    return transport(url, init);
+  });
+  copy.resume(0);
+  const turn = copy.prove();
+  const signal = await started;
+  await copy.disconnect();
+  assert.equal(signal.aborted, true);
+  release();
+  await assert.rejects(turn);
+  await assert.rejects(copy.prove(), /sign in/i);
+});
+
+test('stream can outlive connection timeout but cannot stall indefinitely', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let stream!: ReadableStreamDefaultController<Uint8Array>, connection!: AbortSignal;
+  const response = await request(async (_, init) => {
+    connection = init!.signal!;
+    return new Response(new ReadableStream({ start(c) { stream = c; } }));
+  }, resource + '/responses');
+  const result = completed(response, connection);
+  t.mock.timers.tick(31_000);
+  assert.equal(connection.aborted, false);
+  stream.enqueue(new TextEncoder().encode('data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n'));
+  assert.deepEqual(await result, []);
+  const stalled = completed(new Response(new ReadableStream()), connection);
+  t.mock.timers.tick(121_000);
+  await assert.rejects(stalled);
 });
