@@ -8,6 +8,34 @@ from echo import Canceller
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_noisy_and_distorted_speakers_keep_quiet_interruption(self):
+        rng = np.random.default_rng(73)
+        playback = rng.integers(-3000, 3000, (740, 160), dtype=np.int16)
+        taps = np.zeros(600)
+        taps[[0, 90, 210, 380, 560]] = [1, .5, -.35, .25, .15]
+        room = np.convolve(taps, np.ones(4) / 4)
+        for saturated, noisy in [(False, True), (True, False), (True, True)]:
+            with self.subTest(saturated=saturated, noisy=noisy):
+                source = 3000 * np.tanh(playback / 2200) if saturated else playback
+                reflected = np.convolve(np.r_[np.zeros(1920), source.ravel()], room)
+                echo = .35 * reflected[:playback.size].reshape(playback.shape)
+                mic = echo.copy()
+                if noisy:
+                    mic += rng.normal(size=echo.shape) * echo.std() * .1
+                speech = rng.normal(size=(140, 160)) * echo.std() * 10 ** (-10 / 20)
+                mic[400:540] += speech
+                c = Canceller()
+                out = []
+                for ref, block in zip(playback, mic):
+                    c.far(ref.tobytes(), 16000)
+                    out.append(np.frombuffer(c.near(block.astype(np.int16).tobytes(), 16000), np.int16))
+                aligned = np.stack(out[11:]).astype(float)
+                for start, end in [(260, 390), (580, 720)]:
+                    self.assertLess(np.linalg.norm(aligned[start:end]), .15 * np.linalg.norm(echo[start:end]))
+                recovered = aligned[400:540].ravel()
+                self.assertGreater(np.corrcoef(recovered, speech.ravel())[0, 1], .7)
+                self.assertAlmostEqual(np.linalg.norm(recovered) / np.linalg.norm(speech), 1, delta=.25)
+
     def test_volume_and_position_changes_mid_reply(self):
         rng = np.random.default_rng(9)
         playback = rng.integers(-3000, 3000, (850, 160), dtype=np.int16)
