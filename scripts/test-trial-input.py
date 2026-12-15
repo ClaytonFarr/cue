@@ -66,7 +66,14 @@ def run(piped, buffered, steps, fail=False):
                     before, pending = pending.split(expected, 1)
                     for marker in (b'OPEN', b'CHECK', b'CLAUDE', b'CODEX', b'LOOKUP', b'private fixture', b'Optional local Claude'):
                         assert marker not in before, marker
-                    if answer:
+                    if isinstance(answer, list):
+                        for chunk in answer:
+                            if isinstance(chunk, float):
+                                # Neither consent nor rejection before an explicit Return.
+                                assert not pending and not select.select([output], [], [], chunk)[0], expected
+                            else:
+                                os.write(master, chunk)
+                    elif answer:
                         os.write(master, answer)
                 assert child.wait(timeout=3) == int(fail)
             finally:
@@ -86,7 +93,9 @@ end = (b'END', None)
 for piped in (False, True):
     for prefix in (b'\x1b[f', b'\x1b[F', b'\x1b[I', b'y\r', b'y\ry\r', b'y'):
         run(piped, prefix, [(prompt, b'n\r'), (b'ChatGPT skipped.', None), end])
-    bad = [b'\x1b[fy', b'\x1by', b'y garbage', b'y\ry', b'Y', b'yes', b'', b' y', b'y\x00']
+    bad = [b'\x1by', b'y garbage', b'y\ry', b'yes', b'', b'y\x00', b'\x1b[y', b'\x1b[fy n',
+           b'\x1b]0;y\x07', b'\x1bPqy\x1b\\', b'\x1b[200~y', b'y\x1b[201~', b'\x1b[200~y\rn\x1b[201~',
+           b'\x1b[200~y\x1b[201~n', b'\x1b[200~y\r\x1b[201~', b'\x1b[f', b'\x1b[1;2y', b'y\x1b[']
     reject = [step for answer in bad for step in [(prompt, answer+b'\r'), invalid]]
     run(piped, b'\x1b[f', reject + [(prompt, b'y\r'), (b'OPEN', None), (action, b'codex!\r'), invalid,
         (action, b'codex\r'), (b'CODEX', None), (b'Optional local Claude', None), (claude, b'\r'), invalid,
@@ -94,4 +103,11 @@ for piped in (False, True):
         (b'Claude Code proposal skipped.', None), end])
     run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'skip\r'), (b'ChatGPT test skipped.', None), end])
     run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (b'Cue stopped at local sign-in listener.', None), end], fail=True)
-print('18 launcher PTY journeys passed: Terminal and piped stdout')
+    for chunks in ([b'y', .55, b'\r'], [b'Y', .15, b'\n'], [b' \tY ', .15, b'\r\n'],
+                   [b'\x1b', .12, b'[f', .12, b'y', .2, b'\x1b[O\r'],
+                   [b'\x1b[20', .1, b'0~ y', .15, b' \x1b[201~', .25, b'\r'],
+                   [b'\x1b[I\x1b[fY\r\x1b[F']):
+        run(piped, b'', [(prompt, chunks), (b'OPEN', None),
+                          (action, [b's', .08, b'ki', .1, b'p', .1, b'\r']), (b'ChatGPT test skipped.', None), end])
+    run(piped, b'y', [(prompt, b'\r'), invalid, (prompt, b'\x1b[200~ N \x1b[201~\r'), (b'ChatGPT skipped.', None), end])
+print('32 launcher PTY journeys passed: Terminal and piped stdout')
