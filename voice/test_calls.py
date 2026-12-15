@@ -420,6 +420,8 @@ class Calls(unittest.IsolatedAsyncioTestCase):
             sent = []
             call = types.SimpleNamespace(_log=io.StringIO(), state="listening", send=sent.append)
             backend = puck.PuckBackend("fake")
+            backend._start_spare = lambda: None
+            self.addAsyncCleanup(backend.close)
             ws = FakeSocket()
             await ws.incoming.get()  # no hello: this case is a connected call's error
             ws.incoming.put_nowait({"type": "error", "error": error})
