@@ -1,4 +1,5 @@
 """Drive the trial launcher under a PTY. Replace all provider imports before it loads."""
+import fcntl
 import os
 import pty
 import select
@@ -38,12 +39,18 @@ console.log('END');
 '''
 
 
-def run(piped, buffered, steps, fail=False):
+def control_terminal():
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def run(piped, buffered, steps, fail=False, interrupt=False):
     master, slave = pty.openpty()
     try:
         if buffered:
             os.write(master, buffered)
         with subprocess.Popen(['node', '--import', 'tsx', '--input-type=module', '-e', driver],
+                              preexec_fn=control_terminal if interrupt else None,
                               env={'PATH': os.environ['PATH'], 'CUE_INSTANCE': 'models-trial', 'FAIL': '1' if fail else ''},
                               stdin=slave, stderr=subprocess.STDOUT, stdout=subprocess.PIPE if piped else slave) as child:
             try:
@@ -76,7 +83,7 @@ def run(piped, buffered, steps, fail=False):
                         os.write(master, answer[1])
                     elif answer:
                         os.write(master, answer)
-                assert child.wait(timeout=3) == int(fail)
+                assert child.wait(timeout=3) == int(fail or interrupt)
             finally:
                 if child.poll() is None:
                     child.kill()
@@ -92,6 +99,9 @@ proposal = b'Use Claude Code for one synthetic proposal? [y/n] '
 invalid = (b'Unrecognized answer', None)
 end = (b'END', None)
 for piped in (False, True):
+    run(piped, b'', [(prompt, b'y\r'), (b'OPEN', None), (action, b'\x03'),
+                     (b'Disconnected locally.', None), (b'Disconnected profiles refused requests', None),
+                     (b'Cue stopped at test selection.', None), end], interrupt=True)
     for prefix in (b'\x1b[f', b'\x1b[F', b'\x1b[I', b'y\r', b'y\ry\r', b'y'):
         run(piped, prefix, [(prompt, b'n\r'), (b'ChatGPT skipped.', None), end])
     bad = [b'\x1by', b'y garbage', b'y\ry', b'yes', b'', b'y\x00', b'\x1b[y', b'\x1b[fy n',
@@ -112,4 +122,4 @@ for piped in (False, True):
                      (b'Optional local Claude', None), (claude, b'y\r'), (b'CHECK', None),
                      (proposal, b'y\r'), (b'CLAUDE', None), end])
     run(piped, b'', [(prompt, b'\x04'), (b'Cue stopped at ChatGPT consent.', None), end], fail=True)
-print('32 launcher PTY journeys passed: Terminal and piped stdout')
+print('34 launcher PTY journeys passed: Terminal and piped stdout')
