@@ -353,12 +353,10 @@ class ShortPhraseTurnStop(TurnAnalyzerUserTurnStopStrategy):
 
 
 class QuietVADStart(VADUserTurnStartStrategy):
-    """Use the fast speech start only when quiet or when the mic is independent of playback.
-    Otherwise residual echo can sound like speech, so words must decide."""
+    """During playback even an apparently independent sound needs words."""
 
-    def __init__(self, talk, **kwargs):
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._talk = talk
         self._bot_speaking = False
 
     async def process_frame(self, frame):
@@ -366,7 +364,7 @@ class QuietVADStart(VADUserTurnStartStrategy):
             self._bot_speaking = True
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._bot_speaking = False
-        elif not self._bot_speaking or self._talk.independent:
+        elif not self._bot_speaking:
             await super().process_frame(frame)
 
 
@@ -374,12 +372,50 @@ class TalkOverWords(MinWordsUserTurnStartStrategy):
     """While Puck speaks, his words count across Parakeet's segments: "No, stop." then "Wait." is three words, and
     the words stay in the turn. If Puck finishes first, the few words heard are dropped (they may be echo)."""
 
-    def __init__(self, **kwargs):
+    def __init__(self, stt, **kwargs):
         super().__init__(**kwargs)
+        self._stt = stt
+        self._remaining = 0
+        self._check = None
         self._words = 0
         self._last = 0.0
 
+    def _cancel_check(self):
+        self._remaining = 0
+        if self._check:
+            self._check.cancel()
+            self._check = None
+
+    async def cleanup(self):
+        self._cancel_check()
+        await super().cleanup()
+
+    async def process_frame(self, frame):
+        if isinstance(frame, (BotStoppedSpeakingFrame, VADUserStoppedSpeakingFrame, InterruptionFrame)):
+            self._cancel_check()
+        elif isinstance(frame, VADUserStartedSpeakingFrame) and self._bot_speaking:
+            # Count captured audio, not wall time: a capture gap is not speech.
+            self._remaining = 12800  # 800 ms at the call's 16 kHz input rate
+        elif self._remaining and isinstance(frame, InputAudioRawFrame):
+            self._remaining = max(0, self._remaining - frame.num_frames)
+            if not self._remaining:
+                self._check = self.task_manager.create_task(self._check_words(), f"{self}::check_words")
+        await super().process_frame(frame)
+
+    async def _check_words(self):
+        # Only the final transcript enters the chat or the cross-segment count.
+        # Never add a partial transcript to its own final words.
+        try:
+            text = await self._stt.preview()
+        except Exception as error:
+            logger.warning(f"Speaker preview failed, waiting for the final transcript: {error}")
+            return
+        if self._check is asyncio.current_task() and count_spoken_words(text) >= self._min_words:
+            self._check = None
+            await self.report_user_turn_started()
+
     async def handle_user_turn_started(self):
+        self._cancel_check()
         self._words = 0
         await super().handle_user_turn_started()
 
@@ -404,14 +440,14 @@ class TalkOverWords(MinWordsUserTurnStartStrategy):
             await self.report_user_turn_started()
 
 
-def make_turn_strategies(cfg: Config, talk=None) -> UserTurnStrategies:
+def make_turn_strategies(cfg: Config, speaker_stt=None) -> UserTurnStrategies:
     # Smart Turn plus the short-phrase rule (round 7, "smart-short").
     stop = ShortPhraseTurnStop(
         turn_analyzer=SmartTurn(threshold=cfg.smart_threshold, params=SmartTurnParams(stop_secs=cfg.smart_stop_secs))
     )
-    if talk is None:
+    if speaker_stt is None:
         return UserTurnStrategies(stop=[stop])
-    start = [QuietVADStart(talk), TalkOverWords(min_words=TALK_OVER_WORDS, use_interim=False)]
+    start = [QuietVADStart(), TalkOverWords(speaker_stt, min_words=TALK_OVER_WORDS, use_interim=False)]
     return UserTurnStrategies(start=start, stop=[stop])
 
 
@@ -430,7 +466,7 @@ def build(transport, cfg: Config, brain, on_event=None, recorder=None):
         context,
         user_params=LLMUserAggregatorParams(
             vad_analyzer=vad,
-            user_turn_strategies=make_turn_strategies(cfg, far.talk if far is not None else None),
+            user_turn_strategies=make_turn_strategies(cfg, stt if far is not None else None),
         ),
     )
 

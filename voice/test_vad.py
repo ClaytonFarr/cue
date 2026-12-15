@@ -17,6 +17,62 @@ with patch.dict(sys.modules, {"stt_parakeet": Mock()}):
     import pipeline
 
 
+class SpeakerStart(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.stt = Mock(preview=AsyncMock(return_value='Please move it'))
+        self.start = pipeline.TalkOverWords(self.stt, min_words=3, use_interim=False)
+        tasks = TaskManager(loop=asyncio.get_running_loop())
+        await self.start.setup(FrameProcessorSetup(clock=SystemClock(), task_manager=tasks, pipeline_worker=None))
+        self.addAsyncCleanup(self.start.cleanup)
+        self.start.report_user_turn_started = AsyncMock()
+        self.feed = self.start.process_frame
+
+    async def speech(self, samples):
+        await self.feed(InputAudioRawFrame(bytes(samples * 2), 16000, 1))
+        await asyncio.sleep(0)
+
+    async def test_one_check_only_during_playback_after_enough_audio(self):
+        await self.feed(pipeline.VADUserStartedSpeakingFrame())
+        await self.speech(16000)
+        await self.feed(pipeline.VADUserStoppedSpeakingFrame())
+        await self.feed(pipeline.BotStartedSpeakingFrame())
+        await self.feed(pipeline.VADUserStartedSpeakingFrame())
+        await self.speech(12799)
+        self.stt.preview.assert_not_awaited()
+        await self.speech(1)
+        await self.speech(16000)
+        self.stt.preview.assert_awaited_once()
+        self.start.report_user_turn_started.assert_awaited_once()
+
+    async def test_partial_and_final_words_do_not_add_up(self):
+        self.stt.preview.return_value = 'No, stop.'
+        await self.feed(pipeline.BotStartedSpeakingFrame())
+        await self.feed(pipeline.VADUserStartedSpeakingFrame())
+        await self.speech(12800)
+        await self.feed(pipeline.VADUserStoppedSpeakingFrame())
+        await self.feed(pipeline.TranscriptionFrame('No, stop.', 'user', 'now'))
+        self.start.report_user_turn_started.assert_not_awaited()
+        await self.feed(pipeline.TranscriptionFrame('Wait.', 'user', 'now'))
+        self.start.report_user_turn_started.assert_awaited_once()
+
+    async def test_late_words_cannot_interrupt_a_new_reply(self):
+        async def late():
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                return 'Please move it'
+
+        self.stt.preview.side_effect = late
+        await self.feed(pipeline.BotStartedSpeakingFrame())
+        await self.feed(pipeline.VADUserStartedSpeakingFrame())
+        await self.speech(12800)
+        self.stt.preview.assert_awaited_once()
+        await self.feed(pipeline.BotStoppedSpeakingFrame())
+        await self.feed(pipeline.BotStartedSpeakingFrame())
+        await asyncio.sleep(0)
+        self.start.report_user_turn_started.assert_not_awaited()
+
+
 class CallIdle(unittest.IsolatedAsyncioTestCase):
     async def test_idle_stop_requires_fresh_speech_and_preserves_its_opening(self):
         await self.check_resume('headphones')

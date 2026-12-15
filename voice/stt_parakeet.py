@@ -152,6 +152,11 @@ class ParakeetMLXSTTService(SegmentedSTTService):
     def _transcribe(self, pcm: bytes) -> str:
         return transcribe_pcm(pcm, self._model)
 
+    async def preview(self) -> str:
+        """Read a snapshot without consuming any of the final segment."""
+        pcm = bytes(self._speech_buffer._buffer)
+        return await asyncio.get_running_loop().run_in_executor(self._executor, self._transcribe, pcm)
+
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
         try:
             await self.start_processing_metrics()

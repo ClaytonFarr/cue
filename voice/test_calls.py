@@ -273,7 +273,7 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([f.text for f in brain.output if isinstance(f, frames.LLMTextFrame)], ["Still spoken."])
         await brain.close()
 
-    async def test_speaker_interruption_requires_independent_speech_or_words(self):
+    async def test_independent_speech_is_preserved_but_sound_alone_cannot_interrupt(self):
         # Real double-talk detector and VAD decision. The input to the latter is
         # a simulated Silero speech event; no recognition, clock or GPU required.
         with patch.dict(sys.modules, {"numpy": types.SimpleNamespace(ndarray=object)}):
@@ -297,7 +297,7 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         silence = [0] * 160
         for delay in (None, 703, 2831, 5733):
             talk = DoubleTalk(160)
-            vad = namespace['QuietVADStart'](talk)
+            vad = namespace['QuietVADStart']()
             await vad.process_frame(kinds['BotStartedSpeakingFrame']())
             await vad.process_frame(frames.VADUserStartedSpeakingFrame())
             self.assertEqual(vad.starts, 0, 'unproven speaker path cannot interrupt by VAD')
@@ -322,12 +322,12 @@ class Calls(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(vad.starts, 0)
                 self.assertTrue(talk.echo)
             else:
-                self.assertEqual(vad.starts, 1, 'interrupt on speech, before any final transcript')
+                self.assertEqual(vad.starts, 0, 'independent sound still needs three words')
                 self.assertGreater(len(recovered), 50, 'do not lose the middle of the turn to suppression')
                 self.assertGreaterEqual(min(recovered), 120, 'healthy AEC output stays unchanged')
             await vad.process_frame(kinds['BotStoppedSpeakingFrame']())
             await vad.process_frame(frames.VADUserStartedSpeakingFrame())
-            self.assertEqual(vad.starts, 1 if delay else 2)
+            self.assertEqual(vad.starts, 1)
 
     def test_omitted_capture_frames_do_not_bypass_the_echo_check(self):
         with patch.dict(sys.modules, {"numpy": types.SimpleNamespace(ndarray=object)}):
