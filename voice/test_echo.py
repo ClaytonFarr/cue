@@ -4,10 +4,27 @@ import unittest
 
 import numpy as np
 
-from echo import Canceller
+from echo import Canceller, RoomReturn
 
 
 class SpeakerAudio(unittest.TestCase):
+    def test_reflection_fit_preserves_speech_on_the_next_window(self):
+        rng = np.random.default_rng(248)
+        room = RoomReturn(160)
+        # A band-limited voice resembles its moving average. A strong
+        # match at one delay need not mean a single-tap return.
+        room.response[1920:1924] = .125
+        source = np.convolve(rng.normal(0, 1000, 11520), np.ones(8), mode='same')
+        echo = np.convolve(source, room.response[:1924])[:len(source)]
+        echo += rng.normal(0, 20, len(echo))
+        first = echo[7680:9600]
+        self.assertGreater(np.corrcoef(first, source[5760:7680])[0, 1], .75)
+        room.separate(source[:9600], first, direct=None, dominant=True)
+        speech = rng.normal(0, 2300, 1920)
+        clean = room.separate(source[1920:], echo[9600:] + speech, direct=None, dominant=False)
+        self.assertIsNotNone(clean)
+        self.assertLess(np.std(clean - speech), .05 * np.std(speech))
+
     def test_brief_echo_fit_before_volume_step_and_quiet_speech(self):
         rng = np.random.default_rng(31)
         playback = rng.integers(-3000, 3000, (600, 160), dtype=np.int16)

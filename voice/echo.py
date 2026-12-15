@@ -158,11 +158,13 @@ class RoomReturn:
         self.consistent = self.consistent + 1 if not dominant and trial_error < .06 * power else 0
         noisy = self.consistent >= 5 and (echo is None or self.floor > .02)
         accurate = trial_error < (.02 if clipped else .001) * power
-        # A compressed vowel can briefly fit a direct path. Require the
-        # same persistence as noisy reflections, at the clean error limit.
+        # A compressed vowel can briefly fit a direct path. Check that
+        # fit repeatedly only when one delay outweighs all other taps.
+        # A loud reflection is not necessarily a single delayed copy.
         self.dominant_matches = self.dominant_matches + 1 if dominant and accurate else 0
-        if dominant:
-            accurate = self.dominant_matches >= 5
+        if dominant and accurate and self.dominant_matches < 5:
+            taps = self.response ** 2
+            accurate = 2 * taps.max() <= taps.sum()
         if (accurate or noisy) and (echo is None or trial_error < (mic - echo) @ (mic - echo)):
             self.stable = self.response.copy()
             echo = trial
