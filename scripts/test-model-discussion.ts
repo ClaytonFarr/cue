@@ -1,10 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { discussion } from '../server/model-discussion.ts';
+import { proveProposal } from './model-proof.ts';
 
 const focus = { generation: 'g', revision: 1, ask: 'day' };
 const draft = { intent: 'answer', text: 'Friday.' };
 const signal = AbortSignal.timeout(15000);
+
+test('the sign-in trial requires one exact synthetic proposal and returned challenge', async () => {
+  await proveProposal(async (_, propose) => propose(draft));
+  await assert.rejects(proveProposal(async () => 'Friday.'));
+  await assert.rejects(proveProposal(async (_, propose) => propose({ ...draft, target: 'other' })));
+  await assert.rejects(proveProposal(async (_, propose) => {
+    const first = await propose(draft);
+    await propose(draft).catch(() => {});
+    return first;
+  }));
+});
 
 test('bind one draft and discussion history to the same question, owner and provider session', async () => {
   let key = 'session A', owner = 'owner', question = 'What day?', change = () => {};

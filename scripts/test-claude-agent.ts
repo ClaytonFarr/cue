@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -45,11 +46,25 @@ createInterface({input:process.stdin}).on('line', line => {
   record('prompt');
   if(mode!=='missing') send({type:'system',subtype:'init',apiKeySource:'none',permissionMode:'dontAsk',plugins:[],skills:[],
     tools:mode==='extra'?['Bash','mcp__cue__propose']:['mcp__cue__propose'],mcp_servers:[{name:'cue',status:'connected'}]});
+  if(mode==='proposal') return send({type:'control_request',request_id:'draft',request:{subtype:'mcp_message',server_name:'cue',
+    message:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'propose',arguments:{intent:'answer',text:'Friday.'}}}}});
   send({type:'result',subtype:'success',result:'synthetic response',is_error:false,permission_denials:mode==='denied'?[{tool_name:'Bash'}]:[]});
+ } else if(m.type==='control_response' && m.response.request_id==='draft') {
+  const result=m.response.response?.mcp_response?.result;
+  send({type:'result',subtype:'success',result:result?.content[0].text,is_error:!!result?.isError,permission_denials:[]});
  }
 });`, { mode: 0o700 });
   return { mode, log };
 }
+
+test('the installed CLI can return a fresh label only through the in-process proposal tool', async t => {
+  const { mode } = setup(t);
+  mode('proposal');
+  const label = randomUUID(), calls: unknown[] = [];
+  const result = await claudeTurn('Synthetic draft', async args => { calls.push(args); return label; }, AbortSignal.timeout(5000));
+  assert.deepEqual(calls, [{ intent: 'answer', text: 'Friday.' }]);
+  assert.equal(result, label);
+});
 
 test('no login, API billing, cloud and unknown credentials do not start inference', async t => {
   const { mode, log } = setup(t);
