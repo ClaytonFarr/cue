@@ -1,5 +1,7 @@
 # Capability map
 
+**M6 trial (I):** [Per-ask discussion](m6.md) and a local character use existing Puck calls. The working character does not change Amp settings, account or provider. No new Amp capability, count or verification credit. One-box use requires the disposable M8 combination.
+
 **Local agent selection:** [Separate Studio trials](tier3-signin.md) verified one live synthetic proposal each through Codex and Claude Code. Preferences and Puck fallback still need end-to-end proof. No change to Amp's own model picker, calls or verification counts.
 
 **Local routing trial:** [GLiNER failed the usefulness check](router-recheck.md) and stays offline. No new Amp capability, call or verification credit.

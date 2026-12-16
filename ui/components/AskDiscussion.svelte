@@ -1,0 +1,38 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { api } from '../lib/api.ts';
+  import { browserSpeech, speak, stopSpeech } from '../lib/browser-speech.svelte.ts';
+  import type { Character, Exchange } from '../../server/discussions.ts';
+
+  let { ask, busy }: { ask: string; busy: boolean } = $props();
+  let history = $state<{ turns: Exchange[]; provider: string; character: Character }>();
+  let unavailable = $state(false);
+  $effect(() => {
+    if (busy) return;
+    let active = true;
+    void api(`cue/discussion/${ask}`).then(value => {
+      if (active) { history = value; unavailable = false; }
+    }).catch(() => { if (active) { history = undefined; unavailable = true; } });
+    return () => { active = false; };
+  });
+  onDestroy(() => { if (browserSpeech.key?.startsWith(`ask:${ask}:`)) stopSpeech(); });
+</script>
+
+{#if unavailable}<p class="reason" role="status">Discussion unavailable. Check the conversation before continuing.</p>{/if}
+{#if history}
+  {#each history.turns as turn, i}
+    {@const key = `ask:${ask}:${i}`}
+    {@const playing = browserSpeech.key === key && browserSpeech.speaking}
+    <section class="handoff" aria-label="Discussion" data-discussion>
+      <p class="msg">{turn.text}</p>
+      <p class="meta">{#if turn.name !== 'Puck'}<span class="mono" aria-hidden="true">{turn.name.slice(0, 1).toUpperCase()}</span>{/if}{turn.name} · {history.provider} · Nothing sent to the worker</p>
+      <p class="msg">{turn.reply}</p>
+      <button class="text-btn" onclick={() => playing ? stopSpeech() : speak(turn.reply, key, history?.character?.voice)}>{playing ? 'Stop' : 'Read Aloud'}</button>
+      {#if browserSpeech.key === key && browserSpeech.error}<p role="alert">{browserSpeech.error}</p>{/if}
+    </section>
+  {/each}
+{/if}
+
+<style>
+  .mono { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border: 1px solid currentColor; border-radius: 50%; margin-right: .5em; }
+</style>

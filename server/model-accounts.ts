@@ -24,6 +24,7 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
   login: (index: number | undefined, signal: AbortSignal) => Promise<string>, check: typeof claudeStatus) {
   const user = owner();
   let scope = new AbortController();
+  let sessionId = crypto.randomUUID();
   let selected: AccountStatus['selected'] = 'puck', claude: AccountStatus['claude'] = 'unchecked';
   let busy = false;
   function unavailable() {
@@ -45,6 +46,7 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
     busy = true;
     scope.abort();
     scope = new AbortController();
+    sessionId = crypto.randomUUID();
     try {
       let notice: string | undefined;
       switch (request.action) {
@@ -106,5 +108,5 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
   function close() {
     scope.abort();
   }
-  return { status, change, bind, start, close };
+  return { status, change, bind, start, close, get identity() { return sessionId; } };
 }

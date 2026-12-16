@@ -11,7 +11,11 @@ main=$(dirname "$(git -C "$repo" rev-parse --path-format=absolute --git-common-d
 live=${CUE_LIVE_DIR:-$HOME/cue-live}
 git -C "$repo" fetch -q origin
 ref=$(git -C "$repo" rev-parse --verify --end-of-options 'origin/cue-next^{commit}')
-[[ $(git -C "$repo" rev-parse --verify --end-of-options "$1^{commit}") == "$ref" ]] || exit 1
+if [[ $2 == --trial && $1 == origin/cue-next-m6 ]]; then
+  ref=$(bash "$repo/scripts/m6-checkout.sh")
+else
+  [[ $(git -C "$repo" rev-parse --verify --end-of-options "$1^{commit}") == "$ref" ]] || exit 1
+fi
 git -C "$repo" cat-file -e "$ref:server/trial.ts"
 [ -d "$live" ] || git -C "$repo" worktree add -q --detach "$live" "$ref"
 [ -z "$(git -C "$live" status --porcelain)" ] || { echo "$live has local changes; the live Cue runs only committed code" >&2; exit 1; }

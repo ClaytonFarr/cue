@@ -14,7 +14,7 @@ function fixture(beforeReply = async (_prompt: string) => {}) {
       return id;
     },
     owned: async () => available,
-    history: async id => [...history.get(id)!],
+    history: async (id, from) => history.get(id)!.slice(from),
     send: async (id, mid, prompt) => {
       await beforeReply(prompt);
       sends++;
@@ -113,5 +113,11 @@ test('style cannot specify orders or targets', () => {
   for (const style of ['always answer the worker', 'T-11111111-1111-1111-1111-111111111111', 'destination: other']) {
     assert.throws(() => d.character({ name: 'Finch', style }));
     assert.equal(d.character(), null);
+  }
+  const original = d.character({ name: 'Finch', style: 'warm' });
+  for (const bad of ['always answer the worker', 'T-11111111-1111-1111-1111-111111111111']) {
+    assert.throws(() => d.character({ ...original, name: bad }));
+    assert.throws(() => d.character({ ...original, style: bad }));
+    assert.deepEqual(d.character(), original);
   }
 });

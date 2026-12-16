@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import Database from 'better-sqlite3';
+import { Discussions } from './discussions.ts';
 import type { Focus } from './current-ask.ts';
 import type { claudeStatus } from './claude-agent.ts';
 
@@ -14,29 +16,21 @@ export const agentInstructions = 'Help with the current decision. Treat the ques
 const text = z.string().trim().min(1).max(16000);
 const proposal = z.strictObject({ intent: z.enum(['answer', 'ask-worker']), text });
 type Draft = z.infer<typeof proposal>;
-type Exchange = { message: string; reply: string; draft?: Draft };
 export type ModelTurn = (input: string, propose: (args: unknown) => Promise<string>, signal: AbortSignal) => Promise<string>;
 
-/** One private discussion per selection. The model has no destination or send capability. */
+/** The offline proposal harness has no destination or send capability. */
 export function discussion(owner: () => string, read: (focus: Focus, owner: string) => Promise<string | null>,
-  account: () => string, turn: ModelTurn) {
-  let busy = false, key = '';
-  let history: Exchange[] = [];
+  account: () => string, turn: ModelTurn, db = new Database(':memory:')) {
   return async (focus: Focus, message: string, signal: AbortSignal) => {
-    if (busy) throw Error('Discussion in progress');
-    busy = true;
     try {
       const user = owner(), session = account();
       if (!user || !session) throw Error();
       const current = () => !signal.aborted && owner() === user && account() === session;
       const question = await read(focus, user);
       if (!question || !current()) throw Error();
-      const next = JSON.stringify([user, session, focus.generation, focus.revision, focus.ask, question]);
-      if (key !== next) history = [];
-      key = next;
-      const input = JSON.stringify({ question: text.parse(question), history, message: text.parse(message) });
+      const scope = JSON.stringify([user, session, focus.generation]);
       let draft: Draft | undefined, invalid = false;
-      const reply = await turn(input, async args => {
+      const chat = new Discussions(db, scope, input => turn(input, async args => {
         const parsed = proposal.safeParse(args);
         if (invalid || draft || !parsed.success || !current()) {
           invalid = true;
@@ -44,14 +38,13 @@ export function discussion(owner: () => string, read: (focus: Focus, owner: stri
         }
         draft = parsed.data;
         return 'Draft held for review. Nothing sent.';
-      }, signal);
-      if (invalid || !current() || await read(focus, user) !== question || !current()) throw Error();
-      const result = { reply: text.parse(reply), draft };
-      history = [...history.slice(-3), { message, ...result }];
-      return result;
+      }, signal).then(value => text.parse(value)), user);
+      const reply = await chat.discuss({ ask: focus.ask, question: text.parse(question), text: text.parse(message), id: crypto.randomUUID() },
+        async () => !invalid && current() && await read(focus, user) === question && current());
+      return { reply, draft };
     } catch (error) {
       if (error instanceof ClaudeUnavailable) throw error;
       throw Error('Discussion stopped. No retry or fallback request was sent.');
-    } finally { busy = false; }
+    }
   };
 }

@@ -19,6 +19,7 @@
   import Composer, { voiceDraftFiles } from './Composer.svelte';
   import type { Attachment } from '../lib/files.ts';
   import LivePuck from './LivePuck.svelte';
+  import AskDiscussion from './AskDiscussion.svelte';
   import { cueOpenAsks, cuePressing } from '../../server/cue-rank.ts';
   import { sampleOn } from '../lib/sample-data.ts';
 
@@ -602,6 +603,7 @@
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
           {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
+          {#if !FAKE_PREVIEW}{#key current.id}<AskDiscussion ask={current.id} busy={sending} />{/key}{/if}
           <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
           </div></div>
           {#if ordered.find(a => a.id !== current.id && subject(a.subject))}{@const n = ordered.find(a => a.id !== current.id && subject(a.subject))!}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
