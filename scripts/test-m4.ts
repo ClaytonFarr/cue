@@ -5,8 +5,14 @@ import { test } from 'node:test';
 
 const home = process.env.CUE_HOME = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/m4-'));
 process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
+process.env.CUE_AMP_BIN = path.join(home, 'amp');
+process.env.CUE_CLI_SECRETS = path.join(home, 'unused');
+process.env.AMP_API_KEY = 'fake';
+fs.writeFileSync(process.env.CUE_AMP_BIN, `#!/bin/sh
+case "$1" in account) echo '* (user_owner)';; projects) echo '[]';; *) exit 1;; esac
+`, { mode: 0o700 });
 const { amp } = await import('../server/amp/internal.ts');
-const { spaceThreads, trialAnswerAt } = await import('../server/sidebar.ts');
+const { sidebar, spaceThreads, trialAnswerAt } = await import('../server/sidebar.ts');
 const { ownWords, lastReply } = await import('../server/amp/history.ts');
 const owner = 'user_owner', at = 1800000000000, iso = new Date(at).toISOString();
 const text = [{ type: 'text', text: 'Use slate.' }];
@@ -15,6 +21,26 @@ const variants = {
   schedule: { fromAutomation: true }, teammate: { fromUserID: 'user_else' }, unavailable: {},
 };
 const message = (meta: object) => ({ role: 'user', protocolMessageID: 'M', content: text, meta: { sentAt: at, fromUserID: owner, ...meta } });
+
+test('non-trial: first turn identifies the starter, not a later relay or placement', async t => {
+  const starts = new Map([['child', 'S'], ['grandchild', 'child'], ['other', 'P']]);
+  const threads = ['S', 'P', 'child', 'grandchild', 'other', 'personal', 'missing', 'loop1', 'loop2'].map(id => ({
+    id, title: id, creatorUserID: owner, created: 1, agentMode: id === 'S' ? 'project-puck' : 'gpt',
+    parentThreadID: ({ grandchild: 'child', loop1: 'loop2', loop2: 'loop1' } as Record<string, string>)[id],
+    statusMessage: { text: 'Which tile?', waitingOnInput: true, updatedAt: iso },
+  }));
+  t.mock.method(amp, 'threads', async () => ({ threads }));
+  t.mock.method(amp, 'sidebar', async () => ({ recentThreads: threads, sourceThreadAncestors: { child: ['P'], personal: ['P'] } }));
+  t.mock.method(amp, 'startedThreads', async () => [{ threadID: 'child' }]);
+  t.mock.method(amp, 'messagesPage', async (id: string, from: number, limit: number) => {
+    if (id === 'missing') throw Error('offline');
+    const turns = [message({ fromExecutorThreadID: starts.get(id) }), message({ fromExecutorThreadID: 'P' })];
+    return { messages: turns.slice(from, from + limit), nextMessageIndex: null };
+  });
+  const { work } = await sidebar();
+  assert.equal(work.length, threads.length);
+  for (const w of work) assert.deepEqual(Reflect.get(w, 'starter'), starts.has(w.id) ? { id: starts.get(w.id), title: starts.get(w.id) } : undefined, w.id);
+});
 
 test('identical words on Space workers: only a direct owner turn clears the wait', async t => {
   const before = new Date(at - 1000).toISOString();
