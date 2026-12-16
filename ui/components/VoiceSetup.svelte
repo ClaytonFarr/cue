@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { BROWSER_SPEECH } from '../lib/api.ts';
   import { parakeet } from '../lib/browser-stt.svelte.ts';
   import { acceptVoiceSetup, closeVoiceSetup, openVoiceSettings, setupText, voiceSetup } from '../lib/voice-setup.svelte.ts';
 
@@ -35,7 +36,7 @@
 {#if voiceSetup.purpose}
   <div class="voice-setup" role="dialog" tabindex="-1" aria-labelledby="voice-setup-title" bind:this={panel} style={place}
     onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeVoiceSetup(); } }}>
-    <div class="head"><h2 id="voice-setup-title">{text.title}</h2><button class="link" onclick={openVoiceSettings}>Voice Settings</button></div>
+    <div class="head"><h2 id="voice-setup-title">{text.title}</h2>{#if BROWSER_SPEECH}<button class="link" onclick={openVoiceSettings}>Voice Settings</button>{/if}</div>
     {#if downloading}
       <p role="status">{progress}</p>
       <progress max="1" value={fraction ?? undefined}></progress>

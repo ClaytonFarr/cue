@@ -15,6 +15,15 @@
   let status = $state<any>(null);
   let error = $state('');
   let stopping = $state(false);
+  let settingUp = $state(false);
+  let setupError = $state('');
+  async function setup() {
+    settingUp = true;
+    setupError = '';
+    try { status = await api('voice/setup', {}); error = ''; }
+    catch (e: any) { setupError = e.message; }
+    finally { settingUp = false; }
+  }
   let localVoices = $state<SpeechSynthesisVoice[]>([]);
   const previewing = $derived(browserSpeech.speaking && browserSpeech.key === 'voice-preview');
   onDestroy(() => { if (browserSpeech.key === 'voice-preview') stopSpeech(); });
@@ -67,7 +76,7 @@
   const natural = $derived(speechChoice.engine === 'neural');
   /** Which kind of voice reads aloud. Lifelike downloads only when its Download button is pressed. */
   let voiceChoice = $state<'builtin' | 'lifelike'>(speechChoice.engine === 'neural' ? 'lifelike' : 'builtin');
-  const voiceLocked = $derived(browserDictation.active || neuralSpeech.status === 'generating');
+  const voiceLocked = $derived(inCall() || browserDictation.active || neuralSpeech.status === 'generating' || neuralSpeech.status === 'loading');
   /** Back to built-in voices: turning Lifelike off deletes its download. */
   function chooseBuiltIn() { voiceChoice = 'builtin'; if (natural || neuralSpeech.status !== 'off') useSystemSpeech(); }
   const voiceNote = $derived(voiceChoice === 'builtin' ? 'Comes with this device and sounds synthetic.'
@@ -97,7 +106,7 @@
       <div class="set state">
         <p class="note" class:error={dictationError} role={dictationError ? 'alert' : 'status'}>{dictationNote}</p>
         {#if dictationChoice === 'browser'}
-          {#if browserNeedsSetup}<button onclick={installBrowserSpeech}>{browserSpeechPack.status === 'error' ? 'Try Again' : 'Turn On'}</button>
+          {#if browserNeedsSetup}<button disabled={dictationLocked} onclick={installBrowserSpeech}>{browserSpeechPack.status === 'error' ? 'Try Again' : 'Turn On'}</button>
           {:else if browserSpeechPack.status === 'downloading'}<span class="value" aria-live="polite">Turning on…</span>{/if}
         {:else if parakeet.status === 'checking' || parakeet.status === 'unchecked'}<span class="value" aria-live="polite">Checking…</span>
         {:else if parakeet.status === 'loading'}<span class="value" aria-live="polite">Downloading{parakeet.progress ? ` ${parakeet.progress}` : '…'}</span>
@@ -125,7 +134,7 @@
       <div class="set">
         <label for="voice">Voice</label>
         {#if voiceChoice === 'lifelike'}
-          <select id="voice" value={speechChoice.neuralVoice} onchange={(e) => chooseNeuralVoice(e.currentTarget.value)}>
+          <select id="voice" disabled={voiceLocked} value={speechChoice.neuralVoice} onchange={(e) => chooseNeuralVoice(e.currentTarget.value)}>
             {#each NEURAL_VOICES as voice}<option value={voice.id}>{voice.name}</option>{/each}
           </select>
         {:else}
@@ -142,6 +151,22 @@
       {#if browserSpeech.key === 'voice-preview' && browserSpeech.error}<p class="note error" role="alert">{browserSpeech.error}</p>{/if}
     </div>
   {:else}
+    <div class="item">
+      <div class="set">
+        <span>Local Voice</span>
+        {#if status?.state === 'setup'}
+          <span class="value" role="status">{status.setup === 'environment' ? 'Installing voice software…'
+            : status.setup === 'models' ? `Preparing models · ${(status.bytes / 1e9).toFixed(1)} of ${(status.total / 1e9).toFixed(1)} GB on disk`
+            : 'Checking speech and voice offline…'}</span>
+        {:else if status?.state === 'missing' || status?.state === 'error'}
+          <button disabled={settingUp || inCall()} onclick={setup}>{status.state === 'error' ? 'Repair Voice' : 'Set Up Voice'}</button>
+        {:else}<span class="value" role="status">{status ? 'Installed' : 'Checking…'}</span>{/if}
+      </div>
+      {#if status?.state === 'missing' || status?.state === 'error'}
+        <p class="note">Installs the speech software and any missing models (about 2.8 GB for both). No microphone access needed.</p>
+        {#if setupError || status.error}<p class="note error" role="alert">{setupError || status.error}</p>{/if}
+      {/if}
+    </div>
     <div class="item set">
       <label for="mic">Microphone</label>
       <select id="mic" value={call.mic} onchange={(e) => setMic(e.currentTarget.value)} onfocus={loadDevices}>
@@ -165,9 +190,9 @@
     <div class="item set">
       <span>Speech Engine</span>
       <span class="value" role="status">{process}{#if status?.memory?.physical_footprint_bytes} · {(status.memory.physical_footprint_bytes / 1e9).toFixed(1)} GB{/if}
-        <button onclick={stop} disabled={stopping || !status || status.state === 'off'}>Stop</button></span>
+        <button onclick={stop} disabled={stopping || !status || status.state === 'off' || status.state === 'setup'}>Stop</button></span>
     </div>
     <p class="note">Starts when you dictate or call, and stays ready 10 minutes after, so the next one starts at once.</p>
-    {#if error || status?.error}<p class="note error" role="alert">{error || status.error}</p>{/if}
+    {#if error}<p class="note error" role="alert">{error}</p>{/if}
   {/if}
 </section>

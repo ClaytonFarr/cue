@@ -12,6 +12,7 @@
   import { purgeMarkdownCaches } from './lib/markdown.ts';
   import { purgePuckCache } from './lib/puck.svelte.ts';
   import { call, inCall, purgeCall } from './lib/voice.svelte.ts';
+  import { closeVoiceSetup } from './lib/voice-setup.svelte.ts';
   import { dialogs } from './lib/dialog.svelte.ts';
   import Icon from './components/Icon.svelte';
   import { setCueBar } from './lib/cue-theme.svelte.ts';
@@ -192,6 +193,7 @@
     purgeThreadCaches();
     purgeMarkdownCaches();
     purgePuckCache();
+    closeVoiceSetup(false);
     purgeCall();
     dialogs.ask?.resolve(false);
     dialogs.ask = null;

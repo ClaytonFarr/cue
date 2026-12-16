@@ -67,8 +67,19 @@ _MODEL = None
 def shared():
     global _MODEL
     if _MODEL is None:
-        _MODEL = _EXECUTOR.submit(load_model, MODEL).result()
-        _EXECUTOR.submit(lambda: list(_MODEL.generate("Ready.", voice="af_heart", speed=1.0, lang_code="a"))).result()  # loads the phonemizer
+        def load():
+            # Misaki tries to install its phonemizer if the spaCy package is missing.
+            # It must come from the lockfile, not a subprocess during a call.
+            import spacy.util
+            if not spacy.util.is_package("en_core_web_sm"):
+                raise RuntimeError("Missing English phonemizer. Repair voice in Settings.")
+            model = load_model(MODEL)
+            chunks = list(model.generate("Ready.", voice="af_heart", speed=1.0, lang_code="a"))
+            if not any(np.asarray(chunk.audio).size for chunk in chunks):
+                raise RuntimeError("Kokoro produced no audio. Repair voice in Settings.")
+            return model
+
+        _MODEL = _EXECUTOR.submit(load).result()
     return _EXECUTOR, _MODEL
 
 
