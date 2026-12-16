@@ -67,3 +67,18 @@ test('clear short decisions still answer the actual question', async () => {
     ['When should the export run?', 'Run it at 4am UTC.'],
   ]) assert.equal((await classify(ask, draft, answer)).intent, 'answer', draft);
 });
+
+test('a complete choice can include a schedule, but not an ungrounded condition or assignment', async () => {
+  const cases = [
+    ['Should we retain backups or delete them?', 'Delete them on Friday.', 'Delete them on your date.'],
+    ['Ada and Lin are available. Who covers Paris and Rome?', 'Ada for Rome and Lin for Paris.', 'Ada for Rome and your pick for Paris.'],
+    ['Ada and Lin are available. Who covers Paris and Rome?', 'Lin for Rome and Ada for Paris.', 'Lin for Rome and Ada for Rome.'],
+  ];
+  for (const [ask, yes, no] of cases) {
+    assert.equal((await classify(ask, yes, answer)).intent, 'answer', yes);
+    assert.equal((await classify(ask, no, answer)).intent, 'clarify', no);
+  }
+  for (const text of ['Which rows did you suggest?', 'Which rows did you remove for me?', 'Ask them what the plan you proposed costs.']) {
+    assert.equal((await classify(question, text, async () => '{"intent":"ask-worker"}', 'Removed 17 rows.')).intent, 'clarify', text);
+  }
+});

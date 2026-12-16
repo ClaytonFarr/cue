@@ -51,7 +51,7 @@ if (args.join(' ') === 'auth status --json') {
     console.log(JSON.stringify({loggedIn:false,authMethod:'none',apiProvider:'firstParty'}));
     process.exit(1);
   }
-  console.log(JSON.stringify({loggedIn:true,authMethod:mode === 'key' ? 'api_key' : 'claude.ai',apiProvider:mode === 'cloud'?'bedrock':'firstParty',email:'private@example.org'}));
+  console.log(JSON.stringify({loggedIn:true,authMethod:mode === 'key' ? 'api_key' : 'claude.ai',apiProvider:mode === 'cloud'?'bedrock':'firstParty',email:'private@example.org',orgId:mode==='other-org'?'other':'original'}));
   process.exit(mode === 'inconsistent' ? 1 : 0);
 }
 if (process.env.USER !== os.userInfo().username) process.exit(4);
@@ -196,10 +196,11 @@ test('Claude preflight updates the selected account and the discussion without a
     accounts: [], active: null, saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
   }, async () => { throw Error(); }, claudeStatus);
   let puck = 0;
-  for (const [name, expected] of [['out', 'signed-out'], ['key', 'api-key'], ['changed', 'unknown']]) {
+  for (const [name, expected] of [['out', 'signed-out'], ['key', 'api-key'], ['changed', 'unknown'], ['other-org', 'unknown']]) {
     mode('ok');
     await accounts.change({ action: 'check' });
     await accounts.change({ action: 'claude' });
+    assert.match(accounts.identity, /^claude:[a-f0-9]{64}$/);
     const turn = accounts.bind(async () => { puck++; return 'Puck'; });
     const chat = discussion(() => 'owner', async () => 'When?', () => 'current', turn);
     mode(name);

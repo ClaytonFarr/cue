@@ -317,11 +317,15 @@ test('expired attempts stop before exchange; restarted copies serialize one rota
   await a.finish(begin());
   const restart = profile('a');
   await assert.rejects(restart.prove(), /sign in/i);
+  assert.equal(restart.identity, undefined);
   restart.resume(0);
+  assert.match(restart.identity!, /^codex:[a-f0-9]{64}$/);
+  assert.equal(restart.identity, a.identity);
   await Promise.all([a.prove(), restart.prove()]);
   assert.equal(requests.filter(r => r.endsWith('/token')).length, 2);
   assert.equal(await restart.disconnect(), true);
   assert.equal(a.active, null);
+  assert.equal(a.identity, undefined);
   await assert.rejects(a.prove(), /sign in/i);
 });
 
