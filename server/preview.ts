@@ -106,7 +106,7 @@ const taxMessage = { messageId: 'M-cue-tax-update', role: 'assistant', content: 
 chats.get('T-preview-client')!.events.push({ method: 'message_added', params: { message: taxMessage } });
 for (const f of cueFixtures) {
   const chat = chats.get(f.thread)!;
-  (chat.events.find(e => e.method === 'message_added')!.params.message as any).content = [{ type: 'text', text: `${f.project} / ${f.title}\n\n${f.summary}\n\n${f.question}\n\nDisposable acceptance fixture. No account work or external deadline is implied.` }];
+  (chat.events.find(e => e.method === 'message_added')!.params.message as any).content = [{ type: 'text', text: `${f.project} / ${f.title}\n\n${f.summary}\n\n${f.show ? f.show + '\n\n' : ''}${f.question}\n\nDisposable acceptance fixture. No account work or external deadline is implied.` }];
 }
 if ((await cue.read()).record.revision === 0) {
   for (const f of cueFixtures) {

@@ -1,4 +1,4 @@
-// Real CueView on the disposable preview. Only the owner of the user turn is simulated.
+// Real CueView on the disposable preview. Synthetic turns, call state and stale-source response.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -23,10 +23,12 @@ try {
   ab('click', pricing);
   wait('document.querySelectorAll("figure.shown td").length === 6');
   ab('fill', '#cue-draft', 'Keep this draft');
+  wait('!document.querySelector(".toast")');
   shot('before');
   const parts = run(`window.begin = (await import('/lib/evidence-screen.ts')).beginEvidenceTurn;
     window.first = begin(); return first.parts.map(p => p.text)`);
   assert.deepEqual(parts, ['Plan', 'Checkout', 'Launch draft', 'Monthly', '$25', '$29', 'Annual', '$249', '$290']);
+  assert.equal(run('const t = begin(); return t.reply(t.block)'), true);
   assert.equal(run('window.nextTurn = begin(); return first.reply(first.parts[7].id)'), false);
   assert.equal(run('return nextTurn.reply("#cue-draft")'), false);
   assert.equal(run('return nextTurn.reply(nextTurn.parts[7].id)'), false);
@@ -57,14 +59,17 @@ try {
   ab('fill', '#cue-draft', '');
   ab('click', '.subject .home-link');
   run(`window.voice = await import('/lib/voice.svelte.ts'); window.c = voice.call;
+    const {record} = await (await fetch('/api/cue')).json();
+    const entry = id => { const a = record.asks.find(a => a.id === id); return {id, question:a.question,
+      title:record.subjects.find(s => s.id === a.subject).title, sourceKey:JSON.stringify(a.sources)}; };
     c.target = { kind:'puck', thread:null, title:'Puck', asks:[
-      {id:'ask-pricing', title:'Annual Pricing'}, {id:'ask-research', title:'Buyer Research'}, {id:'removed', title:'Old project'}] };
+      entry('ask-pricing'), entry('ask-research'), {...entry('ask-copy'),sourceKey:'old'}, {...entry('ask-copy'),id:'removed'}] };
     c.state = 'listening'; c.focus = true;
     window.stateOfScreen = () => [c.onAsk?.id ?? null, document.querySelector('.talk-mode h1')?.textContent, document.querySelector('.subject h1')?.textContent ?? null];`);
   wait('!!document.querySelector(".talk-mode h1")');
   const home = run('return stateOfScreen()');
   assert.equal(home[0], null);
-  run(`c.lines = [{who:'puck', text:'Annual Pricing', at:1}]`);
+  run(`voice.callLine({who:'puck', text:'Annual Pricing', at:1})`);
   assert.deepEqual(run('return stateOfScreen()'), home);
   assert.deepEqual(run('return begin().asks.map(a => a.ask).sort()'), ['ask-pricing', 'ask-research']);
   for (const action of ['send', 'answer', 'edit', 'removed']) {
@@ -79,11 +84,19 @@ try {
   assert.equal(run('return openTurn.reply(openTurn.asks.find(a => a.ask === "ask-research").id)'), false);
   assert.equal(run('const talk = begin(); return talk.reply(talk.parts[7].id)'), true);
   assert.deepEqual(run('return [...document.querySelectorAll("[data-pointed]")].map(e => [!!e.closest(".talk-mode"),e.textContent])'), [[true, '$249']]);
-  run(`c.lines.push({who:'puck', text:'Buyer Research', at:2})`);
+  run(`voice.callLine({who:'puck', text:'Buyer Research', at:2})`);
   assert.deepEqual(run('return stateOfScreen()'), onPrice);
+  wait(`document.querySelector('.talk-mode').getAnimations({subtree:true}).every(a => a.effect.getTiming().iterations === Infinity || a.playState === 'finished')`);
   shot('talk');
+  run(`voice.callLine({who:'you', text:'Show Buyer Research', at:3})`);
+  assert.deepEqual(run('return stateOfScreen()'), ['ask-research', 'Buyer Research', 'Which buyer group should the next interviews cover?']);
+  run(`voice.callLine({who:'you', text:'Show Annual Pricing', at:4})`);
+  assert.deepEqual(run('return stateOfScreen()'), onPrice);
+  run(`voice.callLine({who:'you', text:'Show Buyer Research', at:3})`);
+  assert.deepEqual(run('return stateOfScreen()'), onPrice);
   run(`window.late = begin(); c.focus = false`);
   wait('!document.querySelector(".talk-mode")');
+  ab('click', '.type-instead');
   ab('fill', '#cue-draft', 'Stay here');
   assert.equal(run('const t = begin(); return t.reply(t.asks.find(a => a.ask === "ask-research").id)'), false);
   assert.deepEqual(run('return stateOfScreen()'), [onPrice[0], null, onPrice[2]]);
@@ -99,4 +112,25 @@ try {
   assert.deepEqual(run('return stateOfScreen()'), onPrice);
   shot('stale');
   console.log('PASS Talk opening, unsupported commands, removed ask, accepted ask, Talk target, refusal, late reply and stale source');
+
+  run(`sessionStorage.setItem('cue:sample','1'); sessionStorage.setItem('cue:demo','many')`);
+  ab('open', base);
+  wait('!!document.querySelector(".ask-row")');
+  const ids = run(`window.begin = (await import('/lib/evidence-screen.ts')).beginEvidenceTurn;
+    const {record} = (await import('/lib/sample-data.ts')).sampleCue('many');
+    return Object.fromEntries(record.asks.map(a => [record.subjects.find(s => s.id === a.subject).title, a.id]))`);
+  for (const [title, selector, index, text] of [
+    ['Mac Install Test', 'pre', 0, 'pnpm test:mac-install'],
+    ['Library Test Readiness', 'li', 3, 'Libraries connected in the last 2 homes'],
+    ['Thread Line on the Frame', 'img', 0, "The frame on a wall: A shows the photo alone, B adds the thread's line"],
+  ]) {
+    ab('click', `[data-ask="${ids[title]}"]`);
+    wait(`!!document.querySelector('figure.shown ${selector}')`);
+    if (selector === 'img') wait(`document.querySelector('figure.shown img').naturalWidth > 0`);
+    assert.equal(run(`const t = begin(); return t.reply(t.parts[${index}].id)`), true);
+    assert.deepEqual(run(`return [...document.querySelectorAll('[data-pointed]')].map(n => [n.localName,(n.alt ?? n.textContent).trim()])`), [[selector, text]]);
+    shot(selector);
+    ab('click', '.subject .home-link');
+  }
+  console.log('PASS rendered sample command, fourth checklist item and local image');
 } finally { ab('close'); }

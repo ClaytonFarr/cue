@@ -17,6 +17,7 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import Icon from './Icon.svelte';
   import { markdown } from '../lib/markdown.ts';
+  import { indexFigure } from '../lib/evidence-screen.ts';
   import LivePuck from './LivePuck.svelte';
 
   let { project = null }: { project?: { id: string; name: string } | null } = $props();
@@ -200,7 +201,7 @@
   </header>
 
   <div class="stage" class:setup><div class="fly" in:fly|global={{ out: false }} out:fly|global={{ out: true }}><div class="grow"><div class="figure" bind:this={figure}><LivePuck src={puck.settings?.avatar.image ?? ''} gaze={reduced ? undefined : gaze} mouth={reduced ? undefined : mouth} /></div></div></div>
-    {#if shown}<figure class="visual md" aria-label="From the report" transition:fade={{ duration: reduced ? 0 : 300 }}>{@html markdown(shown)}{#if code !== null}<button class="text-btn copy" onclick={() => copy(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
+    {#if shown}<figure class="visual md" aria-label="From the report" use:indexFigure={call.focus && focus?.id ? focus.id + ':' + shown : null} transition:fade={{ duration: reduced ? 0 : 300 }}>{@html markdown(shown)}{#if code !== null}<button class="text-btn copy" onclick={() => copy(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
   </div>
 
   <div class="now">

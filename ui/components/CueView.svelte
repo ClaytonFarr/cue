@@ -2,7 +2,8 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH, INSTALL_COMMAND } from '../lib/api.ts';
-  import { call, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, setFocusHost, startCall, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, startCall, toggleMute } from '../lib/voice.svelte.ts';
+  import { indexAsks, indexFigure } from '../lib/evidence-screen.ts';
   import { talkDeck, talkOpening } from '../lib/talk-opening.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
@@ -77,7 +78,7 @@
     const deck = ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
     const opening = snapshot ? talkOpening(deck, working) : undefined;
     await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
-      asks: snapshot ? ordered.slice(0, 10).map(a => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show })) : undefined }), from);
+      asks: snapshot ? ordered.slice(0, 10).map(askInfo) : undefined }), from);
   }
   // A minimized Puck call lives in Cue itself (Clayton, 2026-12-09): on Home under Home's Puck, where Talk was; on an
   // ask in place of the composer, with Puck. The corner bar is for other pages, and for Cue while a pane covers it.
@@ -89,22 +90,24 @@
   $effect(() => { if (!inCall()) typing = false; });
   // After Type Instead on an ask the composer has no call controls, so the corner bar comes back.
   $effect(() => { dock.home = cueCall && !(selected && typing); });
-  onDestroy(() => { dock.home = false; setFocusHost(null); });
+  onDestroy(() => { dock.home = false; call.onAsk = null; });
   // One state (Clayton, 2026-12-09: the header showed a feature while he was back on Home): in Cue the call is on the
   // page he is on, Home or an ask, and the talk moves it by opening that ask, as if he clicked it.
-  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show });
-  $effect(() => { if (active && puckCall) call.onAsk = current ? askInfo(current) : null; });
-  let pendingAsk = $state<string | null>(null);
-  $effect(() => { const a = snapshot && pendingAsk ? asks.find(x => x.id === pendingAsk) : undefined; if (snapshot) pendingAsk = null; if (a && active && inCall()) void choose(a, true); });
+  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, sourceKey: JSON.stringify(a.sources) });
+  const available = (a: CueAsk) => !a.pending && !stale(a) && !error;
   $effect(() => {
-    if (!active) return void setFocusHost(null);
-    // Not while a pane is open or a reply is being written: the talk then leaves the page, and the header, as they are.
-    setFocusHost((ask) => {
-      // Before Home has read its asks, the move waits for them.
-      if (!snapshot) return void (pendingAsk = ask.id ?? null);
-      const a = ask.id ? asks.find(x => x.id === ask.id) : undefined;
-      if (!a || pane || (selected && drafts[selected]?.trim()) || (typing && (homeDraft.trim() || document.activeElement === field)) || a.id === selected) return;
+    call.onAsk = puckCall && active && current ? { ...askInfo(current), show: available(current) && current.state === 'open' && !work && !pane ? current.show : undefined } : null;
+  });
+  $effect(() => {
+    if (!cueCall || work || workOpen || cueBar.open || busy || sending) return;
+    const here = selected;
+    const targets = ordered.filter(a => available(a) && deck.some(d => d.id === a.id && d.title === subject(a.subject)?.title &&
+      d.question === a.question && d.sourceKey === JSON.stringify(a.sources)));
+    return indexAsks(targets.map(a => a.id), id => {
+      const a = targets.find(t => t.id === id);
+      if (!a || here === id || (here ? drafts[here]?.trim() : homeDraft.trim()) || (typing && document.activeElement === field)) return false;
       void choose(a, true);
+      return true;
     });
   });
   const themeIds = Object.keys(CUE_THEMES);
@@ -576,7 +579,11 @@
           <div class="bd">
           <div class="body summary">{@render sum(current)}</div>
           <!-- One block of the report, exactly as written, when seeing it helps decide (decided 2026-12-09). -->
-          {#if current.show}{@const code = codeOf(current.show)}<figure class="shown md">{@html markdown(current.show)}{#if code !== null}<button class="text-btn copy" onclick={() => copyShown(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
+          {#if current.show && available(current)}{@const code = codeOf(current.show)}
+            <figure class="shown md" use:indexFigure={active && current.state === 'open' && !work && !pane && !call.focus && !workOpen && !cueBar.open ? JSON.stringify([current.id, current.sources, current.show]) : null}>
+              {@html markdown(current.show)}{#if code !== null}<button class="text-btn copy" onclick={() => copyShown(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}
+            </figure>
+          {/if}
           <!-- A settled ask is read-only: the helper refuses parking or answering it, so the page says how it ended instead. -->
           {#if current.state === 'resolved'}<p class="reason">Done {day(current.updatedAt)} · {outcomeText(current)}</p>
           {:else}

@@ -1,5 +1,7 @@
 # Capability map
 
+**M7 (O, synthetic only):** [Evidence and local screen targets](m7.md) use the existing report read. No new Amp capability, row or live verification credit.
+
 **Local agent selection:** [Separate Studio trials](tier3-signin.md) verified one live synthetic proposal each through Codex and Claude Code. Preferences and Puck fallback still need end-to-end proof. No change to Amp's own model picker, calls or verification counts.
 
 **Local routing trial:** [GLiNER failed the usefulness check](router-recheck.md) and stays offline. No new Amp capability, call or verification credit.

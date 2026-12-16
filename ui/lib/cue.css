@@ -3,6 +3,7 @@
    theme name. Literal colours are Cue tokens (ui/lib/cue-themes.ts); the prototype's Talk, model picker and dictation are not
    ported (text-first round). */
 section.cue,section.cue *{box-sizing:border-box}
+:is(section.cue .shown,.talk-mode .visual) [data-pointed]{outline:2px solid var(--project,var(--fg));outline-offset:-2px;background:color-mix(in srgb,var(--project,var(--fg)) 12%,transparent)}
 section.cue{font:var(--fs,15px)/1.5 var(--font);font-weight:400;--ink:var(--fg);--panel:var(--bg-raised);--line:var(--rule);--soft:var(--bg-subtle);--mute:var(--muted);--r:var(--radius-l);--bw:1px;--sh:none;--serif:var(--cue-display);--display:var(--cue-display);--measure:780px;--on-c:var(--bg);--alert:var(--danger)}
 [data-cue-controls=square] section.cue,[data-cue-controls=hard] section.cue{--bw:2px}
 [data-cue-controls=hard] section.cue{--sh:3px 3px 0 var(--ink)}

@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**M7 (O, synthetic only):** [Evidence checks](m7.md) compare the block with visible text in the existing source read. The source cache adds block hashes, never report text. A hash-only legacy check withholds the block until rechecked. Screen targets stay local. No new call or change to the unpublished Amp routes.
+
 **Local providers:** [Studio's isolated Codex and Claude Code trials](tier3-signin.md) used provider clients outside Amp. They add no Amp call and do not verify Puck fallback or readings in the app.
 
 **Local routing trial:** The [offline router](router-recheck.md) has no app endpoint or Amp calls. [Connected plugin generation](model-jobs.md#connected-plugin-trial---dec-15) was a synthetic experiment outside the app.

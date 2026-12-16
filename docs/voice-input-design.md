@@ -1,5 +1,7 @@
 # Voice: design and current state
 
+**M7 candidate, Dec 16 (O, synthetic only).** [Screen actions](m7.md) supersede the Dec 9 focus rule below on this branch. Cue responds locally to a new user line naming one ask in the original deck that still matches the open ask and its source. It does not replay the transcript or let an unpaired Puck line, greeting or acknowledgement move the page. The page owns the header. Stale or pending evidence hides the block on both surfaces. No change to audio or routing. Real calls remain unverified.
+
 Status 2026-12-08. How dictation, calls and Read Aloud work in Cue, what is decided and what has been checked. Marks: **D** documented, **O** observed, **I** inferred or untested. Companion: [design system](design-system.md).
 
 ## Where voice runs
