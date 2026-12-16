@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack, tick } from 'svelte';
   import { api } from '../lib/api.ts';
   import { browserSpeech, speak, stopSpeech } from '../lib/browser-speech.svelte.ts';
   import type { Character, Exchange } from '../../server/discussions.ts';
@@ -7,11 +7,18 @@
   let { ask, busy }: { ask: string; busy: boolean } = $props();
   let history = $state<{ turns: Exchange[]; provider: string; character: Character }>();
   let unavailable = $state(false);
+  let submitted = false;
   $effect(() => {
-    if (busy) return;
+    if (busy) { submitted = true; return; }
     let active = true;
-    void api(`cue/discussion/${ask}`).then(value => {
-      if (active) { history = value; unavailable = false; }
+    // The parent keys this instance by ask. Unrelated snapshots must not reload its history.
+    void untrack(() => api(`cue/discussion/${ask}`)).then(async value => {
+      if (!active) return;
+      history = value;
+      unavailable = false;
+      await tick();
+      if (active && submitted) document.querySelector('[data-discussion]:last-of-type')?.scrollIntoView({ block: 'nearest' });
+      submitted = false;
     }).catch(() => { if (active) { history = undefined; unavailable = true; } });
     return () => { active = false; };
   });

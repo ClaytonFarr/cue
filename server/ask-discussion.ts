@@ -8,7 +8,6 @@ import { coordinatorIdentity } from './coordinator-identity.ts';
 import { cueKnowledge } from './coordinator-service.ts';
 import { Discussions } from './discussions.ts';
 import { localModels } from './model-setup.ts';
-import { puckConversation } from './sidebar.ts';
 import { readOnly, trial } from './trial.ts';
 
 let db: Database.Database | undefined;
@@ -41,7 +40,11 @@ export async function askDiscussion(ask?: string, signal = new AbortController()
       trial?.discussion(id);
       return id;
     },
-    owned: async id => current() && Boolean(await puckConversation(id, owner)) && current(),
+    owned: async id => {
+      // Only startPuck-created bindings, never editor chats. Avoid a first-page probe on every view.
+      const { threads } = await amp.threads({ limit: 1, threadIDs: [id], includeArchived: true });
+      return current() && threads.some(t => t.id === id && t.creatorUserID === owner && t.agentMode === 'puck' && !t.archived);
+    },
     history: async (id, from) => (await amp.messagesPage(id, from, 3)).messages,
     send: (id, messageId, text) => threadSocket(id).call(socket => {
       if (!current()) throw Error('Account changed');
