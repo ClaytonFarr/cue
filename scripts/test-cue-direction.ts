@@ -154,6 +154,23 @@ for (const [intent, text] of [
   assert.deepEqual(t.attempts, []);
 });
 
+for (const [intent, text] of [
+  ['answer', 'Use slate for the roof.'], ['ask-worker', 'Which panels did you measure?'],
+  ['discuss', 'Which roof panels did you measure for it?'],
+]) test(`M8 recovery: missing worker evidence cannot authorize ${intent}`, async ctx => {
+  const { t, submit, state, chat, work, discussions } = await routing('Roof: slate or tile?', 'The roof panels need replacement.');
+  ctx.after(t.close);
+  work.workerText = '';
+  const session = chat();
+  session.record({ ask: 'ask-pricing', id: 'prior', kind: 'discuss', text: 'Any concerns?', reply: 'The roof panels need inspection.' });
+  state.intent = intent;
+  const result = await submit({ text }, session);
+  assert.equal(result.intent, 'clarify');
+  assert.equal(result.quoteId, undefined);
+  assert.deepEqual(discussions, []);
+  assert.deepEqual(t.attempts, []);
+});
+
 async function quoted(ctx: import('node:test').TestContext, intent = 'answer') {
   const r = await routing('Which records should we inspect?');
   ctx.after(r.t.close);
