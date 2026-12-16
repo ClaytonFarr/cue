@@ -4,7 +4,8 @@ import { amp as cli, currentUserId } from './amp/cli.ts';
 import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { noteThreads } from './amp/history.ts';
-import { trial, denied } from './trial.ts';
+import { trial, denied, readOnly } from './trial.ts';
+import { threadSocket, type ThreadEvent, type ThreadSocket } from './amp/threadSocket.ts';
 
 /**
  * The sidebar (docs/build-plan.md, "Sidebar"): Puck, Pinned, Projects (their Spaces and the chats not in a
@@ -40,6 +41,7 @@ export type Item = {
   commits?: number;
   /** The thread that started this one (`parentThreadID`); it reports to that thread. */
   startedBy?: string | null;
+  dialog?: 'pending' | 'unknown';
   /** The Space a pinned child thread belongs to, for Pinned's hover card. */
   spaceName?: string;
   /** In a Space's Chats: 1 when the row belongs under the nearest row above it with depth 0, which started it. */
@@ -67,6 +69,34 @@ function asking(side: any): string | null {
 function answeredAt(t: any, side: any): string | null {
   const at = side?.meta?.lastUserMessageAt, by = side?.meta?.lastUserMessageBy;
   return typeof at === 'string' && typeof by === 'string' && by === (t.creatorUserID ?? side?.creatorUserID) ? at : null;
+}
+
+export function pendingDialog(log: ThreadEvent[]) {
+  const pending = new Set<string>();
+  for (const { method, params } of log) {
+    if (method !== 'plugin_message') continue;
+    const { event, data } = params.message ?? {};
+    if (event === 'plugin.ui.snapshot') {
+      pending.clear();
+      for (const r of data.requests ?? []) if (r.status === 'pending') pending.add(r.requestId);
+    } else if (event === 'plugin.ui.request_added' && data.request?.status === 'pending') pending.add(data.request.requestId);
+    else if (event === 'plugin.ui.request_settled' || event === 'plugin.ui.request_removed') pending.delete(data.requestId ?? data.request?.requestId);
+  }
+  return pending.size > 0;
+}
+
+/** Amp may send the snapshot after the resume acknowledgement, especially on cold starts. */
+export async function dialogState(socket: Pick<ThreadSocket, 'log' | 'subscribe'>): Promise<Item['dialog']> {
+  const snapshot = (e: ThreadEvent) => e.method === 'plugin_message' && e.params.message?.event === 'plugin.ui.snapshot';
+  if (!socket.log.some(snapshot) && !pendingDialog(socket.log)) {
+    await new Promise<void>(resolve => {
+      const done = () => { clearTimeout(timeout); unsubscribe(); resolve(); };
+      const timeout = setTimeout(done, 2000);
+      const unsubscribe = socket.subscribe(e => { if (snapshot(e) || pendingDialog([e]) || e.method === 'cue_closed') done(); });
+    });
+  }
+  if (pendingDialog(socket.log)) return 'pending';
+  return socket.log.some(snapshot) ? undefined : 'unknown';
 }
 
 function toItem(t: any, side: any | undefined): Item {
@@ -203,6 +233,12 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>) {
     return !me || !t.creatorUserID || t.creatorUserID === me;
   });
   const items = mine.map((t) => toItem(t, sideById.get(t.id)));
+  // A live choice can be in tool_use without any status flag. Never infer a choice from its text.
+  if (!readOnly) await Promise.all(items.filter(i => i.kind === 'chat' && i.state === 'tool_use').map(async i => {
+    try {
+      i.dialog = await threadSocket(i.id).call(dialogState);
+    } catch { i.dialog = 'unknown'; }
+  }));
   const spaces = items.filter((i) => i.kind === 'space');
   const kids = await Promise.all(spaces.map((s) => children(s.id)));
   const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);

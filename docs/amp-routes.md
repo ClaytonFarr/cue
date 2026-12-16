@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**[M5](m5.md) discovery:** Home uses the existing unpublished `client_resume` to read `plugin.ui.snapshot` and request events for chats listed in `tool_use` (O: T1). A list row marked idle or missing state does not trigger Home discovery. That is not proof a dialog is absent.
+
 **Local providers:** [Studio's isolated Codex and Claude Code trials](tier3-signin.md) used provider clients outside Amp. They add no Amp call and do not verify Puck fallback or readings in the app.
 
 **Local routing trial:** The [offline router](router-recheck.md) has no app endpoint or Amp calls. [Connected plugin generation](model-jobs.md#connected-plugin-trial---dec-15) was a synthetic experiment outside the app.

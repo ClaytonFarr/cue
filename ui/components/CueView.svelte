@@ -115,6 +115,7 @@
   const closeBar = async () => { setCueBar(false); await tick(); (document.querySelector('#cue-draft, #cue-home') as HTMLElement | null)?.focus({ preventScroll: true }); };
   const stepTheme = (by: number) => setCueTheme(themeIds[(themeIds.indexOf(cueTheme.id) + by + themeIds.length) % themeIds.length]);
   const asks = $derived(snapshot?.record.asks ?? []);
+  const dialogs = $derived(workRead?.work.filter(w => w.dialog) ?? []);
   const current = $derived(asks.find(a => a.id === selected));
   const pressing = (a: CueAsk) => cuePressing(a, now);
   const provisional = (a: CueAsk) => snapshot?.provisional?.includes(a.id);
@@ -544,7 +545,7 @@
   {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}</div>{/snippet}
 <!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
 {#snippet quiet()}{#if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
-  {:else if sync?.ok && !sync.waiting}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
+  {:else if sync?.ok && !sync.waiting && !dialogs.length && workRead && !workError}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
 {#snippet fr(w: (typeof finished)[number])}<button class="ur finished" data-thread={w.id} style={cueProjectStyle(w.projectId)} onclick={() => openThread(w.id)}><span class="lp">{w.projectName ?? 'Personal'}</span><span class="t"><b>{w.title}</b>{#if w.status}{` · ${w.status}`}{/if}</span><span class="when">{w.commits ? `${w.commits} commit${w.commits === 1 ? '' : 's'}` : new Date(w.finishedAt!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></button>{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
@@ -610,6 +611,10 @@
       </div>
     {:else}
       <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
+      {#each dialogs as item (item.id)}
+        <p class="dialog-wait" role="status">{item.title} · {item.dialog === 'pending' ? 'Dialog waiting' : 'Couldn’t check for a dialog'}
+          <a href={`https://ampcode.com/threads/${item.id}`} target="_blank" rel="noopener noreferrer">Open in Amp</a></p>
+      {/each}
       {#if look.frame === 'board'}
         <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if ordered.length}{@render pri()}{/if}</div>
           {#if !ordered.length && (sync || firstLook)}<div class="tile b-quiet">{@render quiet()}</div>{/if}
@@ -730,6 +735,8 @@
 </section>
 
 <style>
+  .dialog-wait { margin: var(--sp-3) auto; width: min(100%, 42rem); overflow-wrap: anywhere; }
+  .dialog-wait a { margin-inline-start: var(--sp-2); white-space: nowrap; }
   .cue { height:100%; display:flex; min-width:0; }
   .primary { flex:1; min-width:0; display:flex; flex-direction:column; }
   .identity { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
