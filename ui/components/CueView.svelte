@@ -268,16 +268,19 @@
   const orderedAnswers = $derived(offered && screenOrder(offered, pick));
   let turn = $state<{ ask: string; text: string; controller: AbortController } | null>(null);
   // Only the tab that received the question can reply to it. Never restore authority from a draft.
-  let quote = $state<{ ask: string; id: string } | null>(null);
+  let quote = $state<{ ask: string; id: string; turn: string; question: string; response: string; revision: number } | null>(null);
+  const boxText = (ask: string) => quote?.ask === ask ? quote.response : drafts[ask] ?? '';
   let feedback = $state<{ ask: string; question: string; reply: string } | null>(null);
   $effect(() => {
-    if (quote && (!active || workOpen || selected !== quote.ask || pane === 'overview')) quote = null;
-    if (turn && (!active || workOpen || selected !== turn.ask || drafts[turn.ask] !== turn.text || pane === 'overview')) turn.controller.abort();
+    if (quote && (!active || workOpen || selected !== quote.ask || pane === 'overview' || snapshot?.record.revision !== quote.revision)) quote = null;
+    if (turn && (!active || workOpen || selected !== turn.ask || boxText(turn.ask) !== turn.text || pane === 'overview')) turn.controller.abort();
   });
   onDestroy(() => turn?.controller.abort());
 
   async function routeDraft(ask: CueAsk, text: string) {
     if (!snapshot) return;
+    const revision = snapshot.record.revision;
+    const draft = drafts[ask.id];
     const controller = new AbortController();
     const id = `d-${crypto.randomUUID()}`;
     const report = (reply: string) => { feedback = { ask: ask.id, question: ask.question, reply }; };
@@ -287,16 +290,17 @@
     turn = { ask: ask.id, text, controller };
     try {
       const result = await api<{ intent: string; reply?: string; quoteId?: string; view?: NonNullable<typeof dirView> }>('cue/route', {
-        id, ask: ask.id, generation: snapshot.generation, revision: snapshot.record.revision, text, quoteId: quote?.ask === ask.id ? quote.id : undefined,
+        id, ask: ask.id, generation: snapshot.generation, revision, text, quoteId: quote?.ask === ask.id ? quote.id : undefined,
       }, 'POST', controller.signal);
       if (controller.signal.aborted) return;
-      quote = result.quoteId ? { ask: ask.id, id: result.quoteId } : null;
+      turn = null;
+      quote = result.quoteId && result.reply ? { ask: ask.id, id: result.quoteId, turn: id, question: result.reply, response: '', revision } : null;
       if (result.view) {
         dirView = result.view;
         directionRequest++;
         await refresh();
       } else if (!result.reply) throw Error('Check delivery before trying again.');
-      if (drafts[ask.id] === text && !result.view?.directions.some(d => d.id === id && d.legs[0].state === 'cancelled')) {
+      if (result.intent !== 'clarify' && drafts[ask.id] === draft && !result.view?.directions.some(d => d.id === id && d.legs[0].state === 'cancelled')) {
         drafts[ask.id] = ''; store.set(`compose:cue:${ask.id}`, null);
       }
       await tick();
@@ -311,7 +315,7 @@
   async function direct(typed?: string) {
     if (!current || sending) return;
     // An answer button passes its words; they never enter the box, so a refused answer can't ride along with a later one.
-    const text = typed ?? (drafts[current.id] ?? '');
+    const text = typed ?? boxText(current.id);
     if (!text.trim()) return;
     if (!dirView?.enabled) return say('Sending direction is not enabled here yet. Your draft is kept.');
     if (composer?.busy()) return say('Finish or discard the dictation first.');
@@ -600,7 +604,7 @@
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
           {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
-          {#key current.id}<AskDiscussion ask={current.id} busy={sending} />{/key}
+          {#key current.id}<AskDiscussion ask={current.id} busy={sending} {quote} onexpire={() => quote = null} />{/key}
           {#if dialogWorker?.ask === current.id && current.sources[0]?.thread === dialogWorker.thread}
             <p class="reason" role="alert">Check for a dialog before answering. <a href={`https://ampcode.com/threads/${dialogWorker.thread}`} target="_blank" rel="noreferrer">Open in Amp</a></p>
           {/if}
@@ -663,11 +667,15 @@
         <!-- A settled ask takes no reply (the helper refuses one), so its box is Puck's too, unless a reply was being
              written when it settled: that draft stays in view, and Send says the ask is resolved. -->
         {@const onAsk = Boolean(selected && current) && (current?.state !== 'resolved' || Boolean(drafts[current.id]?.trim())) && pane !== 'overview'}
-        {@const value = onAsk ? drafts[current!.id] ?? '' : homeDraft}
+        {@const value = onAsk ? boxText(current!.id) : homeDraft}
         {@const sug = !onAsk && pane !== 'overview' ? suggestion ?? '' : ''}
         {#if turn && turn.ask === selected}<p role="status" class="reason">Working on your message…</p>{/if}
         <Composer bind:this={composer} bind:field
-          bind:text={() => value, (v) => { if (onAsk) { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); } else homeDraft = v; }}
+          bind:text={() => value, (v) => {
+            if (!onAsk) homeDraft = v;
+            else if (quote?.ask === current!.id) quote.response = v;
+            else { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); }
+          }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
           attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
           placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : askDirections.length ? 'Use Send a Correction to change your reply' : 'Answer, discuss or ask the worker') : 'Ask or give direction'}

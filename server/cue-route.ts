@@ -23,9 +23,12 @@ const decision = z.union([
 type Generate = (input: string) => Promise<string>;
 const normalized = (s: string) => s.trim().replace(/[.!]$/, '').replace(/’/g, "'").replace(/\s+/g, ' ').toLowerCase();
 
+// A conflict vetoes Discuss but cannot authorize either delivery or a quote.
+type Evidence = boolean | 'quote' | 'conflict';
+
 // The classifier proposes a route. Derive independent evidence from the user's
 // clause and worker-visible context. A private discussion is never a source of facts for delivery.
-function supported(intent: 'answer' | 'ask-worker', text: string, question: string, report: string, options: string[], turns: BoxTurn[]) {
+function supported(intent: 'answer' | 'ask-worker', text: string, question: string, report: string, options: string[], turns: BoxTurn[], workerText: string): Evidence {
   const value = normalized(text).replace(/\?$/, '');
   const doc = nlp(text.trim().replace(/[.!?]$/, ''));
   if (doc.length !== 1 || /[;!?\n]/.test(value)) return false;
@@ -47,6 +50,10 @@ function supported(intent: 'answer' | 'ask-worker', text: string, question: stri
   const direct = wh === 0 || is(first, 'Modal', 'Copula', 'Auxiliary') || /^(?:do|does|did|has|have|had)$/.test(first.normal);
   const embedded = wh > 0 && verb(first) && !direct;
   const conjunction = terms.some((t, i) => is(t, 'Conjunction') && !(embedded && i === wh));
+  // A generated summary or private advice cannot supply missing objects for a vetoed route.
+  const visible = words(workerText);
+  const objects = terms.filter(noun);
+  const anchored = objects.length > 0 && objects.every(t => visible.has(t.normal));
   if (intent === 'ask-worker') {
     if (conjunction || /\b(?:us|we|i)\b/.test(value) || terms.at(-1)?.normal === 'me') return false;
     if (embedded) {
@@ -61,28 +68,41 @@ function supported(intent: 'answer' | 'ask-worker', text: string, question: stri
     const secondPerson = terms.some(t => t.normal === 'you');
     const pastAction = secondPerson && terms.some(t => is(t, 'PastTense')) && terms.filter(verb).length >= 2;
     const advice = words(turns.filter(t => t.kind === 'discuss').map(t => t.reply).join(' '));
-    if (secondPerson && terms.some(t => noun(t) && advice.has(t.normal)) && !terms.some(t => verb(t) && grounded(t))) return false;
     // A count already supplied in the report is not a missing detail about the work.
     const counted = new Set([...normalized(report).matchAll(/\b\d+ (\p{L}+)/gu)].map(m => m[1]));
     if (terms.some(t => t.normal === 'many') && terms.some(t => counted.has(t.normal))) return false;
-    return (pastAction && !advice.size) || (terms.some(grounded) && terms.some(t => is(t, 'Verb')) && (terms.some(noun) || secondPerson));
+    const candidate = (pastAction && !advice.size) || (terms.some(grounded) && terms.some(t => is(t, 'Verb')) && (objects.length > 0 || secondPerson));
+    if (terms.some(t => is(t, 'Pronoun') && t.normal !== 'you')) return candidate && 'conflict';
+    // Shared subject matter leaves the addressee of “you” uncertain. Only an action
+    // after the subject can distinguish it from a noun tagged as a verb in the topic.
+    const predicate = terms.slice(terms.findIndex(t => t.normal === 'you') + 1).filter(verb);
+    if (secondPerson && objects.some(t => advice.has(t.normal)) && !predicate.some(grounded)) {
+      return anchored && pastAction && predicate.length === 1 && !terms.some(t => is(t, 'Negative', 'Modal')) ? 'quote' : candidate && 'conflict';
+    }
+    return candidate;
   }
   if (direct || wh >= 0 || /\byou\b/.test(value) || terms.some(t => is(t, 'Condition', 'Negative', 'Modal'))) return false;
   const actions = terms.filter(t => verb(t) && t.normal !== "let's");
-  if (actions.length > 1 || terms.some(t => is(t, 'PastTense'))) return false;
+  if (terms.some(t => is(t, 'PastTense'))) return false;
   if (options.length) {
     const chosen = options.filter(o => ` ${value} `.includes(` ${normalized(o)} `));
     if (chosen.length !== 1) return false;
     const choice = words(chosen[0]);
-    return !conjunction && terms.every(t => choice.has(t.normal) || !noun(t) && !is(t, 'Value') || is(t, 'Date'));
+    if (conjunction) return false;
+    if (actions.length <= 1 && terms.every(t => choice.has(t.normal) || !noun(t) && !is(t, 'Value') || is(t, 'Date'))) return true;
+    // A named choice may itself parse as a verb. Require one action outside
+    // the choice and only worker-visible qualifiers before offering it back.
+    const other = actions.filter(t => !choice.has(t.normal));
+    return anchored && other.length === 1 && other[0] === first && terms.every(t => t === first || visible.has(t.normal)
+      || is(t, 'Determiner', 'Preposition')) && !terms.some(t => is(t, 'Pronoun', 'Possessive')) ? 'quote' : false;
   }
+  if (actions.length > 1) return false;
   if (conjunction) {
     // A compound assignment needs all the named participants and slots exactly once.
     const names = [...question.matchAll(/\b(\p{Lu}\p{L}*) and (\p{Lu}\p{L}*)\b/gu)].flatMap(m => m.slice(1).map(normalized));
     return names.length >= 4 && names.every(name => terms.filter(t => t.normal === name).length === 1)
       && terms.filter(verb).length <= 1 && terms.filter(noun).every(grounded);
   }
-  const objects = terms.filter(noun);
   if (terms.some(concrete)) {
     // A number or date does not resolve an otherwise unsupported reference.
     if (terms.some(t => is(t, 'Pronoun')) && !terms.some(grounded) && !terms.some(t => is(t, 'Money', 'NumericValue'))) return false;
@@ -132,18 +152,22 @@ ${data}`);
   const value = normalized(text);
   const ordinal = /^(?:the )?(first|second|third|fourth|last|\d+(?:st|nd|rd|th))(?: one| option)?$/.exec(value);
   const named = options.length && /\sor\s/i.test(question);
-  const workerQuestion = () => supported('ask-worker', text, question, report, [], turns);
-  const decisionInMessage = () => supported('answer', text, question, report, named ? options : [], turns);
+  const workerQuestion = () => supported('ask-worker', text, question, report, [], turns, workerText);
+  const decisionInMessage = () => supported('answer', text, question, report, named ? options : [], turns, workerText);
+  const delivery = (intent: 'answer' | 'ask-worker', evidence: Evidence): Route => {
+    if (evidence === true) return { intent };
+    return evidence === 'quote' && !pending && !ordinal ? { ...clarify, quote: intent } : clarify;
+  };
   if (result.intent === 'clarify') {
     if (ordinal) return clarify;
     const eligible = result.quote === 'answer' ? !text.includes('?') && decisionInMessage() : workerQuestion();
-    return eligible ? { ...clarify, quote: result.quote } : clarify;
+    return eligible === true || eligible === 'quote' ? { ...clarify, quote: result.quote } : clarify;
   }
   // A competing interpretation can veto a private reply, never authorize a send.
   if (result.intent === 'discuss') {
     return ordinal || decisionInMessage() || workerQuestion() ? clarify : result;
   }
-  if (result.intent === 'ask-worker') return workerQuestion() ? result : clarify;
+  if (result.intent === 'ask-worker') return delivery(result.intent, workerQuestion());
   if (text.includes('?')) return clarify;
   const answer = { intent: 'answer' } as const;
   if (ordinal && named) {
@@ -160,7 +184,7 @@ ${data}`);
     const evidence = [...workerText.matchAll(/^(?:I recommend |Recommendation:\s*)([^!?\n]+?)(?:\.(?:\s|$)|$)/gim)];
     return evidence.length === 1 && evidence[0][1].trim().toLowerCase() === pick.toLowerCase() ? answer : clarify;
   }
-  return decisionInMessage() ? answer : clarify;
+  return delivery(result.intent, decisionInMessage());
 }
 
 const refuse = (message: string): never => { throw Object.assign(Error(message), { status: 409 }); };
@@ -192,7 +216,9 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
       return { intent: prior.intent, view };
     }
     const { chat } = agent;
-    const confirm = /^send quote[.!]?$/i.test(text.trim());
+    // Accept only a complete affirmative delivery instruction. Never strip
+    // question marks or ignore trailing words, edits or destination changes.
+    const confirm = /^(?:(?:yes|yeah|ok|okay),? )?(?:please )?(?:send|forward) (?:it|that|this|(?:the |that |this )?(?:quote|message))(?: to the worker)?(?:,? please)?[.!]?$/i.test(text.trim().replace(/[ \t]+/g, ' '));
     if (confirm && !quoteId) return refuse('No matching quote. Nothing sent.');
     // Consume before freshness checks so a stale confirmation cannot revive later.
     const offer = chat.takeQuote(ask);
@@ -236,7 +262,7 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
       const title = original.workerTitle;
       if (result.quote && title && !sensitive.test(title) && !/[\p{C}\p{Zl}\p{Zp}“”]|\*\*/u.test(title + text)) {
         const action = result.quote === 'answer' ? 'answer' : 'question';
-        const reply = `Send this ${action} to ${title} (${destination}): “${text}”? Reply “Send quote” to confirm.`;
+        const reply = `Send this ${action} to ${title} (${destination}): “${text}”? For example, “Send quote” or “Yes, send it”.`;
         if (reply.length <= 200) {
           const saved = { id, kind: 'clarify', text, reply } as const;
           chat.record({ ask, ...saved });

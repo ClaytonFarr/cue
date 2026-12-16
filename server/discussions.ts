@@ -9,7 +9,7 @@ const character = z.strictObject({
   voice: z.string().max(256).optional(),
 }).nullable();
 export type Character = z.infer<typeof character>;
-export type Exchange = { name: string; text: string; reply: string; provider?: string };
+export type Exchange = { name: string; text: string; reply: string; provider?: string; quoteTurn?: string };
 type Turn = { ask: string; question: string; summary?: string; text: string; id: string };
 export type BoxTurn = Pick<Turn, 'id' | 'text'> & { kind: 'discuss' | 'clarify' | 'answer' | 'ask-worker'; reply: string | null };
 type Puck = {
@@ -206,9 +206,12 @@ export class Discussions {
     this.verify(ask);
     const source = this.attached ? `,CASE WHEN kind='clarify' THEN 'Cue' WHEN json_extract(scope,'$[1]')='puck' THEN 'Amp/Puck'
       WHEN json_extract(scope,'$[1]') LIKE 'codex:%' THEN 'Codex' ELSE 'Claude Code' END AS provider` : '';
-    return this.db.prepare(`SELECT name,text,reply${source} FROM exchanges WHERE ${this.ledger}=? AND ask=? AND reply IS NOT NULL
+    const rows = this.db.prepare(`SELECT id,kind,name,text,reply${source} FROM exchanges WHERE ${this.ledger}=? AND ask=? AND reply IS NOT NULL
       AND kind IN ('discuss','clarify') ORDER BY rowid`)
-      .all(this.attached ? this.profile : this.scope, ask) as Exchange[];
+      .all(this.attached ? this.profile : this.scope, ask) as (Exchange & { id: string; kind: string })[];
+    // Only the tab holding the one-use offer can display the live question.
+    return rows.map(({ id, kind, ...turn }) => kind === 'clarify' && /^Send this (answer|question) to /.test(turn.reply) && turn.reply.includes('“Send quote”')
+      ? { ...turn, quoteTurn: id, reply: 'Cue asked for confirmation before sending these words.' } : turn);
   }
 
   async discuss({ ask, question, summary, text, id }: Turn, current: () => Promise<boolean>) {
