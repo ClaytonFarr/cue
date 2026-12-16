@@ -116,6 +116,8 @@
   const stepTheme = (by: number) => setCueTheme(themeIds[(themeIds.indexOf(cueTheme.id) + by + themeIds.length) % themeIds.length]);
   const asks = $derived(snapshot?.record.asks ?? []);
   const current = $derived(asks.find(a => a.id === selected));
+  const worker = $derived(workRead?.work.find(w => w.id === current?.sources[0]?.thread));
+  const starter = $derived(worker?.starter);
   const pressing = (a: CueAsk) => cuePressing(a, now);
   const provisional = (a: CueAsk) => snapshot?.provisional?.includes(a.id);
   const priorityText = $derived(snapshot?.record.priorities.filter(p => p.retiredAt === null && (p.expiresAt === null || p.expiresAt > now)).at(-1)?.text ?? '');
@@ -570,10 +572,11 @@
         <article class="subject" style={cueProjectStyle(s.project?.id)}>
           <button class="home-link" onclick={goHome}>‹ Home</button>
           <div class="thing ask">
-          <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
+          <header class="hd"><p class="where">{#if s.project}<span class="proj">{s.project.name}</span>{/if}<span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
           {#if provisional(current)}<small>Provisional</small>{/if}
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
+          {#if worker}<p class="asked">Asked by <b>{worker.title}</b>{#if starter}{' · '}Started from <a href={`https://ampcode.com/threads/${starter.id}`} target="_blank" rel="noopener noreferrer">{starter.title}</a>{/if}</p>{/if}
           <div class="body summary">{@render sum(current)}</div>
           <!-- One block of the report, exactly as written, when seeing it helps decide (decided 2026-12-09). -->
           {#if current.show}{@const code = codeOf(current.show)}<figure class="shown md">{@html markdown(current.show)}{#if code !== null}<button class="text-btn copy" onclick={() => copyShown(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
@@ -716,13 +719,11 @@
       {#if snapshot?.unavailable.subjects.length}<p role="status" class="cov">{snapshot.unavailable.subjects.length} saved subjects are unavailable under current source access. Their private history remains stored.</p>{/if}
     </div>
     {:else}{@const es = current ? subject(current.subject) : null}<header class="sheet-head" style={cueProjectStyle(es?.project?.id)}>{#if narrow}<button class="sh-back" onclick={closePane}>‹ Back to {es?.title ?? 'Home'}</button>{/if}<span class="spacer"></span>{#if !narrow}<button class="text-btn sh-wide" aria-pressed={wide} onclick={() => wide = !wide}>{wide ? 'Collapse' : 'Expand'}</button>{/if}<button class="sh-x" aria-label={narrow ? 'Close Details' : 'Close'} onclick={closePane}><svg class="pi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button></header>
-      <!-- Details is the conversation the ask came from, its message marked (decided 2026-12-09: a summary tab repeated the
-           card). One line above it says what the card does not: which work asked, what started that work, and when. -->
-      <p class="crumb" style={cueProjectStyle(es?.project?.id)}><span class="mk">{es?.project?.name ?? 'Personal'}</span>{es?.title ?? ''}</p><h2>Details</h2>
-      {#if current?.sources[0] && evidence}{@const src = current.sources[0]}{@const by = workRead?.work.find(x => x.id === src.thread)?.startedBy}{@const starter = by ? workRead?.work.find(x => x.id === by) : null}{@const space = by ? (starter?.title ?? titles[by] ?? null) : null}
+      <p class="crumb" style={cueProjectStyle(es?.project?.id)}>{#if es?.project}<span class="mk">{es.project.name}</span>{/if}{es?.title ?? ''}</p><h2>Details</h2>
+      {#if current?.sources[0] && evidence}{@const src = current.sources[0]}{@const space = starter?.title}
         <!-- The line names the work that asked, even after a thread link in the transcript opened another chat here. -->
-        <p class="asked">Asked by <b>{titles[src.thread] ?? workName(src.thread)}</b>{#if space}{' · '}started from {space}{/if}{' · '}{stamp(current.openedAt)}</p>
-        <p class="asked-links">{#if evidence.thread !== src.thread}<button class="text-btn" onclick={() => evidence = src}>‹ Back to the ask's chat</button>{:else}<button class="text-btn" onclick={() => openWork(src)}>Open the whole chat</button>{/if}{#if by && space}<button class="text-btn" onclick={() => window.dispatchEvent(new CustomEvent('cue-open', { detail: { id: by, space: starter?.kind === 'space' } }))}>Open {space}</button>{/if}</p>
+        <p class="asked">Asked by <b>{worker?.title ?? titles[src.thread] ?? workName(src.thread)}</b>{#if space}{' · '}started from {space}{/if}{' · '}{stamp(current.openedAt)}</p>
+        <p class="asked-links">{#if evidence.thread !== src.thread}<button class="text-btn" onclick={() => evidence = src}>‹ Back to the ask's chat</button>{:else}<button class="text-btn" onclick={() => openWork(src)}>Open the whole chat</button>{/if}{#if starter}<a href={`https://ampcode.com/threads/${starter.id}`} target="_blank" rel="noopener noreferrer">Open {space} in Amp</a>{/if}</p>
         {#if current.pending || stale(current)}<p class="ev-changed" role="status">The work reported something new. Answers are on hold until you review it.{#if current.pending?.sources[0] && current.pending.sources[0].message !== evidence.message} <button class="text-btn" onclick={() => evidence = current.pending!.sources[0]}>Show the new message</button>{/if}</p>{/if}
       {/if}{/if}
     {#if pane === 'evidence' && evidence}<div class="evidence-view">{#key `${evidence.thread}:${evidence.message}`}{#await views.chat() then { default: ChatView }}<ChatView id={evidence.thread} readOnly sourceMessage={evidence.message || undefined} active={active} onopenthread={(thread, _title, message) => evidence = { thread, message: message ?? '', hash: '' }} />{:catch}{@render unopened()}{/await}{/key}</div>{/if}

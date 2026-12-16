@@ -67,6 +67,38 @@ async function setup() {
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
 const D1 = 'd-pricing-0000000000001';
 
+test('M4: matching questions still have independent destinations', async () => {
+  const t = await setup();
+  try {
+    const text = 'Use slate.';
+    for (const id of ['pricing', 'copy']) {
+      const r = await t.service.read();
+      const ask = r.record.asks.find(a => a.subject === id)!;
+      await t.service.change(r.generation, r.record.revision, { kind: 'ask', id: ask.id, subject: id, content: {
+        question: 'Which tile?', summary: 'Choose a tile.', blocking: null, dueAt: null, sources: ask.sources,
+      } });
+      const updated = await t.service.read();
+      await t.service.change(updated.generation, updated.record.revision, { kind: 'review', id: ask.id });
+      assert.equal((await t.service.read()).record.asks.find(a => a.id === ask.id)?.question, 'Which tile?');
+    }
+    const request = { id: D1, ask: 'ask-pricing', text, corrects: null };
+    const { legs } = await t.directions.plan({ ask: request.ask, text });
+    for (const destination of ['T-copy', 'T-space', 'T-excluded']) {
+      const redirect = { destination, text };
+      for (const bad of [[redirect], [...legs, redirect]]) await assert.rejects(t.directions.send({ ...request, legs: bad }), (e: any) => e.status === 400);
+    }
+    assert.deepEqual(t.attempts, []);
+    assert.deepEqual((await t.directions.view()).directions, []);
+    await t.directions.send({ ...request, legs });
+    await t.settle();
+    assert.deepEqual(t.sends, ['T-price']);
+    const second = await t.directions.plan({ ask: 'ask-copy', text });
+    await t.directions.send({ ...request, id: 'd-copy-0000000000000002', ask: 'ask-copy', legs: second.legs });
+    await t.settle();
+    assert.deepEqual(t.sends, ['T-price', 'T-copy']);
+  } finally { t.close(); }
+});
+
 test('the words go as written: straight to the work that asked only', async () => {
   const t = await setup();
   try {

@@ -267,23 +267,26 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   const retest = !catching && !retestedSaved && (before?.failures ?? 0) > 0;
   if (!catching) retestedSaved = true;
   let listed: ReturnType<typeof sidebar> | undefined;
-  const list = async () => {
-    if (!trial) return sidebar();
+  // The receipt and in-flight checks must see the same delivery snapshot.
+  let delivery: ReturnType<CoordinatorOperations['discover']> | undefined;
+  const discover = () => (delivery ??= cueSending()?.discover());
+  const list = async (open?: string[]) => {
+    if (!trial && !open?.length) return sidebar();
     const receipts = new Map<string, string>();
     try {
-      for (const op of (await cueSending()?.discover())?.operations ?? []) {
+      for (const op of (await discover())?.operations ?? []) {
         if (op.state === 'received' && op.recipient) receipts.set(op.messageId, op.recipient);
       }
-    } catch { /* Without receipts the trial can still notice asks, but cannot infer an author. */ }
-    return sidebar(receipts);
+    } catch { /* Without receipts Cue can still notice asks, but cannot infer an author. */ }
+    return sidebar(receipts, new Set(open));
   };
-  const items = () => (listed ??= list());
+  const items = (open?: string[]) => (listed ??= list(open));
   if (catching) return catching;
   catching = cueCatchUp(service, {
     flagsOnly: readOnly,
     onFlag: () => events.emit('cue'),
     look: async threads => {
-      const { work } = await items();
+      const { work } = await items(threads);
       const { threads: found } = await amp.threads({ limit: threads.length, threadIDs: threads, includeArchived: true });
       return new Map(threads.map(id => {
         const t = found.find(t => t.id === id), w = work.find(w => w.id === id);
@@ -292,7 +295,7 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
         return [id, { gone, answeredAt: w?.answeredAt ?? null, latest: w?.finished && w.finishedAt ? { message: w.finished, at: w.finishedAt } : null }];
       }));
     },
-    inFlight: async () => new Set((await cueSending()?.discover())?.operations.filter(o => ['reserved', 'dispatching', 'unconfirmed'].includes(o.state)).map(o => o.id)),
+    inFlight: async () => new Set((await discover())?.operations.filter(o => ['reserved', 'dispatching', 'unconfirmed'].includes(o.state)).map(o => o.id)),
     work: async () => {
       const { work } = await items();
       // A finished turn: idle, with the ID of the turn Amp last saw finish; the update time only when that is unknown.

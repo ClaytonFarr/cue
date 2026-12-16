@@ -1,5 +1,7 @@
 # Capability map
 
+**M4 (O, restricted):** [Origin and settlement checks](m4.md) found a direct Cue message with no author and a relay with an author. Placement and unrestricted settlement checks are simulated. No new capability, count change or live Space credit.
+
 **Local agent selection:** [Separate Studio trials](tier3-signin.md) verified one live synthetic proposal each through Codex and Claude Code. [Preferences and explicit fallback](tier3-setup.md) have offline fixtures only. O: no change to Amp's own model picker, calls or verification counts. I: live setup, routing and billing.
 
 **Local routing trial:** [GLiNER failed the usefulness check](router-recheck.md) and stays offline. No new Amp capability, call or verification credit.

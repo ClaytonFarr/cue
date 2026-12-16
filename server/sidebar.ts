@@ -3,7 +3,7 @@ import path from 'node:path';
 import { amp as cli, currentUserId } from './amp/cli.ts';
 import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
-import { noteThreads } from './amp/history.ts';
+import { directTurn, noteThreads } from './amp/history.ts';
 import { trial, denied } from './trial.ts';
 
 /**
@@ -29,7 +29,7 @@ export type Item = {
   waitingOnInput: boolean | null;
   /** The status text while the work waits on the person, as Amp's app counts it: the flag set after their last message. */
   asking?: string | null;
-  /** The owner's last message to it (Amp's `meta.lastUserMessageAt` when `lastUserMessageBy` is the owner), else null. */
+  /** Last confirmed direct owner message when checking a wait, reply or open ask. */
   answeredAt?: string | null;
   /** When the agent last stopped (`meta.lastKnownAgentState.updatedAt`): its turn ended (idle) or it stopped with an error. */
   finishedAt?: string | null;
@@ -38,8 +38,10 @@ export type Item = {
   archived: boolean;
   /** Commits Amp links to the work (`linkedCommitCount`). Amp's list has no pull request field (O 2026-12-08, 34 threads). */
   commits?: number;
-  /** The thread that started this one (`parentThreadID`); it reports to that thread. */
+  /** Navigation parent, which can change when the work moves. */
   startedBy?: string | null;
+  /** Listed sender of the first turn, independent of later moves and relays. */
+  starter?: { id: string; title: string };
   /** The Space a pinned child thread belongs to, for Pinned's hover card. */
   spaceName?: string;
   /** In a Space's Chats: 1 when the row belongs under the nearest row above it with depth 0, which started it. */
@@ -51,25 +53,45 @@ export type Project = { id: string; name: string; namespace: string; repo: strin
 const repoName = (url: string | undefined) => (url ? url.replace(/^https?:\/\/[^/]+\/@?/, '').replace(/\.git$/, '') : null);
 
 /** Amp's app counts a thread as waiting on the person when its waiting flag was set after their last message (O 2026-11-30). */
-function asking(side: any): string | null {
+function asking(side: any, answer: string | null): string | null {
   const s = side?.statusMessage;
   if (s?.waitingOnInput !== true || typeof s.text !== 'string' || !s.text.trim()) return null;
-  const set = Date.parse(s.updatedAt), user = Date.parse(side.meta?.lastUserMessageAt);
+  const set = Date.parse(s.updatedAt), user = Date.parse(answer ?? '');
   return Number.isNaN(user) || (!Number.isNaN(set) && set > user) ? s.text.trim() : null;
 }
 
-/**
- * The owner's last message to the thread. Amp records who sent the last message (`meta.lastUserMessageBy`) beside its
- * time, so in a shared thread or Space the time can be someone else's (I; on the owner's account all 29 listed authors
- * were the owner, O 2026-12-08). Another person's message must not settle the owner's ask or hide a reply, so the time
- * counts only when its author is the thread's creator, whose threads are the only ones Cue lists; otherwise unknown.
- */
-function answeredAt(t: any, side: any): string | null {
+// Cache only the turn evidence, never message content or the current account's receipt decision.
+const turns = new Map<string, { version: number; at: string; author?: string; message?: string }>();
+
+// Check only timestamps that could hide a wait or reply, or settle an existing ask.
+async function answeredAt(t: any, side: any, open: boolean, receipts?: ReadonlyMap<string, string>): Promise<string | null> {
   const at = side?.meta?.lastUserMessageAt, by = side?.meta?.lastUserMessageBy;
-  return typeof at === 'string' && typeof by === 'string' && by === (t.creatorUserID ?? side?.creatorUserID) ? at : null;
+  const owner = t.creatorUserID ?? side?.creatorUserID;
+  if (typeof at !== 'string' || !owner || (by ? by !== owner : !receipts?.size)) return null;
+  if (trial) return at; // Already checked against the export and received message IDs.
+  const time = Date.parse(at), last = side.meta.lastKnownAgentState;
+  if (!open && !(side.statusMessage?.waitingOnInput && time >= Date.parse(side.statusMessage.updatedAt))
+    && !(['idle', 'error'].includes(last?.state) && time >= Date.parse(last.updatedAt))) return null;
+  let turn = turns.get(t.id);
+  if (!turn || turn.at !== at || turn.version !== side.v) {
+    const from = Math.max(0, (side.messageCount ?? 0) - 40);
+    const page = await amp.messagesPage(t.id, from, 40).catch(() => null);
+    if (!page || page.nextMessageIndex !== null) return null;
+    const matches = page.messages.filter(m => m.role === 'user' && m.meta?.sentAt === time);
+    if (!matches.length) return null;
+    const m = matches[0];
+    turn = { version: side.v, at };
+    if (matches.length === 1 && directTurn(m)) {
+      turn.author = m.meta.fromUserID;
+      turn.message = m.protocolMessageID ?? m.messageId;
+    }
+    if (Number.isInteger(side.v)) turns.set(t.id, turn);
+  }
+  if (turn.author) return by === owner && turn.author === owner ? at : null;
+  return turn.message && receipts?.get(turn.message) === t.id ? at : null;
 }
 
-function toItem(t: any, side: any | undefined): Item {
+function toItem(t: any, side: any | undefined, answer: string | null = null): Item {
   const mode = t.agentMode ?? side?.agentMode ?? side?.meta?.agentMode ?? null;
   const at = side?.updatedAt ?? (t.userLastInteractedAt ? new Date(t.userLastInteractedAt).toISOString() : new Date(t.created).toISOString());
   return {
@@ -86,8 +108,8 @@ function toItem(t: any, side: any | undefined): Item {
     model: mode === 'project-puck' ? null : mode,
     status: side?.statusMessage?.text ?? null,
     waitingOnInput: typeof side?.statusMessage?.waitingOnInput === 'boolean' ? side.statusMessage.waitingOnInput : null,
-    asking: asking(side),
-    answeredAt: answeredAt(t, side),
+    asking: asking(side, answer),
+    answeredAt: answer,
     finishedAt: ['idle', 'error'].includes(side?.meta?.lastKnownAgentState?.state) && typeof side.meta.lastKnownAgentState.updatedAt === 'string' ? side.meta.lastKnownAgentState.updatedAt : null,
     finished: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.messageID === 'string' ? side.meta.lastKnownAgentState.messageID : null,
     archived: Boolean(t.archived),
@@ -160,7 +182,8 @@ export async function spaceIds() {
  * After a write (a pin, a rename) a read starts fresh, so it never returns the list from before the change.
  */
 let reading: ReturnType<typeof readSidebar> | null = null;
-export function sidebar(receipts?: ReadonlyMap<string, string>) {
+export function sidebar(receipts?: ReadonlyMap<string, string>, open?: ReadonlySet<string>) {
+  if (!trial && (open?.size || receipts?.size)) return readSidebar(receipts, open);
   // A trial export is a full thread read. The helper refreshes it once per check; page requests share that result.
   if (trial && receipts) reading = null;
   const mine = (reading ??= readSidebar(receipts).finally(() => { if (!trial && reading === mine) reading = null; }));
@@ -172,12 +195,19 @@ export function sidebarChanged() { if (!trial) reading = null; }
 export function trialAnswerAt(messages: any[], owner: string, worker: string, receipts?: ReadonlyMap<string, string>) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role !== 'user' || typeof m.meta?.sentAt !== 'number' || m.meta.fromToolUseID || m.meta.fromExecutorThreadID) continue;
-    if (m.meta.fromUserID === owner || receipts?.get(m.protocolMessageID ?? m.messageId) === worker) return new Date(m.meta.sentAt).toISOString();
+    if (!directTurn(m)) continue;
+    if (m.meta.fromUserID ? m.meta.fromUserID === owner : receipts?.get(m.protocolMessageID ?? m.messageId) === worker) return new Date(m.meta.sentAt).toISOString();
   }
 }
 
-async function readSidebar(receipts?: ReadonlyMap<string, string>) {
+async function listedItems(threads: any[], sideById: Map<string, any>, open?: ReadonlySet<string>, receipts?: ReadonlyMap<string, string>) {
+  return Promise.all(threads.map(async t => {
+    const side = sideById.get(t.id);
+    return toItem(t, side, await answeredAt(t, side, open?.has(t.id) ?? false, receipts));
+  }));
+}
+
+async function readSidebar(receipts?: ReadonlyMap<string, string>, open?: ReadonlySet<string>) {
   me ??= await currentUserId();
   const [{ threads }, side, projs] = await Promise.all([amp.threads({ limit: 200 }), amp.sidebar(), projects()]);
   // The trial's scoped list lacks the live sidebar's status. Keep only the worker's status and turn evidence.
@@ -202,7 +232,12 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>) {
     if ((s?.labels ?? []).some((l: any) => (l.name ?? l) === 'shaper')) return false;
     return !me || !t.creatorUserID || t.creatorUserID === me;
   });
-  const items = mine.map((t) => toItem(t, sideById.get(t.id)));
+  const items = await listedItems(mine, sideById, open, receipts);
+  await Promise.all(items.filter(i => i.kind === 'chat' && (i.asking || i.startedBy || fam.space.has(i.id) || open?.has(i.id))).map(async i => {
+    const id = await sourceOf(i.id).catch(() => null);
+    const starter = id && items.find(t => t.id === id);
+    if (starter && starter !== i) i.starter = { id: starter.id, title: starter.title };
+  }));
   const spaces = items.filter((i) => i.kind === 'space');
   const kids = await Promise.all(spaces.map((s) => children(s.id)));
   const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);
@@ -252,7 +287,8 @@ async function sourceOf(id: string): Promise<string | null> {
     }
   })();
   if (id in sources!) return sources![id];
-  const meta = (await amp.messagesPage(id, 0, 1)).messages[0]?.meta ?? {};
+  const meta = (await amp.messagesPage(id, 0, 1)).messages[0]?.meta;
+  if (!meta) return null;
   return (sources![id] = meta.fromExecutorThreadID ?? null);
 }
 
@@ -288,8 +324,7 @@ export async function spaceThreads(space: string) {
   if (!ids.length) return [];
   const { threads } = await amp.threads({ limit: ids.length, includeArchived: true, threadIDs: ids });
   const sideById = new Map(side.recentThreads.map((t: any) => [t.id, t]));
-  const rows = threads
-    .map((t) => toItem(t, sideById.get(t.id)))
+  const rows = (await listedItems(threads, sideById))
     .sort((a, b) => Number(a.archived) - Number(b.archived) || b.updatedAt.localeCompare(a.updatedAt));
   // Nest each row under its starter when both are in the same group (active or archived).
   const parentOf = (i: Item) => {
