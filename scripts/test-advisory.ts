@@ -83,4 +83,14 @@ test('accept owned collaborative work, never a different account, destination or
   await assert.rejects(run());
   assert.equal(calls, 6);
   assert.equal((await knowledge.read()).record.revision, focus.revision);
+  let activeId: string | null = null, attempts = 0;
+  const local = modelAccounts(access.owner, {
+    codexAvailable: true, choices: [{ id: 'chatgpt:a', name: 'sample', saved: true }], get activeId() { return activeId; },
+    resume(id) { activeId = String(id); return 'sample'; }, async disconnect() { throw Error(); }, async discuss() { attempts++; return 'wrong'; },
+  }, async () => { throw Error(); }, async () => 'signed-out');
+  await local.change({ action: 'resume', id: 'chatgpt:a' });
+  const askLocal = local.start(access, async () => { attempts++; return 'Puck'; });
+  activeId = null;
+  await assert.rejects(askLocal(focus, 'Friday', AbortSignal.timeout(1000)), { message: local.status().notice });
+  assert.equal(attempts, 0);
 });

@@ -1,6 +1,35 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { modelAccounts } from '../server/model-accounts.ts';
+import { PlanError } from '../server/chatgpt-http.ts';
+
+test('stale Preferences cannot select or disconnect a replacement row or replay a failed plan request', async () => {
+  const one = { id: 'chatgpt:one', name: 'one@example.org', saved: true };
+  const two = { id: 'chatgpt:two', name: 'two@example.org', saved: true };
+  const choices = [one, two], calls: string[] = [];
+  let activeId: string | null = null;
+  const accounts = modelAccounts(() => 'owner', {
+    codexAvailable: true, choices, get activeId() { return activeId; },
+    resume(id) { activeId = String(id); return one.name; },
+    async disconnect(id) { calls.push(`disconnect:${id}`); return true; },
+    async discuss() { calls.push(String(activeId)); throw new PlanError(429); },
+  }, async () => { throw Error(); }, async () => 'missing');
+  const { id } = accounts.status().accounts[0];
+  choices.reverse();
+  await accounts.change({ action: 'resume', id });
+  assert.equal(activeId, one.id);
+  const run = () => accounts.bind(async () => { calls.push('Amp/Puck'); return 'Puck'; })('test', async () => '', AbortSignal.timeout(1000));
+  await assert.rejects(run(), PlanError);
+  assert.equal(accounts.status().selected, id);
+  choices.pop();
+  await assert.rejects(accounts.change({ action: 'resume', id }));
+  await assert.rejects(accounts.change({ action: 'disconnect', id }));
+  await assert.rejects(accounts.change({ action: 'resume', index: 0 }));
+  await accounts.change({ action: 'puck' });
+  assert.deepEqual(calls, [one.id]);
+  await run();
+  assert.deepEqual(calls, [one.id, 'Amp/Puck']);
+});
 
 test('missing Codex blocks sign-in, resume and a selected turn but leaves disconnect and explicit Puck available', async () => {
   let available = true, active: number | null = null;

@@ -56,6 +56,9 @@ if (args.join(' ') === 'auth status --json') {
 }
 if (process.env.USER !== os.userInfo().username) process.exit(4);
 const webFetchDisabled = process.env.CLAUDE_CODE_DISABLE_WEB_FETCH === '1';
+if (mode === 'retry-controls' && (process.env.CLAUDE_CODE_MAX_RETRIES !== '0' || process.env.CLAUDE_CODE_NONSTREAMING_TIMEOUT_RETRIES !== '0'
+  || ['NO_MODEL_FALLBACK','DISABLE_NONSTREAMING_FALLBACK','DISABLE_REFUSAL_FALLBACK','DISABLE_REFUSAL_RETRY','DISABLE_MODEL_ACCESS_FALLBACK']
+    .some(name => process.env['CLAUDE_CODE_'+name] !== '1'))) process.exit(6);
 if (webFetchDisabled) record('web-fetch disabled');
 record(JSON.stringify(args));
 const send = x => console.log(JSON.stringify(x));
@@ -102,6 +105,14 @@ createInterface({input:process.stdin}).on('line', line => {
 });`, { mode: 0o700 });
   return { mode, log };
 }
+
+test('only the SDK child receives the no-retry and no-model-fallback settings', async t => {
+  const { mode } = setup(t);
+  mode('retry-controls');
+  const before = process.env.CLAUDE_CODE_MAX_RETRIES;
+  assert.equal(await claudeTurn('synthetic', async () => '', AbortSignal.timeout(5000)), 'synthetic response');
+  assert.equal(process.env.CLAUDE_CODE_MAX_RETRIES, before);
+});
 
 test('the SDK only accepts a proposal after the CLI confirms the tool list', async t => {
   const { mode } = setup(t);
@@ -215,7 +226,7 @@ test('a different valid Claude login requires a fresh choice before any prompt',
   await assert.rejects(run());
   await assert.rejects(choose(first));
   assert.equal(puck, 0);
-  assert.doesNotMatch(log(), /prompt/);
+  assert.doesNotMatch(log(), /prompt|web-fetch disabled/);
   await choose(next.claudeEmail!);
   assert.equal(await run(), 'synthetic response');
   assert.equal(log().split('prompt\n').length, 2);

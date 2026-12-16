@@ -21,7 +21,7 @@ function setup(t: import('node:test').TestContext) {
   const requests: string[] = [];
   const issued = randomUUID();
   let params: URLSearchParams;
-  const controls = { nonce: '', subject: 'one', scope, audience: client as string | string[], azp: undefined as string | undefined,
+  const controls = { nonce: '', subject: 'one', email: 'one@example.org', scope, audience: client as string | string[], azp: undefined as string | undefined,
     nbf: 0, skew: 0, lifetime: 300, tokenType: 'Bearer', jwksFailure: false, issuer, revoked: true, badSignature: false, incomplete: false, item: 'pine',
     expires: 3600, extra: false, failure: '', refreshError: '', revoke: [] as number[], nonempty: false, rotated: false };
   const transport: typeof fetch = async (url, options) => {
@@ -46,7 +46,7 @@ function setup(t: import('node:test').TestContext) {
       assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('base64url'), params.get('code_challenge'));
       const now = Math.floor(Date.now() / 1000);
       // Sign even malformed claims so the verifier, not the fixture producer, rejects them.
-      const claims = { nonce: controls.nonce || params.get('nonce'), azp: controls.azp, nbf: controls.nbf,
+      const claims = { nonce: controls.nonce || params.get('nonce'), azp: controls.azp, nbf: controls.nbf, email: controls.email,
         sub: controls.subject, aud: controls.audience, iss: controls.issuer, iat: now + controls.skew, exp: now + controls.lifetime };
       const jwt = await new CompactSign(Buffer.from(JSON.stringify(claims)))
         .setProtectedHeader({ alg: 'RS256', kid: 'test' }).sign(keys.privateKey);
@@ -293,15 +293,27 @@ test('two concurrent registrations share a host, not tokens or identities', asyn
   assert.match(host!, /^urn:uuid:[a-f0-9-]{36}$/);
   other.authorize(auth);
   other.controls.audience = 'oaiapp_two';
+  other.controls.email = 'two@example.org';
   await Promise.all([a.finish(first), second.finish(new URLSearchParams({ state: auth.searchParams.get('state')!, code:'two', client_id:'oaiapp_two' }))]);
   const restart = profile('a');
   assert.equal(restart.accounts.length, 2);
   assert.notEqual(a.active, second.active);
+  const choices = restart.choices;
+  assert.equal(choices[a.active!].name, 'one@example.org');
+  assert.equal(choices[second.active!].name, 'two@example.org');
+  assert.notEqual(choices[0].id, choices[1].id);
+  assert.doesNotMatch(JSON.stringify(choices), /oaiapp|renew|identity|access/);
+  assert.equal(restart.activeId, null);
+  restart.resume(choices[second.active!].id);
+  assert.equal(restart.activeId, second.activeId);
   const returning = restart.begin(redirect, a.active!).searchParams;
   assert.equal(returning.get('ext_agent_host_id'), host);
   assert.equal(returning.get('client_id'), client);
   assert.ok(returning.has('id_token_hint'));
   await a.disconnect();
+  assert.doesNotMatch(JSON.stringify(restart.choices), /one@example/);
+  assert.throws(() => restart.resume(choices[1 - second.active!].id));
+  assert.equal(restart.activeId, second.activeId);
   assert.equal(restart.begin(redirect, 1 - second.active!).searchParams.has('id_token_hint'), false);
   assert.equal(restart.begin(redirect, second.active!).searchParams.get('client_id'), 'oaiapp_two');
 });
