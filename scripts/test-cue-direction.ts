@@ -10,22 +10,23 @@ import { CoordinatorJournal } from '../server/coordinator-journal.ts';
 import { CoordinatorOperations } from '../server/coordinator-operations.ts';
 import { CueDirections, replyAfter } from '../server/cue-direction.ts';
 import { routeMessage } from '../server/cue-route.ts';
+import { Discussions } from '../server/discussions.ts';
 import { routeLabel } from '../ui/lib/route-label.ts';
 
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
 type Mode = 'ok' | 'late' | 'stall' | 'drop';
 
-async function setup() {
+async function setup(questionA = 'Change checkout?', summary = 'Summary.') {
   const dir = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/cue-direction-test-'));
   const live = new Map([['T-price/M-price', body('Checkout charges $249. Change it?')], ['T-copy/M-copy', body('Copy is ready. Publish?')]]);
   const fresh: string[] = [];
   const service = new CueService(new CueStore(path.join(dir, 'cue'), scope), { check: () => {}, source: async (s, now) => { if (now) fresh.push(s.thread); return live.get(`${s.thread}/${s.message}`); }, visit: async () => false });
-  for (const [id, thread, message, question] of [['pricing', 'T-price', 'M-price', 'Change checkout?'], ['copy', 'T-copy', 'M-copy', 'Publish copy?']]) {
+  for (const [id, thread, message, question] of [['pricing', 'T-price', 'M-price', questionA], ['copy', 'T-copy', 'M-copy', 'Publish copy?']]) {
     let r = await service.read();
     await service.change(r.generation, r.record.revision, { kind: 'subject', subject: { id, title: id === 'pricing' ? 'Annual Pricing' : 'Launch Copy', project: null } });
     r = await service.read();
-    await service.change(r.generation, r.record.revision, { kind: 'ask', id: `ask-${id}`, subject: id, content: { question, summary: 'Summary.', blocking: null, dueAt: null, sources: [{ thread, message, hash: cueSourceHash(live.get(`${thread}/${message}`)!) }] } });
+    await service.change(r.generation, r.record.revision, { kind: 'ask', id: `ask-${id}`, subject: id, content: { question, summary, blocking: null, dueAt: null, sources: [{ thread, message, hash: cueSourceHash(live.get(`${thread}/${message}`)!) }] } });
   }
   // The work side: what actually arrived, by recipient and message ID. "late" arrives but its receipt shows only after reveal().
   const arrived = new Set<string>(), hidden = new Set<string>();
@@ -70,15 +71,21 @@ async function setup() {
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
 const D1 = 'd-pricing-0000000000001';
 
-async function routing() {
-  const t = await setup();
+async function routing(question?: string, summary?: string) {
+  const t = await setup(question, summary);
+  const prompts: string[] = [], discussions: string[] = [];
+  const open = () => new Database(path.join(t.dir, 'chat.sqlite'));
+  let db = open();
+  const chat = () => new Discussions(db, 'owner', async data => { discussions.push(data); return 'Finch: apricot. Choose May.'; });
+  const close = t.close;
+  t.close = () => { db.close(); close(); };
   const { generation, record } = await t.service.read();
   const ask = record.asks[0];
   const request = { generation, revision: record.revision, ask: ask.id, text: '  Keep $249.\n', id: D1 };
   const work = { thread: 'T-price', owner: scope.ownerId, latest: 'M-price', open: true, blocked: false, collaborators: 2 };
   const focus = new AbortController(), agent = new AbortController();
   const state = { owner: scope.ownerId, generation, revision: record.revision, provisional: false, competing: false,
-    resolved: false, pending: false, turns: 0, intent: 'answer', after: () => {}, claim: () => {} };
+    resolved: false, pending: false, turns: 0, intent: 'answer', basis: 'message', after: () => {}, claim: () => {} };
   const access = { owner: () => state.owner, work: async () => work, knowledge: { read: async () => {
     const read = await t.service.read();
     const reserved = read.record.directions.length > 0;
@@ -93,10 +100,92 @@ async function routing() {
   } } };
   const submit = (patch = {}) => routeMessage({ ...request, ...patch }, access, t.directions, {
     signal: AbortSignal.any([focus.signal, agent.signal]),
-    generate: async () => { state.turns++; state.after(); return JSON.stringify({ intent: state.intent, reply: state.intent === 'discuss' ? 'Consider tax first.' : undefined }); },
+    chat: chat(),
+    generate: async prompt => { prompts.push(prompt); state.turns++; state.after(); return JSON.stringify({ intent: state.intent, basis: state.intent === 'answer' ? state.basis : undefined }); },
   });
-  return { t, submit, state, work, focus, agent };
+  return { t, submit, state, work, focus, agent, chat, prompts, discussions, reopen: () => { db.close(); db = open(); } };
 }
+
+const assent = 'Sounds good, go with your suggestion.';
+const recommendation = 'Work recommends: April. Dropped 17 rows.';
+const months = 'May or April?';
+for (const [summary, advice, basis, send] of [
+  [recommendation, true, 'worker', false], [recommendation, false, 'worker', true],
+  ['Puck suggests: April.', false, 'worker', false], [recommendation, true, 'message', false],
+  ['Work recommends: June.', false, 'worker', false], ['Puck suggests: May.\nWork recommends: April.', false, 'worker', false],
+] as const) test(`M8 provenance ${summary} advice=${advice} basis=${basis}`, async ctx => {
+  const { t, state, submit } = await routing(months, summary);
+  ctx.after(t.close);
+  if (advice) {
+    state.intent = 'discuss';
+    assert.equal((await submit({ text: 'What do you recommend?', id: `${D1}a` })).intent, 'discuss');
+  }
+  state.intent = 'answer'; state.basis = basis;
+  const result = await submit({ text: assent });
+  assert.equal(result.intent, send ? 'answer' : 'clarify');
+  assert.deepEqual(t.texts('T-price'), send ? [assent] : []);
+  assert.deepEqual(t.texts('T-copy'), []);
+});
+
+test('M8: full scoped recall, summary evidence and exact worker question', async ctx => {
+  const { t, state, submit, chat, prompts, discussions } = await routing(months, recommendation);
+  ctx.after(t.close);
+  await chat().discuss({ ask: 'ask-copy', question: 'Copy?', text: 'blueberry', id: 'other' }, async () => true);
+  state.intent = 'discuss';
+  for (const text of ['Remember saffron', 'What risk did you mention?', 'How many rows were dropped?', 'Why?', 'What else?', 'And then?']) {
+    assert.equal((await submit({ text, id: crypto.randomUUID() })).intent, 'discuss');
+  }
+  for (const data of [prompts.at(-1)!, discussions.at(-1)!]) {
+    assert.match(data, /Dropped 17 rows/); assert.match(data, /Finch: apricot/); assert.match(data, /saffron/);
+    assert.doesNotMatch(data, /blueberry/);
+  }
+  const input = JSON.parse(prompts.at(-1)!.split('\n').at(-1)!);
+  assert.equal(input.question, months);
+  assert.deepEqual(input.options, ['May', 'April']); assert.deepEqual(input.screen, ['April', 'May']);
+  assert.equal(input.recommendation.by, 'work');
+  state.intent = 'ask-worker';
+  const text = '  Which rows did you remove?\n';
+  assert.equal((await submit({ text })).intent, 'ask-worker');
+  assert.deepEqual(t.texts('T-price'), [text]);
+  assert.deepEqual(chat().turns('ask-pricing').map(r => r.kind), [...Array(6).fill('discuss'), 'ask-worker']);
+  assert.equal(chat().turns('ask-pricing').at(-1)?.reply, 'received');
+});
+
+test('M8: a specific clarification survives reopen, no second question or implicit forwarding', async ctx => {
+  const { t, submit, state, reopen, prompts, chat } = await routing(months, recommendation);
+  ctx.after(t.close);
+  state.intent = 'discuss'; await submit({ text: 'Which is better?', id: `${D1}a` });
+  state.intent = 'answer';
+  const first = await submit({ text: 'ok, do that then', id: `${D1}b` });
+  assert.match(first.reply, /May.*April.*\?|April.*May.*\?/);
+  reopen();
+  assert.equal((await chat().view('ask-pricing')).at(-1)?.reply, first.reply);
+  const next = await submit({ text: 'pass it on', id: `${D1}c` });
+  assert.ok(prompts.at(-1)?.includes(first.reply));
+  assert.equal(next.reply, 'Nothing sent. Type your choice in your own words.');
+  assert.deepEqual(t.attempts, []);
+  assert.equal((await submit({ text: 'April' })).intent, 'answer');
+  assert.deepEqual(t.texts('T-price'), ['April']);
+});
+
+for (const question of [months, 'April or May?']) test(`M8 ordinal: ${question}`, async ctx => {
+  const { t, submit } = await routing(question, recommendation);
+  ctx.after(t.close);
+  const text = 'the first one';
+  assert.equal((await submit({ text })).intent, question === months ? 'clarify' : 'answer');
+  assert.deepEqual(t.texts('T-price'), question === months ? [] : [text]);
+});
+
+for (const phase of ['after', 'claim'] as const) test(`M8 conversation changes at ${phase}`, async ctx => {
+  const { t, state, chat, submit } = await routing(months, recommendation);
+  ctx.after(t.close);
+  state[phase] = () => {
+    state[phase] = () => {};
+    chat().record({ ask: 'ask-pricing', id: 'other-tab', kind: 'clarify', text: 'ok', reply: 'Which?' });
+  };
+  await assert.rejects(submit({ text: 'April' }), /Nothing sent/);
+  t.restart(); await t.settle(); assert.deepEqual(t.attempts, []);
+});
 
 test('M8: a recorded routed direction is never available for legacy automatic dispatch', async ctx => {
   const { t, submit } = await routing();
@@ -273,12 +362,14 @@ test('M8: the route body cannot supply any destination, even alongside a valid r
 });
 
 test('M8: fail closed before disclosure, after generation and at claim, even on restart', async () => {
-  for (const phase of ['before', 'after', 'claim'] as const) for (const key of ['latest', 'collaborator', 'resolved', 'closed', 'owner', 'account', 'agent', 'focus', 'revision', 'generation', 'pending', 'provisional', 'competing', 'restart']) {
+  for (const phase of ['before', 'after', 'claim'] as const) for (const key of ['latest', 'collaborator', 'resolved', 'closed', 'owner', 'account', 'agent', 'focus', 'revision', 'generation', 'pending', 'provisional', 'competing', 'restart', 'dialog', 'unknown']) {
     if (key === 'restart' && phase !== 'claim') continue;
     const { t, submit, state, work, agent, focus } = await routing();
     const change = () => {
       switch (key) {
         case 'latest': work.latest = 'M-new-reply'; break;
+        case 'dialog': work.blocked = true; break;
+        case 'unknown': Reflect.deleteProperty(work, 'blocked'); break;
         case 'collaborator': work.latest = 'M-new-user'; break;
         case 'closed': work.open = false; break;
         case 'owner': work.owner = 'other'; break;
@@ -302,19 +393,18 @@ test('M8: fail closed before disclosure, after generation and at claim, even on 
   }
 });
 
-// Separate acceptance gate while the discussion design is undecided. No provider or worker.
-if (process.env.M8_ASSENT) for (const advice of [true, false]) {
+for (const advice of [true, false]) {
   for (const text of ['Sounds good, go with your suggestion.', 'Yes, follow the recommendation.', 'Let’s go with what you advised.', 'Keep $249.']) {
     test(`M8 assent ${advice ? 'after advice' : 'without discussion'}: ${text}`, async () => {
       const { t, submit, state } = await routing();
       try {
         if (advice) {
           state.intent = 'discuss';
-          assert.equal((await submit({ text: 'What should we do about checkout?' })).intent, 'discuss');
+          assert.equal((await submit({ text: 'What should we do about checkout?', id: `${D1}a` })).intent, 'discuss');
         }
         state.intent = 'answer'; // Simulate an agent that confidently forwards ambiguous wording.
         const before = await t.service.read();
-        const result = await submit({ text });
+        const result = await submit({ text, id: `${D1}b` });
         if (text === 'Keep $249.') {
           assert.equal(result.intent, 'answer');
           assert.deepEqual(t.texts('T-price'), [text]);
@@ -333,9 +423,9 @@ test('M8: discussion and clarification leave the decision open', async () => {
   const { t, submit, state } = await routing();
   try {
     state.intent = 'discuss';
-    assert.equal((await submit({ text: 'What risks do you see?' })).intent, 'discuss');
+    assert.equal((await submit({ text: 'What risks do you see?', id: `${D1}a` })).intent, 'discuss');
     state.intent = 'answer';
-    assert.equal((await submit({ text: 'ok, do that then' })).intent, 'clarify');
+    assert.equal((await submit({ text: 'ok, do that then', id: `${D1}b` })).intent, 'clarify');
     assert.deepEqual(t.sends, []);
     assert.equal((await submit()).intent, 'answer');
     assert.deepEqual(t.texts('T-price'), ['  Keep $249.\n']);
