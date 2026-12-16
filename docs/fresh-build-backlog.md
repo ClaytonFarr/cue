@@ -2,6 +2,10 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
+### M7 - two asks in one input
+
+O (synthetic): “Annual Pricing or Buyer Research?” leaves the page and Talk header unchanged. The Dec 9 behavior selected the first newly named ask. Keep the refusal until a check can distinguish a request to move from a comparison without guessing the intended target.
+
 ### M7 - suggested replies inside a report
 
 O (synthetic): The block extractor stops at the first line containing `<suggested-replies>`, even inside a code example. This can hide that example and later blocks. Distinguish literal examples from the actual suggestions boundary without joining fragments or exposing suggestions as evidence.
