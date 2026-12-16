@@ -35,4 +35,6 @@ Reproduce with `pnpm exec tsx --test scripts/test-{model-accounts,model-setup,cl
 
 **Open for Clayton.** Should revocation be an exception to the no-automatic-retry rule? Cue currently removes the local grant and attempts revocation once. A transient failure leaves remote access uncertain and Cue cannot try again after deletion. The reviewer recommends restoring two bounded retries for cleanup only. Keep one attempt unless Clayton decides otherwise. Separately, disconnect removes the email with the grant. Numbered rows make repeat sign-in harder. The subject check still rejects another identity. Discuss a recognizable label without retaining personal details during the three-state setup review.
 
-**Next:** recheck the restored setup paragraph. Keep the live gate closed. Future authorized app proof must cover the actual owner, sign-in, selection, login loss, a fresh explicit fallback, readings and billing separately. Do not repeat the closed provider trials.
+**Offline review closed.** Opus accepted the restored three-state setup question at `61b7db6`. It remains open for Clayton. No code changed after `13f8ebf`.
+
+**Next:** keep the live gate closed. Future authorized app proof must cover the actual owner, sign-in, selection, login loss, a fresh explicit fallback, readings and billing separately. Do not repeat the closed provider trials.
