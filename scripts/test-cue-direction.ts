@@ -171,6 +171,55 @@ test('M8: switching providers or restoring partial history cannot erase advice',
   }
 });
 
+test('M8: approved A to B to A preserves ordered history, but approval never travels', async ctx => {
+  const t = await setup(months, recommendation);
+  ctx.after(t.close);
+  const { generation } = await t.service.read();
+  const profile = JSON.stringify([scope.ownerId, scope.helperId, scope.base, generation]);
+  const db = new Database(path.join(t.dir, 'history.sqlite'));
+  ctx.after(() => db.close());
+  db.prepare('ATTACH DATABASE ? AS knowledge').run(path.join(t.dir, 'cue/cue-record-v1.sqlite'));
+  const ask = 'ask-pricing';
+  const calls: { who: string; history: {text:string;reply:string}[] }[] = [];
+  const open = (who: string, session = new AbortController(), owner = profile) => new Discussions(db, JSON.stringify([owner, who]), async input => {
+    calls.push({ who, history: JSON.parse(input).history });
+    return `reply ${who}`;
+  }, owner, true, session.signal);
+  const submit = (chat: Discussions, text: string) => chat.discuss({ ask, id: text, text, question: months }, async () => true);
+  const a = open('codex:A');
+  await submit(a, 'apricot');
+  a.record({ask, id:'clarification', kind:'clarify', text:'that one', reply:'Which?' });
+  const b = open('claude:B');
+  const approve = (chat: Discussions) => chat.permission(ask, { token: chat.permission(ask).token, allow: true });
+  const token = b.permission(ask).token;
+  for (const chat of [open('claude:C'), open('claude:B', undefined, 'other'), open('claude:B')]) {
+    assert.throws(() => chat.permission(ask, { token, allow: true }));
+    await assert.rejects(submit(chat, 'blocked'));
+  }
+  assert.throws(() => b.permission('ask-copy', { token, allow: true }));
+  assert.throws(() => b.forRouting(ask));
+  await assert.rejects(submit(b, 'unapproved'));
+  assert.equal(calls.length, 1);
+  const grant = approve(b);
+  assert.deepEqual(b.forRouting(ask).map(t => t.text), ['apricot','that one']);
+  await submit(b, 'blueberry');
+  assert.deepEqual(calls[1].history.map(t => t.reply), ['reply codex:A', 'Which?']);
+  const stop = b.disclosureSignal(ask);
+  b.permission(ask, { token: grant.token, allow: false });
+  assert.ok(stop.aborted);
+  assert.throws(() => b.permission(ask, { token, allow: true }));
+  assert.throws(() => b.forRouting(ask));
+  await assert.rejects(submit(b, 'revoked'));
+  const back = open('codex:A');
+  await assert.rejects(submit(back, 'not yet'));
+  approve(back);
+  await submit(back, 'return');
+  assert.deepEqual(calls.map(c => c.who), ['codex:A','claude:B','codex:A']);
+  assert.deepEqual(calls[2].history.map(t => t.text), ['apricot','that one','blueberry']);
+  assert.deepEqual(back.forRouting(ask).map(t => t.reply), ['reply codex:A','Which?','reply claude:B','reply codex:A']);
+  assert.throws(() => open('codex:A').forRouting(ask));
+});
+
 for (const [summary, advice, basis, send] of [
   [recommendation, true, 'worker', false], [recommendation, false, 'worker', true],
   ['Puck suggests: April.', false, 'worker', false], [recommendation, true, 'message', false],

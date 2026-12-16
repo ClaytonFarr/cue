@@ -6,6 +6,24 @@ const question = 'Should we keep SQLite or use Postgres for the reporting servic
 const text = 'uh, yeah, use postgres';
 const answer = async () => '{"intent":"answer","basis":"message"}';
 
+test('context, not punctuation or a proposed label, supports delivery', async () => {
+  const ask = 'Which region should host the archive?';
+  const summary = 'The team tested Dublin and Sydney. The archive contains 12 tables.';
+  const past = [{ id: 'private', kind: 'discuss' as const, text: 'Which is easier?', reply: 'I prefer Dublin.' }];
+  const worker = async () => '{"intent":"ask-worker"}';
+  for (const text of ['which tables did you test', 'how long did the archive take', 'verify with the engineers whether Sydney passed validation']) {
+    for (const suffix of ['', '?']) assert.equal((await classify(ask, text + suffix, worker, summary, past)).intent, 'ask-worker', text);
+    assert.equal((await classify(ask, text, answer, summary, past)).intent, 'clarify', text);
+  }
+  for (const text of ['Dublin', 'host the archive in Sydney', 'move the archive to Dublin tomorrow']) {
+    assert.equal((await classify(ask, text, answer, summary, past)).intent, 'answer', text);
+    assert.equal((await classify(ask, text, worker, summary, past)).intent, 'clarify', text);
+  }
+  for (const text of ['which region did you prefer', 'which tables did you suggest', 'the region from our chat', 'Dublin and what did you test', 'what would you do?', 'your choice for the archive']) {
+    for (const generate of [worker, answer]) assert.equal((await classify(ask, text, generate, summary, past)).intent, 'clarify', text);
+  }
+});
+
 test('only the intent can come from the agent, including for a spoken decision', async () => {
   let input = '';
   assert.deepEqual(await classify(question, text, async prompt => { input = prompt; return answer(); }), { intent: 'answer' });
