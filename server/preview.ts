@@ -12,6 +12,9 @@ import { cueCatchUp, type CueWatch } from './cue-producer.ts';
 import { CoordinatorJournal } from './coordinator-journal.ts';
 import { CoordinatorOperations } from './coordinator-operations.ts';
 import { CueDirections } from './cue-direction.ts';
+import { routeMessage } from './cue-route.ts';
+import { Discussions } from './discussions.ts';
+import Database from 'better-sqlite3';
 import { sendPuckAvatar } from './puck-avatar.ts';
 
 const allow = previewAccess(process.env.PUBLIC_URL, process.env.CUE_PREVIEW_OWNER_ID, { framed: true });
@@ -106,7 +109,7 @@ const taxMessage = { messageId: 'M-cue-tax-update', role: 'assistant', content: 
 chats.get('T-preview-client')!.events.push({ method: 'message_added', params: { message: taxMessage } });
 for (const f of cueFixtures) {
   const chat = chats.get(f.thread)!;
-  (chat.events.find(e => e.method === 'message_added')!.params.message as any).content = [{ type: 'text', text: `${f.project} / ${f.title}\n\n${f.summary}\n\n${f.question}\n\nDisposable acceptance fixture. No account work or external deadline is implied.` }];
+  (chat.events.find(e => e.method === 'message_added')!.params.message as any).content = [{ type: 'text', text: `${f.project} / ${f.title}\n\n${f.summary}\n\n${f.show ? f.show + '\n\n' : ''}${f.question}\n\nDisposable acceptance fixture. No account work or external deadline is implied.` }];
 }
 if ((await cue.read()).record.revision === 0) {
   for (const f of cueFixtures) {
@@ -182,6 +185,7 @@ const openOperations = () => fixtureOperations !== undefined ? fixtureOperations
   // No two-minute wait in the fixture: a dropped message here is known never to have arrived.
 }, { profile: 'cue-direction', settleAfterMs: 0, confirmAfterMs: 0 }); } catch { return null; } })());
 const directions = new CueDirections(cue, { operations: openOperations, open: async thread => !archivedWork.has(thread) });
+const chat = new Discussions(new Database(':memory:'), 'preview', async () => 'In this sample, you can compare both options before deciding. What matters most to you?');
 process.once('exit', () => { fixtureOperations?.close(); cue.close(); firstCue.close(); });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const subscriptions = new Map<import('ws').WebSocket, string>();
@@ -251,9 +255,16 @@ server.on('request', async (req, res) => {
         chunks.push(c);
       }
       body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+      if (req.method === 'POST' && p === '/cue/character') return json(res, 200, { character: chat.character(body) });
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { error: 'Expected an object' });
     }
     if (req.method === 'GET') {
+      if (p === '/cue/character') return json(res, 200, { character: chat.character() });
+      const discussion = /^\/cue\/discussion\/([\w-]+)$/.exec(p);
+      if (discussion) {
+        const ask = discussion[1];
+        return json(res, 200, { turns: await chat.view(ask), provider: 'Preview', character: chat.character(), permission: chat.permission(ask), uncertain: null });
+      }
       if (p === '/health') return json(res, 200, { ok: true, fake: true });
       if (p === '/cue') return json(res, 200, scenario === 'first' ? await firstCue.read() : await cue.read());
       if (scenario === 'first' && (p === '/coordinator' || p === '/sidebar')) return json(res, 200, p === '/sidebar' ? { pinned: [], projects: [], spaces: [], recent: [] } : { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: [], conversations: [], coverage: { loaded: 0, limit: 200, complete: true }, observedAt: new Date().toISOString() });
@@ -305,6 +316,8 @@ server.on('request', async (req, res) => {
       }
     }
     if (req.method === 'POST') {
+      const permission = /^\/cue\/discussion\/([\w-]+)\/permission$/.exec(p);
+      if (permission) return json(res, 200, chat.permission(permission[1], body));
       const chatAct = /^\/chats\/(T-[\w-]+)\/(archive|unarchive|rename|delete)$/.exec(p);
       if (chatAct && chats.has(chatAct[1])) {
         const [, id, act] = chatAct;
@@ -335,6 +348,25 @@ server.on('request', async (req, res) => {
       if (p === '/cue/catch-up') return json(res, 200, { ...(await cueCatchUp(cue, { work: async () => fixtureWork(), gapMs: 0,
         report: async thread => { const m = lastMessage(thread); return { message: m.messageId, content: m.content, text: m.content.map((b: any) => b.text ?? '').join('\n') }; },
         interpret: fixtureReader, state: { read: () => watch, write: v => { watch = v; } } })), fixture: true });
+      if (p === '/cue/route') {
+        const stop = new AbortController();
+        res.once('close', () => stop.abort());
+        const owner = () => process.env.CUE_PREVIEW_OWNER_ID!;
+        return json(res, 200, await routeMessage(body, { owner, knowledge: cue,
+          work: async thread => {
+            const source = (await cue.read()).record.asks.find(a => a.id === body.ask)?.sources[0];
+            const title = cueFixtures.find(f => f.thread === thread)?.title ?? chats.get(thread)?.title;
+            return { owner: owner(), thread, title, latest: source?.message ?? '', open: !archivedWork.has(thread), blocked: false };
+          },
+        }, directions, { chat, signal: AbortSignal.any([stop.signal, chat.disclosureSignal(body.ask)]), generate: async input => {
+          await wait(900);
+          const { message } = JSON.parse(input.split('\n').at(-1)!);
+          if (scenario === 'quote') return JSON.stringify({ intent: 'clarify', quote: message.includes('?') ? 'ask-worker' : 'answer' });
+          if (/^ask /i.test(message)) return '{"intent":"ask-worker"}';
+          if (/\?|^discuss/i.test(message)) return '{"intent":"discuss"}';
+          return '{"intent":"answer","basis":"message"}';
+        } }));
+      }
       if (p === '/cue/direction/plan') return json(res, 200, await directions.plan(body));
       if (p === '/cue/direction') return json(res, 200, await directions.send(body));
       const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/(cancel|approve)$/.exec(p);

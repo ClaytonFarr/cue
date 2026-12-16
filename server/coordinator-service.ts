@@ -17,16 +17,19 @@ import { startPuck } from './amp/internal.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import Database from 'better-sqlite3';
 import { CueStore, cueSourceHash } from './cue-store.ts';
-import { CueService } from './cue-service.ts';
+import { blockHashes, CueService } from './cue-service.ts';
 import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
 import { trial, readOnly } from './trial.ts';
+import { routeMessage } from './cue-route.ts';
+import { routingAgent } from './model-setup.ts';
+import { askDiscussion } from './ask-discussion.ts';
 
 let root: CoordinatorOperations | undefined;
 let knowledge: CueService | undefined;
 
 /** The last good check of each source: the hash of its exact text and when. Never the text itself. */
-const sourceCache = new Map<string, { hash: string; at: number }>();
+const sourceCache = new Map<string, { hash: string; at: number; blocks?: string[] }>();
 /**
  * One read of a thread's history serves every source in it, and every step of a send, for 15 seconds: the evidence
  * check, then each operation's source check on discover, dispatch and attempt. Amp limits full reads of one thread (O
@@ -73,7 +76,7 @@ function loadChecks(ownerId: string) {
   try {
     const saved = JSON.parse(fs.readFileSync(checksFile(ownerId), 'utf8'));
     for (const [key, v] of Object.entries<any>(saved)) {
-      if (typeof v?.hash === 'string' && Number.isFinite(v.at) && Date.now() - v.at < 30 * 86_400_000) sourceCache.set(key, { hash: v.hash, at: Math.min(v.at, Date.now() - SOURCE_FRESH_MS) });
+      if (typeof v?.hash === 'string' && Number.isFinite(v.at) && Date.now() - v.at < 30 * 86_400_000) sourceCache.set(key, { hash: v.hash, blocks: Array.isArray(v.blocks) ? v.blocks : undefined, at: Math.min(v.at, Date.now() - SOURCE_FRESH_MS) });
     }
   } catch { /* None saved yet, or unreadable: sources are checked in line, as on a first start. */ }
 }
@@ -114,7 +117,7 @@ export function cueKnowledge() {
         try {
           const message = await sourceMessage(source.thread, source.message);
           const body = message ? JSON.stringify(message.content) : undefined;
-          if (body === undefined) sourceCache.delete(key); else sourceCache.set(key, { hash: cueSourceHash(body), at: Date.now() });
+          if (body === undefined) sourceCache.delete(key); else sourceCache.set(key, { hash: cueSourceHash(body), blocks: blockHashes(message.content), at: Date.now() });
           saveChecks(ownerId);
           return body;
         } catch (e: any) {
@@ -132,7 +135,7 @@ export function cueKnowledge() {
           // failed the whole page (O 2026-12-08: "getThreadMessagesPage: 200 request rejected" on Home).
           recheckQueue = recheckQueue.then(check).catch(e => console.error(`cue: source re-check refused: ${e.status ?? ''}`)).finally(() => rechecking.delete(key));
         }
-        return { hash: known.hash };
+        return known;
       }
       return check();
     },
@@ -151,14 +154,20 @@ export function cueKnowledge() {
  */
 let directions: CueDirections | undefined;
 let sending: CoordinatorOperations | null | undefined;
+async function dialogBlocked(id: string) {
+  const blocked = await checkDialog(id) !== undefined;
+  if (blocked) {
+    throw Object.assign(Error('Check for a dialog before answering. Open in Amp. Your draft is kept.'), { status: 409, code: 'CHECK_DIALOG' });
+  }
+  return blocked;
+}
+
 export function cueDirections() {
   return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
     history: async id => (await workThread(id, accountUserId())) ? sourceHistory(id) : [],
     open: async (id, fresh) => {
       if ((await workThread(id, accountUserId(), fresh))?.archived !== false) return false;
-      if (fresh && await checkDialog(id)) {
-        throw Object.assign(new Error('Check for a dialog before answering. Open in Amp. Nothing was sent.'), { status: 409, code: 'CHECK_DIALOG' });
-      }
+      if (fresh) await dialogBlocked(id);
       return true;
     } });
 }
@@ -168,7 +177,7 @@ export function cueDirections() {
  * new Amp call, so a failing call cannot strike between the claim and the send (where it would leave the leg
  * unconfirmed with nothing sent).
  */
-type Work = { agentMode: string; archived: boolean };
+type Work = { agentMode: string; archived: boolean; title?: string };
 const works = new Map<string, { at: number; found: Promise<Work | null> }>();
 /** The last lookup that found the work, kept past 15 s: sending takes the agent mode from it instead of a new call. */
 const knownWork = new Map<string, Work>();
@@ -177,7 +186,7 @@ function workThread(id: string, ownerId: string, fresh = false) {
   if (!fresh && hit && Date.now() - hit.at < RECHECK_MS) return hit.found;
   const found = amp.threads({ limit: 1, threadIDs: [id], includeArchived: true }).then(({ threads }) => {
     const t = threads.find(t => t.id === id);
-    const work = t && t.creatorUserID === ownerId && t.agentMode && !['puck', 'project-puck'].includes(t.agentMode) ? { agentMode: t.agentMode as string, archived: Boolean(t.archived) } : null;
+    const work = t && t.creatorUserID === ownerId && t.agentMode && !['puck', 'project-puck'].includes(t.agentMode) ? { agentMode: t.agentMode as string, archived: Boolean(t.archived), title: t.title || undefined } : null;
     if (work) knownWork.set(key, work); else knownWork.delete(key);
     return work;
   });
@@ -207,9 +216,8 @@ function cueSending() {
       const t = knownWork.get(`${ownerId}/${id}`);
       if (!t) throw Object.assign(new Error('This work is unavailable'), { status: 404 });
       await threadSocket(id).call(async s => {
-        // A reserved leg can outlive the original check, including across a restart.
         const log = s.log;
-        if (await dialogState(s) || log !== s.log || pendingDialog(log) !== false) throw new Error('Dialog status changed before dispatch');
+        if (await dialogState(s) !== undefined || log !== s.log || pendingDialog(log) !== false) throw Error('Dialog status changed before dispatch');
         return s.sendBlocks([{ type: 'text', text }], s.mode() ?? t.agentMode, { messageId });
       });
     },
@@ -242,12 +250,48 @@ function cueSending() {
 /** One-shot Puck readings of finished work without Amp's waiting flag, each archived once it answers (server/puck-ask.ts). */
 const askPuck = puckAsker({
   start: async title => { const thread = await startPuck(); await amp.update(thread, { title }).catch(() => {}); return thread; },
-  last: lastReply,
-  send: (thread, prompt) => threadSocket(thread).call(s => s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() })).then(() => {}),
+  last: async thread => {
+    const messages = await allMessages(thread);
+    if (messages.some(m => m.content?.some((b: any) => b.type === 'tool_use' || b.type === 'tool_result'))
+      || messages.filter(m => m.role === 'user').length > 1) throw Error('Unexpected activity in a background reading.');
+    const last = messages.at(-1);
+    if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.state.stopReason !== 'end_turn') return;
+    return { message: last.protocolMessageID ?? last.messageId,
+      text: last.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n') };
+  },
+  send: (thread, prompt, signal) => threadSocket(thread).call(s => {
+    signal?.throwIfAborted();
+    return s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() });
+  }).then(() => {}),
   archive: thread => threads.archive(thread),
   unarchived: { read: () => { try { const v = JSON.parse(fs.readFileSync(readingsFile(), 'utf8')); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } },
     write: ids => { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(readingsFile(), JSON.stringify(ids), { mode: 0o600 }); } },
 });
+export async function cueRoute(input: unknown, signal: AbortSignal) {
+  if (!cueSending()) throw Object.assign(Error('Sending is disabled.'), { status: 501 });
+  if (!input || typeof input !== 'object' || !('ask' in input) || typeof input.ask !== 'string') throw Object.assign(Error('Invalid submission.'), { status: 409 });
+  const session = await askDiscussion(input.ask, signal);
+  const agent = routingAgent(prompt => askPuck(CUE_BACKGROUND, prompt, session.signal), session.signal);
+  return routeMessage(input, {
+    owner: accountUserId, knowledge: cueKnowledge(),
+    work: async (thread, hash) => {
+      const owner = accountUserId();
+      const work = await workThread(thread, owner, true);
+      if (!work || work.archived) return null;
+      // Use the cached length only as an index. A new prompt or a truncated history must fail this fresh read.
+      const count = (await sourceHistory(thread)).length;
+      if (!count) return null;
+      const tail = await amp.messagesPage(thread, count - 1, 2);
+      if (tail.messages.length !== 1 || tail.nextMessageIndex !== null) return null;
+      const last = tail.messages[0];
+      if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.state.stopReason !== 'end_turn'
+        || cueSourceHash(JSON.stringify(last.content)) !== hash) return null;
+      const workerText = last.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n');
+      return { owner, thread, title: work.title, open: true, blocked: await dialogBlocked(thread), workerText, latest: last.protocolMessageID ?? last.messageId };
+    },
+  }, cueDirections(), { ...agent, ...session });
+}
+
 /** Background readings not yet archived (server/puck-ask.ts), per owner. */
 const readingsFile = () => path.join(PATHS.state, `cue-producer-${accountUserId()}-readings.json`);
 const stateFile = (ownerId: string, name: string) => path.join(PATHS.state, `cue-producer-${ownerId}-${name}.json`);

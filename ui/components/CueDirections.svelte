@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { CueDirectionView, CueLegView } from '../../server/cue-direction.ts';
+  import { routeLabel } from '../lib/route-label.ts';
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
 
   /** Keep a pending send's ID across a lost response or reload. */
@@ -45,6 +46,7 @@
   {#if single(d)}{@const l = d.legs[0]}
   <section class="handoff sent one" tabindex="-1" data-direction={d.id} aria-label="Your reply at {when(d.createdAt)}">
     <div class="leg one" data-leg={l.operation} data-state={l.state} tabindex="-1">
+      {#if routeLabel(d.intent, l.state)}<p class="meta">{routeLabel(d.intent, l.state)}</p>{/if}
       <p class="msg">{d.text}</p>
       <p class="meta">{when(d.createdAt)} · to {work(l.destination).title}{d.corrects ? ' · Corrects your earlier reply' : ''} · <span class="st st-{l.state}" role="status">{label(l)}</span>{#if plain(l)}{' · '}<button class="text-btn" aria-disabled={busy} onclick={() => !busy && onleg(l.operation)}>Don’t Send</button>{/if}</p>
       {#if d.question && d.question !== question}<p class="meta">Answered an earlier version: “{d.question}”</p>{/if}

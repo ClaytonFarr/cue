@@ -4,7 +4,7 @@ import { confirmAction } from './dialog.svelte.ts';
 import { wire, type Attachment } from './files.ts';
 import { markdown } from './markdown.ts';
 import { ThreadState, type Message } from './thread.svelte.ts';
-import { bindThread, call, type CallTarget } from './voice.svelte.ts';
+import { bindThread, call, callLine, type CallTarget } from './voice.svelte.ts';
 import { availability, browserSpeech, localRecognition, speak, speechEngine, spokenText, stopSpeech, type Recognition } from './browser-speech.svelte.ts';
 import { transcribe } from './browser-stt.svelte.ts';
 import { dbfs, openMic, type Mic } from './mic.ts';
@@ -204,7 +204,7 @@ function failTurn(s: Session, error: unknown) {
 
 /** Sends one turn through the chat's normal routes; a new conversation is created by its first turn. */
 async function say(s: Session, spoken: string, attachments: Attachment[] = [], byVoice = false) {
-  if (spoken) call.lines = [...call.lines.slice(-49), { who: 'you', text: spoken, at: Date.now() }];
+  if (spoken) callLine({ who: 'you', text: spoken, at: Date.now() });
   let text = spoken;
   // Taken now, so a second turn during the first one's send does not carry it again; a failed send puts it back.
   const opening = byVoice ? s.opening : null;

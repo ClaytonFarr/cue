@@ -182,6 +182,10 @@ export class CoordinatorJournal {
     if (!op || op.recipient !== recipient || op.messageId !== actorMessageId) throw conflict();
     return this.db.prepare("UPDATE operations SET state = 'received', updated = ? WHERE scope = ? AND id = ? AND state IN ('dispatching','unconfirmed')").run(now, this.scope, id).changes === 1;
   }
+  /** Only the claim winner, before entering the transport, can know that no attempt was made. */
+  cancelBeforeSend(id: string) {
+    this.db.prepare("UPDATE operations SET state = 'cancelled', updated = ? WHERE scope = ? AND id = ? AND state = 'dispatching'").run(Date.now(), this.scope, id);
+  }
   cancel(id: string, now = Date.now()) {
     return this.db.transaction(() => {
       const result = this.db.prepare("UPDATE operations SET state = 'cancelled', updated = ? WHERE scope = ? AND id = ? AND state = 'reserved'").run(now, this.scope, id);

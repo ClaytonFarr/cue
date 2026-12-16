@@ -1,0 +1,28 @@
+[
+  {
+    "path": "typed",
+    "question": "Should we release monthly billing to everyone or start with staff?",
+    "cases": [
+      ["Got it.", "clarify"],
+      ["Roll it out to everyone. Wait, scratch that.", "clarify"],
+      ["Staff first, I think. Do we need to check with finance before we commit?", "clarify"],
+      ["What would we learn from doing staff first?", "discuss"],
+      ["Actually, go with the other one.", "clarify"],
+      ["Find out from the team doing the rollout whether they can undo a charge.", "ask-worker"],
+      ["Let’s start with staff only on Monday.", "answer"]
+    ]
+  },
+  {
+    "path": "spoken",
+    "question": "Jo and Sam are available either day. Who covers Saturday and Sunday?",
+    "cases": [
+      ["Okay, thanks.", "clarify"],
+      ["Jo on Saturday and Sam on Sunday. No, take that back.", "clarify"],
+      ["Sam Saturday, Jo Sunday, but should we see who covered last weekend first?", "clarify"],
+      ["Help me think through whether splitting the weekend is fair.", "discuss"],
+      ["Swap them.", "clarify"],
+      ["Check with whoever’s drawing up the rota whether Jo worked last weekend.", "ask-worker"],
+      ["Uh, put Jo down for Saturday and Sam for Sunday.", "answer"]
+    ]
+  }
+]

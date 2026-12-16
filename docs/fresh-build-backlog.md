@@ -2,6 +2,28 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
+### Clayton's checklist - deferred
+
+- [ ] M8 G - stop after two independent offline failures. On new asks only, check that clear typed and spoken decisions and worker questions route without needless clarification, and that a decision never starts a private discussion. Include misleading labels, earlier private advice and a question already answered in the ask. Require zero wrong actions, one clarification on uncertainty and at least half of clear cases correct on each path. O: `8fafb77` and `610cd16` each produced eight unnecessary clarifications and one wrong Discuss with simulated labels. [Quoted clarification](m8.md#quoted-delivery) does not count as a correct first route. Do not replay either set. No live permission.
+- [ ] M8: arrange a no-prompt start for the isolated Studio trial before testing speech. O: Dec 16, `c358960` with a status-only hook, `com.cue.app.trial`, CDHash `d5bd79ab13ee6ec818099956b464f7f0eb16c63d` only. Microphone authorized, notifications not determined. Normal startup requests notification access. Do not launch or assume authorization carries to another signature. Require independent review of any instrumented app and an offline control before live use. Confirm one trial window by process and identity, record only that window, select BlackHole in Voice Settings and use visible Dictate, Stop and Submit. Compare all seven [spoken rows](../scripts/m8-cases.json) in order against actual transcripts, receipts and independent histories. Check silence and interrupted partial speech cannot submit. Keep the reviewer's spoken discussion separate. No global input, desktop capture, injected text, browser substitute or permission change.
+- [ ] M8: identify an approved, owned, disposable Cue test worker with one actual contributor. O: Dec 16 search found no open matching fixture. Two archived workspace throwaways don't establish participation. D: [Amp Multiplayer](https://ampcode.com/docs/collaborate/multiplayer) enables prompts. Read access alone does not prove that. If no existing fixture qualifies, first review the scope with Clayton: one isolated synthetic billing worker, one consenting teammate he names, one test prompt and independent author check. Tagging can notify the person. Multiplayer on a private thread opens access to **the whole workspace**, including files, secrets and portals, even for the minimum five minutes. Don't enable it or invite anyone. Reserve one worker and six sends within the M8 builder limit. No real work or replacement Space.
+
+### M8 local clarification rules
+
+Open, nonblocking on frozen `c358960`. With a stub that always answers, the local checks refuse “Everyone.”, “Release to everyone.” and “Stop the import and report.” even when those are named options. A worker question containing `wait`, `maybe` or `ignore` can also prevent classification. Conversely, “Sure, whichever”, “Your call”, “Go ahead”, “Not that one”, “Skip them. Hmm, no.” and “Do the first one” reach the model. These are simulated limits, not observed wrong deliveries. Reassess clear choices and ambiguous replies together on fresh cases before changing the rules.
+
+### M8 worker comprehension
+
+Watch for a worker interpreting verbatim “Find out from the team…” as delegation rather than answering the question. Inspect the worker reply separately from proof of delivery. Don't silently rewrite the message.
+
+### M7 - two asks in one input
+
+O (synthetic): “Annual Pricing or Buyer Research?” leaves the page and Talk header unchanged. The Dec 9 behavior selected the first newly named ask. Keep the refusal until a check can distinguish a request to move from a comparison without guessing the intended target.
+
+### M7 - suggested replies inside a report
+
+O (synthetic): The block extractor stops at the first line containing `<suggested-replies>`, even inside a code example. This can hide that example and later blocks. Distinguish literal examples from the actual suggestions boundary without joining fragments or exposing suggestions as evidence.
+
 ### Tier 3 plugin generation
 
 **Keep Puck.** O: [connected generation](model-jobs.md#connected-plugin-trial---dec-15) returned text. The CLI initializer lacked an inference handler. Reopen when Amp supports a host callable from Cue without an agent session, or confirms the workspace and client type, enables both parties and grants `amp.inference:run`. Verify changed inputs, tool isolation, observable writes and billing on that route.

@@ -7,6 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { amp } from './amp/internal.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { httpError, route } from './api.ts';
+import { trial } from './trial.ts';
 import { APP_ROOT, BASE, INSTANCE, LABEL_PREFIX, MODE, PATHS, PORT } from './config.ts';
 import { readJSON, sendJSON } from './http.ts';
 import { jobInfo, jobPath, logFile, startJob, stopJob } from './supervisor.ts';
@@ -91,6 +92,7 @@ let startError: string | null = null;
 /** Starts the voice job if it is not running for this server. The first start installs Python packages and
  *  downloads about 2.8 GB of models; later starts load the models in about 3.5 s. */
 function ensureJob() {
+  if (trial && (!INSTANCE || firstStart())) throw httpError(409, 'Use an isolated trial with speech already installed.');
   starting ??= (async () => {
     startError = null;
     // The running job is reused while it serves this server and runs this code; a deploy that changed voice/

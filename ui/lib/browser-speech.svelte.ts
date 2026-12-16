@@ -393,12 +393,12 @@ async function speakNeural(text: string, id: number) {
   if (id === speechGeneration) stopSpeech();
 }
 /** Reads supplied text only; callers stopSpeech() on navigation/unmount. Resolves when playback ends or stops. */
-export function speak(text: string, key: string): Promise<void> {
+export function speak(text: string, key: string, localVoice?: string): Promise<void> {
   stopSpeech();
   if (!text.trim()) return Promise.resolve();
   const id = speechGeneration;
   if (browserDictation.active) { browserSpeech.key = key; browserSpeech.error = 'Finish or discard dictation before playback'; return Promise.resolve(); }
-  if (speechChoice.engine !== 'system') {
+  if (!localVoice && speechChoice.engine !== 'system') {
     browserSpeech.speaking = true; browserSpeech.key = key;
     return speakNeural(text, id).catch(error => {
       if (id !== speechGeneration) return;
@@ -408,7 +408,8 @@ export function speak(text: string, key: string): Promise<void> {
   try {
     const synth = globalThis.speechSynthesis;
     const voices = synth?.getVoices().filter((voice) => voice.localService);
-    const voice = speechChoice.systemVoice ? voices?.find(voice => voice.voiceURI === speechChoice.systemVoice && /^en(?:[-_]|$)/i.test(voice.lang))
+    const selected = localVoice || speechChoice.systemVoice;
+    const voice = selected ? voices?.find(voice => voice.voiceURI === selected && /^en(?:[-_]|$)/i.test(voice.lang))
       : voices?.find((voice) => /^en[-_]US$/i.test(voice.lang)) ?? voices?.find((voice) => /^en(?:[-_]|$)/i.test(voice.lang));
     if (!voice) throw new Error('No local English read-aloud voice is available. Try again after browser voices load.');
     const item = new SpeechSynthesisUtterance(text);

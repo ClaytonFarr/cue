@@ -2,7 +2,8 @@
   import { requestVoice } from '../lib/voice-setup.svelte.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH, INSTALL_COMMAND } from '../lib/api.ts';
-  import { call, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, setFocusHost, startCall, toggleMute } from '../lib/voice.svelte.ts';
+  import { call, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, startCall, toggleMute } from '../lib/voice.svelte.ts';
+  import { indexAsks, indexFigure } from '../lib/evidence-screen.ts';
   import { talkDeck, talkOpening } from '../lib/talk-opening.ts';
   import { ampUrl } from '../lib/actions.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
@@ -20,6 +21,9 @@
   import Composer, { voiceDraftFiles } from './Composer.svelte';
   import type { Attachment } from '../lib/files.ts';
   import LivePuck from './LivePuck.svelte';
+  import AskDiscussion from './AskDiscussion.svelte';
+  import { quoteControl } from '../../server/quote-reply.ts';
+  import { answers, recommended, same, screenOrder, sumLines, type SumLine } from '../../server/ask-options.ts';
   import { cueOpenAsks, cuePressing } from '../../server/cue-rank.ts';
   import { sampleOn } from '../lib/sample-data.ts';
 
@@ -28,7 +32,8 @@
   let snapshot = $state<Snapshot | null>(null);
   let workRead = $state<CoordinatorRead | null>(null);
   let workError = $state('');
-  let error = $state<string | { ask: string; thread: string }>('');
+  let error = $state('');
+  let dialogWorker = $state<{ ask: string; thread: string } | null>(null);
   /** The saved record can't open because part of the install is missing: rerunning the install fixes it, not Try Again. */
   let notInstalled = $state(false);
   let busy = $state(false);
@@ -78,7 +83,7 @@
     const deck = ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
     const opening = snapshot && (deck.length || !dialogs.length) ? talkOpening(deck, working) : undefined;
     await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
-      asks: snapshot ? ordered.slice(0, 10).map(a => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show })) : undefined }), from);
+      asks: snapshot ? ordered.slice(0, 10).map(askInfo) : undefined }), from);
   }
   // A minimized Puck call lives in Cue itself (Clayton, 2026-12-09): on Home under Home's Puck, where Talk was; on an
   // ask in place of the composer, with Puck. The corner bar is for other pages, and for Cue while a pane covers it.
@@ -90,22 +95,34 @@
   $effect(() => { if (!inCall()) typing = false; });
   // After Type Instead on an ask the composer has no call controls, so the corner bar comes back.
   $effect(() => { dock.home = cueCall && !(selected && typing); });
-  onDestroy(() => { dock.home = false; setFocusHost(null); });
+  onDestroy(() => { dock.home = false; call.onAsk = null; });
   // One state (Clayton, 2026-12-09: the header showed a feature while he was back on Home): in Cue the call is on the
   // page he is on, Home or an ask, and the talk moves it by opening that ask, as if he clicked it.
-  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show });
-  $effect(() => { if (active && puckCall) call.onAsk = current ? askInfo(current) : null; });
-  let pendingAsk = $state<string | null>(null);
-  $effect(() => { const a = snapshot && pendingAsk ? asks.find(x => x.id === pendingAsk) : undefined; if (snapshot) pendingAsk = null; if (a && active && inCall()) void choose(a, true); });
+  const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, sourceKey: JSON.stringify(a.sources) });
+  const available = (a: CueAsk) => !a.pending && !stale(a) && !error;
+  // A refresh that returns the same deck must not invalidate a reply still in flight.
+  const targetKey = $derived.by(() => {
+    const valid = ordered.filter(a => available(a) && deck.some(d => d.id === a.id && d.title === subject(a.subject)?.title &&
+      d.question === a.question && d.sourceKey === JSON.stringify(a.sources)));
+    return JSON.stringify(valid.map(a => a.id));
+  });
+  const targetIds: string[] = $derived(JSON.parse(targetKey));
+  let talkSelection = $state<string | null>(null);
   $effect(() => {
-    if (!active) return void setFocusHost(null);
-    // Not while a pane is open or a reply is being written: the talk then leaves the page, and the header, as they are.
-    setFocusHost((ask) => {
-      // Before Home has read its asks, the move waits for them.
-      if (!snapshot) return void (pendingAsk = ask.id ?? null);
-      const a = ask.id ? asks.find(x => x.id === ask.id) : undefined;
-      if (!a || pane || (selected && drafts[selected]?.trim()) || (typing && (homeDraft.trim() || document.activeElement === field)) || a.id === selected) return;
+    if (!puckCall || active) talkSelection = puckCall ? selected : null;
+    const focus = active ? current : asks.find(a => a.id === talkSelection && targetIds.includes(a.id));
+    call.onAsk = puckCall && focus ? { ...askInfo(focus), show: available(focus) && focus.state === 'open' && !(active && (work || pane)) ? focus.show : undefined } : null;
+  });
+  $effect(() => {
+    if (!puckCall || (active && (!cueCall || work || workOpen || cueBar.open || busy || sending))) return;
+    const here = active ? selected : talkSelection;
+    return indexAsks(targetIds, id => {
+      const a = asks.find(t => t.id === id);
+      if (!a || here === id) return false;
+      if (!active) { talkSelection = id; return true; }
+      if ((here ? drafts[here]?.trim() : homeDraft.trim()) || (typing && document.activeElement === field)) return false;
       void choose(a, true);
+      return true;
     });
   });
   const themeIds = Object.keys(CUE_THEMES);
@@ -239,58 +256,8 @@
     if (n('received') === all) return all === 1 ? 'Received' : 'All received';
     return [n('received') && `${n('received')} received`, n('unconfirmed') && `${n('unconfirmed')} checking delivery`, (n('reserved') + n('dispatching')) && `${n('reserved') + n('dispatching')} sending or waiting`, n('cancelled') && `${n('cancelled')} not sent`].filter(Boolean).join(' · ');
   };
-  /**
-   * The options a question names, such as "D, A or C?", "Light or dark?" or "Next round: small agencies or solo
-   * freelancers?": 2 to 4 short options joined by "or", else none. Without a lead-in ("Next round: ") each option is at
-   * most two words, so a sentence such as "Ship it now or later?" is not split into answers; an option that reads as a
-   * clause ("should I merge") means the question is not a list.
-   */
-  const choices = (q: string) => {
-    const m = q.trim().match(/^(?:([^:?]*):\s+)?([^:?]+)\?$/);
-    if (!m || !/\sor\s/.test(m[2])) return [];
-    const parts = [...new Map(m[2].split(/\s*,\s*(?:or\s+)?|\s+or\s+/).map(p => p.trim().replace(/[.!]$/, '')).filter(Boolean).map(p => [p.toLowerCase(), p] as const)).values()];
-    const words = m[1] ? 4 : 2;
-    if (parts.length < 2 || parts.length > 4 || parts.some(p => p.split(/\s+/).length > words || p.length > 28 || /^(not|neither|both|either)$/i.test(p)
-      || /^(should|shall|do|does|did|can|could|would|will|is|are|was|were|want|who|what|which|where|when|why|how)\b/i.test(p))) return [];
-    return parts;
-  };
-  /**
-   * The answers an ask offers as buttons: the options its question names, else Yes and No when its last sentence is a
-   * yes/no question (no "or", and no who/what/which/where/when/why/how anywhere in it), else none.
-   */
-  const answers = (q: string) => {
-    const opts = choices(q);
-    if (opts.length) return opts;
-    const last = q.trim().split(/(?<=[.!?])\s+/).at(-1) ?? '';
-    return last.endsWith('?') && !/\sor\s/i.test(last) && !/\b(who|whom|whose|what|which|where|when|why|how)\b/i.test(last) ? ['Yes', 'No'] : [];
-  };
-  /**
-   * An ask's summary, read as the reading writes it (decided 2026-12-09): "Work recommends: name. why." (or "Puck
-   * suggests:" when the report gives none), one "name: line" per option its question names, and "Note: …". Any other
-   * line, such as a summary written before or without a model, shows as plain text.
-   */
-  type SumLine = { kind: 'rec'; by: 'work' | 'puck'; name: string; why: string } | { kind: 'opt' | 'note' | 'text'; name: string; text: string };
   // "macOS installer" and "iPhone app" keep their case.
   const cap = (t: string) => t && /^[a-z][a-z]/.test(t) ? t[0].toUpperCase() + t.slice(1) : t;
-  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  const sumLines = (a: CueAsk): SumLine[] => {
-    const opts = answers(a.question);
-    return a.summary.split('\n').filter(Boolean).map((l): SumLine => {
-      let m = /^(Work recommends|Puck suggests):\s*(.+)$/.exec(l);
-      if (m) {
-        // The name is one of the question's options when it is ("Node 24.1" before "Node 24"), else up to a full stop.
-        // A name already stands out, so bold around it is dropped.
-        const rest = m[2].replace(/^\*\*([^*]+)\*\*/, '$1'), by = m[1].startsWith('Work') ? 'work' as const : 'puck' as const;
-        const o = [...opts].sort((x, y) => y.length - x.length).find(x => rest.toLowerCase().startsWith(`${x.toLowerCase()}.`) || same(rest, x));
-        if (o) return { kind: 'rec', by, name: o, why: rest.slice(o.length + 1).trim() };
-        const n = /^(.+?)\.(?:\s+(.*))?$/.exec(rest);
-        return { kind: 'rec', by, name: (n?.[1] ?? rest).trim(), why: (n?.[2] ?? '').trim() };
-      }
-      if ((m = /^Note:\s*(.+)$/.exec(l))) return { kind: 'note', name: 'Note', text: m[1] };
-      if ((m = /^(?:\*\*)?([^:*]{1,40})(?:\*\*)?:\s+(.+)$/.exec(l)) && opts.some(o => same(o, m![1]))) return { kind: 'opt', name: m[1].trim(), text: m[2] };
-      return { kind: 'text', name: '', text: l };
-    });
-  };
   const sumGroups = (a: CueAsk) => {
     const out: (SumLine | SumLine[])[] = [];
     for (const l of sumLines(a)) { const last = out.at(-1); if (l.kind === 'opt') Array.isArray(last) ? last.push(l) : out.push([l]); else out.push(l); }
@@ -309,8 +276,6 @@
   /** Details can take more of the screen (Clayton's review 2026-12-09); the choice is kept. */
   let wide = $state(store.get('cue:details-wide') === '1');
   $effect(() => { store.set('cue:details-wide', wide ? '1' : null); });
-  /** The option the ask recommends, as its question names it, else null. */
-  const recommended = (a: CueAsk) => { const r = sumLines(a).find(l => l.kind === 'rec'); return r ? answers(a.question).find(o => same(o, r.name)) ?? null : null; };
   /**
    * The answer buttons the open ask shows now: none once it is settled, held for new evidence, already answered (a reply
    * that went or may still go), or while a correction is being written; Send a Correction covers a change of mind.
@@ -319,21 +284,79 @@
     || askDirections.some(d => d.legs.some(l => l.state !== 'cancelled')) ? null : answers(current.question));
   // With a recommendation, it leads as the one filled button and the other options are secondary (Clayton, 2026-12-09).
   const pick = $derived(current ? recommended(current) : null);
-  const orderedAnswers = $derived(offered && pick ? [pick, ...offered.filter(o => o !== pick)] : offered);
-  /** An answer button sends its option to the work that asked, as a reply; words already in the box go with it, after it. */
-  function answer(option: string) {
-    if (!current) return;
-    const draft = drafts[current.id] ?? '';
-    void direct(draft.trim() ? `${option}\n\n${draft}` : option);
+  const orderedAnswers = $derived(offered && screenOrder(offered, pick));
+  let turn = $state<{ ask: string; text: string | null; controller: AbortController } | null>(null);
+  // Only the tab that received the question can reply to it. Never restore authority from a draft.
+  let quote = $state<{ ask: string; id: string; turn: string; question: string; original: string; response: string; revision: number } | null>(null);
+  const boxText = (ask: string) => quote?.ask === ask ? quote.response : drafts[ask] ?? '';
+  let feedback = $state<{ ask: string; question: string; reply: string } | null>(null);
+  $effect(() => {
+    if (quote && (!active || workOpen || selected !== quote.ask || pane === 'overview' || snapshot?.record.revision !== quote.revision)) quote = null;
+    if (turn && (!active || workOpen || selected !== turn.ask || pane === 'overview'
+      || (turn.text !== null && boxText(turn.ask) !== turn.text))) turn.controller.abort();
+  });
+  onDestroy(() => turn?.controller.abort());
+
+  async function routeDraft(ask: CueAsk, text: string) {
+    if (!snapshot) return;
+    const revision = snapshot.record.revision;
+    const draft = drafts[ask.id];
+    const quoteId = quote?.ask === ask.id ? quote.id : undefined;
+    const cancel = quoteControl(text) === 'cancel';
+    const clearDraft = () => {
+      if (drafts[ask.id] !== draft) return;
+      drafts[ask.id] = '';
+      const key = `compose:cue:${ask.id}`;
+      if (store.get(key) === draft) store.set(key, null);
+    };
+    // A reload or interruption during cancellation must not re-arm the old answer.
+    if (quoteId && cancel) {
+      quote = null;
+      clearDraft();
+    }
+    const controller = new AbortController();
+    const id = `d-${crypto.randomUUID()}`;
+    const report = (reply: string) => { feedback = { ask: ask.id, question: ask.question, reply }; };
+    sending = true;
+    feedback = null;
+    dialogWorker = null;
+    // Cancelling the offer doesn't depend on the next draft in the cleared box.
+    turn = { ask: ask.id, text: quoteId && cancel ? null : text, controller };
+    try {
+      const result = await api<{ intent: string; reply?: string; quoteId?: string; local?: boolean; view?: NonNullable<typeof dirView> }>('cue/route', {
+        id, ask: ask.id, generation: snapshot.generation, revision, text, quoteId,
+      }, 'POST', controller.signal);
+      if (controller.signal.aborted) return;
+      turn = null;
+      quote = result.quoteId && result.reply ? { ask: ask.id, id: result.quoteId, turn: id, question: result.reply, original: text, response: '', revision } : null;
+      if (result.local && result.reply) report(result.reply);
+      if (result.view) {
+        dirView = result.view;
+        directionRequest++;
+        await refresh();
+      } else if (!result.reply) throw Error('Check delivery before trying again.');
+      if (result.local && cancel && !quoteId) clearDraft();
+      if (result.intent !== 'clarify' && !result.view?.directions.some(d => d.id === id && d.legs[0].state === 'cancelled')) clearDraft();
+      await tick();
+      document.querySelector(`[data-direction="${id}"], [data-route-feedback]`)?.scrollIntoView({ block: 'nearest' });
+    } catch (e: any) {
+      quote = null;
+      if (e.code === 'CHECK_DIALOG') dialogWorker = { ask: ask.id, thread: ask.sources[0].thread };
+      else report(controller.signal.aborted || e.unreachable ? 'Submission interrupted. Check delivery before trying again.' : failure(e));
+      void loadDirections();
+    } finally { sending = false; turn = null; }
   }
   async function direct(typed?: string) {
     if (!current || sending || currentDialog) return;
     // An answer button passes its words; they never enter the box, so a refused answer can't ride along with a later one.
-    const text = typed ?? (drafts[current.id] ?? '');
+    const text = typed ?? boxText(current.id);
     if (!text.trim()) return;
     if (!dirView?.enabled) return say('Sending direction is not enabled here yet. Your draft is kept.');
     if (composer?.busy()) return say('Finish or discard the dictation first.');
     if (split) return say('Finish the pending answer first. Your draft is kept.');
+    if (current.pending || stale(current)) { error = 'Evidence changed. Review the update first. Nothing sent.'; return; }
+    if (provisional(current)) return say('Still checking this ask. Your draft is kept.');
+    if (!typed && !correcting) return routeDraft(current, text);
     sending = true;
     try {
       const ask = current.id, corrects = correcting;
@@ -348,6 +371,7 @@
   async function commit() {
     if (!split || sending) return;
     const s = split;
+    dialogWorker = null;
     sending = true;
     try {
       dirView = await api('cue/direction', { id: s.id, ask: s.ask, text: s.text, corrects: s.corrects, legs: s.legs.map(l => ({ destination: l.destination, text: l.text })) });
@@ -361,22 +385,20 @@
       error = e instanceof TypeError ? 'Cue could not reach the helper, so it is not known whether this was sent. Send again checks first and cannot send twice.' : failure(e);
       // A split made before the evidence changed cannot be reused; the draft stays for a fresh answer.
       if (e.status === 409 && /fresh answer/.test(e.message)) split = null;
-      if (e.code === 'CHECK_DIALOG') {
-        error = { ask: s.ask, thread: s.legs[0].destination };
-        if (split?.id === s.id) split = null;
-      }
+      if (e.code === 'CHECK_DIALOG') { dialogWorker = { ask: s.ask, thread: s.legs[0].destination }; split = null; error = ''; }
     } finally { sending = false; }
   }
   async function leg(operation: string, action: 'cancel' | 'approve' = 'cancel') {
     const ask = current?.id;
     const destination = askDirections.flatMap(d => d.legs).find(l => l.operation === operation)?.destination;
+    dialogWorker = null;
     sending = true;
     try {
       dirView = await api(`cue/direction/legs/${operation}/${action}`, {}); error = '';
       directionRequest++;
     } catch (e: any) {
-      error = failure(e);
-      if (e.code === 'CHECK_DIALOG' && ask && destination) error = { ask, thread: destination };
+      if (e.code === 'CHECK_DIALOG' && destination && ask) dialogWorker = { ask, thread: destination };
+      else error = failure(e);
     } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.
     await tick(); (document.querySelector(`[data-leg="${operation}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
@@ -446,7 +468,8 @@
     };
     const changed = (e: Event) => {
       progress((e as CustomEvent).detail);
-      if (active) { void refresh(); if (!reading) loadWork(); }
+      if (active || puckCall) void refresh();
+      if (active && !reading) loadWork();
     };
     if (!fixture) window.addEventListener('cue-progress', changed);
     api('cue/catch-up').then(progress, () => { sync = { ok: false, at: Date.now() }; });
@@ -507,7 +530,7 @@
     // Home is where Talk is: the voice process loads now (about 2 GB for 10 minutes), so a call starts at once
     // (2026-12-09: Clayton's first call took over 20 s). It never starts the first download unasked.
     if (!FAKE_PREVIEW) prewarmVoice();
-    const timer = setInterval(() => { now = Date.now(); if (active) void refresh(); }, 15000);
+    const timer = setInterval(() => { now = Date.now(); if (active || puckCall) void refresh(); }, 15000);
     const media = matchMedia('(max-width: 850px)');
     const resize = () => narrow = media.matches;
     media.addEventListener('change', resize);
@@ -565,9 +588,7 @@
 <svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); if (inCall()) { call.focus = true; return; } const big = document.querySelector<HTMLElement>('section.cue .talk-big'); void (composer ? composer.talk(big) : talkNow(false, big)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
-    {#if error && snapshot && (typeof error === 'string' || (current?.id === error.ask && current.sources[0]?.thread === error.thread))}<div class="error" role="alert">
-      {#if typeof error !== 'string'}Nothing was sent. <a href={ampUrl(error.thread)} target="_blank" rel="noopener noreferrer">Open in Amp</a> to check for a dialog.
-      {:else}{error} <button onclick={refresh}>Try Again</button>{/if}</div>{/if}
+    {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
     {#if !snapshot}{#if error && notInstalled}<div class="boot now" role="alert"><h1>Cue Isn't Fully Installed</h1><p>Part of Cue didn't install, so it can't open what it keeps on this computer. Your chats in Amp aren't affected. Run the install command again in Terminal:</p><code class="command">{INSTALL_COMMAND}</code></div>
       {:else if error}<div class="boot now" role="alert"><h1>Couldn't Load Home</h1><p>Cue couldn't open what it keeps on this computer. Your chats in Amp aren't affected. Try again. If it still doesn't load, run the install command again in Terminal: <code>{INSTALL_COMMAND}</code></p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
       <!-- Home's frame shows at once, in the theme's own layout, so nothing moves when the asks arrive; only they wait for the saved record. -->
@@ -586,14 +607,18 @@
         <article class="subject" style={cueProjectStyle(s.project?.id)}>
           <button class="home-link" onclick={goHome}>‹ Home</button>
           <div class="thing ask">
-          <header class="hd"><p class="where">{#if s.project}<span class="proj">{s.project.name}</span>{/if}<span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
-          {#if provisional(current)}<small>Provisional</small>{/if}
+          <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
+          {#if provisional(current)}<small>Provisional · Checking this ask. Your draft stays here. <a href={`https://ampcode.com/threads/${current.sources[0].thread}`} target="_blank" rel="noreferrer">Open in Amp</a></small>{/if}
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
           {#if worker}<p class="asked">Asked by <b>{worker.title}</b>{#if starter}{' · '}Started from <a href={`https://ampcode.com/threads/${starter.id}`} target="_blank" rel="noopener noreferrer">{starter.title}</a>{/if}</p>{/if}
           <div class="body summary">{@render sum(current)}</div>
           <!-- One block of the report, exactly as written, when seeing it helps decide (decided 2026-12-09). -->
-          {#if current.show}{@const code = codeOf(current.show)}<figure class="shown md">{@html markdown(current.show)}{#if code !== null}<button class="text-btn copy" onclick={() => copyShown(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
+          {#if current.show && available(current)}{@const code = codeOf(current.show)}
+            <figure class="shown md" use:indexFigure={active && current.state === 'open' && !work && !pane && !call.focus && !workOpen && !cueBar.open ? JSON.stringify([current.id, current.sources, current.show]) : null}>
+              {@html markdown(current.show)}{#if code !== null}<button class="text-btn copy" onclick={() => copyShown(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}
+            </figure>
+          {/if}
           <!-- A settled ask is read-only: the helper refuses parking or answering it, so the page says how it ended instead. -->
           {#if current.state === 'resolved'}<p class="reason">Done {day(current.updatedAt)} · {outcomeText(current)}</p>
           {:else}
@@ -608,7 +633,7 @@
             {#if currentDialog}
               <p role="status">{currentDialog.dialog === 'pending' ? 'Dialog waiting' : 'Couldn’t check for a dialog'} · <a href={ampUrl(currentDialog.id)} target="_blank" rel="noopener noreferrer">Open in Amp</a></p>
             {:else if offered}
-              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
+              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending || !!drafts[current.id]?.trim() || provisional(current)} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}`} onclick={() => direct(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
               {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
             {/if}
             <!-- The quiet actions and Details wrap as one group, so they never split across lines. An ask whose return time
@@ -621,6 +646,15 @@
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
           {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
+          {#key current.id}<AskDiscussion ask={current.id} busy={sending} {quote} onexpire={() => quote = null} />{/key}
+          {#if dialogWorker?.ask === current.id && current.sources[0]?.thread === dialogWorker.thread}
+            <p class="reason" role="alert">Check for a dialog before answering. <a href={`https://ampcode.com/threads/${dialogWorker.thread}`} target="_blank" rel="noreferrer">Open in Amp</a></p>
+          {/if}
+          {#if feedback?.ask === current.id && feedback.question === current.question}
+            <section class="handoff" data-route-feedback role="status">
+              <p class="msg">{feedback.reply}</p>
+            </section>
+          {/if}
           <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
           </div></div>
           {#if ordered.find(a => a.id !== current.id && subject(a.subject))}{@const n = ordered.find(a => a.id !== current.id && subject(a.subject))!}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
@@ -679,15 +713,27 @@
         <!-- A settled ask takes no reply (the helper refuses one), so its box is Puck's too, unless a reply was being
              written when it settled: that draft stays in view, and Send says the ask is resolved. -->
         {@const onAsk = Boolean(selected && current) && (current?.state !== 'resolved' || Boolean(drafts[current.id]?.trim())) && pane !== 'overview'}
-        {@const value = onAsk ? drafts[current!.id] ?? '' : homeDraft}
+        {@const value = onAsk ? boxText(current!.id) : homeDraft}
         {@const sug = !onAsk && pane !== 'overview' ? suggestion ?? '' : ''}
+        {#if turn && turn.ask === selected}<p role="status" class="reason">Working on your message…</p>{/if}
         <Composer bind:this={composer} bind:field
-          bind:text={() => value, (v) => { if (onAsk) { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); } else homeDraft = v; }}
+          bind:text={() => value, (v) => {
+            if (!onAsk) homeDraft = v;
+            else {
+              const ask = current!.id;
+              if (quote?.ask === ask) {
+                quote.response = v;
+                if (!v.trim() || quoteControl(v)) v = quote.original;
+              }
+              drafts[ask] = v;
+              store.set(`compose:cue:${ask}`, v);
+            }
+          }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
           attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
-          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (currentDialog ? 'Check the dialog in Amp before sending' : correcting ? 'Correct your direction' : !offered ? `Reply about ${subject(current!.subject)?.title}` : offered.length ? 'Or answer in your own words' : 'Write your answer') : 'Ask or give direction'}
-          suggestion={sug} label="Send" title={onAsk ? (dirView?.enabled ? 'Send direction' : 'Sending direction is not enabled here yet') : 'Send to Puck'}
-          disabled={sending || !value.trim() || Boolean(onAsk && currentDialog)} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
+          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (currentDialog ? 'Check the dialog in Amp before sending' : correcting ? 'Correct your direction' : askDirections.length ? 'Use Send a Correction to change your reply' : 'Answer, discuss or ask the worker') : 'Ask or give direction'}
+          suggestion={sug} label="Send" title={onAsk ? (correcting ? 'Send correction' : 'Submit to Cue') : 'Send to Puck'}
+          disabled={sending || !value.trim() || (onAsk && (!!currentDialog || !!provisional(current!)))} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
           ontalk={from => talkNow(onAsk, from)}
           onkey={(e) => { if (e.key === 'Escape' && onAsk && correcting) { e.preventDefault(); e.stopPropagation(); correcting = null; } }}
           menu={onAsk && current?.state !== 'resolved' ? askMenu : undefined}>

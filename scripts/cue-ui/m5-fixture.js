@@ -5,7 +5,7 @@
   window.m5Writes = [];
   window.fetch = async (input, init) => {
     const path = new URL(input.url ?? input, location.href).pathname;
-    if (/\/(dialog|send|post|direction)$/.test(path) && init?.method === 'POST') window.m5Writes.push(path);
+    if (/\/(dialog|send|post|direction|route)$/.test(path) && init?.method === 'POST') window.m5Writes.push(path);
     const response = await original(input, init);
     if (path !== '/api/coordinator') return response;
     const data = await response.json();

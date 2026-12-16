@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { modelAccounts } from '../server/model-accounts.ts';
 import { PlanError } from '../server/chatgpt-http.ts';
@@ -9,6 +10,7 @@ test('stale Preferences cannot select or disconnect a replacement row or replay 
   const choices = [one, two], calls: string[] = [];
   let activeId: string | null = null;
   const accounts = modelAccounts(() => 'owner', {
+    identity: undefined,
     codexAvailable: true, choices, get activeId() { return activeId; },
     resume(id) { activeId = String(id); return one.name; },
     async disconnect(id) { calls.push(`disconnect:${id}`); return true; },
@@ -37,6 +39,7 @@ const id = choices[0].id;
 test('changing the account mid-turn cancels proposals and late replies without replay', async () => {
   let activeId: string | null = null, effects = 0;
   const accounts = modelAccounts(() => 'owner', {
+    identity: undefined,
     choices, codexAvailable: true, get activeId() { return activeId; },
     resume(key) { activeId = String(key); return 'first'; }, async disconnect() { return true; },
     async discuss(_, propose, signal) {
@@ -56,6 +59,7 @@ test('missing Codex blocks sign-in, resume and a selected turn but leaves discon
   let available = true, active: string | null = null;
   const calls: string[] = [];
   const accounts = modelAccounts(() => 'one', {
+    identity: undefined,
     get codexAvailable() { return available; }, choices,
     get activeId() { return active; }, resume(key) { active = String(key); return 'first'; },
     async disconnect() { calls.push('disconnect'); active = null; return false; },
@@ -82,14 +86,55 @@ test('missing Codex blocks sign-in, resume and a selected turn but leaves discon
   assert.deepEqual(calls, [id, 'disconnect', 'Puck: fresh']);
 });
 
+test('M8 history: restart restores the chosen identity, never a replacement or silent Puck', async ctx => {
+  const dir = fs.mkdtempSync('.amp/in/orb-backup/selection-');
+  ctx.after(() => fs.rmSync(dir, { recursive: true }));
+  const calls: string[] = [];
+  let identity = 'codex:original', claude = 'claude:one';
+  const restart = () => {
+    let active: string | null = null;
+    return modelAccounts(() => 'owner', {
+      choices, codexAvailable: true, get activeId() { return active; }, get identity() { return identity; },
+      resume(index) { active = String(index); return 'A'; }, async disconnect() { return false; },
+      async discuss() { calls.push(identity); return 'reply'; },
+    }, async () => assert.fail(), async () => ({ email: 'a@example.org', identity: claude }), `${dir}/selection.json`);
+  };
+  const run = async (m: ReturnType<typeof restart>) => m.bind(async () => { calls.push('puck'); return 'reply'; })('private', async () => '', AbortSignal.timeout(1000));
+  const a = restart();
+  await a.change({ action: 'resume', id });
+  a.close();
+  const b = restart();
+  assert.equal(b.identity, identity);
+  await run(b);
+  await b.change({ action: 'puck' });
+  await run(b);
+  await b.change({ action: 'resume', id });
+  await run(b);
+  b.close();
+  identity = 'codex:replacement';
+  const c = restart();
+  await assert.rejects(run(c));
+  await c.change({ action: 'check' });
+  await c.change({ action: 'claude', email: 'a@example.org' });
+  c.close();
+  const d = restart();
+  assert.equal(d.identity, 'claude:one');
+  claude = 'claude:two';
+  await d.change({ action: 'check' });
+  assert.throws(() => d.identity);
+  await assert.rejects(run(d));
+  assert.deepEqual(calls, ['codex:original', 'puck', 'codex:original']);
+});
+
 test('provider selection is explicit, local to the owner and never retries another provider', async () => {
   let owner = 'one', checks = 0, logins = 0, active: string | null = null;
   const accounts = modelAccounts(() => owner, {
+    identity: undefined,
     codexAvailable: true, choices, get activeId() { return active; },
     async discuss(text) { if (text === 'fail') throw Error('Stopped'); return 'Codex'; },
     resume(key) { active = String(key); return 'ChatGPT account 1'; },
     async disconnect() { active = null; return false; },
-  }, async () => { logins++; throw Error('sensitive'); }, async () => { checks++; return { email: 'a@example.org' }; });
+  }, async () => { logins++; throw Error('sensitive'); }, async () => { checks++; return { email: 'a@example.org', identity: 'claude:a' }; });
   assert.equal(accounts.status().selected, 'puck');
   assert.equal(checks, 0);
   await assert.rejects(accounts.change({ action: 'claude', email: 'a@example.org' }));
@@ -128,10 +173,11 @@ test('losing either login blocks new and existing turns until a provider is chos
   let active: string | null = null, signedIn = true, calls = 0;
   const puck = async () => { calls++; return 'Puck'; };
   const accounts = modelAccounts(() => 'one', {
+    identity: undefined,
     codexAvailable: true, choices, get activeId() { return active; },
     resume(key) { active = String(key); return 'ChatGPT account 1'; },
     async discuss() { calls++; return 'Codex'; }, async disconnect() { return false; },
-  }, async () => { throw Error(); }, async () => signedIn ? { email: 'a@example.org' } : 'signed-out');
+  }, async () => { throw Error(); }, async () => signedIn ? { email: 'a@example.org', identity: 'claude:a' } : 'signed-out');
   await accounts.change({ action: 'resume', id });
   const old = accounts.bind(puck);
   active = null;

@@ -51,7 +51,7 @@ if (args.join(' ') === 'auth status --json') {
     console.log(JSON.stringify({loggedIn:false,authMethod:'none',apiProvider:'firstParty'}));
     process.exit(1);
   }
-  console.log(JSON.stringify({loggedIn:true,authMethod:mode === 'key' ? 'api_key' : 'claude.ai',apiProvider:mode === 'cloud'?'bedrock':'firstParty',email:mode==='other'?'other@example.org':'private@example.org'}));
+  console.log(JSON.stringify({loggedIn:true,authMethod:mode === 'key' ? 'api_key' : 'claude.ai',apiProvider:mode === 'cloud'?'bedrock':'firstParty',email:mode==='other'?'other@example.org':'private@example.org',orgId:mode==='other-org'?'other':'original'}));
   process.exit(mode === 'inconsistent' ? 1 : 0);
 }
 if (process.env.USER !== os.userInfo().username) process.exit(4);
@@ -204,7 +204,7 @@ test('no login, API billing, cloud and unknown credentials do not start inferenc
 test('a different valid Claude login requires a fresh choice before any prompt', async t => {
   const { mode, log } = setup(t);
   const accounts = modelAccounts(() => 'owner', {
-    codexAvailable: true, choices: [], activeId: null, resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+    identity: undefined, codexAvailable: true, choices: [], activeId: null, resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
   }, async () => { throw Error(); }, claudeLogin);
   const check = () => accounts.change({ action: 'check' });
   const choose = (email: string) => accounts.change({ action: 'claude', email });
@@ -235,13 +235,14 @@ test('a different valid Claude login requires a fresh choice before any prompt',
 test('Claude preflight updates the selected account and the discussion without a manual status check', async t => {
   const { mode, log } = setup(t);
   const accounts = modelAccounts(() => 'owner', {
-    codexAvailable: true, choices: [], activeId: null, resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+    identity: undefined, codexAvailable: true, choices: [], activeId: null, resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
   }, async () => { throw Error(); }, claudeLogin);
   let puck = 0;
-  for (const [name, expected] of [['out', 'signed-out'], ['key', 'api-key'], ['changed', 'unknown']]) {
+  for (const [name, expected] of [['out', 'signed-out'], ['key', 'api-key'], ['changed', 'unknown'], ['other-org', 'unknown']]) {
     mode('ok');
     await accounts.change({ action: 'check' });
     await accounts.change({ action: 'claude', email: 'private@example.org' });
+    assert.match(accounts.identity, /^claude:[a-f0-9]{64}$/);
     const turn = accounts.bind(async () => { puck++; return 'Puck'; });
     const chat = discussion(() => 'owner', async () => 'When?', () => 'current', turn);
     mode(name);

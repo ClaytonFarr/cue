@@ -1,5 +1,7 @@
 # Voice: design and current state
 
+**M7 candidate, Dec 16 (O, synthetic only).** [Screen actions](m7.md) keep the Dec 9 focus rule within one turn. The user can name an ask or leave it for a paired reply to identify once. Outside Cue the header can follow the conversation without navigating. Stale or pending evidence hides the block on both surfaces. The real transports lack proof that a reply belongs to the active input. Unpaired transcript lines cannot move the screen. The reply path is verified only with synthetic pairs.
+
 Status 2026-12-08. How dictation, calls and Read Aloud work in Cue, what is decided and what has been checked. Marks: **D** documented, **O** observed, **I** inferred or untested. Companion: [design system](design-system.md).
 
 ## Where voice runs

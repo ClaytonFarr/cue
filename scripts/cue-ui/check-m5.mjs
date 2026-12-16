@@ -52,22 +52,22 @@ try {
   wait(`!document.querySelector('.work-view .dialog')`);
   check(ev(`return !document.querySelector('.work-view').innerText.includes('Received') && !m5Writes.length`), 'dismissal and settlement do not send or show Received');
   button('← Back to Annual Pricing');
-  ev(`const original = window.fetch; window.fetch = async (url, init) => String(url).endsWith('/cue/direction')
+  ev(`const original = window.fetch; window.fetch = async (url, init) => ['/cue/route', '/cue/direction'].some(path => String(url).endsWith(path))
     ? Response.json({error:'Dialog check failed',code:'CHECK_DIALOG'}, {status:409}) : original(url, init);`);
   ab('fill', '#cue-draft', 'Coral');
   button('Send');
-  wait(`!!document.querySelector('.error a')`);
-  check(ev(`return document.querySelector('.error a').href === 'https://ampcode.com/threads/T-preview-client' &&
+  wait(`!!document.querySelector('[role=alert] a')`);
+  check(ev(`return document.querySelector('[role=alert] a').href === 'https://ampcode.com/threads/T-preview-client' &&
     document.querySelector('#cue-draft').value === 'Coral' && !document.querySelector('[data-direction]')`), 'late refusal keeps the draft and links the exact worker');
   capture('refusal');
   ab('click', '.nx-under');
   wait(`document.querySelector('.thing.ask .asked b')?.innerText === 'Buyer research'`);
   capture('next');
-  check(ev(`return !document.querySelector('.error a') && !document.querySelector('.thing.ask .asked a')`),
+  check(ev(`return !document.querySelector('[role=alert] a') && !document.querySelector('.thing.ask .asked a')`),
     'switching asks clears the refusal and does not invent a starter');
   ab('fill', '#cue-draft', 'Hold');
   button('Send');
-  wait(`document.querySelector('.error a')?.href.endsWith('/T-preview-studio')`);
+  wait(`document.querySelector('[role=alert] a')?.href.endsWith('/T-preview-studio')`);
   check(ev(`return document.querySelector('#cue-draft').value === 'Hold' && !document.querySelector('[data-direction]')`),
     'identical refusal follows only the second worker');
   capture('switched');

@@ -19,7 +19,7 @@ test('the sign-in trial requires one exact synthetic proposal and returned chall
   }));
 });
 
-test('bind one draft and discussion history to the same question, owner and provider session', async () => {
+test('bind drafts to unchanged questions and discussion history to ask, owner and provider session', async () => {
   let key = 'session A', owner = 'owner', question = 'What day?', change = () => {};
   const prompts: string[] = [];
   const chat = discussion(() => owner, async () => question, () => key, async (text, propose) => {
@@ -39,7 +39,8 @@ test('bind one draft and discussion history to the same question, owner and prov
   await assert.rejects(run());
   change = () => { owner = 'someone else'; };
   await assert.rejects(run());
-  assert.doesNotMatch(prompts[4], /Ready for review|What day/);
+  assert.doesNotMatch(prompts[4], /What day|"draft"/);
+  assert.deepEqual(JSON.parse(prompts[4]).history, [{ name: 'Puck', text: 'Draft Friday.', reply: 'Ready for review.' }]);
   change = () => { key = 'session C'; };
   await assert.rejects(run());
   key = '';

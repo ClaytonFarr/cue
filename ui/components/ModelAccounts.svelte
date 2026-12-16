@@ -23,14 +23,14 @@
     error = '';
     try { updated = await change(request); }
     catch (e) { error = e instanceof Error ? e.message : 'Could not update the account.'; }
-    finally { pending = ''; }
+    finally { pending = ''; window.dispatchEvent(new Event('cue-agent-changed')); }
   }
 </script>
 
 <section class="group" aria-labelledby="model-heading">
   <h2 id="model-heading">Cue Agent</h2>
-  <p class="note">This choice lasts until the helper restarts. It does not yet change how Cue handles asks. Readings still use Puck on your Amp account.</p>
-  <h3>Personal Accounts</h3>
+  <p class="note">The agent you select receives your message and the full discussion for that ask, including earlier turns with other agents. You can revoke access on the ask.</p>
+  <h3>Signed-in Accounts</h3>
   <div class="item">
     <div class="set">
       <span>ChatGPT via Codex</span>
@@ -72,10 +72,10 @@
   <h3>Amp</h3>
   <div class="item set">
     <span>Puck</span>
-    {#if current.selected === 'puck'}<span class="value">Selected</span>
-    {:else}<button disabled={!!pending} onclick={() => update({ action: 'puck' })}>Use Puck on Amp</button>{/if}
+    {#if current.selected === 'puck' && current.explicit}<span class="value">Selected</span>
+    {:else}<button disabled={!!pending} onclick={() => update({ action: 'puck' })}>Use Puck</button>{/if}
   </div>
-  <p class="note">Puck uses your Amp account and its billing. Cue starts with Puck and never switches or retries a failed request automatically.</p>
+  <p class="note">Puck uses your Amp account and its billing. Background readings still use Puck when you choose another agent. Cue remembers your choice and never switches agents automatically.</p>
   {#if error}<p class="note error" role="alert">{error}</p>
   {:else if pending || current.notice}<p class="note" role="status">{pending || current.notice}</p>{/if}
 </section>

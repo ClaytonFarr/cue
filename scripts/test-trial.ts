@@ -52,6 +52,13 @@ test('trial confines discovery, history, sockets and CLI before transport and ch
   trial.socket(other, send);
   assert.throws(() => new Trial(dir).socket(worker, send), refusal);
   assert.throws(() => new Trial(dir).read(other), refusal);
+  assert.throws(() => trial.discussion(worker), refusal);
+  assert.throws(() => trial.discussion(other.replace(/2$/, '3')), refusal);
+  trial.discussion(other);
+  new Trial(dir).read(other);
+  assert.throws(() => new Trial(dir).socket(other, send), refusal);
+  configure([worker.replace(/1$/, '4')], 2);
+  assert.throws(() => new Trial(dir).read(other), refusal);
   for (const ids of [[], ['*'], Array(13).fill(worker)]) {
     configure(ids, 1);
     assert.throws(() => new Trial(dir), refusal);

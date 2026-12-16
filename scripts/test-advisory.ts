@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import { advicePrompt, parseAdvice } from './advisory.ts';
+import { advicePrompt, parseAdvice } from '../server/advisory.ts';
 import { modelAccounts } from '../server/model-accounts.ts';
 import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';
@@ -49,7 +49,7 @@ test('accept owned collaborative work, never a different account, destination or
     return state;
   } };
   const accounts = modelAccounts(access.owner, {
-    codexAvailable: false, activeId: null, choices: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+    identity: undefined, codexAvailable: false, activeId: null, choices: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
   }, async () => { throw Error(); }, async () => 'signed-out');
   const submit = accounts.start(access, async prompt => {
     calls++;
@@ -85,7 +85,7 @@ test('accept owned collaborative work, never a different account, destination or
   assert.equal((await knowledge.read()).record.revision, focus.revision);
   let activeId: string | null = null, attempts = 0;
   const local = modelAccounts(access.owner, {
-    codexAvailable: true, choices: [{ id: 'chatgpt:a', name: 'sample', saved: true }], get activeId() { return activeId; },
+    identity: undefined, codexAvailable: true, choices: [{ id: 'chatgpt:a', name: 'sample', saved: true }], get activeId() { return activeId; },
     resume(id) { activeId = String(id); return 'sample'; }, async disconnect() { throw Error(); },
     async discuss() { attempts++; activeId = null; throw Error('private provider diagnostic'); },
   }, async () => { throw Error(); }, async () => 'signed-out');

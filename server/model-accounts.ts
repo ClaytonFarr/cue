@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { z } from 'zod';
 import { type ChatGPT, RejectedGrant } from './chatgpt.ts';
 import { PlanError } from './chatgpt-http.ts';
@@ -14,6 +15,7 @@ const command = z.union([
 ]);
 export type AccountCommand = z.infer<typeof command>;
 export type AccountStatus = {
+  explicit?: boolean;
   selected: string;
   codexAvailable: boolean;
   accounts: ChatGPT['choices'];
@@ -24,23 +26,36 @@ export type AccountStatus = {
 };
 
 /** Construct only for a single local owner. Inspecting preferences never opens a browser or runs a CLI. */
-export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'codexAvailable' | 'choices' | 'activeId' | 'resume' | 'disconnect' | 'discuss'>,
-  login: (id: string | undefined, signal: AbortSignal) => Promise<string>, check: typeof claudeLogin) {
+export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'codexAvailable' | 'choices' | 'activeId' | 'resume' | 'disconnect' | 'discuss' | 'identity'>,
+  login: (id: string | undefined, signal: AbortSignal) => Promise<string>, check: typeof claudeLogin, selectionFile?: string) {
   const user = owner();
   let scope = new AbortController();
+  let claudeIdentity: string | undefined;
   let selected: AccountStatus['selected'] = 'puck', claude: AccountStatus['claude'] = 'unchecked';
-  let claudeEmail: string | undefined, selectedEmail: string | undefined;
+  let expected: string | undefined;
+  if (selectionFile && fs.existsSync(selectionFile)) {
+    const saved = z.strictObject({ owner: z.literal(user), selected: z.union([id, z.enum(['puck', 'claude'])]), identity: z.string().min(1) })
+      .parse(JSON.parse(fs.readFileSync(selectionFile, 'utf8')));
+    selected = saved.selected;
+    expected = saved.identity;
+    if (gpt.choices.some(a => a.id === selected && a.saved)) gpt.resume(selected);
+    // Claude verifies this identity against the CLI immediately before every turn.
+    if (selected === 'claude') claudeIdentity = expected;
+  }
+  const identity = (choice = selected) => choice === 'puck' ? 'puck' : choice === 'claude' ? claudeIdentity : gpt.identity;
+  let claudeEmail: string | undefined;
   let busy = false;
   function unavailable(codexAvailable = gpt.codexAvailable) {
     if (selected.startsWith('chatgpt:') && gpt.activeId !== selected) return 'ChatGPT is signed out. Sign in again or choose another agent.';
     if (selected.startsWith('chatgpt:') && !codexAvailable) return 'Codex is unavailable. Repair Cue or choose another agent.';
-    if (selected === 'claude' && (!claudeEmail || claudeEmail !== selectedEmail)) return ClaudeUnavailable.notice;
+    if (selected === 'claude' && ((claude !== 'unchecked' && !claudeEmail) || expected !== claudeIdentity)) return ClaudeUnavailable.notice;
+    if (expected && expected !== identity()) return 'The agent account changed. Select an agent in Settings.';
   }
   function status(): AccountStatus {
     if (!user || owner() !== user || scope.signal.aborted) throw Error('Account changed');
     const { codexAvailable } = gpt;
     const notice = unavailable(codexAvailable);
-    return { selected, codexAvailable, claude, claudeEmail, blocked: !!notice, notice, accounts: gpt.choices };
+    return { selected, explicit: !!expected, codexAvailable, claude, claudeEmail, blocked: !!notice, notice, accounts: gpt.choices };
   }
   async function change(input: unknown): Promise<AccountStatus> {
     if (busy) throw Error('Account change in progress');
@@ -55,18 +70,19 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'codexAvai
     scope.abort();
     scope = new AbortController();
     try {
-      let notice: string | undefined;
+      let notice: string | undefined, next: string | undefined;
       switch (request.action) {
-        case 'puck': selected = 'puck'; break;
+        case 'puck': next = 'puck'; break;
         case 'check':
         case 'claude': {
           const login = await check();
+          const priorIdentity = claudeIdentity;
+          claudeIdentity = typeof login === 'string' ? undefined : login.identity;
           claude = typeof login === 'string' ? login : 'claude.ai';
           claudeEmail = typeof login === 'string' ? undefined : login.email;
           if (request.action === 'claude') {
-            if (request.email === claudeEmail) {
-              selected = 'claude';
-              selectedEmail = claudeEmail;
+            if (request.email === claudeEmail && priorIdentity === claudeIdentity) {
+              next = 'claude';
             } else notice = 'Claude Code login changed. Review the login before choosing it.';
           }
           break;
@@ -75,15 +91,28 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'codexAvai
           await login(request.id, scope.signal);
           const active = gpt.activeId;
           if (active === null) throw Error();
-          selected = active;
+          next = active;
           break;
         }
         case 'resume':
           gpt.resume(request.id);
-          selected = request.id;
+          next = request.id;
           break;
         case 'disconnect':
           notice = await gpt.disconnect(request.id) ? 'ChatGPT acknowledged the revocation request.' : 'Remote revocation unconfirmed. Check ChatGPT Settings.';
+      }
+      if (next) {
+        const id = identity(next);
+        if (selectionFile) {
+          if (!id || owner() !== user || scope.signal.aborted) throw Error('Account changed');
+          const temp = `${selectionFile}.${crypto.randomUUID()}`;
+          try {
+            fs.writeFileSync(temp, JSON.stringify({ owner: user, selected: next, identity: id }), { mode: 0o600, flag: 'wx' });
+            fs.renameSync(temp, selectionFile);
+          } finally { fs.rmSync(temp, { force: true }); }
+        }
+        selected = next;
+        expected = id;
       }
       const result = status();
       if (notice) result.notice = [notice, result.notice].filter(Boolean).join(' ');
@@ -106,7 +135,7 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'codexAvai
       }
       verify();
       const turn: ModelTurn = choice === 'puck' ? puck : choice === 'claude'
-        ? (input, tool, signal) => claudeTurn(input, tool, signal, undefined, selectedEmail) : gpt.discuss.bind(gpt);
+        ? (input, tool, signal) => claudeTurn(input, tool, signal, undefined, claudeIdentity) : gpt.discuss.bind(gpt);
       const result = await turn(text, async args => { verify(); return propose(args); }, stop).catch(error => {
         if (choice.startsWith('chatgpt:')) verify();
         if (!stop.aborted && choice === 'claude' && error instanceof ClaudeUnavailable) {
@@ -132,5 +161,9 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'codexAvai
   function close() {
     scope.abort();
   }
-  return { status, change, bind, start, close };
+  return { status, change, bind, start, close, get session() { return scope.signal; }, get identity() {
+    const id = identity();
+    if (!id || unavailable() || busy) throw Error('Verify your agent account before continuing.');
+    return id;
+  } };
 }

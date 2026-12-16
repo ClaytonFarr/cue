@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,7 +64,8 @@ async function installed(cwd: string) {
     if (status.loggedIn !== true) return 'unknown';
     if (status.authMethod !== 'claude.ai' || status.apiProvider !== 'firstParty') return 'unknown';
     if (typeof status.email !== 'string' || status.email.length > 254 || !/^[^\s\p{C}@]+@[^\s\p{C}@]+$/u.test(status.email)) return 'unknown';
-    return { binary, env, email: status.email };
+    const identity = 'claude:' + createHash('sha256').update(JSON.stringify([status.email, status.orgId])).digest('hex');
+    return { binary, env, email: status.email, identity };
   } catch { return 'unknown'; }
 }
 
@@ -71,7 +73,7 @@ export async function claudeLogin() {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-status-'));
   try {
     const result = await installed(cwd);
-    return typeof result === 'string' ? result : { email: result.email as string };
+    return typeof result === 'string' ? result : { email: result.email as string, identity: result.identity };
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 }
 
@@ -81,7 +83,7 @@ export async function claudeStatus() {
 }
 
 export async function claudeTurn(text: string, propose: (args: unknown) => Promise<string>, signal: AbortSignal,
-  stage?: (name: string) => void, expectedEmail?: string) {
+  stage?: (name: string) => void, expectedIdentity?: string) {
   stage?.('login preflight');
   signal.throwIfAborted();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-claude-'));
@@ -98,7 +100,7 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
   try {
     const login = await installed(cwd);
     if (typeof login === 'string') throw new ClaudeUnavailable(login);
-    if (expectedEmail !== undefined && login.email !== expectedEmail) throw new ClaudeUnavailable('unknown');
+    if (expectedIdentity !== undefined && login.identity !== expectedIdentity) throw new ClaudeUnavailable('unknown');
     controller.signal.throwIfAborted();
     let used = false, initialized = false;
     const cue = createSdkMcpServer({ name: 'cue', tools: [tool('propose', 'Draft for review only. Nothing is sent.', {

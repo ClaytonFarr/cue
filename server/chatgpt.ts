@@ -59,6 +59,12 @@ export class ChatGPT {
 
   get codexAvailable() { return codexAvailable(); }
   get accounts() { return this.profile.accounts.map((_, i) => `ChatGPT account ${i + 1}`); }
+  get identity() {
+    const index = this.active;
+    if (index === null) return undefined;
+    const { client, subject } = this.profile.accounts[index];
+    return 'codex:' + createHash('sha256').update(JSON.stringify([client, subject])).digest('hex');
+  }
   // Keep the trial's numbered labels separate: it prints them in Terminal.
   get choices() {
     return this.profile.accounts.map(({ client }, i) => {

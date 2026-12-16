@@ -105,7 +105,7 @@ export async function ownWords(id: string, owner: string, since: number, activit
     .map((m) => ({ message: (m.protocolMessageID ?? m.messageId) as string, at: m.meta.sentAt as number,
       text: (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim() }))
     // Cue's own prompts go out under the person's name; a reading whose title change failed must not count as their words.
-    .filter((w) => w.text && !/^Cue (ask reading|answer check)\./.test(w.text));
+    .filter((w) => w.text && !/^Cue (ask reading|answer check|discussion)\./.test(w.text));
   const kept = c && c.since <= since ? c.out : [];
   const out = [...kept, ...fresh.filter((w) => !kept.some((k) => k.message === w.message))];
   words.set(id, { activity, next: from + read.length, since: c && c.since <= since ? c.since : since, out });

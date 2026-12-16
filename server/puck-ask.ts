@@ -2,7 +2,7 @@
 export type PuckAskIO = {
   start: (title: string) => Promise<string>;
   last: (thread: string) => Promise<{ message: string; text: string } | undefined>;
-  send: (thread: string, prompt: string) => Promise<void>;
+  send: (thread: string, prompt: string, signal?: AbortSignal) => Promise<void>;
   archive: (thread: string) => Promise<void>;
   /**
    * Readings started and not yet archived, kept across helper restarts. A restart ends a reading before its archive
@@ -39,14 +39,15 @@ export function puckAsker(io: PuckAskIO) {
     failed.set(thread, n);
     if (n >= 3) note(null, thread);
   });
-  return async (title: string, prompt: string) => {
+  return async (title: string, prompt: string, signal?: AbortSignal) => {
     // Leftovers from an earlier run, or whose archive failed; one still running here is not a leftover.
     for (const old of io.unarchived?.read() ?? []) if (!running.has(old)) await archive(old);
     const thread = await io.start(title);
     running.add(thread);
     note(thread, null);
     try {
-      await io.send(thread, prompt);
+      signal?.throwIfAborted();
+      await io.send(thread, prompt, signal);
       // Puck's finished reply is read from its message pages (O 2026-12-07: waiting for an idle agent_state never
       // resolved on a live run, although Puck had replied).
       for (const end = Date.now() + (io.timeoutMs ?? 300_000); ; ) {

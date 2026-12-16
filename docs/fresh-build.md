@@ -8,6 +8,13 @@ Keep the familiar ask, proposed action and one box for typing or speech. Show pr
 
 Tier 3 runs in parallel. Explain [provider sign-in](tier3-signin.md) and [explicit fallback](tier3-setup.md) without API keys or silent billing changes. The isolated sign-in trials ended. Do not repeat them. Stop at Tier 4 for Clayton's decision before merging to `main`, packaging or migrating daily use.
 
+## M8 decisions - Dec 16
+
+- Use one typed or spoken box and the full approved discussion for the current ask. Answer, Discuss or Ask Worker. Ask one short question if unsure.
+- Clayton via Puck: “When Cue is unsure, it may quote his earlier words, name the worker, and send only that quote after he confirms.” This is the sole exception to sending only the current words. Never send the confirmation. Do not require confirmation on clear routes or count a clarification as a correct first route.
+- Revision 7: selecting the model authorizes this ask's full history, including after a switch. No separate prompt or silent fallback. Keep optional revocation. Live sends remain paused. See [M8](m8.md) for the offline checks.
+- Clayton via Puck: “If the model doesn't clearly beat the current version, go with the alternative: show the confirmed quote and recipient more often. Record the decision either way, then move on.” No comparison score was available. Use the [bounded quote fallback](m8.md#more-quote-offers) and leave first-pass G failed and deferred.
+
 ## Spec and acceptance checks
 
 | Line | Decided behavior | Check |

@@ -59,8 +59,10 @@ async function helper(scenario: string, phase: string, saved: string) {
   replace('deploy', { events: { emit() {} } });
   let active: string | null = null, signedIn = true;
   class ChatGPT {
+    constructor(directory: string) { fs.mkdirSync(directory, { recursive: true }); }
     codexAvailable = true;
-    choices = [{ id, name: email, saved: true }];
+    choices = [{ id, name: email, saved: !(retry && scenario.endsWith('disconnected')) }];
+    get identity() { return active ? 'codex:fixture' : undefined; }
     get activeId() { return active; }
     resume(key: string) { direct.push('resume'); active = key; }
     async disconnect() { direct.push('disconnect'); active = null; this.choices[0].saved = false; return true; }
@@ -68,7 +70,7 @@ async function helper(scenario: string, phase: string, saved: string) {
   }
   replace('chatgpt', { ChatGPT, RejectedGrant: class extends Error {} });
   replace('chatgpt-login', { login: async () => unexpected('login') });
-  replace('claude-agent', { claudeLogin: async () => { direct.push('check'); return signedIn ? { email } : 'signed-out'; },
+  replace('claude-agent', { claudeLogin: async () => { direct.push('check'); return signedIn ? { email, identity: 'claude:fixture' } : 'signed-out'; },
     claudeTurn: async () => unexpected('Claude') });
   const question = 'Should we keep the annual price?', summary = 'Checkout still charges $249.';
   const reports = new Map(['Pricing is ready.\n\n' + question, 'The export passed validation.'].map((text, i) =>
@@ -102,30 +104,32 @@ async function helper(scenario: string, phase: string, saved: string) {
     return Response.json({ ok: true, result: { threads } });
   } });
   replace('amp/history', { findHistoryMessage: async () => null, ownWords: async () => [{ text: words, at: activity }],
-    allMessages: async (t: string) => [{ role: 'assistant', state: { type: 'complete' },
-      protocolMessageID: reports.get(t)?.message, content: reports.get(t)?.content }],
-    lastReply: async (t: string) => {
-      if (reports.has(t)) return reports.get(t);
+    lastReply: async (t: string) => reports.get(t),
+    allMessages: async (t: string) => {
+      const state = { type: 'complete', stopReason: 'end_turn' };
+      if (reports.has(t)) return [{ role: 'assistant', state, protocolMessageID: reports.get(t)?.message, content: reports.get(t)?.content }];
       events.push(`reply:${t}`);
-      if (t === 'T-answer') return { message: 'M-answer', text: '{"answered":[]}' };
-      return { message: 'M-reading', text: JSON.stringify({ asks: [{ report: 1, subject: 'Pricing',
-        question: 'Keep $249?', summary, blocking: null, dueAt: null }] }) };
+      const text = t === 'T-answer' ? '{"answered":[]}' : JSON.stringify({ asks: [{ report: 1, subject: 'Pricing',
+        question: 'Keep $249?', summary, blocking: null, dueAt: null }] });
+      return [{ role: 'assistant', state, protocolMessageID: `M-${t}`, content: [{ type: 'text', text }] }];
     } });
   const { localModels } = await import('../server/model-setup.ts');
   const accounts = localModels();
-  assert.equal(accounts.status().selected, 'puck');
   const claude = scenario.startsWith('claude');
+  assert.equal(accounts.status().selected, !retry || scenario === 'puck' ? 'puck' : claude ? 'claude' : id);
   if (claude) {
-    await accounts.change({ action: 'check' });
-    await accounts.change({ action: 'claude', email });
+    if (!retry) {
+      await accounts.change({ action: 'check' });
+      await accounts.change({ action: 'claude', email });
+    }
     if (scenario.endsWith('signed-out')) { signedIn = false; await accounts.change({ action: 'check' }); }
   } else if (scenario !== 'puck') {
-    await accounts.change({ action: 'resume', id });
+    if (!retry) await accounts.change({ action: 'resume', id });
     if (scenario.endsWith('lost')) active = null;
-    if (scenario.endsWith('disconnected')) await accounts.change({ action: 'disconnect', id });
+    if (!retry && scenario.endsWith('disconnected')) await accounts.change({ action: 'disconnect', id });
   }
-  assert.deepEqual(direct.splice(0), claude ? Array(signedIn ? 2 : 3).fill('check') :
-    scenario === 'puck' ? [] : scenario.endsWith('disconnected') ? ['resume', 'disconnect'] : ['resume']);
+  assert.deepEqual(direct.splice(0), claude ? Array((retry ? 0 : 2) + Number(!signedIn)).fill('check') :
+    scenario === 'puck' ? [] : scenario.endsWith('disconnected') ? (retry ? [] : ['resume', 'disconnect']) : ['resume']);
   const before = structuredClone(accounts.status());
   assert.equal(before.selected, claude ? 'claude' : scenario === 'puck' ? 'puck' : id);
   assert.equal(before.blocked, scenario.includes('-'));

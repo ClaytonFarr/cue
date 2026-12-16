@@ -7,6 +7,7 @@ import { amp as cli, currentUserId, newOrbChat, newRunnerChat, runner, threadCom
 import { amp, internal, startPuck } from './amp/internal.ts';
 import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
+import { askDiscussion, characterSettings } from './ask-discussion.ts';
 import { archived, projects, puckConversation, puckConversations, sidebar, sidebarChanged, spaceIds, spaceThreads } from './sidebar.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
@@ -15,10 +16,10 @@ import { trial, observing, readOnly } from './trial.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
 import { apply, buildId, checkNow, deploy, deployNow, launcherState, uiHash, updateSettingsChanged, updateState, events } from './deploy.ts';
 import { authFetch, tokenSource } from './token.ts';
-import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
+import { LOCAL_AUTH, VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
 import { modelSetup } from './model-setup.ts';
-import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueProgress, cueClock } from './coordinator-service.ts';
+import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueProgress, cueClock, cueRoute } from './coordinator-service.ts';
 
 export type Route = (req: http.IncomingMessage, res: http.ServerResponse, m: RegExpExecArray) => Promise<unknown> | unknown;
 const routes: { method: string; re: RegExp; fn: Route }[] = [];
@@ -30,7 +31,8 @@ export async function handleApi(req: http.IncomingMessage, res: http.ServerRespo
   const url = new URL(req.url ?? '/', 'http://x');
   const p = url.pathname.slice(`${BASE}api`.length);
   if (observing || (readOnly && req.method !== 'GET' && p !== '/cue/visibility')) return sendJSON(res, 501, { error: 'Read-only observation' });
-  if (trial && !/^\/(?:health|status|signed-in|events|settings|sidebar|amp-theme|composer-settings|coordinator|puck\/(?:settings|avatar\/[\w-]+)|cue(?:\/.*)?)$/.test(p)) {
+  const dictation = LOCAL_AUTH && /^\/voice\/(?:status|warm|transcribe)$/.test(p);
+  if (trial && !dictation && !/^\/(?:health|status|signed-in|events|settings|sidebar|amp-theme|composer-settings|coordinator|puck\/(?:settings|avatar\/[\w-]+)|cue(?:\/.*)?)$/.test(p)) {
     // 403 signs the whole page out. An unavailable trial feature does not invalidate the owner session.
     return sendJSON(res, 501, { error: 'Outside the Cue trial allowlist' });
   }
@@ -178,6 +180,25 @@ function blocks(text: string, files: Attachment[]) {
 
 route('GET', '/sidebar', () => sidebar());
 route('GET', '/cue', () => cueKnowledge().read());
+route('GET', '/cue/character', () => characterSettings());
+route('POST', '/cue/character', async req => {
+  if (req.headers['content-type'] !== 'application/json') throw httpError(400, 'Expected JSON');
+  return characterSettings(await readJSON(req, 2048));
+});
+route('GET', '/cue/discussion/([\\w-]+)', async (_req, _res, m) => {
+  const { chat, provider, current } = await askDiscussion(m[1]);
+  const permission = chat.permission(m[1]);
+  const turns = await chat.view(m[1]);
+  if (!current()) throw httpError(409, 'Agent changed');
+  return { turns, provider, permission, character: chat.character(), uncertain: chat.uncertain(m[1]) };
+});
+route('POST', '/cue/discussion/([\\w-]+)/permission', async (req, _res, m) => {
+  if (req.headers['content-type'] !== 'application/json') throw httpError(400, 'Expected JSON');
+  const body = await readJSON(req, 1024);
+  const { chat, current } = await askDiscussion(m[1]);
+  if (!current() || !body) throw httpError(409, 'Agent changed');
+  return chat.permission(m[1], body);
+});
 route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131072)));
 // Cheap check first; Puck (the person's Amp usage) runs only for newly finished work, at most once per gap.
 route('POST', '/cue/catch-up', async req => cueCatchUpNow((await readJSON(req, 1024))?.now === true));
@@ -194,6 +215,12 @@ route('POST', '/cue/open/(a-[a-f0-9]{24})', (_q, _r, m) => {
 });
 // Direction on an ask. Sending is on unless CUE_SENDING=0 (then planning and sending return 501).
 route('GET', '/cue/directions(?:/([\\w-]+))?', (_q, _r, m) => cueDirections().view(m[1]));
+route('POST', '/cue/route', async (req, res) => {
+  if (req.headers['content-type'] !== 'application/json') throw httpError(400, 'Expected JSON');
+  const turn = new AbortController();
+  res.once('close', () => turn.abort());
+  return cueRoute(await readJSON(req, 65536), turn.signal);
+});
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));
 route('POST', '/cue/direction/legs/([\\w-]{16,100})/approve', (_q, _r, m) => cueDirections().approve(m[1]));
