@@ -57,19 +57,27 @@ async function helper(scenario: string, phase: string, saved: string) {
     finished: r.message, finishedAt: now, updatedAt: now, asking: i ? null : 'Confirm price' }));
   replace('sidebar', { CUE_BACKGROUND: 'Cue (background)', sidebar: async () => ({ work }), puckConversation: async () => null });
   const reading = `T-${phase}`;
-  replace('amp/internal', { startPuck: async () => { events.push(`start:${reading}`); return reading; },
+  const words = 'The export is ready for review.';
+  let activity = 0;
+  replace('amp/internal', { startPuck: async () => {
+      const thread = activity ? 'T-answer' : reading;
+      events.push(`start:${thread}`);
+      return thread;
+    },
     amp: { update: async (t: string, data: { title: string }) => events.push(`title:${t}:${data.title}`),
-      threads: async () => ({ threads: work.map(w => ({ id: w.id, creatorUserID: owner })) }) } });
+      threads: async () => ({ threads: work.map(w => ({ id: w.id, creatorUserID: owner,
+        userLastInteractedAt: w.id === 'T-work1' ? activity : 0 })) }) } });
   replace('amp/cli', { amp: async () => '[]', threadCommands: { archive: async (t: string) => {
     events.push(`archive:${t}`);
     if (!retry && scenario.endsWith('lost')) throw Error('archive refused');
   } } });
-  replace('amp/history', { findHistoryMessage: async () => null, ownWords: async () => [],
+  replace('amp/history', { findHistoryMessage: async () => null, ownWords: async () => [{ text: words, at: activity }],
     allMessages: async (t: string) => [{ role: 'assistant', state: { type: 'complete' },
       protocolMessageID: reports.get(t)?.message, content: reports.get(t)?.content }],
     lastReply: async (t: string) => {
       if (reports.has(t)) return reports.get(t);
       events.push(`reply:${t}`);
+      if (t === 'T-answer') return { message: 'M-answer', text: '{"answered":[]}' };
       return { message: 'M-reading', text: JSON.stringify({ asks: [{ report: 1, subject: 'Pricing',
         question: 'Keep $249?', summary, blocking: null, dueAt: null }] }) };
     } });
@@ -128,12 +136,19 @@ async function helper(scenario: string, phase: string, saved: string) {
     const { record, provisional: remaining } = await service.read();
     assert.deepEqual(remaining, []);
     assert.deepEqual(record.asks.map(a => [a.id, a.question, a.summary]), [[saved, question, summary]]);
+    // A later message elsewhere warrants an answer check, not another reading of the same reports.
+    activity = Date.now();
+    assert.equal((await cueCatchUpNow(true)).read, 0);
+    assert.match(sends[1][0].text, /^Cue answer check\. Do not run tools/);
+    assert.ok(sends[1][0].text.includes(words) && sends[1][0].text.includes(question));
+    assert.notEqual((await service.read()).record.asks[0].state, 'resolved');
     assert.equal((await cueCatchUpNow(true)).read, 0);
   }
   assert.deepEqual(direct, [], 'direct provider request');
   assert.deepEqual(accounts.status(), before, 'selection changed');
   assert.deepEqual(events, [...(retry && leftover ? ['archive:T-fail'] : []), `start:${reading}`,
-    `title:${reading}:Cue (background)`, `send:${reading}:puck`, ...(retry ? [`reply:${reading}`] : []), `archive:${reading}`]);
+    `title:${reading}:Cue (background)`, `send:${reading}:puck`, ...(retry ? [`reply:${reading}`] : []), `archive:${reading}`,
+    ...(retry ? ['start:T-answer', 'title:T-answer:Cue (background)', 'send:T-answer:puck', 'reply:T-answer', 'archive:T-answer'] : [])]);
   assert.equal(sends[0].length, 1);
   assert.ok(sends[0][0].text.includes(question));
   assert.match(sends[0][0].text, /export passed validation/);

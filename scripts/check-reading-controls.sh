@@ -29,6 +29,8 @@ check 'extra Claude turn' claude coordinator-service "$leak" 'direct provider re
 check 'silent switch' chatgpt-disconnected coordinator-service \
   "s|interpret: prompt => askPuck(CUE_BACKGROUND, prompt),|interpret: async prompt => { await (await import('./model-setup.ts')).localModels().change({ action: 'puck' }); return askPuck(CUE_BACKGROUND, prompt); },|" 'selection changed'
 check 'wrong socket mode' claude-signed-out coordinator-service "/text: prompt }/s/'puck'/'smart'/" 'send:T-fail:smart'
+check 'wrong answer check mode' chatgpt coordinator-service \
+  "/text: prompt }/s/'puck'/prompt.startsWith('Cue answer check') ? 'smart' : 'puck'/" 'send:T-answer:smart'
 check 'missing archive' chatgpt coordinator-service 's/archive: thread => threads.archive(thread)/archive: async () => {}/' 'archive:T-fail'
 check 'lost archive retry' chatgpt-lost puck-ask 's/n >= 3/n >= 1/' 'wrong archive backlog'
 check 'restart waits for backoff' claude coordinator-service 's/now || retest ?/now ?/' 'restart missed due reports'
