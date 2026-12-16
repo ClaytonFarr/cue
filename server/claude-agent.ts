@@ -62,7 +62,7 @@ async function installed(cwd: string) {
     }
     if (status.loggedIn !== true) return 'unknown';
     if (status.authMethod !== 'claude.ai' || status.apiProvider !== 'firstParty') return 'unknown';
-    if (typeof status.email !== 'string' || !status.email.trim()) return 'unknown';
+    if (typeof status.email !== 'string' || status.email.length > 254 || !/^[^\s\p{C}@]+@[^\s\p{C}@]+$/u.test(status.email)) return 'unknown';
     return { binary, env, email: status.email };
   } catch { return 'unknown'; }
 }
@@ -110,7 +110,14 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
     })] });
     stage?.('SDK initialization');
     session = query({ prompt: prompt(), options: {
-      cwd, env: { ...login.env, CLAUDE_CODE_DISABLE_WEB_FETCH: '1' }, pathToClaudeCodeExecutable: login.binary, abortController: controller,
+      cwd, pathToClaudeCodeExecutable: login.binary, abortController: controller,
+      env: {
+        ...login.env, CLAUDE_CODE_DISABLE_WEB_FETCH: '1',
+        CLAUDE_CODE_MAX_RETRIES: '0', CLAUDE_CODE_NONSTREAMING_TIMEOUT_RETRIES: '0',
+        CLAUDE_CODE_NO_MODEL_FALLBACK: '1', CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1',
+        CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: '1', CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1',
+        CLAUDE_CODE_DISABLE_REFUSAL_RETRY: '1',
+      },
       tools: [], skills: [], settingSources: [], strictMcpConfig: true, mcpServers: { cue }, allowedTools: ['mcp__cue__propose'],
       extraArgs: { 'disable-slash-commands': null },
       settings: {

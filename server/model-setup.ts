@@ -22,7 +22,7 @@ export function localModels() {
       accountUserId();
       await promisify(execFile)(process.platform === 'darwin' ? '/usr/bin/open' : '/usr/bin/xdg-open', [url], { timeout: 15_000 });
     };
-    accounts = modelAccounts(accountUserId, client, (index, signal) => login(client, open, index, signal), claudeLogin);
+    accounts = modelAccounts(accountUserId, client, (id, signal) => login(client, open, id, signal), claudeLogin);
     onAccountAuthStop(() => { accounts?.close(); accounts = undefined; });
   }
   return accounts;

@@ -35,7 +35,7 @@ Two signed offline cases reproduced that error: an ID token with a one-element a
 
 Each eligible local installer registers Cue with their own account. No developer key, copied CLI session, shared backend or separately billed API fallback. The local profile directory is owner-only (`0700`), with `sessions.db` (`0600`, not encrypted by Cue) storing each client's identity, scopes, ID token, access and refresh tokens and expiry. It imports old registration metadata once. A SQLite write reservation serializes renewal across connections. A new instance must explicitly select a saved account. A terminal refresh failure clears its credentials. Temporary failures retain them. Reauthorization uses the selected registration's ID token hint until sign-out. [Provider session rules](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions).
 
-Disconnect aborts local turns, removes the selected grant and retains only the registration. Cue keeps the latest refresh token in memory for revocation, retrying network and server failures twice with backoff. Only an empty HTTP 200 counts as acknowledgement. An interrupted trial can leave a session on disk. The tests exercise two independent connections in one process, not two real machines or a live account.
+Disconnect aborts local turns, removes the selected grant and retains only the registration. Cue makes one revocation request with the latest refresh token. Only an empty HTTP 200 counts as acknowledgement. An interrupted trial can leave a session on disk. The tests exercise two independent connections in one process, not two real machines or a live account.
 
 The `2d9b33e` Studio retry exited without opening a browser. Both stores were empty. With piped output, Node readline treated a buffered terminal escape followed by `y` as a different answer. The same input with Terminal output accepted `y`. Both were reproduced under a pseudo-terminal (PTY). The exact live bytes are unknown. `python3 scripts/test-trial-input.py` drives the launcher with stub providers in both output modes, including buffered consent, escapes, invalid answers, explicit refusal and failure before Claude. All 18 journeys passed on Studio with Node 24.23.0 at `40978c7`. The harness drains PTY echo separately because macOS waits for pending output before switching to raw input.
 
@@ -75,7 +75,7 @@ Choose a network-denied comparison using the existing login over relaxing the gu
 
 ## Open discussion after the trial
 
-Clayton wants to discuss setup for both Claude Code and Codex in three states: absent, installed but signed out, and already signed in. More ideas will follow. No onboarding change is approved.
+The [local setup slice](tier3-setup.md) explains sign-in in Preferences. Cue uses its bundled Codex, never another Codex login. A saved ChatGPT grant can display the email from the validated ID token. Registrations without a grant or usable email retain numbered labels. Claude Code owns its installation and login. Cue compares the checked email at selection, before SDK start and at SDK initialization. A separate first-run flow remains open.
 
 ## Agent adapter checks
 

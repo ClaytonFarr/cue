@@ -2,7 +2,9 @@ import { z } from 'zod';
 import type { Focus } from './current-ask.ts';
 import type { claudeStatus } from './claude-agent.ts';
 
-export class ClaudeUnavailable extends Error {
+export class AgentUnavailable extends Error {}
+
+export class ClaudeUnavailable extends AgentUnavailable {
   static readonly notice = 'Claude Code is unavailable. Check your login or choose another agent.';
   constructor(readonly method: Exclude<Awaited<ReturnType<typeof claudeStatus>>, 'claude.ai'>) {
     super(ClaudeUnavailable.notice);
@@ -50,7 +52,7 @@ export function discussion(owner: () => string, read: (focus: Focus, owner: stri
       history = [...history.slice(-3), { message, ...result }];
       return result;
     } catch (error) {
-      if (error instanceof ClaudeUnavailable) throw error;
+      if (error instanceof AgentUnavailable) throw error;
       throw Error('Discussion stopped. No retry or fallback request was sent.');
     } finally { busy = false; }
   };

@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import type { ChatGPT } from './chatgpt.ts';
 
 /** Give the system browser a one-use loopback URL. No OAuth parameters in process arguments. */
-export async function login(client: ChatGPT, open: (url: string) => Promise<void>, account?: number, owner?: AbortSignal) {
+export async function login(client: ChatGPT, open: (url: string) => Promise<void>, account?: number | string, owner?: AbortSignal) {
   const server = createServer();
   const entry = `/${randomUUID()}`;
   const timeout = AbortSignal.timeout(300_000);

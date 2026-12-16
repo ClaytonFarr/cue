@@ -1,6 +1,6 @@
 # Capability map
 
-**Local agent selection:** [Separate Studio trials](tier3-signin.md) verified one live synthetic proposal each through Codex and Claude Code. Preferences and Puck fallback still need end-to-end proof. No change to Amp's own model picker, calls or verification counts.
+**Local agent selection:** [Separate Studio trials](tier3-signin.md) verified one live synthetic proposal each through Codex and Claude Code. [Preferences and explicit fallback](tier3-setup.md) have offline fixtures only. O: no change to Amp's own model picker, calls or verification counts. I: live setup, routing and billing.
 
 **Local routing trial:** [GLiNER failed the usefulness check](router-recheck.md) and stays offline. No new Amp capability, call or verification credit.
 

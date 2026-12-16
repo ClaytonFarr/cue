@@ -11,6 +11,7 @@ const secret = () => randomBytes(32).toString('base64url');
 type Connection = { client: string; id: string; controller: AbortController };
 type Attempt = { account?: Account; previous?: string; verifier: string; state: string; nonce: string; redirect: string; expires: number };
 const signedOut = () => Error('Sign in to ChatGPT');
+const accountId = (client: string) => 'chatgpt:' + createHash('sha256').update(client).digest('base64url');
 
 const clockTolerance = 5;
 type Stage = 'signing keys' | 'signature' | 'ID token' | 'issuer' | 'audience' | 'authorized party' | 'nonce' | 'subject'
@@ -58,7 +59,21 @@ export class ChatGPT {
 
   get codexAvailable() { return codexAvailable(); }
   get accounts() { return this.profile.accounts.map((_, i) => `ChatGPT account ${i + 1}`); }
-  get saved() { return this.profile.accounts.map(a => !!this.profile.read(a.client)); }
+  // Keep the trial's numbered labels separate: it prints them in Terminal.
+  get choices() {
+    return this.profile.accounts.map(({ client }, i) => {
+      const grant = this.profile.read(client);
+      return { id: accountId(client), name: grant?.email ?? `ChatGPT account ${i + 1}`, saved: !!grant };
+    });
+  }
+  get activeId() {
+    const s = this.session;
+    return s && this.profile.read(s.client)?.id === s.id ? accountId(s.client) : null;
+  }
+  private account(key: number | string) {
+    const accounts = this.profile.accounts;
+    return typeof key === 'number' ? accounts[key] : accounts.find(a => accountId(a.client) === key);
+  }
   get active() {
     const s = this.session;
     if (!s || this.profile.read(s.client)?.id !== s.id) return null;
@@ -66,19 +81,19 @@ export class ChatGPT {
   }
 
   /** Selecting a saved registration is explicit. A new instance never picks an account by itself. */
-  resume(index: number) {
-    const account = this.profile.accounts[index];
+  resume(key: number | string) {
+    const account = this.account(key);
     const grant = account && this.profile.read(account.client);
     if (!grant) throw signedOut();
     this.generation++;
     this.pending = undefined;
     this.session?.controller.abort();
     this.session = { client: grant.client, id: grant.id, controller: new AbortController() };
-    return this.accounts[index];
+    return this.accounts[this.active!];
   }
 
-  begin(redirect: string, index?: number) {
-    const account = index === undefined ? undefined : this.profile.accounts[index];
+  begin(redirect: string, index?: number | string) {
+    const account = index === undefined ? undefined : this.account(index);
     if ((index !== undefined && !account) || !/^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/.test(redirect)) throw Error('Invalid sign-in request');
     const previous = account && this.profile.read(account.client);
     this.generation++;
@@ -105,6 +120,7 @@ export class ChatGPT {
     const scope = grant.scope ?? previous?.scope, refresh = grant.refresh_token ?? previous?.refresh;
     const identity = grant.id_token ?? previous?.identity;
     let subject = previous?.subject;
+    let email = previous?.email;
     if (!previous || grant.id_token !== undefined) {
       if (typeof identity !== 'string' || !identity) throw new GrantCheck('ID token');
       let keys;
@@ -123,6 +139,8 @@ export class ChatGPT {
       if (nonce && payload.nonce !== nonce) throw new GrantCheck('nonce');
       if (typeof payload.sub !== 'string' || !payload.sub.trim() || (previous && payload.sub !== previous.subject)) throw new GrantCheck('subject');
       subject = payload.sub;
+      email = typeof payload.email === 'string' && payload.email.length <= 254 && /^[^\s\p{C}@]+@[^\s\p{C}@]+$/u.test(payload.email)
+        && payload.email_verified !== false ? payload.email : undefined;
     }
     if (!subject) throw new GrantCheck('subject');
     if (typeof scope !== 'string' || !scope.split(' ').includes('chatgpt.tokens.use.direct')) throw new GrantCheck('plan scope');
@@ -130,7 +148,7 @@ export class ChatGPT {
     if (typeof grant.access_token !== 'string' || !grant.access_token) throw new GrantCheck('access token');
     if (typeof refresh !== 'string' || !refresh) throw new GrantCheck('refresh token');
     if (!Number.isSafeInteger(grant.expires_in) || grant.expires_in <= 0) throw new GrantCheck('access lifetime');
-    return { client, subject, id: previous?.id ?? randomUUID(), access: grant.access_token, refresh, identity, scope,
+    return { client, subject, email, id: previous?.id ?? randomUUID(), access: grant.access_token, refresh, identity, scope,
       expires: saved + grant.expires_in * 1000 };
   }
 
@@ -163,10 +181,10 @@ export class ChatGPT {
     return this.accounts[this.active!];
   }
 
-  async disconnect(index?: number) {
+  async disconnect(index?: number | string) {
     this.generation++;
     this.pending = undefined;
-    const account = index === undefined ? undefined : this.profile.accounts[index];
+    const account = index === undefined ? undefined : this.account(index);
     const session = index === undefined ? this.session : account && this.profile.read(account.client);
     if (!session) return false;
     if (session.id === this.session?.id) {

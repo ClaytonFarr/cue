@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 
 export type Account = { client: string; subject: string };
 export type Grant = Account & {
+  email?: string;
   id: string; access: string; refresh: string; identity: string; scope: string; expires: number;
 };
 

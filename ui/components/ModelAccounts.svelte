@@ -17,7 +17,7 @@
   };
   async function update(request: AccountCommand) {
     if (pending) return;
-    if (request.action === 'disconnect' && !await confirmAction({ title: `Disconnect ${current.accounts[request.index].name}?`,
+    if (request.action === 'disconnect' && !await confirmAction({ title: `Disconnect ${current.accounts.find(a => a.id === request.id)!.name}?`,
       body: 'Cue will remove the saved login and ask ChatGPT to revoke access. You can sign in again.', action: 'Disconnect', danger: true })) return;
     pending = request.action === 'login' ? 'Complete sign-in in your browser.' : 'Checking account…';
     error = '';
@@ -29,7 +29,7 @@
 
 <section class="group" aria-labelledby="model-heading">
   <h2 id="model-heading">Cue Agent</h2>
-  <p class="note">This choice lasts until the helper restarts. In this build, it does not change how Cue handles asks or reads work.</p>
+  <p class="note">This choice lasts until the helper restarts. It does not yet change how Cue handles asks. Readings still use Puck on your Amp account.</p>
   <h3>Personal Accounts</h3>
   <div class="item">
     <div class="set">
@@ -43,14 +43,14 @@
     {:else}
       <p class="note">Cue cannot run its copy of Codex. Repair Cue or choose another agent.</p>
     {/if}
-    {#each current.accounts as account, index}
+    {#each current.accounts as account (account.id)}
       <div class="set account" role="group" aria-label={account.name}>
         <span>{account.name}{account.saved ? '' : ' (signed out)'}</span>
         <div class="controls">
-          {#if current.selected === index}<span class="value">{current.blocked ? 'Selected but unavailable' : 'Selected'}</span>
-          {:else if account.saved && current.codexAvailable}<button disabled={!!pending} onclick={() => update({ action: 'resume', index })}>Use Account</button>{/if}
-          {#if current.codexAvailable}<button disabled={!!pending} onclick={() => update({ action: 'login', index })}>Sign In Again</button>{/if}
-          {#if account.saved}<button disabled={!!pending} onclick={() => update({ action: 'disconnect', index })}>Disconnect</button>{/if}
+          {#if current.selected === account.id}<span class="value">{current.blocked ? 'Selected but unavailable' : 'Selected'}</span>
+          {:else if account.saved && current.codexAvailable}<button disabled={!!pending} onclick={() => update({ action: 'resume', id: account.id })}>Use Account</button>{/if}
+          {#if current.codexAvailable}<button disabled={!!pending} onclick={() => update({ action: 'login', id: account.id })}>Sign In Again</button>{/if}
+          {#if account.saved}<button disabled={!!pending} onclick={() => update({ action: 'disconnect', id: account.id })}>Disconnect</button>{/if}
         </div>
       </div>
     {/each}
@@ -67,13 +67,13 @@
       </div>
     </div>
     <p class="note" role="status">{methods[current.claude]} {current.claudeEmail ?? ''}</p>
-    <p class="note">Claude Code manages sign-in. Commercial Terms apply to the Agent SDK. Anthropic may block access or change billing without notice, including charging usage credits.</p>
+    <p class="note">Claude Code manages sign-in. Commercial Terms apply to the Agent SDK. Anthropic may block access or rebill Claude plan usage without notice. It may charge usage credits or a linked Console organization.</p>
   </div>
   <h3>Amp</h3>
   <div class="item set">
     <span>Puck</span>
     {#if current.selected === 'puck'}<span class="value">Selected</span>
-    {:else}<button disabled={!!pending} onclick={() => update({ action: 'puck' })}>Use Puck</button>{/if}
+    {:else}<button disabled={!!pending} onclick={() => update({ action: 'puck' })}>Use Puck on Amp</button>{/if}
   </div>
   <p class="note">Puck uses your Amp account and its billing. Cue starts with Puck and never switches or retries a failed request automatically.</p>
   {#if error}<p class="note error" role="alert">{error}</p>
@@ -82,6 +82,6 @@
 
 <style>
   .account { margin-top: var(--sp-2); }
-  .note { overflow-wrap: anywhere; }
+  .note, .account { overflow-wrap: anywhere; }
   .controls { flex-wrap: wrap; }
 </style>
