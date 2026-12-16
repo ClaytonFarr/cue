@@ -7,13 +7,13 @@
   const current = $derived(updated ?? initial);
   let pending = $state(''), error = $state('');
   const methods = {
-    unchecked: 'Sign in outside Cue with claude auth login.',
-    missing: 'Install Claude Code, then sign in outside Cue.',
+    unchecked: 'Check your existing login or run claude auth login outside Cue.',
+    missing: 'Cue could not find Claude Code. Install it separately, then sign in there.',
     'signed-out': 'Signed out. Run claude auth login outside Cue.',
     'api-key': 'API key detected. It uses separate billing. Cue will not use it.',
     cloud: 'Cloud billing detected. Cue will not use this account.',
     unknown: 'Cue could not verify this login or its billing method.',
-    'claude.ai': 'Claude Code reports a Claude.ai login.',
+    'claude.ai': 'Claude Code login:',
   };
   async function update(request: AccountCommand) {
     if (pending) return;
@@ -29,21 +29,27 @@
 
 <section class="group" aria-labelledby="model-heading">
   <h2 id="model-heading">Cue Agent</h2>
-  <p class="note">Choose a signed-in agent or use Puck. Only the selected agent receives the current ask, your message and recent discussion. Cue never retries with another provider.</p>
-  <h3>Signed-in Accounts</h3>
+  <p class="note">This choice lasts until the helper restarts. In this build, it does not change how Cue handles asks or reads work.</p>
+  <h3>Personal Accounts</h3>
   <div class="item">
     <div class="set">
       <span>ChatGPT via Codex</span>
-      <button disabled={!!pending} onclick={() => update({ action: 'login' })}>{current.accounts.length ? 'Add Account' : 'Sign in with ChatGPT'}</button>
+      {#if current.codexAvailable}
+        <button disabled={!!pending} onclick={() => update({ action: 'login' })}>{current.accounts.length ? 'Add Account' : 'Sign in with ChatGPT'}</button>
+      {:else}<span class="value">Unavailable</span>{/if}
     </div>
-    <p class="note">Cue saves your login on this Mac. Codex uses your ChatGPT plan or credits. <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Usage and Access</a></p>
+    {#if current.codexAvailable}
+      <p class="note">Sign in through your browser to save and select an account on this Mac. Cue includes Codex and does not use a separate Codex login. Usage can count against your ChatGPT plan or credits. <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Usage and Access</a></p>
+    {:else}
+      <p class="note">Cue cannot run its copy of Codex. Repair Cue or choose another agent.</p>
+    {/if}
     {#each current.accounts as account, index}
-      <div class="set account">
-        <span>{account.name}</span>
+      <div class="set account" role="group" aria-label={account.name}>
+        <span>{account.name}{account.saved ? '' : ' (signed out)'}</span>
         <div class="controls">
-          {#if current.selected === index}<span class="value">Selected</span>
-          {:else if account.saved}<button disabled={!!pending} onclick={() => update({ action: 'resume', index })}>Use Account</button>{/if}
-          <button disabled={!!pending} onclick={() => update({ action: 'login', index })}>Sign In Again</button>
+          {#if current.selected === index}<span class="value">{current.blocked ? 'Selected but unavailable' : 'Selected'}</span>
+          {:else if account.saved && current.codexAvailable}<button disabled={!!pending} onclick={() => update({ action: 'resume', index })}>Use Account</button>{/if}
+          {#if current.codexAvailable}<button disabled={!!pending} onclick={() => update({ action: 'login', index })}>Sign In Again</button>{/if}
           {#if account.saved}<button disabled={!!pending} onclick={() => update({ action: 'disconnect', index })}>Disconnect</button>{/if}
         </div>
       </div>
@@ -54,14 +60,14 @@
       <span>Claude Code</span>
       <div class="controls">
         <button disabled={!!pending} onclick={() => update({ action: 'check' })}>Check Login</button>
-        {#if current.selected === 'claude'}<span class="value">Selected</span>
-        {:else if current.claude === 'claude.ai'}<button disabled={!!pending} onclick={() => update({ action: 'claude' })}>Use Claude Code</button>{/if}
+        {#if current.selected === 'claude'}<span class="value">{current.blocked ? 'Selection unavailable' : 'Selected'}</span>{/if}
+        {#if current.claudeEmail && (current.selected !== 'claude' || current.blocked)}
+          <button disabled={!!pending} onclick={() => update({ action: 'claude', email: current.claudeEmail! })}>Use Claude Code</button>
+        {/if}
       </div>
     </div>
-    <p class="note" role="status">{methods[current.claude]}</p>
-    {#if current.claude === 'claude.ai'}
-      <p class="note">The Agent SDK uses Commercial Terms. Anthropic can block access or change billing without notice, including charging usage credits.</p>
-    {/if}
+    <p class="note" role="status">{methods[current.claude]} {current.claudeEmail ?? ''}</p>
+    <p class="note">Claude Code manages sign-in. Commercial Terms apply to the Agent SDK. Anthropic may block access or change billing without notice, including charging usage credits.</p>
   </div>
   <h3>Amp</h3>
   <div class="item set">
@@ -69,11 +75,13 @@
     {#if current.selected === 'puck'}<span class="value">Selected</span>
     {:else}<button disabled={!!pending} onclick={() => update({ action: 'puck' })}>Use Puck</button>{/if}
   </div>
+  <p class="note">Puck uses your Amp account and its billing. Cue starts with Puck and never switches or retries a failed request automatically.</p>
   {#if error}<p class="note error" role="alert">{error}</p>
   {:else if pending || current.notice}<p class="note" role="status">{pending || current.notice}</p>{/if}
 </section>
 
 <style>
   .account { margin-top: var(--sp-2); }
+  .note { overflow-wrap: anywhere; }
   .controls { flex-wrap: wrap; }
 </style>

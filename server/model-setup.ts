@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { accountUserId, LOCAL_AUTH, onAccountAuthStop } from './account-auth.ts';
 import { ChatGPT } from './chatgpt.ts';
 import { login } from './chatgpt-login.ts';
-import { claudeStatus } from './claude-agent.ts';
+import { claudeLogin } from './claude-agent.ts';
 import { MODE, PATHS, PORTAL_CHECK } from './config.ts';
 import { readJSON } from './http.ts';
 import { modelAccounts } from './model-accounts.ts';
@@ -22,7 +22,7 @@ export function localModels() {
       accountUserId();
       await promisify(execFile)(process.platform === 'darwin' ? '/usr/bin/open' : '/usr/bin/xdg-open', [url], { timeout: 15_000 });
     };
-    accounts = modelAccounts(accountUserId, client, (index, signal) => login(client, open, index, signal), claudeStatus);
+    accounts = modelAccounts(accountUserId, client, (index, signal) => login(client, open, index, signal), claudeLogin);
     onAccountAuthStop(() => { accounts?.close(); accounts = undefined; });
   }
   return accounts;

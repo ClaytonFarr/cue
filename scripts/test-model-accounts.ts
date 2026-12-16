@@ -35,18 +35,18 @@ test('missing Codex blocks sign-in, resume and a selected turn but leaves discon
 test('provider selection is explicit, local to the owner and never retries another provider', async () => {
   let owner = 'one', checks = 0, logins = 0, active: number | null = null;
   const accounts = modelAccounts(() => owner, {
-    accounts: ['ChatGPT account 1'], get active() { return active; },
+    codexAvailable: true, accounts: ['ChatGPT account 1'], get active() { return active; },
     async discuss(text) { if (text === 'fail') throw Error('Stopped'); return 'Codex'; },
     saved: [true], resume(index) { active = index; return 'ChatGPT account 1'; },
     async disconnect() { active = null; return false; },
-  }, async () => { logins++; throw Error('sensitive'); }, async () => { checks++; return 'claude.ai'; });
+  }, async () => { logins++; throw Error('sensitive'); }, async () => { checks++; return { email: 'a@example.org' }; });
   assert.equal(accounts.status().selected, 'puck');
   assert.equal(checks, 0);
-  await assert.rejects(accounts.change({ action: 'claude' }));
+  await assert.rejects(accounts.change({ action: 'claude', email: 'a@example.org' }));
   assert.equal(checks, 0);
   assert.equal((await accounts.change({ action: 'check' })).claude, 'claude.ai');
   assert.equal(accounts.status().selected, 'puck');
-  assert.equal((await accounts.change({ action: 'claude' })).selected, 'claude');
+  assert.equal((await accounts.change({ action: 'claude', email: 'a@example.org' })).selected, 'claude');
   assert.equal((await accounts.change({ action: 'puck' })).selected, 'puck');
   await assert.rejects(accounts.change({ action: 'resume', index: -1 }));
   await assert.rejects(accounts.change({ action: 'login', redirect: 'other' }));
@@ -78,10 +78,10 @@ test('losing either login blocks new and existing turns until a provider is chos
   let active: number | null = null, signedIn = true, calls = 0;
   const puck = async () => { calls++; return 'Puck'; };
   const accounts = modelAccounts(() => 'one', {
-    accounts: ['ChatGPT account 1'], get active() { return active; },
+    codexAvailable: true, accounts: ['ChatGPT account 1'], get active() { return active; },
     saved: [true], resume(index) { active = index; return 'ChatGPT account 1'; },
     async discuss() { calls++; return 'Codex'; }, async disconnect() { return false; },
-  }, async () => { throw Error(); }, async () => signedIn ? 'claude.ai' : 'signed-out');
+  }, async () => { throw Error(); }, async () => signedIn ? { email: 'a@example.org' } : 'signed-out');
   await accounts.change({ action: 'resume', index: 0 });
   const old = accounts.bind(puck);
   active = null;
@@ -91,7 +91,7 @@ test('losing either login blocks new and existing turns until a provider is chos
   await assert.rejects(run(old));
   await assert.rejects(run());
   await accounts.change({ action: 'check' });
-  await accounts.change({ action: 'claude' });
+  await accounts.change({ action: 'claude', email: 'a@example.org' });
   signedIn = false;
   const lost = await accounts.change({ action: 'check' });
   assert.equal(lost.selected, 'claude');

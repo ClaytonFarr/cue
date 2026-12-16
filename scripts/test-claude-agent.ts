@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { claudeStatus, claudeTurn } from '../server/claude-agent.ts';
+import { claudeLogin, claudeStatus, claudeTurn } from '../server/claude-agent.ts';
 import { modelAccounts } from '../server/model-accounts.ts';
 import { discussion } from '../server/model-discussion.ts';
 import { proveProposal } from './model-proof.ts';
@@ -192,7 +192,6 @@ test('no login, API billing, cloud and unknown credentials do not start inferenc
 
 test('a different valid Claude login requires a fresh choice before any prompt', async t => {
   const { mode, log } = setup(t);
-  const { claudeLogin } = await import('../server/claude-agent.ts');
   const accounts = modelAccounts(() => 'owner', {
     codexAvailable: true, accounts: [], active: null, saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
   }, async () => { throw Error(); }, claudeLogin);
@@ -225,13 +224,13 @@ test('a different valid Claude login requires a fresh choice before any prompt',
 test('Claude preflight updates the selected account and the discussion without a manual status check', async t => {
   const { mode, log } = setup(t);
   const accounts = modelAccounts(() => 'owner', {
-    accounts: [], active: null, saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
-  }, async () => { throw Error(); }, claudeStatus);
+    codexAvailable: true, accounts: [], active: null, saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+  }, async () => { throw Error(); }, claudeLogin);
   let puck = 0;
   for (const [name, expected] of [['out', 'signed-out'], ['key', 'api-key'], ['changed', 'unknown']]) {
     mode('ok');
     await accounts.change({ action: 'check' });
-    await accounts.change({ action: 'claude' });
+    await accounts.change({ action: 'claude', email: 'private@example.org' });
     const turn = accounts.bind(async () => { puck++; return 'Puck'; });
     const chat = discussion(() => 'owner', async () => 'When?', () => 'current', turn);
     mode(name);

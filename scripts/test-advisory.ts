@@ -49,7 +49,7 @@ test('accept owned collaborative work, never a different account, destination or
     return state;
   } };
   const accounts = modelAccounts(access.owner, {
-    active: null, accounts: [], saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+    codexAvailable: false, active: null, accounts: [], saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
   }, async () => { throw Error(); }, async () => 'signed-out');
   const submit = accounts.start(access, async prompt => {
     calls++;

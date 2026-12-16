@@ -1,9 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 import { createLocalJWKSet, errors, jwtVerify } from 'jose';
 import { ChatGPTProfile, type Account, type Grant } from './chatgpt-profile.ts';
 import { completed, PlanError, request } from './chatgpt-http.ts';
-import { CodexError, selectCodexModel, codexTurn } from './codex-agent.ts';
+import { codexAvailable, CodexError, selectCodexModel, codexTurn } from './codex-agent.ts';
 
 const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
@@ -57,6 +56,7 @@ export class ChatGPT {
     this.profile = new ChatGPTProfile(directory);
   }
 
+  get codexAvailable() { return codexAvailable(); }
   get accounts() { return this.profile.accounts.map((_, i) => `ChatGPT account ${i + 1}`); }
   get saved() { return this.profile.accounts.map(a => !!this.profile.read(a.client)); }
   get active() {
@@ -184,14 +184,10 @@ export class ChatGPT {
 
   private async revoke(client: string, token: string) {
     const body = new URLSearchParams({ client_id: client, token, token_type_hint: 'refresh_token' });
-    for (const wait of [0, 250, 1000]) {
-      if (wait) await delay(wait);
-      try {
-        const r = await request(this.transport, `${issuer}/api/accounts/oauth/revoke`, { method: 'POST', body });
-        return r.status === 200 && !(await r.text());
-      } catch (e) { if (!(e instanceof PlanError) || (e.status && e.status < 500)) break; }
-    }
-    return false;
+    try {
+      const r = await request(this.transport, `${issuer}/api/accounts/oauth/revoke`, { method: 'POST', body });
+      return r.status === 200 && !(await r.text());
+    } catch { return false; }
   }
 
   private current(session: Connection) {

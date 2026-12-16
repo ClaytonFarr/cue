@@ -67,16 +67,21 @@ async function installed(cwd: string) {
   } catch { return 'unknown'; }
 }
 
-export async function claudeStatus() {
+export async function claudeLogin() {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-status-'));
   try {
     const result = await installed(cwd);
-    return typeof result === 'string' ? result : 'claude.ai';
+    return typeof result === 'string' ? result : { email: result.email as string };
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 }
 
+export async function claudeStatus() {
+  const login = await claudeLogin();
+  return typeof login === 'string' ? login : 'claude.ai';
+}
+
 export async function claudeTurn(text: string, propose: (args: unknown) => Promise<string>, signal: AbortSignal,
-  stage?: (name: string) => void) {
+  stage?: (name: string) => void, expectedEmail?: string) {
   stage?.('login preflight');
   signal.throwIfAborted();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-claude-'));
@@ -93,6 +98,7 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
   try {
     const login = await installed(cwd);
     if (typeof login === 'string') throw new ClaudeUnavailable(login);
+    if (expectedEmail !== undefined && login.email !== expectedEmail) throw new ClaudeUnavailable('unknown');
     controller.signal.throwIfAborted();
     let used = false, initialized = false;
     const cue = createSdkMcpServer({ name: 'cue', tools: [tool('propose', 'Draft for review only. Nothing is sent.', {

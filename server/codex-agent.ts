@@ -49,6 +49,14 @@ function binary() {
   return path.join(root, 'vendor', target, 'bin', 'codex');
 }
 
+export function codexAvailable() {
+  try {
+    const file = binary();
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch { return false; }
+}
+
 // Codex can emit even item/tool/call before replying to turn/start. Hold those
 // events until the RPC supplies the authoritative turn ID, never trust the call's ID.
 export async function* orderedMessages(lines: AsyncIterable<string>) {
