@@ -115,6 +115,23 @@ test('M8: a recorded routed direction is never available for legacy automatic di
   } finally { t.close(); }
 });
 
+test('M8: a failed record write cancels the claim before transport and rolls back intent', async () => {
+  const { t, submit } = await routing();
+  const db = new Database(path.join(t.dir, 'cue/cue-record-v1.sqlite'));
+  try {
+    const before = await t.service.read();
+    db.exec(`CREATE TRIGGER reject_record BEFORE UPDATE ON cue_records BEGIN SELECT RAISE(ABORT, 'record full'); END`);
+    await assert.rejects(submit(), /record full/);
+    assert.deepEqual(await t.service.read(), before);
+    assert.deepEqual(db.prepare('SELECT * FROM cue_intents').all(), []);
+    t.restart();
+    const journal = new CoordinatorJournal(path.join(t.dir, 'journal'), scope);
+    try { assert.equal(journal.get(`${D1}-1`)?.state, 'cancelled'); } finally { journal.close(); }
+    assert.deepEqual((await t.settle()).directions, []);
+    assert.deepEqual(t.attempts, []);
+  } finally { db.close(); t.close(); }
+});
+
 // Optional historical checks need the actual detached worktrees, not a copy of their schema.
 if (process.env.M8_ROLLBACK) for (const rev of ['43d533d', 'f2e4386', 'c358960']) {
   const root = path.resolve('.amp/in/orb-backup', rev, 'server');
@@ -151,7 +168,7 @@ if (process.env.M8_ROLLBACK) for (const rev of ['43d533d', 'f2e4386', 'c358960']
     for (let i = 0; i < 2; i++) {
       const now = await reopen(t.dir, t, path.resolve('server'));
       try {
-        await now.directions.view();
+        if (pending) await now.directions.view(); else await now.directions.check();
         assert.deepEqual(now.store.read(), saved);
       } finally { now.close(); }
     }
@@ -177,11 +194,11 @@ if (process.env.M8_ROLLBACK) for (const rev of ['43d533d', 'f2e4386', 'c358960']
       await old.directions.check?.();
       assert.equal((await old.directions.view()).directions[0].legs[0].state, 'received');
       assert.equal(old.journal.get(`${D1}-1`).messageId, t.attempts[0]);
-      old.store.change(saved.revision, { kind: 'subject', subject: { ...saved.subjects[1], title: 'Edited on rollback' } });
+      old.store.change(saved.revision, { kind: 'resolve', id: 'ask-copy', outcome: 'Resolved on rollback' });
     } finally { old.close(); }
     const now = await reopen(t.dir, t, path.resolve('server'));
     try {
-      assert.equal(now.store.read().subjects[1].title, 'Edited on rollback');
+      assert.equal(now.store.read().asks[1].outcome, 'Resolved on rollback');
       const retry = (id: string) => routeMessage({ generation, revision: record.revision, ask: 'ask-pricing', id, text },
         { owner: () => scope.ownerId, knowledge: now.service, work: async () => assert.fail() }, now.directions,
         { signal: new AbortController().signal, generate: async () => assert.fail() });
@@ -228,7 +245,7 @@ if (process.env.M8_ROLLBACK) for (const rev of ['43d533d', 'f2e4386', 'c358960']
       // A naive field-only fix would make the pre-claim record dispatchable on rollback.
       if (point === 'record') {
         const db = new Database(path.join(dir, 'cue/cue-record-v1.sqlite'));
-        db.exec(`UPDATE cue_records SET body = json_remove(body, '$.directions[0].intent')`);
+        db.exec(`UPDATE cue_records SET body = json_remove(body, '$.directions[0].intent') WHERE json_type(body, '$.directions[0].intent') IS NOT NULL`);
         db.close();
       }
       const old = await reopen(dir, t);

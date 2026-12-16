@@ -116,8 +116,9 @@ export class CueStore {
       if (!identity || !/^[a-f0-9-]{36}$/.test(identity.generation) || JSON.parse(fs.readFileSync(manifest, 'utf8')).generation !== identity.generation) unavailable();
       fs.chmodSync(manifest, 0o600);
       this.generation = identity.generation;
-      // Keep the record shape readable by older helpers. Only an unfinished reading needs this extra state.
+      // Older helpers require exact record keys. Keep new metadata in the same SQLite transaction.
       db.exec('CREATE TABLE IF NOT EXISTS cue_provisional (scope TEXT, ask TEXT, locked INTEGER DEFAULT 0, PRIMARY KEY(scope, ask))');
+      db.exec('CREATE TABLE IF NOT EXISTS cue_intents (scope TEXT, direction TEXT, intent TEXT NOT NULL, PRIMARY KEY(scope, direction))');
       const empty: CueRecord = { revision: 0, subjects: [], asks: [], priorities: [], visits: [], directions: [] };
       db.transaction(() => {
         const registered = Boolean(db!.prepare('SELECT 1 FROM cue_scopes WHERE scope = ?').get(this.scope));
@@ -134,6 +135,24 @@ export class CueStore {
   }
   close() { this.db.close(); }
   read(): CueRecord {
+    try { return this.db.transaction(() => this.withIntents(this.readBody()))(); }
+    catch { return unavailable(); }
+  }
+  private inline = new Set<string>();
+  get inlineOperations(): ReadonlySet<string> { return this.inline; }
+  private withIntents(record: CueRecord) {
+    this.inline = new Set(record.directions.filter(d => d.intent).flatMap(d => d.legs.map(l => l.operation)));
+    const rows = this.db.prepare('SELECT direction, intent FROM cue_intents WHERE scope = ?').all(this.scope) as { direction: string; intent: string }[];
+    if (!rows.length) return record;
+    const byId = new Map(record.directions.map(d => [d.id, d]));
+    for (const { direction, intent } of rows) {
+      const d = byId.get(direction);
+      if (!d || d.intent || (intent !== 'answer' && intent !== 'ask-worker')) return unavailable();
+      d.intent = intent;
+    }
+    return record;
+  }
+  private readBody(): CueRecord {
     try {
       const row = this.db.prepare('SELECT revision, body FROM cue_records WHERE scope = ?').get(this.scope) as { revision: number; body: string };
       const record = JSON.parse(row.body) as CueRecord;
@@ -181,6 +200,23 @@ export class CueStore {
     } catch { return unavailable(); }
   }
 
+  private saveIntent(d: CueDirection) {
+    this.db.prepare('INSERT INTO cue_intents VALUES (?, ?, ?)').run(this.scope, d.id, d.intent);
+    delete d.intent;
+  }
+
+  // An inline M8 reservation must be cancelled before an old helper can see it as manual.
+  migrateIntents(safe: Set<string>) {
+    this.db.transaction(() => {
+      const r = this.readBody();
+      const inline = r.directions.filter(d => d.intent && d.legs.every(l => safe.has(l.operation)));
+      if (!inline.length) return;
+      for (const d of inline) this.saveIntent(d);
+      this.db.prepare('UPDATE cue_records SET body = ? WHERE scope = ?').run(JSON.stringify(r), this.scope);
+    }).immediate();
+    for (const id of safe) this.inline.delete(id);
+  }
+
   provisional() {
     return this.db.prepare('SELECT ask FROM cue_provisional WHERE scope = ?').pluck().all(this.scope) as string[];
   }
@@ -193,7 +229,7 @@ export class CueStore {
     const change = cueChange(input);
     if (!time(expected) || !time(now)) return invalid();
     return this.db.transaction(() => {
-      const r = this.read();
+      const r = this.readBody();
       if (r.revision !== expected) return fail(409, 'Cue changed elsewhere; reload the current record before editing');
       const ask = () => r.asks.find(a => a.id === ('id' in change ? change.id : '')) ?? fail(404, 'Cue ask is unavailable');
       switch (change.kind) {
@@ -209,7 +245,7 @@ export class CueStore {
             if (old.subject !== change.subject || old.state === 'resolved') return fail(409, 'A resolved ask or its subject cannot be rewritten');
             if (phase === 'reading' && JSON.stringify(old.sources) === JSON.stringify(change.content.sources)) {
               const flag = this.db.prepare('DELETE FROM cue_provisional WHERE scope = ? AND ask = ? RETURNING locked').get(this.scope, old.id) as { locked: number } | undefined;
-              if (!flag || old.pending) return r;
+              if (!flag || old.pending) return this.withIntents(r);
               const question = flag.locked ? old.question : change.content.question;
               Object.assign(old, change.content, { question, updatedAt: now });
               break;
@@ -277,11 +313,13 @@ export class CueStore {
           const old = r.directions.find(o => o.id === d.id);
           // A retried send with the same content changes nothing; sent history is never rewritten.
           const same = (x: Omit<CueDirection, 'createdAt'>) => JSON.stringify([x.id, x.ask, x.text, x.corrects, x.legs.map(l => [l.operation, l.destination, l.text])]);
-          if (old) { if (same(old) !== same(d)) fail(409, 'A sent direction cannot be changed; send a correction instead'); return r; }
+          if (old) { if (same(old) !== same(d)) fail(409, 'A sent direction cannot be changed; send a correction instead'); return this.withIntents(r); }
           if (a.state === 'resolved' || a.pending) return fail(409, 'Review the updated evidence before giving direction');
           if (d.corrects !== null && !r.directions.some(o => o.id === d.corrects && o.ask === d.ask)) return fail(404, 'The direction being corrected is unavailable');
           if (d.legs.some(l => r.directions.some(o => o.legs.some(x => x.operation === l.operation)))) return fail(409, 'A delivery record belongs to another direction');
-          r.directions.push({ ...d, createdAt: now });
+          const saved = { ...d, createdAt: now };
+          if (saved.intent) this.saveIntent(saved);
+          r.directions.push(saved);
           break;
         }
         case 'bind-visit': {
@@ -301,7 +339,7 @@ export class CueStore {
       const body = JSON.stringify(r);
       if (Buffer.byteLength(body) > 8 * 1024 * 1024) return fail(409, 'Cue record is full; no saved work was removed');
       this.db.prepare('UPDATE cue_records SET revision = ?, body = ? WHERE scope = ?').run(r.revision, body, this.scope);
-      return r;
+      return this.withIntents(r);
     }).immediate();
   }
 }

@@ -69,7 +69,7 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
     if ('reply' in result) return result;
     const destination = original.sources[0].thread;
     const view = await directions.send({ id, ask, text, corrects: null, legs: [{ destination, text }] }, {
-      intent: result.intent, focus, beforeClaim: async () => {
+      intent: result.intent, focus, beforeSend: async () => {
         if (JSON.stringify(await check(true)) !== JSON.stringify(original)) return refuse('The ask changed. Nothing sent.');
       },
     });

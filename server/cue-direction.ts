@@ -4,7 +4,7 @@ import type { CueService } from './cue-service.ts';
 import type { CueAsk, CueDirection, CueLeg } from './cue-store.ts';
 import type { Focus } from './current-ask.ts';
 
-type Routing = { focus: Focus; intent: 'answer' | 'ask-worker'; beforeClaim: () => Promise<void> };
+type Routing = { focus: Focus; intent: 'answer' | 'ask-worker'; beforeSend: () => Promise<void> };
 
 export type CueLegState = Operation['state'] | 'missing';
 export type CueLegView = CueLeg & { state: CueLegState; held: boolean; approval: boolean; review: boolean; archived: boolean; uncertain: boolean; reply: string | null; updated: number | null };
@@ -40,6 +40,17 @@ export class CueDirections {
   private queue: Promise<unknown> = Promise.resolve();
   constructor(private service: CueService, private ports: CueDirectionPorts) {}
   private checking = false;
+  // A pre-repair routed reservation has lost its session. Cancel it before exposing it to old helpers.
+  private async recoverIntents(ops: CoordinatorOperations, operations: Operation[]) {
+    const inline = this.service.inlineOperations;
+    if (!inline.size) return;
+    const safe = new Set<string>();
+    for (const op of operations) if (inline.has(op.id)) {
+      if (op.state === 'reserved') Object.assign(op, await ops.cancel(op.id));
+      if (op.state !== 'reserved') safe.add(op.id);
+    }
+    this.service.migrateIntents(safe);
+  }
   /** The helper clock also runs at startup, after interrupted claims become unconfirmed. */
   async check() {
     const ops = this.ports.operations();
@@ -47,6 +58,7 @@ export class CueDirections {
     this.checking = true;
     try {
       const { operations } = await ops.discover();
+      await this.recoverIntents(ops, operations);
       for (const op of operations) {
         if (op.state !== 'unconfirmed') continue;
         try {
@@ -59,7 +71,6 @@ export class CueDirections {
   }
   /** One send at a time, so the one-correction rule cannot race between two tabs. */
   send(input: unknown, route?: Routing) { const run = this.queue.then(() => this.sendNow(input, route)); this.queue = run.catch(() => {}); return run; }
-  private routing = new Set<string>();
   
   /** `destinations`: work the caller may send to; asks touching it are re-read now, with the ask itself. */
   private async ask(id: unknown, destinations: string[] = []) {
@@ -128,14 +139,16 @@ export class CueDirections {
     }
     const direction = { id: b.id, ask: ask.id, question: prior?.question ?? ask.question, text, legs, corrects: earlier?.id ?? null };
     if (route) {
-      this.routing.add(operation);
       try {
-        await this.service.change(route.focus.generation, route.focus.revision, { kind: 'direction', direction: { ...direction, intent: route.intent } });
-        await ops.dispatch(operation, route.beforeClaim);
+        // Legacy helpers automatically send recorded reservations. Publish only after winning the claim.
+        await ops.dispatch(operation, async () => {
+          await this.service.change(route.focus.generation, route.focus.revision, { kind: 'direction', direction: { ...direction, intent: route.intent } });
+          await route.beforeSend();
+        });
       } catch (error) {
         await ops.cancel(operation).catch(() => {});
         throw error;
-      } finally { this.routing.delete(operation); }
+      }
       return this.view();
     }
     for (let attempt = 0; ; attempt++) {
@@ -165,11 +178,7 @@ export class CueDirections {
     if (!ops) return { enabled: false, directions: [] };
     const recorded = new Set(read.record.directions.flatMap(d => d.legs.map(l => l.operation)));
     const all = (await ops.discover()).operations;
-    // After restart a routed reservation has lost its focus and agent session. Never resume it as a manual answer.
-    for (const d of read.record.directions) if (d.intent) for (const leg of d.legs) {
-      const op = all.find(o => o.id === leg.operation);
-      if (op?.state === 'reserved' && !this.routing.has(leg.operation)) Object.assign(op, await ops.cancel(leg.operation));
-    }
+    await this.recoverIntents(ops, all);
     const byId = new Map(all.map(o => [o.id, o]));
     // Unrecorded reservations hold nothing back and are never shown.
     const operations = all.filter(o => recorded.has(o.id));

@@ -18,6 +18,11 @@ export class CueService {
   constructor(private store: CueStore, private access: Access) {}
   close() { this.store.close(); }
   revision() { this.access.check(); return this.store.read().revision; }
+  get inlineOperations() { this.access.check(); return this.store.inlineOperations; }
+  migrateIntents(safe: Set<string>) {
+    this.access.check();
+    this.store.migrateIntents(safe);
+  }
   opened(id: string) {
     this.access.check();
     this.store.opened(id);

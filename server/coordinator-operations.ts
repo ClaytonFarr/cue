@@ -138,22 +138,29 @@ export class CoordinatorOperations {
     if (state === 'absent') this.journal.abandon(id);
     return { state, operation: await this.operation(id) };
   }
-  async dispatch(id: string, beforeClaim?: () => Promise<void>) {
+  async dispatch(id: string, beforeSend?: () => Promise<void>) {
     await this.operation(id);
     let running = this.pending.get(id);
     if (!running) {
-      running = this.attempt(id, beforeClaim);
+      running = this.attempt(id, beforeSend);
       this.pending.set(id, running);
       void running.finally(() => this.pending.delete(id)).catch(() => {});
     }
     await running;
     return this.operation(id);
   }
-  private async attempt(id: string, beforeClaim?: () => Promise<void>) {
+  private async attempt(id: string, beforeSend?: () => Promise<void>) {
     await this.operation(id); this.check();
-    if (beforeClaim) { await beforeClaim(); this.check(); }
     // Cue guards dependencies by ask. The coordinator still serializes all uncertainty by recipient.
     const claimed = this.journal.claim(id, Date.now(), this.cue);
+    if (beforeSend) {
+      if (!claimed) throw unavailable();
+      try { await beforeSend(); this.check(); }
+      catch (error) {
+        if (!this.closed) this.journal.cancelBeforeSend(id);
+        throw error;
+      }
+    }
     if (!claimed) return;
     try {
       let recipient = claimed.recipient;
