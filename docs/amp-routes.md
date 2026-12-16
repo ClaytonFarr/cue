@@ -2,6 +2,8 @@
 
 **[M5](m5.md) discovery:** Home uses the existing unpublished `client_resume` to read `plugin.ui.snapshot` and request events for chats listed in `tool_use` (O: T1). A list row marked idle or missing state does not trigger Home discovery. Answer checks the destination socket independently. Cue removed the native dialog endpoint and both unpublished response methods. Space notices open the Space without posting.
 
+O (offline): above six busy chats Home resumes disposable sockets from each listed version without `getThreadMessagesPage` for dialog discovery. Each still needs a token. No usable version means unknown. I: live snapshot availability and rate limits. Attribution, transcript, source and receipt reads remain separate.
+
 **Local providers:** [Studio's isolated Codex and Claude Code trials](tier3-signin.md) used provider clients outside Amp. O: [Preferences](tier3-setup.md) changes the local selection only. Choosing Puck adds no Amp call and never replays a failed request. I: fallback and readings end to end.
 
 **Local routing trial:** The [offline router](router-recheck.md) has no app endpoint or Amp calls. [Connected plugin generation](model-jobs.md#connected-plugin-trial---dec-15) was a synthetic experiment outside the app.

@@ -1,6 +1,6 @@
 # Capability map
 
-**[M5](m5.md) discovery:** Home links a pending dialog or unavailable check to the requesting thread in Amp. O: T1 observed a pending choice without a waiting flag. No new verification credit.
+**[M5](m5.md) discovery:** Home links a pending dialog or unavailable check to the requesting thread in Amp. O: T1 observed a pending choice without a waiting flag. O (offline): large scans resume from listed versions without loading chat histories. I: live behavior at scale. No new verification credit.
 
 **M4 (O, restricted):** [Origin and settlement checks](m4.md) found a direct Cue message with no author and a relay with an author. Placement and unrestricted settlement checks are simulated. No new capability, count change or live Space credit.
 
