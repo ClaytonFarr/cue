@@ -31,6 +31,40 @@ try {
   browser('wait', '--text', 'Cue asked for confirmation');
   checkEmpty();
   console.log('PASS Cancel then Enter leaves no draft or direction, including after reload');
+
+  browser('open', base + '?scenario=quote');
+  browser('click', '[data-ask="ask-research"]');
+  browser('fill', field, 'Friday');
+  browser('press', 'Enter');
+  browser('wait', '--text', 'Send quote');
+  // Hold only the response. The fixture has already processed the submission
+  // when the user starts typing, so an interrupted delivery may have succeeded.
+  browser('eval', `history.replaceState(null, '', '/');
+    const originalFetch = window.fetch;
+    window.fetch = async (url, options) => {
+      const response = await originalFetch(url, options);
+      if (String(url).endsWith('/cue/route')) {
+        await new Promise(resolve => window.release = resolve);
+        options.signal.throwIfAborted();
+      }
+      return response;
+    }; void 0`);
+  for (const [submitted, newer, expected] of [
+    ['Cancel', 'Monday', 'Quote cancelled. Nothing sent.'],
+    ['Monday', 'Tuesday', 'Submission interrupted. Check delivery before trying again.'],
+  ]) {
+    browser('fill', field, submitted);
+    browser('press', 'Enter');
+    browser('wait', '--fn', '!!window.release');
+    browser('fill', field, newer);
+    browser('eval', 'window.release(); delete window.release');
+    browser('wait', '[data-route-feedback]');
+    assert.equal(browser('get', 'text', '[data-route-feedback]').trim(), expected);
+    assert.equal(browser('get', 'value', field).trim(), newer);
+    const { directions } = JSON.parse(execFileSync('curl', ['-fsS', base + 'api/cue/directions']));
+    assert.deepEqual(directions.map(d => d.text), submitted === 'Cancel' ? [] : ['Monday']);
+    console.log('PASS typing during ' + submitted + ': ' + expected);
+  }
 } finally {
   browser('close');
 }
