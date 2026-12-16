@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Database from 'better-sqlite3';
 import { Discussions } from '../server/discussions.ts';
+import { discussion } from '../server/model-discussion.ts';
+import fs from 'node:fs';
 
 function fixture(beforeReply = async (_prompt: string) => {}) {
   const db = new Database(':memory:');
@@ -87,6 +89,41 @@ test('different tabs proceed independently; late A cannot appear in selected B',
   await late;
   assert.deepEqual(await b.view('b'), visible);
   assert.deepEqual(await a.view('a'), [{ name: 'Puck', text: 'apricot', reply: 'advice 2' }]);
+});
+
+test('navigation after append retains the remote reply only for its originating ask', async () => {
+  const f = fixture(async () => f.stale());
+  await assert.rejects(f.turn(f.open(), 'a', 'apricot'));
+  assert.equal((await f.open().view('a'))[0].reply, 'advice 1');
+  assert.deepEqual(await f.open().view('b'), []);
+});
+
+test('offline bound agents recall only their own ask across close, revision and clarification', async t => {
+  const dir = fs.mkdtempSync('.amp/in/orb-backup/recall-');
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  for (const provider of ['Codex', 'Claude Code']) {
+    let revision = 0;
+    const run = async (ask: string, message: string, expected: string, excluded: string) => {
+      const db = new Database(`${dir}/test.sqlite`);
+      try {
+        let bytes = '';
+        const submit = discussion(() => 'owner', async () => revision < 3 ? 'Which day?' : 'Which weekday?', () => provider, async input => {
+          bytes = input;
+          const { history, message } = JSON.parse(input);
+          return history[0]?.text ?? message;
+        }, db);
+        const result = await submit({ ask, generation: 'g', revision: ++revision }, message, new AbortController().signal);
+        assert.equal(result.reply, expected);
+        assert.ok(bytes.includes(expected) && !bytes.includes(excluded));
+        if (message !== expected) assert.equal(JSON.parse(bytes).history[0].text, expected);
+        else assert.deepEqual(JSON.parse(bytes).history, []);
+      } finally { db.close(); }
+    };
+    await run('a', 'cobalt', 'cobalt', 'saffron');
+    await run('b', 'saffron', 'saffron', 'cobalt');
+    await run('a', 'recall', 'cobalt', 'saffron');
+    await run('b', 'recall', 'saffron', 'cobalt');
+  }
 });
 
 test('unrelated revisions and clarification keep the same thread; scope changes do not', async () => {

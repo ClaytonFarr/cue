@@ -43,7 +43,8 @@ export async function askDiscussion(ask?: string, signal = new AbortController()
     owned: async id => {
       // Only startPuck-created bindings, never editor chats. Avoid a first-page probe on every view.
       const { threads } = await amp.threads({ limit: 1, threadIDs: [id], includeArchived: true });
-      return current() && threads.some(t => t.id === id && t.creatorUserID === owner && t.agentMode === 'puck' && !t.archived);
+      // Leaving the page cancels presentation, not the reply to an already appended message.
+      return accountUserId() === owner && threads.some(t => t.id === id && t.creatorUserID === owner && t.agentMode === 'puck' && !t.archived);
     },
     history: async (id, from) => (await amp.messagesPage(id, from, 3)).messages,
     send: (id, messageId, text) => threadSocket(id).call(socket => {
