@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CueStore } from '../server/cue-store.ts';
+import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { amp } from '../server/amp/internal.ts';
 import { lastReply } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
 import { cueBlocks, cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
+fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
 const report = (thread: string, message: string, text: string): CueReport =>
   ({ thread, title: `Thread ${thread}`, project: { id: 'p1', name: 'Product' }, message, content: [{ type: 'text', text }], text });
@@ -724,6 +725,64 @@ test('an ask can show one block of its report exactly as written; the reading on
   const by = (th: string) => rec.asks.find(a => a.sources[0].thread === th)!;
   assert.equal(by('T-a').show, '- Talk page: one header for both states\n- Visuals: a fixed status slot');
   assert.equal('show' in by('T-b'), false, 'a block the report does not have shows nothing');
+});
+
+test('M7: a valid message hash does not authorize invented, stitched or hidden evidence', async () => {
+  const list = '- Café: $25\n- Café: $29';
+  const hidden = '- Hidden A\n- Hidden B';
+  const other = '- Neighbor A\n- Neighbor B';
+  const a = report('T-a', 'M-one', list);
+  a.content = [{ type: 'text', text: `${list}\n\n<suggested-replies>\n- Yes\n- No\n</suggested-replies>\n\n- Left` },
+    { type: 'text', text: hidden, hidden: true }, { type: 'text', text: '- Right' }];
+  const t = setup([a, report('T-a', 'M-two', other)]);
+  t.ports.reports = async () => [a];
+  t.answer({ asks: [ask(1, { show: 1 })] });
+  await cueProduce(t.service, t.ports);
+  const r = await t.service.read(), saved = r.record.asks[0];
+  assert.equal(saved.show, list);
+  for (const show of [list.replace('29', '28'), list.normalize('NFD'), hidden, other, '- Yes\n- No', '- Left\n- Right', '- Café: $25']) {
+    await assert.rejects(t.service.update({ generation: r.generation, revision: r.record.revision, change: {
+      kind: 'ask', id: saved.id, subject: saved.subject, content: { question: 'Which?', summary: 'Two options', blocking: null, dueAt: null, sources: saved.sources, show },
+    } }), { status: 409 }, show);
+  }
+  assert.deepEqual((await t.service.read()).record, r.record);
+  t.live.set('T-a/M-one', JSON.stringify([{ type: 'text', text: other }]));
+  assert.equal((await t.service.read()).record.asks[0].show, undefined);
+  t.live.delete('T-a/M-one');
+  assert.deepEqual((await t.service.read()).unavailable.asks, [saved.id]);
+  t.live.set('T-a/M-one', JSON.stringify(a.content));
+  assert.equal((await t.service.read()).record.asks[0].show, list);
+});
+
+test('M7: pending evidence belongs to its own visible message, not the old ask or the JSON encoding', async () => {
+  const old = '- First\n- Second', code = '```txt\nnever run "reset"\n```';
+  const t = setup([report('T-a', 'M-one', old)]);
+  t.answer({ asks: [ask(1, { show: 1 })] });
+  await cueProduce(t.service, t.ports);
+  const r = await t.service.read(), saved = r.record.asks[0];
+  const body = JSON.stringify([{ type: 'text', text: code }]);
+  const source = { thread: 'T-b', message: 'M-one', hash: cueSourceHash(body) };
+  const change = (show: string) => t.service.change(r.generation, r.record.revision, { kind: 'ask', id: saved.id, subject: saved.subject,
+    content: { question: 'Continue?', summary: 'Check this', blocking: null, dueAt: null, sources: [source], show } }, 'reading');
+  await assert.rejects(change(code), { status: 409 });
+  t.live.set('T-b/M-one', body);
+  for (const show of [old, 'run "reset"', JSON.stringify(code).slice(1, -1), code.replace('never', 'Never'), code.replace(' ', '  '), code.replace('"', '“'), code.replace('reset', 'reset.')]) {
+    await assert.rejects(change(show), { status: 409 }, show);
+  }
+  assert.deepEqual((await t.service.read()).record, r.record);
+  const next = (await change(code)).record.asks[0];
+  assert.equal(next.show, old);
+  assert.equal(next.pending?.show, code);
+  t.live.set('T-b/M-one', '[]');
+  const changed = (await t.service.read()).record.asks[0];
+  assert.equal(changed.pending?.show, undefined);
+  assert.equal(changed.show, old);
+});
+
+test('M7: extracting blocks never joins words across an omitted suggestion', () => {
+  const blocks = ['- A\n- B', '| A | B |\n|---|---|\n| 0 | 1 |', '```txt\n  a < b\n```', '![A](https://example.invalid/a.png)'];
+  const report = blocks.join('\n\n') + '\n\n- Not <suggested-replies>this</suggested-replies>joined\n- End';
+  assert.deepEqual(cueBlocks(report).map(b => b.text), blocks);
 });
 
 test('a shown block is checked, and a reviewed update without one shows none', async () => {

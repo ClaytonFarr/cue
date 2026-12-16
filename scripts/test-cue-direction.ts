@@ -13,6 +13,7 @@ import { routeMessage } from '../server/cue-route.ts';
 import { Discussions } from '../server/discussions.ts';
 import { routeLabel } from '../ui/lib/route-label.ts';
 
+fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
 type Mode = 'ok' | 'late' | 'stall' | 'drop';

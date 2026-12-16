@@ -17,7 +17,7 @@ import { startPuck } from './amp/internal.ts';
 import { threadSocket } from './amp/threadSocket.ts';
 import Database from 'better-sqlite3';
 import { CueStore, cueSourceHash } from './cue-store.ts';
-import { CueService } from './cue-service.ts';
+import { blockHashes, CueService } from './cue-service.ts';
 import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
 import { trial, readOnly } from './trial.ts';
@@ -29,7 +29,7 @@ let root: CoordinatorOperations | undefined;
 let knowledge: CueService | undefined;
 
 /** The last good check of each source: the hash of its exact text and when. Never the text itself. */
-const sourceCache = new Map<string, { hash: string; at: number }>();
+const sourceCache = new Map<string, { hash: string; at: number; blocks?: string[] }>();
 /**
  * One read of a thread's history serves every source in it, and every step of a send, for 15 seconds: the evidence
  * check, then each operation's source check on discover, dispatch and attempt. Amp limits full reads of one thread (O
@@ -76,7 +76,7 @@ function loadChecks(ownerId: string) {
   try {
     const saved = JSON.parse(fs.readFileSync(checksFile(ownerId), 'utf8'));
     for (const [key, v] of Object.entries<any>(saved)) {
-      if (typeof v?.hash === 'string' && Number.isFinite(v.at) && Date.now() - v.at < 30 * 86_400_000) sourceCache.set(key, { hash: v.hash, at: Math.min(v.at, Date.now() - SOURCE_FRESH_MS) });
+      if (typeof v?.hash === 'string' && Number.isFinite(v.at) && Date.now() - v.at < 30 * 86_400_000) sourceCache.set(key, { hash: v.hash, blocks: Array.isArray(v.blocks) ? v.blocks : undefined, at: Math.min(v.at, Date.now() - SOURCE_FRESH_MS) });
     }
   } catch { /* None saved yet, or unreadable: sources are checked in line, as on a first start. */ }
 }
@@ -117,7 +117,7 @@ export function cueKnowledge() {
         try {
           const message = await sourceMessage(source.thread, source.message);
           const body = message ? JSON.stringify(message.content) : undefined;
-          if (body === undefined) sourceCache.delete(key); else sourceCache.set(key, { hash: cueSourceHash(body), at: Date.now() });
+          if (body === undefined) sourceCache.delete(key); else sourceCache.set(key, { hash: cueSourceHash(body), blocks: blockHashes(message.content), at: Date.now() });
           saveChecks(ownerId);
           return body;
         } catch (e: any) {
@@ -135,7 +135,7 @@ export function cueKnowledge() {
           // failed the whole page (O 2026-12-08: "getThreadMessagesPage: 200 request rejected" on Home).
           recheckQueue = recheckQueue.then(check).catch(e => console.error(`cue: source re-check refused: ${e.status ?? ''}`)).finally(() => rechecking.delete(key));
         }
-        return { hash: known.hash };
+        return known;
       }
       return check();
     },

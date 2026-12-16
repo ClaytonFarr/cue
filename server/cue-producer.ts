@@ -51,8 +51,21 @@ export const CUE_READ_CHARS = 60_000;
  */
 export const CUE_BLOCK_CHARS = 3_000;
 export type CueBlock = { kind: 'code' | 'image' | 'table' | 'list'; text: string };
+/** Never form a quote across separate text parts, hidden content or tool results. */
+export function reportBlocks(content: unknown): CueBlock[] {
+  const blocks: CueBlock[] = [];
+  if (Array.isArray(content)) for (const part of content) {
+    if (part?.type !== 'text' || part.hidden || typeof part.text !== 'string') continue;
+    blocks.push(...cueBlocks(part.text));
+    if (blocks.length >= 8 || part.text.includes('<suggested-replies>')) break;
+  }
+  return blocks.slice(0, 8);
+}
 export function cueBlocks(whole: string): CueBlock[] {
-  const lines = body(whole).split('\n'), out: CueBlock[] = [];
+  // Suggested replies end the report. Drop the entire marker line, never splice a quote.
+  const lines = whole.split('\n'), out: CueBlock[] = [];
+  const end = lines.findIndex(line => line.includes('<suggested-replies>'));
+  if (end >= 0) lines.length = end;
   const item = /^\s*(?:[-*+]|\d+[.)])\s+/, add = (kind: CueBlock['kind'], from: number, to: number) => {
     const text = lines.slice(from, to).join('\n').trimEnd();
     if (text.length <= CUE_BLOCK_CHARS) out.push({ kind, text });
@@ -149,7 +162,7 @@ export function cueProducerPrompt(reports: CueReport[], record: Pick<CueRecord, 
     const flag = r.asking?.trim();
     return [`<report n="${i + 1}" project="${r.project?.name ?? 'none'}" thread="${r.title.replace(/"/g, "'")}"${flag ? ` waiting-on-me="${flag.replace(/"/g, "'")}"` : ''}${r.relay && !flag ? ' replying-to="another thread"' : ''}>`,
       fit(r.text),
-      ...(() => { const b = cueBlocks(r.text); return b.length ? [`<blocks>\n${b.map((x, k) => `<block n="${k + 1}" kind="${x.kind}">${clip(x.text.split('\n').find(l => l.trim() && !/^\s*```/.test(l))?.trim() ?? '', 80)}</block>`).join('\n')}\n</blocks>`] : []; })(),
+      ...(() => { const b = reportBlocks(r.content); return b.length ? [`<blocks>\n${b.map((x, k) => `<block n="${k + 1}" kind="${x.kind}">${clip(x.text.split('\n').find(l => l.trim() && !/^\s*```/.test(l))?.trim() ?? '', 80)}</block>`).join('\n')}\n</blocks>`] : []; })(),
       prior ? `<already-open-ask>${prior.question}</already-open-ask>` : '',
       prior && sent ? `<my-direction-to-it>${sent.text}</my-direction-to-it>` : '',
       '</report>'].filter(Boolean).join('\n');
@@ -216,7 +229,7 @@ export function cueParseInterpretation(reply: string, reports: CueReport[]): Pro
       else dueAt = Date.parse(`${a.dueAt}T23:59:59Z`);
     }
     // A block that does not exist shows nothing rather than failing the reading.
-    const show = Number.isInteger(a.show) ? cueBlocks(report.text)[a.show - 1]?.text ?? null : null;
+    const show = Number.isInteger(a.show) ? reportBlocks(report.content)[a.show - 1]?.text ?? null : null;
     return { report, subject, question, summary, blocking, dueAt, show };
   });
 }

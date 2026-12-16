@@ -1,4 +1,14 @@
 import { CueStore, cueChange, cueSourceHash, type CueAsk, type CueRecord, type CueSource } from './cue-store.ts';
+import { reportBlocks } from './cue-producer.ts';
+
+type SourceCheck = { hash: string; blocks?: string[] };
+const blockHash = (text: string) => cueSourceHash(JSON.stringify(text));
+export const blockHashes = (content: unknown) => reportBlocks(content).map(b => blockHash(b.text));
+function checkedBlocks(body: string | SourceCheck) {
+  if (typeof body !== 'string') return body.blocks ?? [];
+  // A legacy plain source has no structured text parts to quote.
+  try { return blockHashes(JSON.parse(body)); } catch { return []; }
+}
 
 type Access = {
   check: () => void;
@@ -6,7 +16,7 @@ type Access = {
    * Exact currently authorized source text; undefined means unavailable, never empty evidence. A plain (not fresh) read
    * may answer with only the hash of that text from the helper's last good check of it.
    */
-  source: (source: CueSource, fresh?: boolean) => Promise<string | { hash: string } | undefined>;
+  source: (source: CueSource, fresh?: boolean) => Promise<string | SourceCheck | undefined>;
   /** Exact personal Puck ownership, independent of the bounded recent listing. */
   visit: (thread: string) => Promise<boolean>;
 };
@@ -36,11 +46,17 @@ export class CueService {
     }
     const staleSources: CueSource[] = [];
     const missing = new Set<string>();
+    const blocks = new Map<string, string[]>();
     for (const s of sources.values()) {
       const body = await this.access.source(s, now.has(JSON.stringify(s)));
       this.access.check();
       if (body === undefined) missing.add(JSON.stringify(s));
       else if (hashOf(body) !== s.hash) staleSources.push(s);
+      else blocks.set(JSON.stringify(s), checkedBlocks(body));
+    }
+    // Older records could contain arbitrary show text. Suppress it in the read, never rewrite history.
+    for (const ask of record.asks) for (const content of [ask, ask.pending]) {
+      if (content?.show && !blocks.get(JSON.stringify(content.sources[0]))?.includes(blockHash(content.show))) delete content.show;
     }
     const unavailable = { asks: [] as string[], visits: [] as string[], subjects: [] as string[] };
     const hiddenSubjects = new Set<string>();
@@ -107,6 +123,10 @@ export class CueService {
         const body = await this.access.source(s, true);
         this.access.check();
         if (body === undefined || hashOf(body) !== s.hash) refused(409, 'The proposed ask source changed or is unavailable');
+        if (s === change.content.sources[0] && change.content.show &&
+            (typeof body !== 'string' || !checkedBlocks(body).includes(blockHash(change.content.show)))) {
+          refused(409, 'The block does not match the cited report');
+        }
       }
     }
     if (change.kind === 'bind-visit') {

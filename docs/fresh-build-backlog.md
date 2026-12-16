@@ -16,6 +16,14 @@ Open, nonblocking on frozen `c358960`. With a stub that always answers, the loca
 
 Watch for a worker interpreting verbatim “Find out from the team…” as delegation rather than answering the question. Inspect the worker reply separately from proof of delivery. Don't silently rewrite the message.
 
+### M7 - two asks in one input
+
+O (synthetic): “Annual Pricing or Buyer Research?” leaves the page and Talk header unchanged. The Dec 9 behavior selected the first newly named ask. Keep the refusal until a check can distinguish a request to move from a comparison without guessing the intended target.
+
+### M7 - suggested replies inside a report
+
+O (synthetic): The block extractor stops at the first line containing `<suggested-replies>`, even inside a code example. This can hide that example and later blocks. Distinguish literal examples from the actual suggestions boundary without joining fragments or exposing suggestions as evidence.
+
 ### Tier 3 plugin generation
 
 **Keep Puck.** O: [connected generation](model-jobs.md#connected-plugin-trial---dec-15) returned text. The CLI initializer lacked an inference handler. Reopen when Amp supports a host callable from Cue without an agent session, or confirms the workspace and client type, enables both parties and grants `amp.inference:run`. Verify changed inputs, tool isolation, observable writes and billing on that route.
