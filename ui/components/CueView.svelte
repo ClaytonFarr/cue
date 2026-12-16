@@ -267,14 +267,15 @@
   // With a recommendation, it leads as the one filled button and the other options are secondary (Clayton, 2026-12-09).
   const pick = $derived(current ? recommended(current) : null);
   const orderedAnswers = $derived(offered && screenOrder(offered, pick));
-  let turn = $state<{ ask: string; text: string; controller: AbortController } | null>(null);
+  let turn = $state<{ ask: string; text: string | null; controller: AbortController } | null>(null);
   // Only the tab that received the question can reply to it. Never restore authority from a draft.
   let quote = $state<{ ask: string; id: string; turn: string; question: string; original: string; response: string; revision: number } | null>(null);
   const boxText = (ask: string) => quote?.ask === ask ? quote.response : drafts[ask] ?? '';
   let feedback = $state<{ ask: string; question: string; reply: string } | null>(null);
   $effect(() => {
     if (quote && (!active || workOpen || selected !== quote.ask || pane === 'overview' || snapshot?.record.revision !== quote.revision)) quote = null;
-    if (turn && (!active || workOpen || selected !== turn.ask || boxText(turn.ask) !== turn.text || pane === 'overview')) turn.controller.abort();
+    if (turn && (!active || workOpen || selected !== turn.ask || pane === 'overview'
+      || (turn.text !== null && boxText(turn.ask) !== turn.text))) turn.controller.abort();
   });
   onDestroy(() => turn?.controller.abort());
 
@@ -301,7 +302,8 @@
     sending = true;
     feedback = null;
     dialogWorker = null;
-    turn = { ask: ask.id, text: boxText(ask.id), controller };
+    // Cancelling the offer doesn't depend on the next draft in the cleared box.
+    turn = { ask: ask.id, text: quoteId && cancel ? null : text, controller };
     try {
       const result = await api<{ intent: string; reply?: string; quoteId?: string; local?: boolean; view?: NonNullable<typeof dirView> }>('cue/route', {
         id, ask: ask.id, generation: snapshot.generation, revision, text, quoteId,
