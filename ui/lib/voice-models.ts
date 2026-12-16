@@ -12,9 +12,15 @@ export const mb = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
 
 /** The Cache API store the turn worker reads its models from. */
 export const TURN_CACHE = 'cue-turn-models';
-export async function turnModelsCached() {
+export async function cachedTurnModel({ url, bytes }: { url: string; bytes: number }) {
   const cache = await caches.open(TURN_CACHE).catch(() => null);
-  const hits = await Promise.all([TURN_MODELS.vad.url, TURN_MODELS.turn.url].map((url) => cache?.match(url)));
+  const hit = await cache?.match(url);
+  if (!hit?.ok) return null;
+  const data = await hit.blob();
+  return data.size === bytes ? data : null;
+}
+export async function turnModelsCached() {
+  const hits = await Promise.all(Object.values(TURN_MODELS).map(cachedTurnModel));
   return hits.every(Boolean);
 }
 /** Downloads the turn-taking models into the worker's cache ahead of a call, with byte progress. */
@@ -22,12 +28,14 @@ export async function downloadTurnModels(onprogress: (done: number, total: numbe
   const cache = await caches.open(TURN_CACHE);
   let done = 0;
   for (const { url, bytes } of [TURN_MODELS.vad, TURN_MODELS.turn]) {
-    if (await cache.match(url)) { done += bytes; onprogress(done, TURN_BYTES); continue; }
+    if (await cachedTurnModel({ url, bytes })) { done += bytes; onprogress(done, TURN_BYTES); continue; }
     const response = await fetch(url);
     if (!response.ok || !response.body) throw new Error(`The turn-taking models did not download (${response.status})`);
     const chunks: Uint8Array[] = [];
     const reader = response.body.getReader();
     for (let r = await reader.read(); !r.done; r = await reader.read()) { chunks.push(r.value); done += r.value.length; onprogress(done, TURN_BYTES); }
-    await cache.put(url, new Response(new Blob(chunks as BlobPart[])));
+    const model = new Blob(chunks as BlobPart[]);
+    if (model.size !== bytes) throw new Error('Incomplete turn-taking model. Try again.');
+    await cache.put(url, new Response(model));
   }
 }

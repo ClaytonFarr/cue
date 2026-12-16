@@ -33,6 +33,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+# Also applies to a manual start and to a job file written by an older helper.
+# Set this before importing any model libraries: huggingface_hub caches flags at import.
+if "--prepare" not in sys.argv:
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", UV_OFFLINE="1", PIP_NO_INDEX="1")
+
 
 def skip_torch():
     """Nothing here needs PyTorch, but spaCy (through misaki, Kokoro's phonemizer) finds spacy-curated-transformers by
@@ -498,9 +503,23 @@ def app(bridge: str, port: int) -> web.Application:
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--prepare", action="store_true")
+    p.add_argument("--check", action="store_true")
     p.add_argument("--port", type=int, default=int(os.environ.get("CUE_VOICE_PORT", 4319)))
     p.add_argument("--bridge", default=os.environ.get("CUE_VOICE_BRIDGE", "ws://127.0.0.1:4317/voice/puck"))
     a = p.parse_args()
+    if a.prepare or a.check:
+        import pipeline
+        import readiness
+        import stt_parakeet
+        import tts_kokoro_mlx
+
+        preload()
+        pipeline.SileroVADAnalyzer()
+        pipeline.SmartTurn()
+        if a.check and not a.prepare:
+            readiness.record([stt_parakeet.MODEL, tts_kokoro_mlx.MODEL])
+        return
     prune_logs()
     preload()
     web.run_app(app(a.bridge, a.port), host="127.0.0.1", port=a.port, print=lambda *_: logger.info(f"voice on 127.0.0.1:{a.port}"))

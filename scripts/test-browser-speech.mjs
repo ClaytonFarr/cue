@@ -274,6 +274,7 @@ function phononHarness(h) {
     }
   }
   fakes.phonon = {
+    DEFAULT_MODEL: 'hf://example/tts@pinned',
     PhononTTS: { async load(options) { const d = deferred(); loads.push({ options, d }); const m = await d.promise; if (m instanceof Error) throw m; return m; } },
     clearCache: async () => { cleared++; return true; },
   };
@@ -281,6 +282,7 @@ function phononHarness(h) {
     currentTime = 0;
     async resume() {}
     async close() {}
+    createAnalyser() { return { connect() {} }; }
     createBuffer(_c, length, rate) { const data = new Float32Array(length); return { duration: length / rate, getChannelData: () => data }; }
     createBufferSource() { const node = { connect() {}, start(at) { this.at = at; } }; nodes.push(node); return node; }
   });
@@ -309,6 +311,7 @@ test('natural voice downloads only from the switch, remembers it, and turning it
 
 test('natural voice plays its stream without gaps, resolves when playback ends, and Stop drops stale audio', async t => {
   const h = setup(t), n = phononHarness(h);
+  h.replace('caches', { open: async () => ({ match: async () => ({ ok: true, blob: async () => new Blob(['voice']) }) }) });
   const loading = loadNeuralSpeech(); await flush();
   const model = new n.Model(); n.loads[0].d.resolve(model); await loading;
   assert.equal(neuralSpeech.status, 'ready');
@@ -332,13 +335,37 @@ test('natural voice plays its stream without gaps, resolves when playback ends, 
   stopSpeech(); useSystemSpeech();
 });
 
+test('selecting another voice after reload caches it before the first reply', async t => {
+  const h = setup(t), n = phononHarness(h);
+  const added = [];
+  h.replace('caches', { open: async () => ({ match: async () => undefined, add: async url => added.push(url) }) });
+  speechChoice.engine = 'neural';
+  chooseNeuralVoice('Zoey'); await flush();
+  assert.equal(added.length, 1);
+  assert.match(added[0], /\/voices\/NbpkqMVS3CJeq2j8\.safetensors$/);
+  assert.equal(n.loads.length, 0);
+  assert.equal(neuralSpeech.status, 'off');
+});
+
 test('a remembered natural voice loads from the cache on the first reply', async t => {
   const h = setup(t), n = phononHarness(h);
+  h.replace('caches', { open: async () => ({ match: async () => ({ ok: true, blob: async () => new Blob(['cached']) }) }) });
   speechChoice.engine = 'neural';
   const playing = speak('Later page load.', 'reply'); await flush();
+  assert.match(n.loads[0].options.model.weights.q8, /^blob:/);
+  assert.equal(n.loads[0].options.cache, false);
   assert.equal(n.loads.length, 1); n.loads[0].d.resolve(new n.Model()); await flush();
   n.streams[0].push(2400); n.streams[0].end(); await flush();
   n.nodes.at(-1).onended(); await playing;
   assert.equal(browserSpeech.error, null); assert.equal(h.spoken.length, 0);
   useSystemSpeech();
+});
+
+test('an evicted lifelike model cannot trigger a download while speaking', async t => {
+  const h = setup(t), n = phononHarness(h);
+  h.replace('caches', { open: async () => ({ match: async () => undefined }) });
+  speechChoice.engine = 'neural';
+  await speak('Do not download.', 'reply');
+  assert.match(browserSpeech.error, /missing/);
+  assert.equal(n.loads.length, 0);
 });

@@ -137,6 +137,15 @@ fi
 # The launcher marks a build .start-ok once it has run 10 s; only a mark made after this point counts (below).
 mkdir -p "$CUE_DIR/state"; STARTED="$CUE_DIR/state/update-started"; touch "$STARTED"
 step "Setting up Cue's background service…" env CUE_REPO_URL="$ORIGIN" pnpm install-app
+# The helper uses the live checkout's environment, not necessarily this checkout's.
+# Keep text usable if uv was declined or an interrupted download needs repair.
+if command -v uv >/dev/null 2>&1; then
+  echo "Setting up local voice (about 2.8 GB of models if missing)…"
+  sh "$CUE_DIR/live/voice/setup.sh" >> "$LOG" 2>&1 ||
+    echo "Voice setup failed. Retry in Settings > Voice. Details: $LOG" >&2
+else
+  echo "Voice needs uv. Install it with brew install uv, then use Settings > Voice." >&2
+fi
 step "Building the Mac app…" sh shell/mac/build.sh
 echo "Opening Cue…"
 open -n -g "$APP"
