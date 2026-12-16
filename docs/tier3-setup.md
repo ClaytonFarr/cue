@@ -1,5 +1,9 @@
 # Tier 3 - local agent setup
 
+**Current behavior:** see [sign-in and selection](tier3-signin.md) and [explicit Puck fallback](puck-fallback.md). The setup and reading trials below predate the saved-choice rule. Their Puck startup checks do not establish what a returning profile selects today.
+
+## Original setup checks
+
 Lane P, Dec 16, 2026. Base `43d533d` on `cue-next`. Fresh build decision revision 5 supersedes the earlier onboarding hold for setup in Preferences. First independent slice: existing local Preferences, account controller and explicit Puck selection. No new installer or first-run flow. Four active hours including one reserved for independent review. Start 04:56 UTC. After two failed fixes or 45 minutes without evidence, compare the last pass, record the failed assumption and choose between two alternatives. Change approach or escalate at six active hours or two more failures. Exclude waiting.
 
 | Check before implementation | Positive proof | Negative control |
@@ -27,7 +31,7 @@ Checks committed at `70cf4d1`, `396301c` and `0cfb20d` before their respective c
 | P4 | Passed. A simulated plan failure produced one direct call and zero Amp/Puck turns. Choosing Puck made no turn. Only a fresh submission used it. Changing accounts rejected late proposals and replies. Selection did not alter the separate Puck reading path. | Not Verified |
 | CLI retries | Passed in independent review for bundled Linux CLI 2.1.332 against an isolated fake server. HTTP 529 and 500 each produced one request on one model. | Not Verified |
 
-The recording in the build thread shows the synthetic journey: open Preferences, sign in with ChatGPT, add a second account, select the first, check Claude Code, select it and choose Use Puck on Amp. It contains no real sign-in. A separate local HTTP fixture exercised the owner and origin gate. No app path sends an ask through the selection yet.
+The recording in the build thread shows the synthetic journey: open Preferences, sign in with ChatGPT, add a second account, select the first, check Claude Code, select it and choose Use Puck on Amp. It contains no real sign-in. A separate local HTTP fixture exercised the owner and origin gate. This setup trial did not exercise the later ask integration.
 
 Reproduce with `pnpm exec tsx --test scripts/test-{model-accounts,model-setup,claude-agent,chatgpt,advisory,model-discussion,puck-ask}.ts` (49 checks). Three additional Codex tests covered the request gate, early events and catalog selection. The pinned Codex executable was absent, so the executable suite was not run here. The orb used existing pnpm cache paths for `jose` and `zod` through a temporary tsconfig. Svelte check: zero errors or warnings. Map: 100 rows, 67 calls. CLI version and command inventory drift warnings remain unrelated.
 

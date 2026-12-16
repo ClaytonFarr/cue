@@ -10,6 +10,31 @@ The quote fallback is distinct from switching to Puck after a provider fails. Ke
 
 **Known direction stop.** The unchanged `scripts/cue-ui/check-direction.mjs` stops at line 37. A compound draft about tax and launch copy gets “Which choice should I send: Yes or No?” with `directions: []` and no send. Independent review reproduced the stop on `38ac281`. In a disposable copy, changing only that draft to “No, keep checkout at $249 for now.” passed 40/40 on `66c9978`. That checks delivery and recovery, not first-pass accuracy. The original test remains unchanged.
 
+### Reproduce the 435 offline checks
+
+Use a clean, full checkout of `66c9978` at the repository root, outside `.amp`. O: Linux orb, Node 26.13.1, pnpm 9.15.9, dependencies from `bash .agents/setup` including working `better-sqlite3`. The test environment needs no login. Run in Bash with fresh rollback directories:
+
+```bash
+set -eo pipefail
+d=.amp/in/orb-backup
+mkdir -p "$d"
+for rev in 43d533d f2e4386 c358960; do
+  mkdir "$d/$rev"
+  git archive "$rev" server | tar -x -C "$d/$rev"
+done
+home=$(mktemp -d "$PWD/$d/empty.XXXXXX")
+offline=()
+for f in scripts/test-*.ts; do
+  if [[ $f != scripts/test-cli-parity.ts ]]; then offline+=("$f"); fi
+done
+env -i PATH="$PATH" HOME="$home" M8_ROLLBACK=1 node --import tsx --test \
+  --test-concurrency=2 "${offline[@]}" scripts/test-{thread-state,dictation}.mjs
+```
+
+O: root replay matched all 435 saved test names, no skips. The 36 TypeScript files include the local preview and 15 opt-in rollback checks. The two JavaScript files add 16 checks. Running inside `.amp` instead failed three Vite preview checks (432/435). CLI parity changes a real account and is excluded. External preview, browser speech, Python, Mac, Chromium journeys (including the direction failure above), type, build and map checks are separate. This is not a count of all tests or live proof.
+
+**Open:** [realistic project discovery](fresh-build-backlog.md#realistic-project-discovery---open) from revision 3. Clayton deferred live routing and F separately from the failed G check. None counts as passed.
+
 ## Earlier decisions
 
 Revision 5 governs over the original Dec 15 plan and [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built). `cue-next` started at `origin/main` (`f2e4386`). [M0](m0-baseline.md), [M1](m1.md) and [M2](m2.md) passed independent review. [M3](m3.md) closed with partial first use. Tier 1 remains open. Preserve compatibility with `main`, separate profiles and rollback.
