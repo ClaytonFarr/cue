@@ -320,6 +320,9 @@ test('M8: switching providers or restoring partial history cannot erase advice',
   }
   const original = open('codex:A');
   await original.chat.discuss({ ask, question: months, text: 'private', id: 'one' }, async () => true);
+  const fallback = new Discussions(original.db, JSON.stringify([profile, 'puck']), async () => assert.fail(), profile, true, new AbortController().signal, false);
+  assert.throws(() => fallback.forRouting(ask), /Select an agent/);
+  assert.deepEqual(fallback.forRouting('ask-copy'), []);
   original.db.close();
   fs.copyFileSync(file, `${file}.old`);
   for (const id of ['puck', 'codex:B', 'claude:C']) {
