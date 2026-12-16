@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**M6 character:** Local `GET` and `POST /api/cue/character` read, set or reset the profile's discussion character. Only the name and style enter the next discussion prompt. The local voice stays on the device. No new Amp call, agent selection or history permission. See [offline checks](m6.md).
+
 **Local providers:** [Studio's isolated Codex and Claude Code trials](tier3-signin.md) used provider clients outside Amp. They add no Amp call and do not verify Puck fallback or readings in the app.
 
 **Local routing trial:** The [offline router](router-recheck.md) has no app endpoint or Amp calls. [Connected plugin generation](model-jobs.md#connected-plugin-trial---dec-15) was a synthetic experiment outside the app.
