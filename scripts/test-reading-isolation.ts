@@ -76,7 +76,8 @@ async function helper(scenario: string, phase: string, saved: string) {
   const now = new Date().toISOString();
   const work = [...reports].map(([id, r], i) => ({ id, title: i ? 'Export' : 'Pricing', kind: 'chat', state: 'idle', archived: false,
     finished: r.message, finishedAt: now, updatedAt: now, asking: i ? null : 'Confirm price' }));
-  replace('sidebar', { CUE_BACKGROUND: 'Cue (background)', sidebar: async () => ({ work }), puckConversation: async () => null });
+  replace('sidebar', { CUE_BACKGROUND: 'Cue (background)', sidebar: async () => ({ work }), puckConversation: async () => null,
+    checkDialog: () => unexpected('dialog preflight'), dialogState: () => unexpected('dialog dispatch') });
   const reading = `T-${phase}`;
   const words = 'The export is ready for review.';
   let activity = 0;

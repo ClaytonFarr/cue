@@ -10,6 +10,13 @@
     if (path !== '/api/coordinator') return response;
     const data = await response.json();
     const row = data.work[0];
+    const worker = data.work.find(w => w.id === 'T-preview-client');
+    if (worker) {
+      worker.starter = { id: 'T-m5-wait', title: 'Palette' };
+      worker.startedBy = 'T-m5-space';
+      const dialog = new URLSearchParams(location.search).get('dialog');
+      if (dialog) worker.dialog = dialog;
+    }
     data.work.push(
       { ...row, id: 'T-m5-space', kind: 'space', title: 'Palette', status: 'Coral?', waitingOnInput: true },
       { ...row, id: 'T-m5-wait', title: 'Palette', startedBy: 'T-m5-space', state: 'tool_use', dialog: 'pending' },

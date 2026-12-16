@@ -60,6 +60,25 @@ try {
   check(ev(`return document.querySelector('.error a').href === 'https://ampcode.com/threads/T-preview-client' &&
     document.querySelector('#cue-draft').value === 'Coral' && !document.querySelector('[data-direction]')`), 'late refusal keeps the draft and links the exact worker');
   capture('refusal');
+  for (const dialog of ['pending', 'unknown']) {
+    ab('open', base + '?dialog=' + dialog);
+    wait(`document.querySelector('.ask-card[data-ask="ask-pricing"]') && window.m5Writes`);
+    ab('click', '.ask-card[data-ask="ask-pricing"]');
+    wait(`document.querySelector('.actions [role=status] a')`);
+    ab('fill', '#cue-draft', 'Coral');
+    ab('press', 'Enter');
+    check(ev(`const origin = document.querySelector('.thing.ask .asked');
+      const handoff = document.querySelector('.actions [role=status] a');
+      return origin.querySelector('b').innerText === 'Reading layout evidence' &&
+        origin.querySelector('a').href === 'https://ampcode.com/threads/T-m5-wait' &&
+        handoff.href === 'https://ampcode.com/threads/T-preview-client' && handoff.innerText === 'Open in Amp' &&
+        handoff.parentElement.innerText.includes('${dialog === 'pending' ? 'Dialog waiting' : 'Couldn’t check for a dialog'}') &&
+        !document.querySelector('.actions .answer,.actions .option') &&
+        [...document.querySelectorAll('button')].some(b => b.disabled && b.getAttribute('aria-label') === 'Send') &&
+        document.querySelector('#cue-draft').value === 'Coral' && !m5Writes.length`),
+      dialog + ': show the first sender, keep the draft and hand off only to the worker');
+    capture(dialog + '-worker');
+  }
   ab('open', base + '?scenario=first');
   wait(`document.querySelector('.stage') && performance.getEntriesByType('resource').some(e => e.name.endsWith('/cue/catch-up') && e.duration > 3500)`);
   check(ev(`return document.querySelector('.stage')?.innerText.includes('Couldn’t check for a dialog') &&

@@ -154,3 +154,59 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   assert.equal(attempts, 0);
   assert.equal((await service.read()).record.directions.length, 1);
 });
+
+test('M4/M5: a moved child keeps its starter but only the child can receive the answer', async t => {
+  const starter = row('T-origin', 'idle'), moved = row('T-moved', 'idle');
+  const child = { ...row('T-tile-child', 'tool_use'), parentThreadID: moved.id,
+    statusMessage: { text: 'Which tile?', waitingOnInput: true, updatedAt: new Date().toISOString() } };
+  const threads = [starter, moved, child];
+  const content = [{ type: 'text', text: 'Which tile?' }];
+  const messages: object[] = [
+    { role: 'user', meta: { fromExecutorThreadID: starter.id } },
+    { role: 'assistant', protocolMessageID: 'M-tile', state: { type: 'complete' }, content },
+  ];
+  t.mock.method(amp, 'threads', async () => ({ threads }));
+  t.mock.method(amp, 'sidebar', async () => ({ recentThreads: threads }));
+  t.mock.method(amp, 'messagesPage', async (id: string) => ({ messages: id === child.id ? messages : [], nextMessageIndex: null }));
+  let mode = 'pending';
+  const attempts: string[] = [];
+  t.mock.method(ThreadSocket.prototype, 'call', async function(this: InstanceType<typeof ThreadSocket>, fn: Function) {
+    if (mode === 'unknown') throw Error('offline');
+    return fn({ log: [snapshot(mode === 'pending')], mode: () => 'gpt',
+      sendBlocks: async (blocks: object[], _: string, options: { messageId: string }) => {
+        attempts.push(this.threadId);
+        assert.deepEqual(blocks, [{ type: 'text', text: 'Coral' }]);
+        messages.push({ role: 'user', protocolMessageID: options.messageId, content: blocks });
+      } });
+  });
+  const service = cueKnowledge(), directions = cueDirections();
+  let r = await service.read();
+  await service.change(r.generation, r.record.revision, { kind: 'subject', subject: { id: 'sample', title: 'Sample', project: null } });
+  r = await service.read();
+  await service.change(r.generation, r.record.revision, { kind: 'ask', id: 'ask-sample', subject: 'sample', content: {
+    question: 'Which tile?', summary: 'Tile sample.', blocking: null, dueAt: null,
+    sources: [{ thread: child.id, message: 'M-tile', hash: cueSourceHash(JSON.stringify(content)) }],
+  } });
+  const input = { ask: 'ask-sample', text: 'Coral' };
+  const { legs } = await directions.plan(input);
+  assert.deepEqual(legs, [{ destination: child.id, text: input.text }]);
+  const send = { ...input, id: 'd-sample-000000000000001', corrects: null, legs };
+  for (mode of ['pending', 'unknown']) {
+    const item = (await sidebar()).work.find(w => w.id === child.id)!;
+    assert.deepEqual(item.starter, { id: starter.id, title: starter.title });
+    assert.equal(item.startedBy, moved.id);
+    assert.equal(item.dialog, mode);
+    await assert.rejects(directions.send(send), (e: any) => e.code === 'CHECK_DIALOG');
+  }
+  mode = 'clear';
+  for (const destination of [starter.id, moved.id]) {
+    await assert.rejects(directions.send({ ...send, legs: [{ destination, text: input.text }] }), (e: any) => e.status === 400);
+  }
+  assert.deepEqual(attempts, []);
+  await directions.send(send);
+  await t.waitFor(async () => {
+    const view = await directions.view(input.ask);
+    assert.equal(view.directions.find(d => d.id === send.id)?.legs[0].state, 'received');
+  }, { interval: 250, timeout: 10000 });
+  assert.deepEqual(attempts, [child.id]);
+});
