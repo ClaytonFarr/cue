@@ -12,6 +12,7 @@ Keep Puck readings until J1 through J3 pass. This item does not authorize a prob
 
 - Keep `cue-next-t1` at its parked speaker-interruption evidence (`8cfdc12`). The [Studio fixture repair](voice-input-design.md#studio-trial-fixture---dec-16-2026) passed synthetic checks only. It does not close Tier 1.
 - Keep M6 `16011a0` and M8 `baa6e97` separate. O: ambiguous assent reached one disposable worker. The rollback repair does not establish safe routing. Require clarification without delivery and independent proof before enabling agent decisions.
+- M8 owns discussion recovery. O (re-review): provider-specific identifiers can lose the conversation after restart or provider changes. Restoring only the main store also loses that context. Require recovery of the discussion state and its links to the right asks before relying on restore.
 - Keep M7 `9492586` separate. The simulation does not prove that a Talk reply belongs to the submitted turn.
 
 ### Earlier findings
