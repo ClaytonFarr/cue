@@ -182,9 +182,17 @@ route('GET', '/sidebar', () => sidebar());
 route('GET', '/cue', () => cueKnowledge().read());
 route('GET', '/cue/discussion/([\\w-]+)', async (_req, _res, m) => {
   const { chat, provider, current } = await askDiscussion(m[1]);
+  const permission = chat.permission(m[1]);
   const turns = await chat.view(m[1]);
   if (!current()) throw httpError(409, 'Agent changed');
-  return { turns, provider, character: chat.character(), uncertain: chat.uncertain(m[1]) };
+  return { turns, provider, permission, character: chat.character(), uncertain: chat.uncertain(m[1]) };
+});
+route('POST', '/cue/discussion/([\\w-]+)/permission', async (req, _res, m) => {
+  if (req.headers['content-type'] !== 'application/json') throw httpError(400, 'Expected JSON');
+  const body = await readJSON(req, 1024);
+  const { chat, current } = await askDiscussion(m[1]);
+  if (!current() || !body) throw httpError(409, 'Agent changed');
+  return chat.permission(m[1], body);
 });
 route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131072)));
 // Cheap check first; Puck (the person's Amp usage) runs only for newly finished work, at most once per gap.

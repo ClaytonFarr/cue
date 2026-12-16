@@ -25,6 +25,19 @@ function scripted() {
   return { io, silent, archived, titles };
 }
 
+test('revoking disclosure during setup archives the reading without releasing the prompt', async () => {
+  const { io, archived } = scripted();
+  const stop = new AbortController();
+  let attempts = 0;
+  const ask = puckAsker({ ...io,
+    start: async title => { const id = await io.start(title); stop.abort(); return id; },
+    send: async () => { attempts++; throw Error('unexpected disclosure'); },
+  });
+  await assert.rejects(ask('Cue (background)', 'private history', stop.signal), { name: 'AbortError' });
+  assert.equal(attempts, 0);
+  assert.deepEqual(archived, ['T-1']);
+});
+
 test('two prompts at once each get their own conversation and their own answer, and both are archived', async () => {
   const s = scripted();
   const ask = puckAsker(s.io);

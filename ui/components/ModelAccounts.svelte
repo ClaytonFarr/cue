@@ -23,13 +23,13 @@
     error = '';
     try { updated = await change(request); }
     catch (e) { error = e instanceof Error ? e.message : 'Could not update the account.'; }
-    finally { pending = ''; }
+    finally { pending = ''; window.dispatchEvent(new Event('cue-agent-changed')); }
   }
 </script>
 
 <section class="group" aria-labelledby="model-heading">
   <h2 id="model-heading">Cue Agent</h2>
-  <p class="note">Choose a signed-in agent or use Puck. Only the selected agent receives the current ask, your message and recent discussion. Cue never retries with another provider.</p>
+  <p class="note">The selected agent receives the ask and your message. Sharing a saved discussion requires approval on that ask. Switching accounts or restarting the helper ends access.</p>
   <h3>Signed-in Accounts</h3>
   <div class="item">
     <div class="set">

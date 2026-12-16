@@ -11,24 +11,26 @@ import { localModels } from './model-setup.ts';
 import { readOnly, trial } from './trial.ts';
 
 let db: Database.Database | undefined;
+let account = new AbortController();
 
 /** A provider login change invalidates the binding, even when a slot is reused. */
-export async function askDiscussion(ask?: string, signal = new AbortController().signal) {
+export async function askDiscussion(ask: string, request = new AbortController().signal) {
   const owner = accountUserId();
   const models = LOCAL_AUTH && !PORTAL_CHECK && !trial && !readOnly ? localModels() : null;
+  const session = models?.session ?? account.signal;
   const selection = models?.status().selected ?? 'puck';
-  const provider = selection === 'puck' ? 'Amp/Puck' : selection === 'claude' ? 'Claude Code' : 'Codex';
+  const provider = selection === 'puck' ? 'Amp/Puck' : selection === 'claude' ? 'Claude Code' : `Codex · ChatGPT account ${selection + 1}`;
   const identity = selection === 'puck' ? 'puck' : models!.identity;
   const { generation, record, unavailable } = await cueKnowledge().read();
   const source = record.asks.find(a => a.id === ask);
-  if (accountUserId() !== owner || (ask && (!source || unavailable.subjects.includes(source.subject)))) {
-    throw Object.assign(Error('Discussion unavailable'), { status: 403 });
+  if (session.aborted || accountUserId() !== owner || !source || unavailable.subjects.includes(source.subject)) {
+    throw Object.assign(Error('Discussion unavailable'), { status: 409 });
   }
   const profile = JSON.stringify([owner, coordinatorIdentity(PATHS.state), BASE, generation]);
   if (!db) {
     db = new Database(path.join(PATHS.state, 'cue-discussions.sqlite'));
     db.prepare('ATTACH DATABASE ? AS knowledge').run(path.join(PATHS.state, 'cue-record-v1.sqlite'));
-    onAccountAuthStop(() => { db?.close(); db = undefined; });
+    onAccountAuthStop(() => { account.abort(); account = new AbortController(); db?.close(); db = undefined; });
   }
   const scope = JSON.stringify([profile, identity]);
   const current = () => !signal.aborted && accountUserId() === owner && (!models || (models.status().selected === selection
@@ -52,6 +54,7 @@ export async function askDiscussion(ask?: string, signal = new AbortController()
       if (!current()) throw Error('Account changed');
       return socket.sendBlocks([{ type: 'text', text }], 'puck', { messageId });
     }).then(() => {}),
-  }, profile, true);
-  return { chat, provider, current, generation };
+  }, profile, true, session);
+  const signal = AbortSignal.any([request, chat.disclosureSignal(ask)]);
+  return { chat, provider, current, generation, signal };
 }

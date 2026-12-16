@@ -259,15 +259,19 @@ const askPuck = puckAsker({
     return { message: last.protocolMessageID ?? last.messageId,
       text: last.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n') };
   },
-  send: (thread, prompt) => threadSocket(thread).call(s => s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() })).then(() => {}),
+  send: (thread, prompt, signal) => threadSocket(thread).call(s => {
+    signal?.throwIfAborted();
+    return s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() });
+  }).then(() => {}),
   archive: thread => threads.archive(thread),
   unarchived: { read: () => { try { const v = JSON.parse(fs.readFileSync(readingsFile(), 'utf8')); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } },
     write: ids => { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(readingsFile(), JSON.stringify(ids), { mode: 0o600 }); } },
 });
 export async function cueRoute(input: unknown, signal: AbortSignal) {
   if (!cueSending()) throw Object.assign(Error('Sending is disabled.'), { status: 501 });
-  const agent = routingAgent(prompt => askPuck(CUE_BACKGROUND, prompt), signal);
-  const session = await askDiscussion(undefined, agent.signal);
+  if (!input || typeof input !== 'object' || !('ask' in input) || typeof input.ask !== 'string') throw Object.assign(Error('Invalid submission.'), { status: 409 });
+  const session = await askDiscussion(input.ask, signal);
+  const agent = routingAgent(prompt => askPuck(CUE_BACKGROUND, prompt, session.signal), session.signal);
   return routeMessage(input, {
     owner: accountUserId, knowledge: cueKnowledge(),
     work: async (thread, hash) => {

@@ -1,14 +1,35 @@
 <script lang="ts">
-  import { onDestroy, untrack, tick } from 'svelte';
+  import { onDestroy, onMount, untrack, tick } from 'svelte';
   import { api } from '../lib/api.ts';
   import { browserSpeech, speak, stopSpeech } from '../lib/browser-speech.svelte.ts';
   import type { Character, Exchange } from '../../server/discussions.ts';
 
   let { ask, busy }: { ask: string; busy: boolean } = $props();
-  let history = $state<{ turns: Exchange[]; provider: string; character: Character; uncertain: string | null }>();
+  type Permission = { token: string; allow: boolean };
+  let history = $state<{ turns: Exchange[]; provider: string; character: Character; uncertain: string | null; permission: Permission }>();
+  let changing = $state(false);
+  let refresh = $state(0);
+  onMount(() => {
+    const reload = () => { history = undefined; refresh++; };
+    window.addEventListener('cue-agent-changed', reload);
+    return () => window.removeEventListener('cue-agent-changed', reload);
+  });
+  async function changeAccess() {
+    if (!history || changing) return;
+    const { token, allow } = history.permission;
+    changing = true;
+    try {
+      await api<Permission>(`cue/discussion/${ask}/permission`, { token, allow: !allow });
+      refresh++;
+    } catch {
+      history = undefined;
+      unavailable = true;
+    } finally { changing = false; }
+  }
   let unavailable = $state(false);
   let submitted = false;
   $effect(() => {
+    void refresh;
     if (busy) { submitted = true; return; }
     let active = true;
     // The parent keys this instance by ask. Unrelated snapshots must not reload its history.
@@ -25,19 +46,25 @@
   onDestroy(() => { if (browserSpeech.key?.startsWith(`ask:${ask}:`)) stopSpeech(); });
 </script>
 
-{#if unavailable}<p class="reason" role="status">Discussion unavailable. Check the conversation before continuing.</p>{/if}
+{#if unavailable}<p class="reason" role="status">Discussion unavailable. <button class="text-btn" onclick={() => refresh++}>Check Again</button></p>{/if}
 {#if history}
   {#each history.turns as turn, i}
     {@const key = `ask:${ask}:${i}`}
     {@const playing = browserSpeech.key === key && browserSpeech.speaking}
     <section class="handoff" aria-label="Discussion" data-discussion>
       <p class="msg">{turn.text}</p>
-      <p class="meta">{#if turn.name !== 'Puck'}<span class="mono" aria-hidden="true">{turn.name.slice(0, 1).toUpperCase()}</span>{/if}{turn.name} · {history.provider} · Nothing sent to the worker</p>
+      <p class="meta">{#if turn.name !== 'Puck'}<span class="mono" aria-hidden="true">{turn.name.slice(0, 1).toUpperCase()}</span>{/if}{turn.name}{#if turn.provider !== turn.name} · {turn.provider ?? history.provider}{/if} · Nothing sent to the worker</p>
       <p class="msg">{turn.reply.replace(/^---\s*(?:\*\*ANSWER\*\*\s*)?/, '').replace(/\*\*([^*]+)\*\*/g, '$1')}</p>
       <button class="text-btn" onclick={() => playing ? stopSpeech() : speak(turn.reply, key, history?.character?.voice)}>{playing ? 'Stop' : 'Read Aloud'}</button>
       {#if browserSpeech.key === key && browserSpeech.error}<p role="alert">{browserSpeech.error}</p>{/if}
     </section>
   {/each}
+  {#if history.turns.length}
+    <p class="reason" role="status">
+      {history.permission.allow ? `${history.provider} can use this ask’s full discussion for this session.` : `Allow ${history.provider} to use this ask’s full discussion for this session?`}
+      <button class="text-btn" disabled={changing || (busy && !history.permission.allow)} onclick={changeAccess}>{history.permission.allow ? 'Revoke Access' : 'Allow Access'}</button>
+    </p>
+  {/if}
   {#if history.uncertain}
     <p class="reason" role="status">Discussion reply uncertain. Cue won’t resend. <a href={`https://ampcode.com/threads/${history.uncertain}`} target="_blank" rel="noreferrer">Open in Amp</a></p>
   {/if}

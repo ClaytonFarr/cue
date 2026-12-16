@@ -9,7 +9,7 @@ const character = z.strictObject({
   voice: z.string().max(256).optional(),
 }).nullable();
 export type Character = z.infer<typeof character>;
-export type Exchange = { name: string; text: string; reply: string };
+export type Exchange = { name: string; text: string; reply: string; provider?: string };
 type Turn = { ask: string; question: string; summary?: string; text: string; id: string };
 export type BoxTurn = Pick<Turn, 'id' | 'text'> & { kind: 'discuss' | 'clarify' | 'answer' | 'ask-worker'; reply: string | null };
 type Puck = {
@@ -20,11 +20,15 @@ type Puck = {
 };
 type Binding = { thread: string; position: number; last: string | null };
 const conflict = (): never => { throw Object.assign(Error('Discussion unavailable or changed. Check the conversation before continuing.'), { status: 409 }); };
+const unapproved = (): never => { throw Object.assign(Error('Discussion access required. Allow access for this ask before continuing. Nothing sent.'), { status: 409 }); };
 const mid = (m: any) => m?.protocolMessageID ?? m?.messageId;
+type Grant = { token: string; allow: boolean; stop: AbortController };
+const sessions = new WeakMap<AbortSignal, Map<string, Grant>>();
+const permissionChange = z.strictObject({ token: z.string().uuid(), allow: z.boolean() });
 
 /** Scope comes from the helper, never from the request. No conversation can supply a worker destination. */
 export class Discussions {
-  constructor(private db: Database.Database, private scope: string, private agent: Puck | ((prompt: string) => Promise<string>), private profile = scope, private attached = false) {
+  constructor(private db: Database.Database, private scope: string, private agent: Puck | ((prompt: string) => Promise<string>), private profile = scope, private attached = false, private session = new AbortController().signal) {
     db.exec(`CREATE TABLE IF NOT EXISTS characters (profile TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS conversations (scope TEXT, ask TEXT, thread TEXT UNIQUE, position INTEGER DEFAULT 0, last TEXT, PRIMARY KEY(scope,ask));
       CREATE TABLE IF NOT EXISTS exchanges (scope TEXT, ask TEXT, id TEXT, name TEXT, text TEXT, reply TEXT, PRIMARY KEY(scope,id));
@@ -35,19 +39,50 @@ export class Discussions {
     }
   }
 
-  private digest(ask: string) {
+  private grant(ask: string) {
+    if (this.session.aborted) conflict();
+    let grants = sessions.get(this.session);
+    if (!grants) sessions.set(this.session, grants = new Map());
+    const key = JSON.stringify([this.scope, ask]);
+    let grant = grants.get(key);
+    if (!grant) {
+      grant = { token: crypto.randomUUID(), allow: false, stop: new AbortController() };
+      grants.set(key, grant);
+    }
+    return grant;
+  }
+
+  permission(ask: string, input?: unknown) {
+    const grant = this.grant(ask);
+    if (input !== undefined) {
+      const change = permissionChange.safeParse(input);
+      if (!change.success || change.data.token !== grant.token) return conflict();
+      grant.stop.abort();
+      grant.stop = new AbortController();
+      grant.token = crypto.randomUUID();
+      grant.allow = change.data.allow;
+    }
+    return { token: grant.token, allow: grant.allow };
+  }
+
+  disclosureSignal(ask: string) {
+    return AbortSignal.any([this.session, this.grant(ask).stop.signal]);
+  }
+
+  private digest(ask: string, writer: string | null) {
     const rows = this.db.prepare(`SELECT scope,id,kind,name,text,reply FROM exchanges WHERE ask=? AND json_extract(scope,'$[0]')=? ORDER BY rowid`).all(ask, this.profile);
     const bindings = this.db.prepare(`SELECT scope,thread,position,last,id,message FROM conversations LEFT JOIN appends USING(thread)
       WHERE ask=? AND json_extract(scope,'$[0]')=? ORDER BY scope`).all(ask, this.profile);
     if (!rows.length && !bindings.length) return null;
-    return createHash('sha256').update(JSON.stringify([this.scope, ask, rows, bindings])).digest('hex');
+    return createHash('sha256').update(JSON.stringify([writer, ask, rows, bindings])).digest('hex');
   }
 
-  private verify(ask: string) {
+  private verify(ask: string, localView = false) {
     if (!this.attached) return;
     const pin = this.db.prepare('SELECT scope,digest FROM knowledge.cue_history WHERE profile=? AND ask=?').get(this.profile, ask) as
       { scope: string | null; digest: string | null } | undefined;
-    if (!pin || pin.scope !== (pin.digest === null ? null : this.scope) || pin.digest !== this.digest(ask)) conflict();
+    if (!pin || (pin.scope === null) !== (pin.digest === null) || pin.digest !== this.digest(ask, pin.scope)) return conflict();
+    if (!localView && pin.scope && pin.scope !== this.scope && !this.grant(ask).allow) unapproved();
   }
 
   // An absent discussion file must never look like proof that the ask has no history.
@@ -56,20 +91,31 @@ export class Discussions {
       this.verify(ask);
       write();
       if (!this.attached) return;
-      const digest = this.digest(ask);
+      const digest = this.digest(ask, this.scope);
       this.db.prepare('UPDATE knowledge.cue_history SET scope=?,digest=? WHERE profile=? AND ask=?')
         .run(digest ? this.scope : null, digest, this.profile, ask);
     })();
   }
 
+  // Ledger order is per profile and ask. Puck thread ownership stays per destination.
+  private get ledger() {
+    return this.attached ? "json_extract(scope,'$[0]')" : 'scope';
+  }
+
   turns(ask: string) {
     this.verify(ask);
-    return this.db.prepare('SELECT id,kind,text,reply FROM exchanges WHERE scope=? AND ask=? ORDER BY rowid')
-      .all(this.scope, ask) as BoxTurn[];
+    return this.db.prepare(`SELECT id,kind,text,reply FROM exchanges WHERE ${this.ledger}=? AND ask=? ORDER BY rowid`)
+      .all(this.attached ? this.profile : this.scope, ask) as BoxTurn[];
+  }
+
+  forRouting(ask: string) {
+    const turns = this.turns(ask);
+    if (this.attached && turns.length && !this.grant(ask).allow) unapproved();
+    return turns;
   }
 
   hasTurn(id: string) {
-    return !!this.db.prepare('SELECT 1 FROM exchanges WHERE scope=? AND id=?').get(this.scope, id);
+    return !!this.db.prepare(`SELECT 1 FROM exchanges WHERE ${this.ledger}=? AND id=?`).get(this.attached ? this.profile : this.scope, id);
   }
 
   record({ ask, id, kind, text, reply }: BoxTurn & { ask: string }) {
@@ -103,7 +149,7 @@ export class Discussions {
   }
 
   uncertain(ask: string) {
-    this.verify(ask);
+    this.verify(ask, true);
     return this.db.prepare('SELECT thread FROM conversations JOIN appends USING(thread) WHERE scope=? AND ask=?')
       .pluck().get(this.scope, ask) as string | undefined ?? null;
   }
@@ -128,7 +174,7 @@ export class Discussions {
   }
 
   async view(ask: string) {
-    this.verify(ask);
+    this.verify(ask, true);
     const binding = this.binding(ask);
     if (binding && (typeof this.agent === 'function' || !await this.agent.owned(binding.thread))) conflict();
     if (binding) {
@@ -138,13 +184,18 @@ export class Discussions {
         catch { /* Keep the uncertain link until Amp confirms this exact turn. */ }
       }
     }
-    this.verify(ask);
-    return this.db.prepare(`SELECT name,text,reply FROM exchanges WHERE scope=? AND ask=? AND reply IS NOT NULL
+    this.verify(ask, true);
+    const source = this.attached ? `,CASE WHEN kind='clarify' THEN 'Cue' WHEN json_extract(scope,'$[1]')='puck' THEN 'Amp/Puck'
+      WHEN json_extract(scope,'$[1]') LIKE 'codex:%' THEN 'Codex' ELSE 'Claude Code' END AS provider` : '';
+    return this.db.prepare(`SELECT name,text,reply${source} FROM exchanges WHERE ${this.ledger}=? AND ask=? AND reply IS NOT NULL
       AND kind IN ('discuss','clarify') ORDER BY rowid`)
-      .all(this.scope, ask) as Exchange[];
+      .all(this.attached ? this.profile : this.scope, ask) as Exchange[];
   }
 
   async discuss({ ask, question, summary, text, id }: Turn, current: () => Promise<boolean>) {
+    const stop = this.disclosureSignal(ask);
+    const previous = this.forRouting(ask);
+    if (previous.some(t => t.reply === null || t.id === id)) conflict();
     const persona = this.character();
     const name = persona?.name ?? 'Puck';
     this.change(ask, () => {
@@ -154,8 +205,9 @@ export class Discussions {
     let sent = false;
     try {
       if (!await current()) conflict();
-      // Puck already has the discussion in its bound thread, but not local clarifications.
-      const history = typeof this.agent === 'function' ? await this.view(ask) : this.turns(ask).filter(t => t.kind === 'clarify');
+      // The bound Puck thread alone cannot see turns handled by other providers.
+      const history = this.attached || typeof this.agent !== 'function' ? previous : await this.view(ask);
+      stop.throwIfAborted();
       const data = JSON.stringify({ character: name, style: persona?.style ?? 'natural', question, summary, history, message: text });
       let reply: string;
       if (typeof this.agent === 'function') {
@@ -175,6 +227,7 @@ export class Discussions {
         const tail = await this.agent.history(thread, Math.max(0, position - 1));
         if (last ? tail.length !== 1 || mid(tail[0]) !== last : tail.length) conflict();
         if (!await current()) conflict();
+        stop.throwIfAborted();
         const message = messageId();
         this.change(ask, () => this.db.prepare('INSERT INTO appends VALUES (?,?,?)').run(thread, id, message));
         sent = true;

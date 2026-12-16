@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import nlp from 'compromise';
 import { safeDraft, sensitive } from './advisory.ts';
 import { unspecifiedAssent } from './assent.ts';
 import { currentAsk, type AskAccess } from './current-ask.ts';
@@ -19,52 +20,73 @@ const decision = z.union([
 type Generate = (input: string) => Promise<string>;
 const normalized = (s: string) => s.trim().replace(/[.!]$/, '').replace(/’/g, "'").replace(/\s+/g, ' ').toLowerCase();
 
-// Check the entire object of the decision. A matching noun or a number inside a longer
-// instruction cannot account for the other words the worker would have to interpret.
-function decisionValue(text: string) {
-  return normalized(text).replace(/^(?:uh,? )?(?:yeah,? )?(?:let's )?/, '')
-    .replace(/^(?:use|choose|pick|keep|go with|run it at) (?:the )?/, '');
-}
-
-function concreteDecision(question: string, value: string) {
-  if (/^(?:[$€£]\d+(?:\.\d{1,2})?|\d+(?:\.\d+)?%?|\d{1,2}(?:st|nd|rd|th)|\d{1,2}(?::\d\d)?(?:am|pm)(?: [a-z]{2,4})?|\d{4}-\d\d-\d\d)$/.test(value)) return true;
-  // An assignment must map the people to the slots in the question one-to-one.
-  const pairs = [...question.matchAll(/\b(\p{Lu}\p{L}*) and (\p{Lu}\p{L}*)\b/gu)];
-  if (pairs.length === 2 && /\bwho\b/i.test(question)) {
-    const [people, slots] = pairs.map(pair => new Set(pair.slice(1).map(normalized)));
-    const assignments = value.replace(/^(?:put|assign) /, '').split(' and ');
-    return assignments.length === 2 && assignments.every(item => {
-      const match = /^(\p{L}+)(?: down)? (?:for|on) (\p{L}+)$/u.exec(item);
-      return match && people.delete(match[1]) && slots.delete(match[2]);
-    });
+// The classifier proposes a route. Derive independent evidence from the user's
+// clause and worker-visible context. A private discussion is never a source of facts for delivery.
+function supported(intent: 'answer' | 'ask-worker', text: string, question: string, report: string, options: string[], turns: BoxTurn[]) {
+  const value = normalized(text).replace(/\?$/, '');
+  const doc = nlp(text.trim().replace(/[.!?]$/, ''));
+  if (doc.length !== 1 || /[;!?\n]/.test(value)) return false;
+  const terms = doc.termList().filter(t => t.normal && !t.tags?.has('Expression'));
+  type Term = typeof terms[number];
+  const is = (t: Term, ...tags: string[]) => tags.some(tag => t.tags?.has(tag));
+  const noun = (t: Term) => is(t, 'Noun') && !is(t, 'Pronoun', 'Possessive');
+  const verb = (t: Term) => is(t, 'Verb') && !is(t, 'Auxiliary', 'Modal', 'Copula', 'Particle');
+  const words = (s: string) => new Set(normalized(s).match(/[\p{L}\d]+/gu));
+  const known = words(`${question} ${report}`);
+  const grounded = (t: Term) => known.has(t.normal) && (noun(t) || verb(t) || is(t, 'Adjective'));
+  const concrete = (t: Term) => is(t, 'Date', 'NumericValue', 'Money', 'Place', 'Person');
+  const first = terms[0];
+  if (!first || /\b(?:cue|our|your|my|this|that|those|these)\b/.test(value)) return false;
+  // Mental and speech acts can refer to the private adviser even when the object
+  // also occurs in the worker's report. A concrete object does not disambiguate them.
+  if (/\b(?:suggest|recommend|advis|prefer|discuss|mention|propos|recall|think|thought|said|chat)\w*/.test(value)) return false;
+  const wh = terms.findIndex(t => is(t, 'QuestionWord') || /^(?:what|when|where|which|why|how|who|whether|if)$/.test(t.normal));
+  const direct = wh === 0 || is(first, 'Modal', 'Copula', 'Auxiliary') || /^(?:do|does|did|has|have|had)$/.test(first.normal);
+  const embedded = wh > 0 && verb(first) && !direct;
+  const conjunction = terms.some((t, i) => is(t, 'Conjunction') && !(embedded && i === wh));
+  if (intent === 'ask-worker') {
+    if (conjunction || /\b(?:us|we|i)\b/.test(value) || terms.at(-1)?.normal === 'me') return false;
+    if (embedded) {
+      const source = terms.slice(1, wh), detail = terms.slice(wh + 1);
+      if (terms[wh].normal === 'if' && first.normal !== 'ask') return false;
+      // A request addressed through a third party must include a complete question.
+      return !/\byou\b/.test(value) && (source.some(t => t.normal === 'them' || is(t, 'Actor', 'Person'))
+        || source.some(t => is(t, 'Preposition')) && source.some(noun))
+        && detail.length >= 2 && detail.some(noun) && (detail.some(verb) || detail.filter(noun).length >= 2);
+    }
+    if (!direct || terms.some(t => is(t, 'Condition'))) return false;
+    const secondPerson = terms.some(t => t.normal === 'you');
+    const pastAction = secondPerson && terms.some(t => is(t, 'PastTense')) && terms.filter(verb).length >= 2;
+    const advice = words(turns.filter(t => t.kind === 'discuss').map(t => t.reply).join(' '));
+    if (secondPerson && terms.some(t => noun(t) && advice.has(t.normal)) && !terms.some(t => verb(t) && grounded(t))) return false;
+    // A count already supplied in the report is not a missing detail about the work.
+    const counted = new Set([...normalized(report).matchAll(/\b\d+ (\p{L}+)/gu)].map(m => m[1]));
+    if (terms.some(t => t.normal === 'many') && terms.some(t => counted.has(t.normal))) return false;
+    return (pastAction && !advice.size) || (terms.some(grounded) && terms.some(t => is(t, 'Verb')) && (terms.some(noun) || secondPerson));
   }
-  // Sentence-length alternatives do not get buttons. Require a complete alternative,
-  // allowing a shared lead-in or a trailing purpose in the worker's question.
-  const branches = normalized(question).replace(/\?$/, '').split(/\s+or\s+/);
-  if (branches.length === 2) {
-    const [first, second] = branches;
-    const choice = value.replace(/(?: only)? on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d\d-\d\d)$/, '');
-    return choice === decisionValue(first.replace(/^.*?\bto /, '')) || choice === decisionValue(second.split(' for ')[0]);
+  if (direct || wh >= 0 || /\byou\b/.test(value) || terms.some(t => is(t, 'Condition', 'Negative', 'Modal'))) return false;
+  const actions = terms.filter(t => verb(t) && t.normal !== "let's");
+  if (actions.length > 1 || terms.some(t => is(t, 'PastTense'))) return false;
+  if (options.length) {
+    const chosen = options.filter(o => ` ${value} `.includes(` ${normalized(o)} `));
+    if (chosen.length !== 1) return false;
+    const choice = words(chosen[0]);
+    return !conjunction && terms.every(t => choice.has(t.normal) || !noun(t) && !is(t, 'Value') || is(t, 'Date'));
   }
-  return false;
-}
-
-function workerQuestion(text: string, question: string, summary: string, privateContext: boolean) {
-  const request = normalized(text).replace(/\?$/, '');
-  // A complete third-person request for a fact, or a request for the members of a
-  // counted set in the report. Never forward a fragment asking Cue to recall advice.
-  const fact = /^ask (?:them|the worker) what the (\p{L}+(?: \p{L}+)?) \p{L}{2,}s$/u.exec(request);
-  if (fact) {
-    const subject = ` ${fact[1]} `;
-    const context = ` ${normalized(question).replace(/\p{P}/gu, ' ')} `;
-    return !privateContext || context.includes(subject);
+  if (conjunction) {
+    // A compound assignment needs all the named participants and slots exactly once.
+    const names = [...question.matchAll(/\b(\p{Lu}\p{L}*) and (\p{Lu}\p{L}*)\b/gu)].flatMap(m => m.slice(1).map(normalized));
+    return names.length >= 4 && names.every(name => terms.filter(t => t.normal === name).length === 1)
+      && terms.filter(verb).length <= 1 && terms.filter(noun).every(grounded);
   }
-  const detail = /^which ([\p{L}-]+) did you (?:remove|add|drop|delete|change|update|create)$/u.exec(request);
-  if (detail && /\?$/.test(text.trim())) {
-    const counted = [...normalized(summary).matchAll(/\b\d+ ([\p{L}-]+)/gu)];
-    return counted.some(m => m[1] === detail[1]);
+  const objects = terms.filter(noun);
+  if (terms.some(concrete)) {
+    // A number or date does not resolve an otherwise unsupported reference.
+    if (terms.some(t => is(t, 'Pronoun')) && !terms.some(grounded) && !terms.some(t => is(t, 'Money', 'NumericValue'))) return false;
+    return objects.every(t => grounded(t) || concrete(t) || is(t, 'Acronym') && terms.some(time => is(time, 'Time')));
   }
-  return false;
+  if (!objects.length) return verb(first) && known.has(first.normal) && terms.every(t => known.has(t.normal));
+  return objects.every(grounded) && (terms.some(verb) || !terms.some(t => is(t, 'Pronoun', 'Possessive')));
 }
 
 export async function classify(question: string, text: string, generate: Generate, summary = '', turns: BoxTurn[] = [], workerText = '') {
@@ -100,12 +122,11 @@ ${data}`);
   if (result.intent === 'clarify') return pending ? clarify : result;
   if (result.intent === 'discuss') return result;
   if ((result.intent === 'ask-worker' || result.basis === 'message') && unspecifiedAssent(text)) return clarify;
-  if (result.intent === 'ask-worker') {
-    return workerQuestion(text, question, summary, turns.length > 0) ? result : clarify;
-  }
+  const report = `${summary}\n${workerText}`;
+  if (result.intent === 'ask-worker') return supported(result.intent, text, question, report, [], turns) ? result : clarify;
   if (text.includes('?')) return clarify;
   const answer = { intent: 'answer' } as const;
-  const value = decisionValue(text);
+  const value = normalized(text);
   const ordinal = /^(?:the )?(first|second|third|fourth|last|\d+(?:st|nd|rd|th))(?: one| option)?$/.exec(value);
   const named = options.length && /\sor\s/i.test(question);
   if (ordinal && named) {
@@ -122,8 +143,7 @@ ${data}`);
     const evidence = [...workerText.matchAll(/^(?:I recommend |Recommendation:\s*)([^!?\n]+?)(?:\.(?:\s|$)|$)/gim)];
     return evidence.length === 1 && evidence[0][1].trim().toLowerCase() === pick.toLowerCase() ? answer : clarify;
   }
-  if (named) return options.filter(o => normalized(o) === value).length === 1 ? answer : clarify;
-  return concreteDecision(question, value) ? answer : clarify;
+  return supported(result.intent, text, question, report, named ? options : [], turns) ? answer : clarify;
 }
 
 const refuse = (message: string): never => { throw Object.assign(Error(message), { status: 409 }); };
@@ -155,7 +175,7 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
     }
     const { chat } = agent;
     const original = await check();
-    const turns = chat.turns(ask);
+    const turns = chat.forRouting(ask);
     if (agent.generation !== undefined && agent.generation !== focus.generation) return refuse('Discussion changed. Nothing sent.');
     if (turns.some(t => t.reply === null) || chat.hasTurn(id)) return refuse('Check the previous turn. Nothing sent.');
     const unchanged = async (reserved = false, ownTurn = false) => {
