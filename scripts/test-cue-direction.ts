@@ -112,8 +112,9 @@ const months = 'May or April?';
 
 for (const [intent, text, confirmation] of [
   ['answer', 'Use slate for the roof.', 'Yes, please send it.'],
+  ['ask-worker', 'Which panels did you measure?', 'Send that please'],
   ['ask-worker', 'Which roof panels did you measure?', 'forward that to the worker'],
-] as const) test(`M8 recovery: ${intent} veto offers exact words, not a first-pass send`, async ctx => {
+] as const) test(`M8 recovery: ${intent} veto offers exact words for ${text}`, async ctx => {
   const { t, submit, state, chat, work, prompts } = await routing('Roof: slate or tile?');
   ctx.after(t.close);
   work.workerText += '\nThe roof panels need replacement.';
@@ -126,6 +127,7 @@ for (const [intent, text, confirmation] of [
   assert.ok(offer.quoteId);
   assert.ok(offer.reply.includes(`“${text}”`));
   assert.match(offer.reply, /Price audit.*T-price/);
+  assert.doesNotMatch((await session.view('ask-pricing')).at(-1)!.reply, /\?|Send quote/i);
   const result = await submit({ id: crypto.randomUUID(), text: confirmation, quoteId: offer.quoteId }, session);
   assert.equal(result.intent, intent);
   assert.deepEqual(t.texts('T-price'), [text]);
@@ -139,7 +141,8 @@ for (const [intent, text] of [
   ['ask-worker', 'Which roof panels did you suggest?'], ['ask-worker', 'Which did you measure?'],
   ['ask-worker', 'Which roof panels did you measure for it?'], ['ask-worker', 'Which roof panels did you measure and why?'],
 ]) test(`M8 recovery: no offer for ${text}`, async ctx => {
-  const { t, submit, state, chat, work } = await routing('Roof: slate or tile?');
+  // An ordinal is ambiguous only when the screen and source order differ.
+  const { t, submit, state, chat, work } = await routing('Roof: slate or tile?', 'Work recommends: tile.');
   ctx.after(t.close);
   work.workerText += '\nThe roof panels need replacement.';
   const session = chat();
