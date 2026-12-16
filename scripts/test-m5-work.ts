@@ -105,9 +105,9 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   t.mock.method(amp, 'messagesPage', async () => ({ messages: [{ role: 'assistant', protocolMessageID: 'M-ask', state: { type: 'complete' }, content }], nextMessageIndex: null }));
   const reservations = t.mock.method(CoordinatorOperations.prototype, 'reserve', async () => { throw Error('unsafe reservation'); });
   let mode = 'clear', attempts = 0;
-  t.mock.method(ThreadSocket.prototype, 'call', async fn => {
+  const calls = t.mock.method(ThreadSocket.prototype, 'call', async fn => {
     if (mode === 'unknown') throw Error('offline');
-    return fn({ log: [snapshot(mode === 'pending')], sendBlocks: async () => { attempts++; throw Error('blocked by test'); } });
+    return fn({ log: [snapshot(mode === 'pending')], mode: () => 'gpt', sendBlocks: async () => { attempts++; throw Error('blocked by test'); } });
   });
   let r = await service.read();
   await service.change(r.generation, r.record.revision, { kind: 'subject', subject: { id: 'tile', title: 'Tile', project: null } });
@@ -131,4 +131,26 @@ test('a new dialog after planning blocks Answer before reservation, even with st
     const db = new Database(`${PATHS.state}/cue-directions/coordinator-operations-v1.sqlite`, { readonly: true });
     try { assert.deepEqual(db.prepare('SELECT id FROM operations').all(), []); } finally { db.close(); }
   }
+
+  // The first socket check passes. The worker opens a dialog after reservation, before dispatch.
+  reservations.mock.restore();
+  const reserve = CoordinatorOperations.prototype.reserve;
+  t.mock.method(CoordinatorOperations.prototype, 'reserve', async function(this: InstanceType<typeof CoordinatorOperations>, ...args: Parameters<typeof reserve>) {
+    const result = await reserve.apply(this, args);
+    mode = 'pending';
+    return result;
+  });
+  calls.mock.resetCalls();
+  mode = 'clear';
+  const send = { ...input, legs, id: 'd-tiles-000000000-race', corrects: null };
+  await directions.send(send);
+  await new Promise(resolve => setImmediate(resolve));
+  for (let i = 0; i < 3; i++) {
+    const view = await directions.view(input.ask);
+    assert.equal(view.directions[0].legs[0].state, 'unconfirmed');
+  }
+  assert.equal(calls.mock.callCount(), 2, 'one preflight, one dispatch and no retry');
+  await assert.rejects(directions.send({ ...send, id: 'd-tiles-000000000-again' }), (e: any) => e.code === 'CHECK_DIALOG');
+  assert.equal(attempts, 0);
+  assert.equal((await service.read()).record.directions.length, 1);
 });
