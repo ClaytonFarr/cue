@@ -6,7 +6,7 @@
 - No Suggest Action button. Answer, Discuss and Ask Worker are secondary overrides at most. Settle their place through Clayton’s use. For his own threads and account, routing does not require private visibility or zero collaborators. Keep account, ownership, current ask and destination checks.
 - Explain sign-in during setup. Use the installer’s signed-in ChatGPT through Codex or Claude through their installed Claude Code, then Amp/Puck. No API-key route. Never silently switch billing.
 - Clayton approved one isolated Studio trial with his ChatGPT sign-in, then Claude Code, with separate consent and trial disconnect. He accepts that Anthropic may block or rebill usage.
-- Start Tier 2 with M8 agent routing as soon as Tier 1 closes. If M4–M7 must supply a prerequisite, name the exact dependency before changing the order.
+- Dec 16 exception: [park speaker interruption](t1.md#speaker-interruption-parked---dec-16) after the failed gate. Keep Tier 1 open and its branch separate. Start Tier 2 with M8 agent routing from reviewed `cue-next`. If M4–M7 must supply a prerequisite, name the exact dependency before changing the order.
 - Build and verify through Tier 3, with provider work in parallel. Preserve the daily app, separate profiles and rollback. Stop at Tier 4 for Clayton’s release decision. No merge to main, packaging, shipping or daily migration.
 
 Every milestone review checks the build against these decisions as well as the tests. No worker or coordinator may narrow, defer, swap or drop one. If a decision seems wrong or blocked, post **NEEDS YOU** in the Space with the reason and continue everything else.
@@ -45,7 +45,7 @@ Decided Dec 15, 2026. Cue fresh build plan revision 5 governs over earlier choic
 | M2 (8 h) | A/C/F live: automatic receipt and one CLI match normally and after stopping between send and receipt. Reply survives restart. Three controls absent | Simulate lost send: no notice before ten minutes, one Uncertain notice, no resend. Unrelated answer proceeds, dependent correction waits with notice |
 | M3 (8 h, one elapsed day) | [Revised Dec 15](m3.md): three real waiting snapshots and Clayton’s first use in place of the rest. Log misses with cause, false and stale asks, count by origin. Device: Studio trial finds hidden-window ask | Observation: 501 and no Cue message in sampled histories. Compare daily files and processes. First use: separate Cue Next, approval before sending a correction after Not Sent |
 
-After Tier 1 proof, continue through [Tier 2 and Tier 3](m3.md#later-exit-checks) without a feedback gate. Commit Lane P checks before each milestone. Complete M8, M4, M5, M6 and M7 in order. Report Tier 2 proof and continue. Installation and first use do not approve release.
+Continue through [Tier 2 and Tier 3](m3.md#later-exit-checks) under the Dec 16 exception above. Commit Lane P checks before each milestone. Complete M8, M4, M5, M6 and M7 in order. Report Tier 2 proof and continue. Installation and first use do not approve release.
 
 ## Tier 3 and parallel provider work
 

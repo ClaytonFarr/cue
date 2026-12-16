@@ -254,8 +254,8 @@ class Canceller:
         self._checked = 0
         self._resuming = False
         self._missing = 0
-        self._straddled = False
-        self._catchup = 0
+        self._pause = None
+        self._rendered = 0
         self._path = None
         self._room = RoomReturn(self.chunk)
         # Keep the start of the syllable until the 120 ms comparison is in.
@@ -327,11 +327,45 @@ class Canceller:
         self._room = room
         return clean
 
+    def _check_pause(self, ref, mic):
+        # A late notification and a real pause can have the same arrival
+        # order. Test both against the room learned before the shortage.
+        position, length = self._pause
+        end = len(ref) - self._ahead * self.chunk
+        start = len(ref) + position - self._rendered
+        if start <= 0 or self._room.stable is None:
+            self._pause = None
+            return ref
+        if start >= end:
+            return ref
+        paused = np.concatenate((ref[:start], np.zeros(length), ref[start:]))
+        response = np.fft.rfft(self._room.stable)
+
+        def error(samples):
+            spectrum = np.fft.rfft(samples[end - len(self._room.stable):end])
+            prediction = np.fft.irfft(spectrum * response)[-len(mic):]
+            return (mic - prediction.clip(-self._room.limit, self._room.limit)) ** 2
+
+        # Require an improvement on two independent parts of the window.
+        normal, delayed = error(ref), error(paused)
+        if not all(y.sum() < .5 * x.sum() for x, y in zip(np.split(normal, 2), np.split(delayed, 2))):
+            return ref
+        self._pause = None
+        samples = np.concatenate((paused[:len(ref) - self._missing * self.chunk], self._far_rest)).astype(np.int16)
+        whole = len(samples) // self.chunk * self.chunk
+        self._far_rest = samples[whole:]
+        self._missing = (len(ref) - whole) // self.chunk
+        self._render.clear()
+        self._render.extend(paused[:len(ref)].astype(np.int16).reshape(-1, self.chunk))
+        return paused[:len(ref)]
+
     def _remove_residual(self):
         # After a capture pause even a previously converged AEC can pass
         # playback. Check the next 40 ms before it leaves the onset buffer.
         ref = np.concatenate(self._render).astype(float)
         mic = np.concatenate(self._mic).astype(float)
+        if self._pause:
+            ref = self._check_pause(ref, mic)
         size = 1 << (len(ref) + len(mic) - 1).bit_length()
         spectrum = np.fft.rfft(ref, size)
         power = np.r_[0, np.cumsum(ref * ref)]
@@ -410,6 +444,15 @@ class Canceller:
 
     def far(self, audio: bytes, rate: int):
         """Puck's audio as it was sent to the page."""
+        if self._missing > self._mic.maxlen:
+            self._far_rest = np.zeros(len(self._near_rest), np.int16)
+            self._pause = None
+            self._missing = 0
+        elif self._missing and not self._pause and self._room.stable is not None:
+            start = self._rendered - self._missing * self.chunk + len(self._far_rest)
+            length = self._rendered + len(self._near_rest) - start
+            if length > 0:
+                self._pause = start, length
         a = np.concatenate([self._far_rest, resample(np.frombuffer(audio, np.int16), rate, self.rate)])
         whole = len(a) // self.chunk * self.chunk
         if whole:
@@ -424,7 +467,7 @@ class Canceller:
             # A late mic packet can still complete a partial block. Delay
             # feeding the reference, never playback, until the mic arrives
             # or a full reference window confirms a gap.
-            wait_for_mic = self.append_speech or early or 0 < self._missing <= 4
+            wait_for_mic = self.append_speech or early
             if not wait_for_mic or len(self._queued_render) == self._render.maxlen:
                 if self.append_speech and self._pending:
                     self._gap_tail = self._drain()
@@ -432,27 +475,21 @@ class Canceller:
         self._far_rest = a[whole:]
 
     def _render_queued(self):
-        if not self._queued_render:
-            return
-        # A mic packet can straddle a playback boundary. The next batch
-        # then covers the end of that packet, even without a second write.
-        extra = len(self._queued_render) - self._batch
-        self._catchup = extra if 0 < extra == self._missing <= 4 else 0
-        repair = self._catchup
-        if self._straddled and not extra and self._missing < self._batch:
-            repair = self._missing
-        self._missing = 0
         while self._queued_render:
             block = self._queued_render.popleft()
-            if repair:
-                self._render[-repair] = block
-                repair -= 1
+            if self._missing:
+                self._render[-self._missing] = block
+                self._missing -= 1
+                # This slot already reached WebRTC. Only the buffered
+                # room comparison can use its corrected samples.
+                continue
             else:
                 if self._ahead >= 4:
                     self._apm.process_stream(self._frame(np.zeros(self.chunk, np.int16)))
                 else:
                     self._ahead += 1
                 self._render.append(block)
+                self._rendered += self.chunk
             self._apm.process_reverse_stream(self._frame(block))
             self.talk.far(block.tolist())
 
@@ -498,28 +535,17 @@ class Canceller:
         raw = np.frombuffer(audio, np.int16)
         a = np.concatenate([self._near_rest, resample(raw, rate, self.rate)])
         whole = len(a) // self.chunk * self.chunk
-        self._straddled = 0 < self._ahead * self.chunk < whole
         for i in range(0, whole, self.chunk):
             if self.talk.unpaired >= 60:
                 self._ahead = min(self._ahead, self._batch)
             # AEC3 expects an unbroken reference: while Puck is silent the output sends nothing, so silence stands in.
             if self._ahead > 0:
                 self._ahead -= 1
-            elif self._catchup:
-                # The following packet did not arrive. The two writes
-                # were a burst after a pause, not a late and a current
-                # packet. Restore the silence before both in the history.
-                tail = [self._render.pop() for _ in range(self._catchup + self._batch)]
-                self._render.extend([np.zeros(self.chunk, np.int16)] * self._catchup)
-                self._render.extend(reversed(tail))
-                self._ahead = self._catchup - 1
-                self._catchup = 0
             else:
-                # Allow one 40 ms packet to arrive late during playback.
-                # Longer silence separates replies and must stay silent.
                 self._missing += 1
                 silence = np.zeros(self.chunk, np.int16)
                 self._render.append(silence)
+                self._rendered += self.chunk
                 self._apm.process_reverse_stream(self._frame(silence))
                 self.talk.far([0] * self.chunk)
             block = a[i:i + self.chunk]
