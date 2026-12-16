@@ -102,6 +102,14 @@ HTTP binds to `127.0.0.1`, but calls are not loopback-only: WebRTC opened UDP LA
 
 ## What has been checked
 
+### Studio trial fixture - Dec 16, 2026
+
+O: Permissions passed. The isolated trial peer asserted that the mode must be `verbatim` and crashed on a supported `condensed` handshake. The [original repair](archive/studio-fixture-handshake.patch) targets the trial's `local-fixture.mjs` outside the app. Both modes returned `ready` under protocol 2. An unknown mode, malformed JSON and protocol 1 each closed only that socket with code 1008. A subsequent `verbatim` connection succeeded. Home returned HTTP 200 throughout and delivery stayed disabled.
+
+Run `node scripts/check-fixture-handshake.mjs` after `bash .agents/setup` to reproduce the five handshake results on loopback. This [portable reproduction](../scripts/check-fixture-handshake.mjs) substitutes an ephemeral key and port for the trial profile and omits Home, delivery and speech. It needs no Studio, account or recording. **Synthetic only. Native Talk, room interruption and dictation remain unverified.**
+
+### Earlier Mac checks
+
 Mac path, before the move to orb development (O; synthetic audio and a fake chat, no real Amp writes or microphone):
 
 | Requirement | Executed check and result |

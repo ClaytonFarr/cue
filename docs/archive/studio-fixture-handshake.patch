@@ -1,0 +1,40 @@
+--- a/local-fixture.mjs
++++ b/local-fixture.mjs
+@@ -39,5 +39,36 @@
+  if(u.startsWith('/api/')){r.setHeader('Content-Type','application/json');r.setHeader('X-Cue-Recovery-Scope',JSON.stringify(['sample','personal','proof','/']));return r.end(JSON.stringify(fake[u.slice(5)]??{}))}
+  return serveStatic(root+'/dist/ui',q.url,r);
+ });
+-const wss=new WebSocketServer({noServer:true});server.on('upgrade',(q,s,h)=>{if(!q.url.startsWith('/voice/puck?') || new URL(q.url,'http://x').searchParams.get('key')!==JSON.parse(fs.readFileSync(PATHS.state+'/voice-job')).key)return s.destroy();wss.handleUpgrade(q,s,h,ws=>{let count=0;ws.on('message',data=>{const m=JSON.parse(data);console.log(Date.now(),m.type,m.mode,m.text);const send=obj=>ws.send(JSON.stringify(obj));if(m.type==='hello'){assert.equal(m.mode,'verbatim');send({type:'ready'})}if(m.type==='say'){count++;send({type:'text',text:count===1?'Friday morning is open. Would you like to keep the same meeting time and invite everyone on the team, or choose a different time?':'Friday morning it is.'});send({type:'done',verbatim:true})}})})});
++const wss=new WebSocketServer({noServer:true,maxPayload:65536});
++server.on('upgrade',(q,s,h)=>{
++ try {
++  const url=new URL(q.url,'http://127.0.0.1');
++  const key=JSON.parse(fs.readFileSync(PATHS.state+'/voice-job','utf8')).key;
++  if(url.pathname!=='/voice/puck' || typeof key!=='string' || !key || url.searchParams.get('key')!==key) return s.destroy();
++ } catch { return s.destroy(); }
++ wss.handleUpgrade(q,s,h,ws=>{
++  let ready=false,count=0;
++  const send=obj=>ws.send(JSON.stringify(obj));
++  const reject=()=>ws.close(1008,'Invalid fixture message');
++  ws.on('error',()=>ws.terminate());
++  ws.on('message',(data,binary)=>{
++   if(ws.readyState!==1) return;
++   let m;
++   try { m=JSON.parse(data.toString()); } catch { return reject(); }
++   if(binary || !m || typeof m!=='object' || Array.isArray(m)) return reject();
++   if(!ready){
++    if(m.type!=='hello' || m.protocol!==2 || !['condensed','verbatim'].includes(m.mode)) return reject();
++    ready=true;
++    return send({type:'ready'});
++   }
++   if(m.type==='hello') return reject();
++   if(m.type==='say'){
++    if(typeof m.text!=='string') return reject();
++    count++;
++    send({type:'text',text:count===1?'Friday morning is open. Would you like to keep the same meeting time and invite everyone on the team, or choose a different time?':'Friday morning it is.'});
++    send({type:'done',verbatim:true});
++   }
++  });
++ });
++});
+ server.listen(Number(env.PORT),'127.0.0.1',()=>console.log('isolated',LABEL_PREFIX,VOICE_PORT));
