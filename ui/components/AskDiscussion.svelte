@@ -61,8 +61,8 @@
   {/each}
   {#if history.turns.length}
     <p class="reason" role="status">
-      {history.permission.allow ? `${history.provider} can use this ask’s full discussion for this session.` : `Allow ${history.provider} to use this ask’s full discussion for this session?`}
-      <button class="text-btn" disabled={changing || (busy && !history.permission.allow)} onclick={changeAccess}>{history.permission.allow ? 'Revoke Access' : 'Allow Access'}</button>
+      {history.provider} · {history.permission.allow ? 'Discussion history' : 'History access revoked'}
+      <button class="text-btn" disabled={changing || (busy && !history.permission.allow)} onclick={changeAccess}>{history.permission.allow ? 'Revoke Access' : 'Restore Access'}</button>
     </p>
   {/if}
   {#if history.uncertain}

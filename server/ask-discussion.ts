@@ -18,9 +18,10 @@ export async function askDiscussion(ask: string, request = new AbortController()
   const owner = accountUserId();
   const models = LOCAL_AUTH && !PORTAL_CHECK && !trial && !readOnly ? localModels() : null;
   const session = models?.session ?? account.signal;
-  const selection = models?.status().selected ?? 'puck';
+  const status = models?.status();
+  const selection = status?.selected ?? 'puck';
   const provider = selection === 'puck' ? 'Amp/Puck' : selection === 'claude' ? 'Claude Code' : `Codex · ChatGPT account ${selection + 1}`;
-  const identity = selection === 'puck' ? 'puck' : models!.identity;
+  const identity = models?.identity ?? 'puck';
   const { generation, record, unavailable } = await cueKnowledge().read();
   const source = record.asks.find(a => a.id === ask);
   if (session.aborted || accountUserId() !== owner || !source || unavailable.subjects.includes(source.subject)) {
@@ -54,7 +55,7 @@ export async function askDiscussion(ask: string, request = new AbortController()
       if (!current()) throw Error('Account changed');
       return socket.sendBlocks([{ type: 'text', text }], 'puck', { messageId });
     }).then(() => {}),
-  }, profile, true, session);
+  }, profile, true, session, status?.explicit === true);
   const signal = AbortSignal.any([request, chat.disclosureSignal(ask)]);
   return { chat, provider, current, generation, signal };
 }

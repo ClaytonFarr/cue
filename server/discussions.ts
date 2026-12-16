@@ -20,17 +20,17 @@ type Puck = {
 };
 type Binding = { thread: string; position: number; last: string | null };
 const conflict = (): never => { throw Object.assign(Error('Discussion unavailable or changed. Check the conversation before continuing.'), { status: 409 }); };
-const unapproved = (): never => { throw Object.assign(Error('Discussion access required. Allow access for this ask before continuing. Nothing sent.'), { status: 409, code: 'DISCUSSION_ACCESS_REQUIRED' }); };
 const mid = (m: any) => m?.protocolMessageID ?? m?.messageId;
 type Quote = { id: string; intent: 'answer' | 'ask-worker'; digest: string };
-type Grant = { token: string; allow: boolean; stop: AbortController; quote?: Quote };
+type Grant = { token: string; stop: AbortController; quote?: Quote };
 const sessions = new WeakMap<AbortSignal, Map<string, Grant>>();
 const permissionChange = z.strictObject({ token: z.string().uuid(), allow: z.boolean() });
 
 /** Scope comes from the helper, never from the request. No conversation can supply a worker destination. */
 export class Discussions {
-  constructor(private db: Database.Database, private scope: string, private agent: Puck | ((prompt: string) => Promise<string>), private profile = scope, private attached = false, private session = new AbortController().signal) {
+  constructor(private db: Database.Database, private scope: string, private agent: Puck | ((prompt: string) => Promise<string>), private profile = scope, private attached = false, private session = new AbortController().signal, private explicitlySelected = true) {
     db.exec(`CREATE TABLE IF NOT EXISTS characters (profile TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS revoked_history (scope TEXT, ask TEXT, PRIMARY KEY(scope,ask));
       CREATE TABLE IF NOT EXISTS conversations (scope TEXT, ask TEXT, thread TEXT UNIQUE, position INTEGER DEFAULT 0, last TEXT, PRIMARY KEY(scope,ask));
       CREATE TABLE IF NOT EXISTS exchanges (scope TEXT, ask TEXT, id TEXT, name TEXT, text TEXT, reply TEXT, PRIMARY KEY(scope,id));
       CREATE TABLE IF NOT EXISTS appends (thread TEXT PRIMARY KEY, id TEXT, message TEXT);
@@ -47,7 +47,7 @@ export class Discussions {
     const key = JSON.stringify([this.scope, ask]);
     let grant = grants.get(key);
     if (!grant) {
-      grant = { token: crypto.randomUUID(), allow: false, stop: new AbortController() };
+      grant = { token: crypto.randomUUID(), stop: new AbortController() };
       grants.set(key, grant);
     }
     return grant;
@@ -58,13 +58,15 @@ export class Discussions {
     if (input !== undefined) {
       const change = permissionChange.safeParse(input);
       if (!change.success || change.data.token !== grant.token) return conflict();
+      if (change.data.allow) this.db.prepare('DELETE FROM revoked_history WHERE scope=? AND ask=?').run(this.scope, ask);
+      else this.db.prepare('INSERT OR IGNORE INTO revoked_history VALUES (?,?)').run(this.scope, ask);
       grant.stop.abort();
       grant.stop = new AbortController();
       grant.token = crypto.randomUUID();
-      grant.allow = change.data.allow;
-      if (!grant.allow) delete grant.quote;
+      delete grant.quote;
     }
-    return { token: grant.token, allow: grant.allow };
+    const revoked = this.db.prepare('SELECT 1 FROM revoked_history WHERE scope=? AND ask=?').get(this.scope, ask);
+    return { token: grant.token, allow: !revoked };
   }
 
   disclosureSignal(ask: string) {
@@ -78,10 +80,9 @@ export class Discussions {
     return id;
   }
 
-  takeQuote(ask: string, confirming: boolean) {
+  takeQuote(ask: string) {
     const grant = this.grant(ask);
     const quote = grant.quote;
-    if (quote && confirming && this.attached && !grant.allow) unapproved();
     delete grant.quote;
     return quote;
   }
@@ -94,12 +95,11 @@ export class Discussions {
     return createHash('sha256').update(JSON.stringify([writer, ask, rows, bindings])).digest('hex');
   }
 
-  private verify(ask: string, localView = false) {
+  private verify(ask: string) {
     if (!this.attached) return;
     const pin = this.db.prepare('SELECT scope,digest FROM knowledge.cue_history WHERE profile=? AND ask=?').get(this.profile, ask) as
       { scope: string | null; digest: string | null } | undefined;
     if (!pin || (pin.scope === null) !== (pin.digest === null) || pin.digest !== this.digest(ask, pin.scope)) return conflict();
-    if (!localView && pin.scope && pin.scope !== this.scope && !this.grant(ask).allow) unapproved();
   }
 
   // An absent discussion file must never look like proof that the ask has no history.
@@ -126,9 +126,11 @@ export class Discussions {
   }
 
   forRouting(ask: string) {
-    const turns = this.turns(ask);
-    if (this.attached && turns.length && !this.grant(ask).allow) unapproved();
-    return turns;
+    if (!this.permission(ask).allow) throw Object.assign(Error('Discussion access revoked for this agent. Nothing sent.'), { status: 409 });
+    // A default Puck session cannot inherit local-agent history if selection state was lost.
+    if (!this.explicitlySelected && this.db.prepare(`SELECT 1 FROM exchanges WHERE ask=? AND json_extract(scope,'$[0]')=? AND scope<>?`)
+      .get(ask, this.profile, this.scope)) throw Object.assign(Error('Select an agent in Settings. Nothing sent.'), { status: 409 });
+    return this.turns(ask);
   }
 
   hasTurn(id: string) {
@@ -166,7 +168,7 @@ export class Discussions {
   }
 
   uncertain(ask: string) {
-    this.verify(ask, true);
+    this.verify(ask);
     return this.db.prepare('SELECT thread FROM conversations JOIN appends USING(thread) WHERE scope=? AND ask=?')
       .pluck().get(this.scope, ask) as string | undefined ?? null;
   }
@@ -191,7 +193,7 @@ export class Discussions {
   }
 
   async view(ask: string) {
-    this.verify(ask, true);
+    this.verify(ask);
     const binding = this.binding(ask);
     if (binding && (typeof this.agent === 'function' || !await this.agent.owned(binding.thread))) conflict();
     if (binding) {
@@ -201,7 +203,7 @@ export class Discussions {
         catch { /* Keep the uncertain link until Amp confirms this exact turn. */ }
       }
     }
-    this.verify(ask, true);
+    this.verify(ask);
     const source = this.attached ? `,CASE WHEN kind='clarify' THEN 'Cue' WHEN json_extract(scope,'$[1]')='puck' THEN 'Amp/Puck'
       WHEN json_extract(scope,'$[1]') LIKE 'codex:%' THEN 'Codex' ELSE 'Claude Code' END AS provider` : '';
     return this.db.prepare(`SELECT name,text,reply${source} FROM exchanges WHERE ${this.ledger}=? AND ask=? AND reply IS NOT NULL

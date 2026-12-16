@@ -29,7 +29,7 @@
 
 <section class="group" aria-labelledby="model-heading">
   <h2 id="model-heading">Cue Agent</h2>
-  <p class="note">The selected agent receives the ask and your message. Sharing a saved discussion requires approval on that ask. Switching accounts or restarting the helper ends access.</p>
+  <p class="note">The agent you select receives your message and the full discussion for that ask, including earlier turns with other agents. You can revoke access on the ask.</p>
   <h3>Signed-in Accounts</h3>
   <div class="item">
     <div class="set">
@@ -41,7 +41,7 @@
       <div class="set account">
         <span>{account.name}</span>
         <div class="controls">
-          {#if current.selected === index}<span class="value">Selected</span>
+          {#if current.selected === index && !current.notice}<span class="value">Selected</span>
           {:else if account.saved}<button disabled={!!pending} onclick={() => update({ action: 'resume', index })}>Use Account</button>{/if}
           <button disabled={!!pending} onclick={() => update({ action: 'login', index })}>Sign In Again</button>
           {#if account.saved}<button disabled={!!pending} onclick={() => update({ action: 'disconnect', index })}>Disconnect</button>{/if}
@@ -54,7 +54,7 @@
       <span>Claude Code</span>
       <div class="controls">
         <button disabled={!!pending} onclick={() => update({ action: 'check' })}>Check Login</button>
-        {#if current.selected === 'claude'}<span class="value">Selected</span>
+        {#if current.selected === 'claude' && !current.notice}<span class="value">Selected</span>
         {:else if current.claude === 'claude.ai'}<button disabled={!!pending} onclick={() => update({ action: 'claude' })}>Use Claude Code</button>{/if}
       </div>
     </div>
@@ -66,7 +66,7 @@
   <h3>Amp</h3>
   <div class="item set">
     <span>Puck</span>
-    {#if current.selected === 'puck'}<span class="value">Selected</span>
+    {#if current.selected === 'puck' && current.explicit}<span class="value">Selected</span>
     {:else}<button disabled={!!pending} onclick={() => update({ action: 'puck' })}>Use Puck</button>{/if}
   </div>
   {#if error}<p class="note error" role="alert">{error}</p>

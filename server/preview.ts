@@ -258,6 +258,11 @@ server.on('request', async (req, res) => {
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { error: 'Expected an object' });
     }
     if (req.method === 'GET') {
+      const discussion = /^\/cue\/discussion\/([\w-]+)$/.exec(p);
+      if (discussion) {
+        const ask = discussion[1];
+        return json(res, 200, { turns: await chat.view(ask), provider: 'Preview', character: chat.character(), permission: chat.permission(ask), uncertain: null });
+      }
       if (p === '/health') return json(res, 200, { ok: true, fake: true });
       if (p === '/cue') return json(res, 200, scenario === 'first' ? await firstCue.read() : await cue.read());
       if (scenario === 'first' && (p === '/coordinator' || p === '/sidebar')) return json(res, 200, p === '/sidebar' ? { pinned: [], projects: [], spaces: [], recent: [] } : { scope: { kind: 'personal', ownerId: process.env.CUE_PREVIEW_OWNER_ID }, helperId: `fake:${publicURL.origin}`, work: [], conversations: [], coverage: { loaded: 0, limit: 200, complete: true }, observedAt: new Date().toISOString() });
@@ -309,6 +314,8 @@ server.on('request', async (req, res) => {
       }
     }
     if (req.method === 'POST') {
+      const permission = /^\/cue\/discussion\/([\w-]+)\/permission$/.exec(p);
+      if (permission) return json(res, 200, chat.permission(permission[1], body));
       const chatAct = /^\/chats\/(T-[\w-]+)\/(archive|unarchive|rename|delete)$/.exec(p);
       if (chatAct && chats.has(chatAct[1])) {
         const [, id, act] = chatAct;
@@ -349,7 +356,7 @@ server.on('request', async (req, res) => {
             const title = cueFixtures.find(f => f.thread === thread)?.title ?? chats.get(thread)?.title;
             return { owner: owner(), thread, title, latest: source?.message ?? '', open: !archivedWork.has(thread), blocked: false };
           },
-        }, directions, { chat, signal: stop.signal, generate: async input => {
+        }, directions, { chat, signal: AbortSignal.any([stop.signal, chat.disclosureSignal(body.ask)]), generate: async input => {
           await wait(900);
           const { message } = JSON.parse(input.split('\n').at(-1)!);
           if (scenario === 'quote') return JSON.stringify({ intent: 'clarify', quote: message.includes('?') ? 'ask-worker' : 'answer' });

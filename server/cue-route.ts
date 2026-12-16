@@ -195,7 +195,7 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
     const confirm = /^send quote[.!]?$/i.test(text.trim());
     if (confirm && !quoteId) return refuse('No matching quote. Nothing sent.');
     // Consume before freshness checks so a stale confirmation cannot revive later.
-    const offer = chat.takeQuote(ask, confirm);
+    const offer = chat.takeQuote(ask);
     if (quoteId && offer?.id !== quoteId) return refuse('Quote expired. Nothing sent.');
     const original = await check();
     if (agent.generation !== undefined && agent.generation !== focus.generation) return refuse('Discussion changed. Nothing sent.');

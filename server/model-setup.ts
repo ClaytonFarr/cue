@@ -26,12 +26,13 @@ export function localModels() {
   if (!LOCAL_AUTH || PORTAL_CHECK || MODE === 'preview' || trial || readOnly) throw Error('Local setup unavailable');
   const owner = accountUserId();
   if (!accounts) {
-    const client = new ChatGPT(path.join(PATHS.state, 'agents', owner), fetch);
+    const directory = path.join(PATHS.state, 'agents', owner);
+    const client = new ChatGPT(directory, fetch);
     const open = async (url: string) => {
       accountUserId();
       await promisify(execFile)(process.platform === 'darwin' ? '/usr/bin/open' : '/usr/bin/xdg-open', [url], { timeout: 15_000 });
     };
-    accounts = modelAccounts(accountUserId, client, (index, signal) => login(client, open, index, signal), claudeStatus);
+    accounts = modelAccounts(accountUserId, client, (index, signal) => login(client, open, index, signal), claudeStatus, path.join(directory, 'selection.json'));
     onAccountAuthStop(() => { accounts?.close(); accounts = undefined; });
   }
   return accounts;

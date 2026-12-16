@@ -269,7 +269,7 @@
   let turn = $state<{ ask: string; text: string; controller: AbortController } | null>(null);
   // Only the tab that received the question can reply to it. Never restore authority from a draft.
   let quote = $state<{ ask: string; id: string } | null>(null);
-  let feedback = $state<{ ask: string; question: string; message: string; reply: string } | null>(null);
+  let feedback = $state<{ ask: string; question: string; reply: string } | null>(null);
   $effect(() => {
     if (quote && (!active || workOpen || selected !== quote.ask || pane === 'overview')) quote = null;
     if (turn && (!active || workOpen || selected !== turn.ask || drafts[turn.ask] !== turn.text || pane === 'overview')) turn.controller.abort();
@@ -280,7 +280,7 @@
     if (!snapshot) return;
     const controller = new AbortController();
     const id = `d-${crypto.randomUUID()}`;
-    const report = (reply: string, message = '') => { feedback = { ask: ask.id, question: ask.question, message, reply }; };
+    const report = (reply: string) => { feedback = { ask: ask.id, question: ask.question, reply }; };
     sending = true;
     feedback = null;
     dialogWorker = null;
@@ -295,17 +295,14 @@
         dirView = result.view;
         directionRequest++;
         await refresh();
-      } else if (result.reply) {
-        if (FAKE_PREVIEW) report(result.reply, text);
-      }
-      else throw Error('Check delivery before trying again.');
+      } else if (!result.reply) throw Error('Check delivery before trying again.');
       if (drafts[ask.id] === text && !result.view?.directions.some(d => d.id === id && d.legs[0].state === 'cancelled')) {
         drafts[ask.id] = ''; store.set(`compose:cue:${ask.id}`, null);
       }
       await tick();
       document.querySelector(`[data-direction="${id}"], [data-route-feedback]`)?.scrollIntoView({ block: 'nearest' });
     } catch (e: any) {
-      if (e.code !== 'DISCUSSION_ACCESS_REQUIRED') quote = null;
+      quote = null;
       if (e.code === 'CHECK_DIALOG') dialogWorker = { ask: ask.id, thread: ask.sources[0].thread };
       else report(controller.signal.aborted || e.unreachable ? 'Submission interrupted. Check delivery before trying again.' : failure(e));
       void loadDirections();
@@ -603,13 +600,12 @@
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
           {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
-          {#if !FAKE_PREVIEW}{#key current.id}<AskDiscussion ask={current.id} busy={sending} />{/key}{/if}
+          {#key current.id}<AskDiscussion ask={current.id} busy={sending} />{/key}
           {#if dialogWorker?.ask === current.id && current.sources[0]?.thread === dialogWorker.thread}
             <p class="reason" role="alert">Check for a dialog before answering. <a href={`https://ampcode.com/threads/${dialogWorker.thread}`} target="_blank" rel="noreferrer">Open in Amp</a></p>
           {/if}
           {#if feedback?.ask === current.id && feedback.question === current.question}
             <section class="handoff" data-route-feedback role="status">
-              {#if feedback.message}<p class="msg">{feedback.message}</p><p class="meta">Only here · Nothing sent to the worker</p>{/if}
               <p class="msg">{feedback.reply}</p>
             </section>
           {/if}
