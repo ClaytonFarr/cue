@@ -98,9 +98,9 @@ async function routing(question?: string, summary?: string) {
     if (state.pending) read.record.asks[0].pending = ask;
     return read;
   } } };
-  const submit = (patch = {}) => routeMessage({ ...request, ...patch }, access, t.directions, {
-    signal: AbortSignal.any([focus.signal, agent.signal]),
-    chat: chat(),
+  const submit = (patch = {}, selected = chat()) => routeMessage({ ...request, ...patch }, access, t.directions, {
+    signal: AbortSignal.any([focus.signal, agent.signal, selected.disclosureSignal(ask.id)]),
+    chat: selected,
     generate: async prompt => { prompts.push(prompt); state.turns++; state.after(); return JSON.stringify({ intent: state.intent, basis: state.intent === 'answer' ? state.basis : undefined }); },
   });
   return { t, submit, state, work, focus, agent, chat, prompts, discussions, reopen: () => { db.close(); db = open(); } };
@@ -172,7 +172,8 @@ test('M8: switching providers or restoring partial history cannot erase advice',
 });
 
 test('M8: approved A to B to A preserves ordered history, but approval never travels', async ctx => {
-  const t = await setup(months, recommendation);
+  const { t, submit: route, prompts, state } = await routing(months, recommendation);
+  state.intent = 'discuss';
   ctx.after(t.close);
   const { generation } = await t.service.read();
   const profile = JSON.stringify([scope.ownerId, scope.helperId, scope.base, generation]);
@@ -180,15 +181,15 @@ test('M8: approved A to B to A preserves ordered history, but approval never tra
   ctx.after(() => db.close());
   db.prepare('ATTACH DATABASE ? AS knowledge').run(path.join(t.dir, 'cue/cue-record-v1.sqlite'));
   const ask = 'ask-pricing';
-  const calls: { who: string; history: {text:string;reply:string}[] }[] = [];
+  const calls: { who: string; history: { text: string; reply: string }[] }[] = [];
   const open = (who: string, session = new AbortController(), owner = profile) => new Discussions(db, JSON.stringify([owner, who]), async input => {
     calls.push({ who, history: JSON.parse(input).history });
     return `reply ${who}`;
   }, owner, true, session.signal);
-  const submit = (chat: Discussions, text: string) => chat.discuss({ ask, id: text, text, question: months }, async () => true);
+  const submit = (chat: Discussions, text: string) => route({ text, id: crypto.randomUUID() }, chat);
   const a = open('codex:A');
   await submit(a, 'apricot');
-  a.record({ask, id:'clarification', kind:'clarify', text:'that one', reply:'Which?' });
+  a.record({ ask, id: 'clarification', kind: 'clarify', text: 'that one', reply: 'Which?' });
   const b = open('claude:B');
   const approve = (chat: Discussions) => chat.permission(ask, { token: chat.permission(ask).token, allow: true });
   const token = b.permission(ask).token;
@@ -200,6 +201,8 @@ test('M8: approved A to B to A preserves ordered history, but approval never tra
   assert.throws(() => b.forRouting(ask));
   await assert.rejects(submit(b, 'unapproved'));
   assert.equal(calls.length, 1);
+  assert.equal(prompts.length, 1);
+  await assert.rejects(b.discuss({ ask, id: 'direct', text: 'other', question: months }, async () => true));
   const grant = approve(b);
   assert.deepEqual(b.forRouting(ask).map(t => t.text), ['apricot','that one']);
   await submit(b, 'blueberry');
@@ -214,10 +217,18 @@ test('M8: approved A to B to A preserves ordered history, but approval never tra
   await assert.rejects(submit(back, 'not yet'));
   approve(back);
   await submit(back, 'return');
+  assert.equal(prompts.length, 3);
+  assert.deepEqual(prompts.map(p => JSON.parse(p.split('\n').at(-1)!).turns.map((t: { text: string }) => t.text)),
+    [[], ['apricot', 'that one'], ['apricot', 'that one', 'blueberry']]);
   assert.deepEqual(calls.map(c => c.who), ['codex:A','claude:B','codex:A']);
   assert.deepEqual(calls[2].history.map(t => t.text), ['apricot','that one','blueberry']);
   assert.deepEqual(back.forRouting(ask).map(t => t.reply), ['reply codex:A','Which?','reply claude:B','reply codex:A']);
   assert.throws(() => open('codex:A').forRouting(ask));
+  const cancel = back.permission(ask);
+  state.after = () => back.permission(ask, { token: cancel.token, allow: false });
+  await assert.rejects(submit(back, 'revoke before reply'));
+  assert.equal(calls.length, 3);
+  assert.deepEqual(t.attempts, []);
 });
 
 for (const [summary, advice, basis, send] of [
