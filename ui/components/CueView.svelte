@@ -267,8 +267,11 @@
   const pick = $derived(current ? recommended(current) : null);
   const orderedAnswers = $derived(offered && screenOrder(offered, pick));
   let turn = $state<{ ask: string; text: string; controller: AbortController } | null>(null);
+  // Only the tab that received the question can reply to it. Never restore authority from a draft.
+  let quote = $state<{ ask: string; id: string } | null>(null);
   let feedback = $state<{ ask: string; question: string; message: string; reply: string } | null>(null);
   $effect(() => {
+    if (quote && (!active || workOpen || selected !== quote.ask || pane === 'overview')) quote = null;
     if (turn && (!active || workOpen || selected !== turn.ask || drafts[turn.ask] !== turn.text || pane === 'overview')) turn.controller.abort();
   });
   onDestroy(() => turn?.controller.abort());
@@ -283,10 +286,11 @@
     dialogWorker = null;
     turn = { ask: ask.id, text, controller };
     try {
-      const result = await api<{ intent: string; reply?: string; view?: NonNullable<typeof dirView> }>('cue/route', {
-        id, ask: ask.id, generation: snapshot.generation, revision: snapshot.record.revision, text,
+      const result = await api<{ intent: string; reply?: string; quoteId?: string; view?: NonNullable<typeof dirView> }>('cue/route', {
+        id, ask: ask.id, generation: snapshot.generation, revision: snapshot.record.revision, text, quoteId: quote?.ask === ask.id ? quote.id : undefined,
       }, 'POST', controller.signal);
       if (controller.signal.aborted) return;
+      quote = result.quoteId ? { ask: ask.id, id: result.quoteId } : null;
       if (result.view) {
         dirView = result.view;
         directionRequest++;
@@ -301,6 +305,7 @@
       await tick();
       document.querySelector(`[data-direction="${id}"], [data-route-feedback]`)?.scrollIntoView({ block: 'nearest' });
     } catch (e: any) {
+      if (e.code !== 'DISCUSSION_ACCESS_REQUIRED') quote = null;
       if (e.code === 'CHECK_DIALOG') dialogWorker = { ask: ask.id, thread: ask.sources[0].thread };
       else report(controller.signal.aborted || e.unreachable ? 'Submission interrupted. Check delivery before trying again.' : failure(e));
       void loadDirections();

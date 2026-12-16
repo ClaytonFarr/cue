@@ -20,9 +20,10 @@ type Puck = {
 };
 type Binding = { thread: string; position: number; last: string | null };
 const conflict = (): never => { throw Object.assign(Error('Discussion unavailable or changed. Check the conversation before continuing.'), { status: 409 }); };
-const unapproved = (): never => { throw Object.assign(Error('Discussion access required. Allow access for this ask before continuing. Nothing sent.'), { status: 409 }); };
+const unapproved = (): never => { throw Object.assign(Error('Discussion access required. Allow access for this ask before continuing. Nothing sent.'), { status: 409, code: 'DISCUSSION_ACCESS_REQUIRED' }); };
 const mid = (m: any) => m?.protocolMessageID ?? m?.messageId;
-type Grant = { token: string; allow: boolean; stop: AbortController };
+type Quote = { id: string; intent: 'answer' | 'ask-worker'; digest: string };
+type Grant = { token: string; allow: boolean; stop: AbortController; quote?: Quote };
 const sessions = new WeakMap<AbortSignal, Map<string, Grant>>();
 const permissionChange = z.strictObject({ token: z.string().uuid(), allow: z.boolean() });
 
@@ -61,12 +62,28 @@ export class Discussions {
       grant.stop = new AbortController();
       grant.token = crypto.randomUUID();
       grant.allow = change.data.allow;
+      if (!grant.allow) delete grant.quote;
     }
     return { token: grant.token, allow: grant.allow };
   }
 
   disclosureSignal(ask: string) {
     return AbortSignal.any([this.session, this.grant(ask).stop.signal]);
+  }
+
+  // The question survives restart, but authority to answer it belongs to this session only.
+  offerQuote(ask: string, intent: Quote['intent'], digest: string) {
+    const id = crypto.randomUUID();
+    this.grant(ask).quote = { id, intent, digest };
+    return id;
+  }
+
+  takeQuote(ask: string, confirming: boolean) {
+    const grant = this.grant(ask);
+    const quote = grant.quote;
+    if (quote && confirming && this.attached && !grant.allow) unapproved();
+    delete grant.quote;
+    return quote;
   }
 
   private digest(ask: string, writer: string | null) {

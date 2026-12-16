@@ -177,7 +177,7 @@ export function cueDirections() {
  * new Amp call, so a failing call cannot strike between the claim and the send (where it would leave the leg
  * unconfirmed with nothing sent).
  */
-type Work = { agentMode: string; archived: boolean };
+type Work = { agentMode: string; archived: boolean; title?: string };
 const works = new Map<string, { at: number; found: Promise<Work | null> }>();
 /** The last lookup that found the work, kept past 15 s: sending takes the agent mode from it instead of a new call. */
 const knownWork = new Map<string, Work>();
@@ -186,7 +186,7 @@ function workThread(id: string, ownerId: string, fresh = false) {
   if (!fresh && hit && Date.now() - hit.at < RECHECK_MS) return hit.found;
   const found = amp.threads({ limit: 1, threadIDs: [id], includeArchived: true }).then(({ threads }) => {
     const t = threads.find(t => t.id === id);
-    const work = t && t.creatorUserID === ownerId && t.agentMode && !['puck', 'project-puck'].includes(t.agentMode) ? { agentMode: t.agentMode as string, archived: Boolean(t.archived) } : null;
+    const work = t && t.creatorUserID === ownerId && t.agentMode && !['puck', 'project-puck'].includes(t.agentMode) ? { agentMode: t.agentMode as string, archived: Boolean(t.archived), title: t.title || undefined } : null;
     if (work) knownWork.set(key, work); else knownWork.delete(key);
     return work;
   });
@@ -287,7 +287,7 @@ export async function cueRoute(input: unknown, signal: AbortSignal) {
       if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.state.stopReason !== 'end_turn'
         || cueSourceHash(JSON.stringify(last.content)) !== hash) return null;
       const workerText = last.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n');
-      return { owner, thread, open: true, blocked: await dialogBlocked(thread), workerText, latest: last.protocolMessageID ?? last.messageId };
+      return { owner, thread, title: work.title, open: true, blocked: await dialogBlocked(thread), workerText, latest: last.protocolMessageID ?? last.messageId };
     },
   }, cueDirections(), { ...agent, ...session });
 }

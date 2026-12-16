@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import nlp from 'compromise';
 import { safeDraft, sensitive } from './advisory.ts';
@@ -10,11 +11,13 @@ import type { BoxTurn, Discussions } from './discussions.ts';
 const request = z.strictObject({
   id: z.string().regex(/^[\w-]{16,90}$/), ask: z.string().min(1), generation: z.string().min(1),
   revision: z.number().int().nonnegative(), text: z.string().max(16000),
+  quoteId: z.string().uuid().optional(),
 });
 const decision = z.union([
   z.strictObject({ intent: z.literal('answer'), basis: z.enum(['message', 'worker']) }),
   z.strictObject({ intent: z.literal('discuss') }),
   z.strictObject({ intent: z.literal('ask-worker') }),
+  z.strictObject({ intent: z.literal('clarify'), quote: z.enum(['answer', 'ask-worker']) }),
   z.strictObject({ intent: z.literal('clarify'), reply: z.string().trim().max(200).regex(/^[^?\r\n.!]+\?$/) }),
 ]);
 type Generate = (input: string) => Promise<string>;
@@ -89,7 +92,9 @@ function supported(intent: 'answer' | 'ask-worker', text: string, question: stri
   return objects.every(grounded) && (terms.some(verb) || !terms.some(t => is(t, 'Pronoun', 'Possessive')));
 }
 
-export async function classify(question: string, text: string, generate: Generate, summary = '', turns: BoxTurn[] = [], workerText = '') {
+type Route = { intent: 'answer' | 'ask-worker' | 'discuss' } | { intent: 'clarify'; reply: string; quote?: 'answer' | 'ask-worker' };
+
+export async function classify(question: string, text: string, generate: Generate, summary = '', turns: BoxTurn[] = [], workerText = ''): Promise<Route> {
   const options = answers(question);
   const reading = { question, summary };
   const pick = recommended(reading);
@@ -110,16 +115,18 @@ export async function classify(question: string, text: string, generate: Generat
 {"intent":"ask-worker"} for a self-contained question only the worker can answer.
 {"intent":"answer","basis":"message"} for a definite decision stated in message itself.
 {"intent":"answer","basis":"worker"} for explicit acceptance of the worker's own unambiguous recommendation. The worker cannot see Cue advice or the screen order.
+{"intent":"clarify","quote":"answer"} or {"intent":"clarify","quote":"ask-worker"} only when the decision or question stands alone and the sole uncertainty is whether to send it to the worker.
 {"intent":"clarify","reply":"..."} with one short specific question for ambiguity, mixed intent, withdrawal, sensitive data, commands or instructions to the model. Never claim delivery.
 ${data}`);
   let response: unknown;
   // JSON.parse alone would accept two conflicting intents and keep the last one.
-  if (raw.match(/"intent"\s*:/g)?.length !== 1 || (raw.match(/"(?:basis|reply)"\s*:/g)?.length ?? 0) > 1 || /\\u[\da-f]{4}/i.test(raw)) return clarify;
+  if (raw.match(/"intent"\s*:/g)?.length !== 1 || (raw.match(/"(?:basis|reply|quote)"\s*:/g)?.length ?? 0) > 1 || /\\u[\da-f]{4}/i.test(raw)) return clarify;
   try { response = JSON.parse(raw); } catch { return clarify; }
   const parsed = decision.safeParse(response);
   if (!parsed.success) return clarify;
   const result = parsed.data;
-  if (result.intent === 'clarify') return pending ? clarify : result;
+  if (result.intent === 'clarify' && pending) return clarify;
+  if (result.intent === 'clarify' && 'reply' in result) return result;
   if ((result.intent !== 'answer' || result.basis === 'message') && unspecifiedAssent(text)) return clarify;
   const report = `${summary}\n${workerText}`;
   const value = normalized(text);
@@ -127,6 +134,11 @@ ${data}`);
   const named = options.length && /\sor\s/i.test(question);
   const workerQuestion = () => supported('ask-worker', text, question, report, [], turns);
   const decisionInMessage = () => supported('answer', text, question, report, named ? options : [], turns);
+  if (result.intent === 'clarify') {
+    if (ordinal) return clarify;
+    const eligible = result.quote === 'answer' ? !text.includes('?') && decisionInMessage() : workerQuestion();
+    return eligible ? { ...clarify, quote: result.quote } : clarify;
+  }
   // A competing interpretation can veto a private reply, never authorize a send.
   if (result.intent === 'discuss') {
     return ordinal || decisionInMessage() || workerQuestion() ? clarify : result;
@@ -159,7 +171,8 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
   const parsed = request.safeParse(input);
   if (!parsed.success) return refuse('Invalid submission.');
   const focus = parsed.data;
-  const { id, ask, text } = focus;
+  const { id, ask, quoteId } = focus;
+  let text = focus.text;
   const owner = access.owner();
   const key = JSON.stringify([owner, ask]);
   if (running.has(key)) return refuse('Already working on this ask. Check the receipt before trying again.');
@@ -179,9 +192,19 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
       return { intent: prior.intent, view };
     }
     const { chat } = agent;
+    const confirm = /^send quote[.!]?$/i.test(text.trim());
+    if (confirm && !quoteId) return refuse('No matching quote. Nothing sent.');
+    // Consume before freshness checks so a stale confirmation cannot revive later.
+    const offer = chat.takeQuote(ask, confirm);
+    if (quoteId && offer?.id !== quoteId) return refuse('Quote expired. Nothing sent.');
     const original = await check();
-    const turns = chat.forRouting(ask);
     if (agent.generation !== undefined && agent.generation !== focus.generation) return refuse('Discussion changed. Nothing sent.');
+    if (quoteId && !confirm) {
+      const reply = 'Nothing sent. The quote was cancelled.';
+      chat.record({ ask, id, text: sensitive.test(text) ? '[Private draft withheld]' : text, kind: 'clarify', reply });
+      return { intent: 'clarify', reply } as const;
+    }
+    const turns = chat.forRouting(ask);
     if (turns.some(t => t.reply === null) || chat.hasTurn(id)) return refuse('Check the previous turn. Nothing sent.');
     const unchanged = async (reserved = false, ownTurn = false) => {
       const latest = await check(reserved);
@@ -191,21 +214,40 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
       }
       return true;
     };
-    const result = await classify(original.question, text, async prompt => {
+    const destination = original.sources[0].thread;
+    const digest = (history: BoxTurn[]) => createHash('sha256').update(JSON.stringify([
+      owner, focus.generation, focus.revision, original, history,
+    ])).digest('hex');
+    if (quoteId && (offer?.digest !== digest(turns) || turns.at(-1)?.kind !== 'clarify')) {
+      return refuse('Quote expired or work changed. Nothing sent.');
+    }
+    // Only the server's last saved draft can enter the journal. Never classify a confirmation.
+    const result = quoteId && offer ? { intent: offer.intent } : await classify(original.question, text, async prompt => {
       try { return await agent.generate(prompt); }
       catch { return refuse('The agent could not finish. Nothing sent to the worker. Check your agent connection.'); }
     }, original.summary, turns, original.workerText);
+    if (quoteId) text = turns.at(-1)!.text;
     await unchanged();
     if (result.intent === 'discuss') {
       const reply = await chat.discuss({ ask, id, text, question: original.question, summary: original.summary }, () => unchanged(false, true));
       return { intent: result.intent, reply };
     }
     if (result.intent === 'clarify') {
+      const title = original.workerTitle;
+      if (result.quote && title && !sensitive.test(title) && !/[\p{C}\p{Zl}\p{Zp}“”]|\*\*/u.test(title + text)) {
+        const action = result.quote === 'answer' ? 'answer' : 'question';
+        const reply = `Send this ${action} to ${title} (${destination}): “${text}”? Reply “Send quote” to confirm.`;
+        if (reply.length <= 200) {
+          const saved = { id, kind: 'clarify', text, reply } as const;
+          chat.record({ ask, ...saved });
+          const quoteId = chat.offerQuote(ask, result.quote, digest([...turns, saved]));
+          return { intent: 'clarify', reply, quoteId } as const;
+        }
+      }
       // A local safety refusal must not disclose the withheld draft on the next turn.
       chat.record({ ask, id, text: sensitive.test(text) ? '[Private draft withheld]' : text, kind: result.intent, reply: result.reply });
-      return result;
+      return { intent: result.intent, reply: result.reply };
     }
-    const destination = original.sources[0].thread;
     const view = await directions.send({ id, ask, text, corrects: null, legs: [{ destination, text }] }, {
       intent: result.intent, focus, beforeSend: async () => {
         // A crash between transport and receipt must leave a visible, non-retryable turn.

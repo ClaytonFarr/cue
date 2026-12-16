@@ -346,11 +346,13 @@ server.on('request', async (req, res) => {
         return json(res, 200, await routeMessage(body, { owner, knowledge: cue,
           work: async thread => {
             const source = (await cue.read()).record.asks.find(a => a.id === body.ask)?.sources[0];
-            return { owner: owner(), thread, latest: source?.message ?? '', open: !archivedWork.has(thread), blocked: false };
+            const title = cueFixtures.find(f => f.thread === thread)?.title ?? chats.get(thread)?.title;
+            return { owner: owner(), thread, title, latest: source?.message ?? '', open: !archivedWork.has(thread), blocked: false };
           },
         }, directions, { chat, signal: stop.signal, generate: async input => {
           await wait(900);
           const { message } = JSON.parse(input.split('\n').at(-1)!);
+          if (scenario === 'quote') return JSON.stringify({ intent: 'clarify', quote: message.includes('?') ? 'ask-worker' : 'answer' });
           if (/^ask /i.test(message)) return '{"intent":"ask-worker"}';
           if (/\?|^discuss/i.test(message)) return '{"intent":"discuss"}';
           return '{"intent":"answer","basis":"message"}';
