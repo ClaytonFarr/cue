@@ -72,26 +72,24 @@
   // Controls shown for parity whose function comes later say so, as the prototype's toast does.
   let toast = $state(''); let toastTimer = 0;
   function say(text: string) { toast = text; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => (toast = ''), 7000); }
-  // Talk calls Puck from Home or the selected ask. Dictation stays in the composer.
+  // Only Home can start a Puck call. Dictation stays in the composer.
   async function talkNow(onAsk: boolean, from?: HTMLElement | null) {
+    if (onAsk) return say('Talking about one ask comes with direction. Talk on Home calls Puck.');
     if (FAKE_PREVIEW) return say('Voice is off in this preview. In the app, Talk starts a call with Puck.');
     const page = selected;
     await requestVoice('talk', () => {
-      if (active && page === selected) return callPuck(onAsk);
+      if (active && page === selected) return callPuck();
     }, from);
   }
-  function callPuck(onAsk: boolean) {
+  function callPuck() {
     // The call shows in the floating call bar, which opens its Puck conversation; Cue stays where it is.
     // Puck opens with what is on deck, in Home's order (Clayton, 2026-12-09); Cue writes it, so it comes at once.
     const working = (workRead?.work ?? []).filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && w.state && !['idle', 'error'].includes(w.state)).length;
     // Before Home has read the asks it cannot say what is on deck: that call opens as any other.
-    const first = onAsk ? current : null;
-    const queue = first ? [first, ...ordered.filter(a => a.id !== first.id)] : ordered;
-    const deck = queue.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
-    const opening = first ? `Let's talk about ${deck[0].title}. What's on your mind?`
-      : snapshot && (deck.length || !dialogs.length) ? talkOpening(deck, working) : undefined;
+    const deck = ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
+    const opening = snapshot && (deck.length || !dialogs.length) ? talkOpening(deck, working) : undefined;
     return startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
-      asks: snapshot ? queue.slice(0, 10).map(askInfo) : undefined });
+      asks: snapshot ? ordered.slice(0, 10).map(askInfo) : undefined });
   }
   // A minimized Puck call lives in Cue itself (Clayton, 2026-12-09): on Home under Home's Puck, where Talk was; on an
   // ask in place of the composer, with Puck. The corner bar is for other pages, and for Cue while a pane covers it.

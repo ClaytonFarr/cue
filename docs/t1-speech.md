@@ -1,5 +1,13 @@
 # Tier 1 speech candidate
 
+## Integration boundary
+
+The combined candidate keeps setup and offline runtime checks. It excludes the selected-ask call described in the `746efbd` trial below. That path could disclose an ask to Puck without selecting it. Talk on an ask retains the previous refusal. Home Talk still uses Puck and Amp billing regardless of the selected ask agent. Dictation edits the draft without submitting it.
+
+I: Existing installations without `.venv/voice-ready.json` need **Settings > Voice > Set Up Voice** once before calls or dictation. Setup syncs the environment, then checks cached models offline before trying downloads. The previous helper (`a4a2ad7`) and `main` ignore this file and can download models on first use again. Native setup, cache reuse, MLX, launchd, microphone permission and real calls still need separate verification.
+
+## Historical speech trial - `746efbd`
+
 Dec 16, 23:34 UTC. One active hour including checks. Fall back to setup alone if call compatibility stalls. The earlier speaker investigation is closed. No tuning, trials or sends.
 
 Baseline `a4a2ad7`: runtime starts `uv run`, Chrome can fetch on cache loss, and Talk on an ask returns a placeholder. Target: zero implicit model downloads, failed setup recoverable, Home and selected-ask openings with the existing Puck bridge. Keep `main` (`f2e4386`) audio and turn handling unchanged. Check with fake installers, cache eviction and truncation, isolated bridge and dictation tests, UI fixtures and a source comparison. Native acceptance still needs a matched Mac run.

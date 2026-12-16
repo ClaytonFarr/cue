@@ -22,6 +22,9 @@ try {
   ab('set', 'viewport', '1280', '900', '2');
   ab('click', pricing);
   wait('document.querySelectorAll("figure.shown td").length === 6');
+  ab('click', '.dock .talk');
+  wait('!!document.querySelector(".toast")');
+  assert.match(run('return document.querySelector(".toast").textContent'), /Talking about one ask comes with direction\. Talk on Home calls Puck\./);
   ab('fill', '#cue-draft', 'Keep this draft');
   wait('!document.querySelector(".toast")');
   shot('before');

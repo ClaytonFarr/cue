@@ -142,7 +142,7 @@ The install line in [Get Started](#get-started) checks what Cue needs and gets w
 
 Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with a summary. Cue is `Cue.app` in `~/Applications` (in your home folder, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal.
 
-**Voice.** On Cue Next, setup uses `uv` on Apple Silicon to install the voice software and any missing speech models (about 2.8 GB). It checks local speech offline. If setup fails, you can still type. Retry in Settings > Voice. Calls and dictation do not install missing models. Talking to an agent still requires Amp access. The `main` installer above still downloads models on first use.
+**Voice.** On Cue Next, setup uses `uv` on Apple Silicon to install the voice software and any missing speech models (about 2.8 GB). If you already have voice models but haven't run the new setup, choose **Settings > Voice > Set Up Voice** once. Setup checks cached models offline before downloading. If setup fails, you can still type. Retry in Settings > Voice. Calls and dictation do not install missing models. Talk on Home uses Puck and Amp billing, regardless of your agent choice for asks. The `main` installer above still downloads models on first use.
 
 **Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
