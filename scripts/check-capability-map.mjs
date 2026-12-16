@@ -214,6 +214,8 @@ compare("## Routes and Amp's app, by area", [...GROUPS, ...APP]);
   ];
   const start = md.indexOf('## At a glance');
   const glance = md.slice(start, md.indexOf('\n## ', start + 1));
+  for (const label of [`**Partly verified (${t.Partly}):**`, `**No (${unverified}):**`])
+    if (!glance.includes(label)) fail(`At a glance must list ${label}`);
   for (const want of legend) if (!glance.includes(`\n${want}\n`)) fail(`At a glance must have this legend line under its table: "${want}"`);
   // intent-and-direction.md repeats the verified counts (Using it day to day).
   if (!process.env.CUE_MAP) {

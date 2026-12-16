@@ -1,6 +1,10 @@
 # Cue fresh build
 
-Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan and permission list via Puck); [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2`; Dec 15 build brief and repo and global guidance. Start `cue-next` at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. [M1 passed](m1.md) after focused recheck on `fdc75f6`. [M2 passed independent review](m2.md) on `df41f99`. M3 and later checks remain **Not Verified**. Open questions keep main's behavior in Tier 1. Keep saved records readable by main throughout Tier 1.
+Revision 5 governs over the original Dec 15 plan and [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built). `cue-next` started at `origin/main` (`f2e4386`). [M0](m0-baseline.md), [M1](m1.md) and [M2](m2.md) passed independent review. [M3](m3.md) closed with partial first use. Tier 1 remains open. Preserve compatibility with `main`, separate profiles and rollback.
+
+Dec 16 exception: park speaker interruption and start Tier 2 with [M8 agent routing](advisory-routing.md). Keep the familiar ask, proposed action and one box for typing or speech. Show progress and report the outcome. Clarify ambiguous messages before acting. Verify account, ownership, current ask and one destination, including on owned threads with collaborators. No Suggest Action button. [M4](m4.md) and [M5](m5.md) supply attribution and Open in Amp checks, not agent routing acceptance. See the [holds](fresh-build-backlog.md#studio-and-routing-holds---dec-16).
+
+Tier 3 runs in parallel. Explain [provider sign-in](tier3-signin.md) and [explicit fallback](tier3-setup.md) without API keys or silent billing changes. The isolated sign-in trials ended. Do not repeat them. Stop at Tier 4 for Clayton's decision before merging to `main`, packaging or migrating daily use.
 
 ## Spec and acceptance checks
 
@@ -33,9 +37,9 @@ Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan a
 
 M2 proved the loop on restricted workers. M3 adds [approval after Not Sent](fresh-build-backlog.md#p1-correction-after-not-sent) before Clayton tries a separate local Cue Next. Installation and first use do not approve distribution or merge. M0 to M3 run in order. Findings-only lane P after M0, Tier 3 spikes after M2. See [later exit checks](m3.md#later-exit-checks) for the Lane P fallbacks.
 
-## Permission boundary
+## Original permission boundary - historical
 
-Dec 15 approval, only owner can change. One fresh Astra 6.3 builder and one fresh independent Opus 5.5 review per milestone, small orbs. Share these limits including review:
+These Dec 15 allowances do not authorize a new session. The test Space was archived. A replacement requires approval. Carry forward prior usage across build and review. One fresh Astra 6.3 builder and one independent Opus 5.5 reviewer per milestone, small orbs.
 
 - Orb access token via secret only. Existing Cue calls on a new trial profile. M0 to M2 enforce a read and send allowlist in code. M3 alone permits one real read-only day.
 - Create and archive up to 12 low-cost workers titled `Cue test` and one throwaway Space per milestone. At most 40 live sends per milestone, only to build-created threads. Trial-created Puck chats and `Cue (background)` readings only, archive each reading. No other Puck messages in M0.

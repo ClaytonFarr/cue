@@ -8,6 +8,12 @@ See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decis
 
 Keep Puck readings until J1 through J3 pass. This item does not authorize a probe.
 
+### Studio and routing holds - Dec 16
+
+- Keep `cue-next-t1` at its parked speaker-interruption evidence (`8cfdc12`). The [Studio fixture repair](voice-input-design.md#studio-trial-fixture---dec-16-2026) passed synthetic checks only. It does not close Tier 1.
+- Keep M6 `16011a0` and M8 `baa6e97` separate. O: ambiguous assent reached one disposable worker. The rollback repair does not establish safe routing. Require clarification without delivery and independent proof before enabling agent decisions.
+- Keep M7 `9492586` separate. The simulation does not prove that a Talk reply belongs to the submitted turn.
+
 ### Earlier findings
 
 M1 review (Dec 15): Opus confirmed the [launch isolation and failed-reading fixes](m1.md) on `fdc75f6`. Four nonblocking findings remain:
@@ -31,7 +37,7 @@ Open, nonblocking findings from [M0 independent review](m0-baseline.md) on `32df
 
 ## P1: Correction after Not Sent
 
-**Fixed in the M3 candidate, pending independent review.** Opus observed automatic release in a simulation on `df41f99` (Dec 15). The worker may receive a correction without the original context. Not Sent is a judgment from repeated absence, not proof that Amp cannot deliver later. Cue now holds the correction across restart until the person chooses Send Correction Anyway or Don’t Send. Received still releases the correction automatically.
+**Fixed and independently reviewed offline on `a013986`.** Opus observed automatic release in a simulation on `df41f99` (Dec 15). The worker may receive a correction without the original context. Not Sent is a judgment from repeated absence, not proof that Amp cannot deliver later. Cue now holds the correction across restart until the person chooses Send Correction Anyway or Don’t Send. Received still releases the correction automatically.
 
 Sanitized offline reproducer for the old behavior on `df41f99` using the fixture in `scripts/test-cue-direction.ts` and a mocked `Date` clock:
 

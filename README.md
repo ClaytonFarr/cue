@@ -6,6 +6,8 @@
 
 ## Get Started
 
+**This is the `cue-next` development branch.** The installer below uses `main`. For this branch, start with the [fresh build status](docs/fresh-build.md) and [sample data](#sample-data-and-demo-states). The trial results do not establish readiness for daily use.
+
 Cue currently runs on [Amp](https://ampcode.com/), so you need an Amp account (a free account should work). You can use Cue as a Mac app (preferred) or in a browser. The Mac app needs macOS 26.2 or later.
 
 **To install Cue as a Mac app,** paste this line in Terminal. It downloads what Cue needs, builds the app and opens it. Cue keeps its own copy of the code, so you don't clone the repo. See [what it installs](#install-the-mac-app).
@@ -90,7 +92,7 @@ What Amp offers, as it appears in Cue.
 ✅ *In the client*
 
 - **Puck** - your coordinator. You talk in one place and Cue keeps the context by subject. Puck shows the avatar you chose in Amp.
-- **Chats** - start a chat and follow it live. Steer or interrupt a running turn, queue and edit messages, attach files, answer an agent's questions and use suggested replies. Pin, rename, archive and delete.
+- **Chats** - start a chat and follow it live. Steer or interrupt a running turn, queue and edit messages, attach files, reply in text and use suggested replies. Pin, rename, archive and delete.
 - **Spaces** - open a Space, post to it and follow its threads. Create, pin, archive and delete.
 - **Projects** - Spaces and chats by project. Add, rename and archive.
 - **Orbs** - start a chat in an Amp cloud sandbox, with or without a project.
@@ -100,6 +102,7 @@ What Amp offers, as it appears in Cue.
 
 ↗️ *Through Amp*
 
+- **Dialogs** - open the requesting thread in Amp to answer a dialog or check one Cue could not verify.
 - **Amp pages** - Open in Amp opens a chat's page in Amp, with its Files, Terminal, Desktop, Huddle and sharing. Artifact links in a chat open in Amp.
 - **Settings** - account, billing, Space and project settings open in Amp. You can also ask an agent to change a setting.
 - **Ask in chat** - Ship and Review need no screen. You ask an agent.

@@ -2,7 +2,9 @@
 
 These files are the source of truth for Cue's decisions and for what Amp exposes. Keep them current when decisions change. To install or run a copy, see the [README](../README.md).
 
-- [Fresh build](fresh-build.md) - approved scope, permissions and checks on `cue-next`.
+- [Fresh build](fresh-build.md) - current decisions, [open checks](fresh-build-backlog.md) and [Lane P findings](lane-p.md) on `cue-next`.
+- Trial records - [workload and first use](m3.md), [attribution](m4.md), [dialog handoff](m5.md) and [Studio fixture reproduction](voice-input-design.md#studio-trial-fixture---dec-16-2026).
+- Agent work - [routing decisions](advisory-routing.md), [sign-in trials](tier3-signin.md), [offline setup and readings](tier3-setup.md) and [model access findings](model-jobs.md).
 - [Intent and direction](intent-and-direction.md) - what Cue is for and the decisions behind it: the Cue design (attention, direction and receipts, evidence, producing asks, continuity, themes, voice), how work maps to Amp, using it day to day, the Mac shell, the lifecycle (the app runs the helper only while it is open, updates), Shaper set aside, and the architecture.
 - [Capability map](capability-map.md) - per capability: how Amp exposes it, whether Amp's app has it, whether the client has it, and what has been verified with proof. `pnpm check:map` keeps it honest.
 - [Amp routes](amp-routes.md) - every call Cue makes to Amp, marked CLI (public) or unpublished (private), with the public route that could replace each; why Cue needs the unpublished ones; Cue's own catch-up and direction routes; the credential; Amp's public HTTP API; what should change in Cue; and the requests for Amp.
