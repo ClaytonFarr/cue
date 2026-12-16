@@ -18,9 +18,8 @@ else test('three unchanged sidebar scans never reload busy histories', () => {
     console.log('messagesPage, wsToken, peak:', child.stdout);
     for (const n of [6, 7, 32]) {
       const [pages, tokens, peak] = counts[n];
-      assert.deepEqual(pages.slice(1), [0, 0]);
-      assert.equal(tokens[0], n);
-      assert.ok(tokens.every((v: number) => v <= n));
+      assert.deepEqual(pages, n === 6 ? [12, 0, 0] : [0, 0, 0]);
+      assert.deepEqual(tokens, n === 6 ? [6, 0, 0] : [n, n, n]);
       assert.equal(peak, 6);
     }
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
@@ -91,6 +90,18 @@ async function measure() {
         auth.push(tokens);
       }
       counts[n] = [history, auth, peak];
+      if (n > 6) {
+        // A disposable scan must not populate or evict the chat used for delivery.
+        const chat = threadSocket(threads[2].id);
+        pages = tokens = 0;
+        await chat.call(async s => assert.equal(s.log.filter(e => e.method === 'message_added').length, 60));
+        assert.deepEqual([pages, tokens], [2, 1]);
+        delete threads[3].v;
+        const { work } = await sidebar();
+        assert.equal(work.find(w => w.id === threads[3].id)?.dialog, 'unknown');
+        assert.equal(threadSocket(threads[2].id), chat);
+        assert.equal(chat.resumed, true);
+      }
     } finally { for (const t of threads) threadSocket(t.id).close(); }
   }
   console.log(JSON.stringify(counts));

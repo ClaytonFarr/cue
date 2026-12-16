@@ -60,14 +60,14 @@ try {
   check(ev(`return document.querySelector('.error a').href === 'https://ampcode.com/threads/T-preview-client' &&
     document.querySelector('#cue-draft').value === 'Coral' && !document.querySelector('[data-direction]')`), 'late refusal keeps the draft and links the exact worker');
   capture('refusal');
-  button('‹ Home');
-  ab('click', '.ask-card[data-ask="ask-copy"]');
-  wait(`document.querySelector('#cue-draft')`);
+  ab('click', '.nx-under');
+  wait(`document.querySelector('.thing.ask .asked b')?.innerText === 'Buyer research'`);
+  capture('next');
   check(ev(`return !document.querySelector('.error a') && !document.querySelector('.thing.ask .asked a')`),
     'switching asks clears the refusal and does not invent a starter');
   ab('fill', '#cue-draft', 'Hold');
   button('Send');
-  wait(`document.querySelector('.error a')?.href.endsWith('/T-preview-field')`);
+  wait(`document.querySelector('.error a')?.href.endsWith('/T-preview-studio')`);
   check(ev(`return document.querySelector('#cue-draft').value === 'Hold' && !document.querySelector('[data-direction]')`),
     'identical refusal follows only the second worker');
   capture('switched');

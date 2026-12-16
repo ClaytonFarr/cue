@@ -28,7 +28,7 @@
   let snapshot = $state<Snapshot | null>(null);
   let workRead = $state<CoordinatorRead | null>(null);
   let workError = $state('');
-  let error = $state('');
+  let error = $state<string | { ask: string; thread: string }>('');
   /** The saved record can't open because part of the install is missing: rerunning the install fixes it, not Try Again. */
   let notInstalled = $state(false);
   let busy = $state(false);
@@ -121,7 +121,6 @@
   const worker = $derived(workRead?.work.find(w => w.id === current?.sources[0]?.thread));
   const starter = $derived(worker?.starter);
   const currentDialog = $derived(dialogs.find(w => w.id === current?.sources[0]?.thread));
-  let dialogRefusal = $state<{ message: string; thread: string } | null>(null);
   const pressing = (a: CueAsk) => cuePressing(a, now);
   const provisional = (a: CueAsk) => snapshot?.provisional?.includes(a.id);
   const priorityText = $derived(snapshot?.record.priorities.filter(p => p.retiredAt === null && (p.expiresAt === null || p.expiresAt > now)).at(-1)?.text ?? '');
@@ -362,10 +361,14 @@
       error = e instanceof TypeError ? 'Cue could not reach the helper, so it is not known whether this was sent. Send again checks first and cannot send twice.' : failure(e);
       // A split made before the evidence changed cannot be reused; the draft stays for a fresh answer.
       if (e.status === 409 && /fresh answer/.test(e.message)) split = null;
-      if (e.code === 'CHECK_DIALOG') { dialogRefusal = { message: error, thread: s.legs[0].destination }; split = null; }
+      if (e.code === 'CHECK_DIALOG') {
+        error = { ask: s.ask, thread: s.legs[0].destination };
+        if (split?.id === s.id) split = null;
+      }
     } finally { sending = false; }
   }
   async function leg(operation: string, action: 'cancel' | 'approve' = 'cancel') {
+    const ask = current?.id;
     const destination = askDirections.flatMap(d => d.legs).find(l => l.operation === operation)?.destination;
     sending = true;
     try {
@@ -373,7 +376,7 @@
       directionRequest++;
     } catch (e: any) {
       error = failure(e);
-      if (e.code === 'CHECK_DIALOG' && destination) dialogRefusal = { message: error, thread: destination };
+      if (e.code === 'CHECK_DIALOG' && ask && destination) error = { ask, thread: destination };
     } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.
     await tick(); (document.querySelector(`[data-leg="${operation}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
@@ -562,8 +565,8 @@
 <svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); if (inCall()) { call.focus = true; return; } const big = document.querySelector<HTMLElement>('section.cue .talk-big'); void (composer ? composer.talk(big) : talkNow(false, big)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
-    {#if error && snapshot}<div class="error" role="alert">
-      {#if dialogRefusal?.message === error}Nothing was sent. <a href={ampUrl(dialogRefusal.thread)} target="_blank" rel="noopener noreferrer">Open in Amp</a> to check for a dialog.
+    {#if error && snapshot && (typeof error === 'string' || (current?.id === error.ask && current.sources[0]?.thread === error.thread))}<div class="error" role="alert">
+      {#if typeof error !== 'string'}Nothing was sent. <a href={ampUrl(error.thread)} target="_blank" rel="noopener noreferrer">Open in Amp</a> to check for a dialog.
       {:else}{error} <button onclick={refresh}>Try Again</button>{/if}</div>{/if}
     {#if !snapshot}{#if error && notInstalled}<div class="boot now" role="alert"><h1>Cue Isn't Fully Installed</h1><p>Part of Cue didn't install, so it can't open what it keeps on this computer. Your chats in Amp aren't affected. Run the install command again in Terminal:</p><code class="command">{INSTALL_COMMAND}</code></div>
       {:else if error}<div class="boot now" role="alert"><h1>Couldn't Load Home</h1><p>Cue couldn't open what it keeps on this computer. Your chats in Amp aren't affected. Try again. If it still doesn't load, run the install command again in Terminal: <code>{INSTALL_COMMAND}</code></p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>

@@ -10,8 +10,8 @@
     if (path !== '/api/coordinator') return response;
     const data = await response.json();
     const row = data.work[0];
-    const copy = data.work.find(w => w.id === 'T-preview-field');
-    if (copy) copy.startedBy = 'T-m5-space';
+    const research = data.work.find(w => w.id === 'T-preview-studio');
+    if (research) research.startedBy = 'T-m5-space';
     const worker = data.work.find(w => w.id === 'T-preview-client');
     if (worker) {
       worker.starter = { id: 'T-m5-wait', title: 'Palette' };

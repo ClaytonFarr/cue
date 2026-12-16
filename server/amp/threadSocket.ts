@@ -50,7 +50,7 @@ export class ThreadSocket {
   /** A Space's chat feed (`space_chat`): the posts people see in Amp's Space view. Amp sends it on connect, before the history is in. */
   spaceChat: ThreadEvent | null = null;
 
-  constructor(readonly threadId: string) {}
+  constructor(readonly threadId: string, private readonly probeVersion?: number) {}
 
   /** Opens the socket if needed and resolves once client_resume has replayed. */
   open(): Promise<void> {
@@ -79,7 +79,8 @@ export class ThreadSocket {
     // A reconnect keeps showing the log it had; a new open shows the last log, if any.
     this.preview = this.log.length ? this.log : (lastLogs.get(this.threadId) ?? null);
     if (this.preview) this.emit({ method: 'cue_preview', params: {} });
-    const history = loadHistory(this.threadId, (tail) => {
+    // A disposable dialog probe needs only the snapshot after resume, never a chat transcript.
+    const history = this.probeVersion !== undefined ? { version: this.probeVersion, events: [] } : loadHistory(this.threadId, (tail) => {
       if (this.preview) return;
       this.preview = tail;
       this.emit({ method: 'cue_preview', params: {} });
@@ -239,6 +240,7 @@ export class ThreadSocket {
     this.unsubscribeAuth?.();
     this.unsubscribeAuth = undefined;
     this.ws?.close();
+    if (this.probeVersion !== undefined) return;
     sockets.delete(this.threadId);
     if (this.resumed) remember(this.threadId, this.log);
   }

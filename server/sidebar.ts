@@ -5,7 +5,7 @@ import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { directTurn, noteThreads } from './amp/history.ts';
 import { trial, denied, readOnly } from './trial.ts';
-import { threadSocket, type ThreadEvent, type ThreadSocket } from './amp/threadSocket.ts';
+import { threadSocket, type ThreadEvent, ThreadSocket } from './amp/threadSocket.ts';
 
 /**
  * The sidebar (docs/build-plan.md, "Sidebar"): Puck, Pinned, Projects (their Spaces and the chats not in a
@@ -127,13 +127,12 @@ export async function dialogState(socket: Pick<ThreadSocket, 'log' | 'subscribe'
   return pending === false && socket.log.some(snapshot) ? undefined : 'unknown';
 }
 
-export async function checkDialog(id: string, closeAfterRead = false): Promise<Item['dialog']> {
+export async function checkDialog(id: string, probeVersion?: number): Promise<Item['dialog']> {
   if (readOnly) return 'unknown';
-  const socket = threadSocket(id);
+  const socket = probeVersion === undefined ? threadSocket(id) : new ThreadSocket(id, probeVersion);
   try { return await socket.call(dialogState); }
   catch { return 'unknown'; }
-  // Reuse the live stream for dispatch and the next poll. A large scan must not retain every socket.
-  finally { if (closeAfterRead) socket.close(); }
+  finally { if (probeVersion !== undefined) socket.close(); }
 }
 
 function toItem(t: any, side: any | undefined, answer: string | null = null): Item {
@@ -286,7 +285,13 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>, open?: Readon
   // A live choice can be in tool_use without any status flag. Never infer a choice from its text.
   const busy = items.filter(i => i.kind === 'chat' && i.state === 'tool_use');
   for (let n = 0; n < busy.length; n += 6) {
-    await Promise.all(busy.slice(n, n + 6).map(async i => { i.dialog = await checkDialog(i.id, busy.length > 6); }));
+    await Promise.all(busy.slice(n, n + 6).map(async i => {
+      if (busy.length <= 6) i.dialog = await checkDialog(i.id);
+      else {
+        const version = sideById.get(i.id)?.v;
+        i.dialog = Number.isSafeInteger(version) && version > 0 ? await checkDialog(i.id, version) : 'unknown';
+      }
+    }));
   }
   const spaces = items.filter((i) => i.kind === 'space');
   const kids = await Promise.all(spaces.map((s) => children(s.id)));
