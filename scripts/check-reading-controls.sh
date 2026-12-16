@@ -19,13 +19,18 @@ check() {
     exit 1
   fi
   echo "Caught $name ($scenario): $expected"
-  cp "server/$file.ts" "$dir/server/"
+  cp "server/$file.ts" "$dir/server/$file.ts"
 }
 
 # Try the selected direct provider first and hide its failure behind a normal Puck reading.
 leak="s|interpret: prompt => askPuck|interpret: async prompt => { await (await import('./model-setup.ts')).localModels().bind(async () => '')(prompt, async () => '', new AbortController().signal).catch(() => {}); return askPuck|; /interpret: async prompt/s|prompt),|prompt); },|"
 check 'extra ChatGPT turn' chatgpt coordinator-service "$leak" 'direct provider request'
 check 'extra Claude turn' claude coordinator-service "$leak" 'direct provider request'
+check 'hidden Codex process' claude coordinator-service \
+  "s|interpret: prompt => askPuck(CUE_BACKGROUND, prompt),|interpret: async prompt => { (await import('node:child_process')).spawn('codex', ['exec', prompt]); return askPuck(CUE_BACKGROUND, prompt); },|" 'process:codex exec'
+check 'wrong creation mode' chatgpt amp/internal "s/agentMode: 'puck'/agentMode: 'smart'/" 'wrong creation route'
+check 'wrong archive command' chatgpt amp/cli "s/'threads', 'archive', id/'threads', 'archive', '--unarchive', id/" 'process:amp threads archive --unarchive T-fail'
+check 'ignored work archive' claude coordinator-service 's/t.archived || t.creatorUserID/t.creatorUserID/' 'archived work left the ask open'
 check 'silent switch' chatgpt-disconnected coordinator-service \
   "s|interpret: prompt => askPuck(CUE_BACKGROUND, prompt),|interpret: async prompt => { await (await import('./model-setup.ts')).localModels().change({ action: 'puck' }); return askPuck(CUE_BACKGROUND, prompt); },|" 'selection changed'
 check 'wrong socket mode' claude-signed-out coordinator-service "/text: prompt }/s/'puck'/'smart'/" 'send:T-fail:smart'

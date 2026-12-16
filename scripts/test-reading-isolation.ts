@@ -1,6 +1,7 @@
 /** Lane P. Each helper starts in a fresh process with only a synthetic profile and mocked transports. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mock, test } from 'node:test';
@@ -34,7 +35,27 @@ async function helper(scenario: string, phase: string, saved: string) {
   const replace = (file: string, namedExports: Record<string, unknown>) =>
     mock.module(new URL(`../server/${file}.ts`, import.meta.url), { namedExports });
   replace('account-auth', { VERIFIED_AUTH: true, LOCAL_AUTH: true, accountUserId: () => owner,
-    accountToken: () => 'fixture', onAccountAuthStop: () => {} });
+    accountToken: () => 'fixture', onAccountAuthStop: () => {}, accountEnv: () => ({}),
+    trackAccountChild: () => {}, ownLoginCurrent: async () => {}, confirmAccount: async () => {} });
+  // Exercise the real CLI argument builder without launching any executable.
+  const denyProcess = (bin: string) => unexpected(`process:${bin}`);
+  const processes = {
+    exec: denyProcess, execSync: denyProcess, execFile: denyProcess, execFileSync: denyProcess,
+    spawnSync: denyProcess, fork: denyProcess,
+    spawn(bin: string, args: string[] = []) {
+      const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+      const search = JSON.stringify(args) === JSON.stringify(['threads', 'search', 'puck:true', '--json', '--limit', '100']);
+      const archive = args.length === 3 && args[0] === 'threads' && args[1] === 'archive';
+      if (bin !== 'amp' || !(search || archive)) direct.push(`process:${bin} ${args.join(' ')}`);
+      if (archive) events.push(`archive:${args[2]}`);
+      queueMicrotask(() => {
+        if (search) child.stdout.emit('data', '[]');
+        child.emit('close', archive && !retry && scenario.endsWith('lost') ? 1 : 0);
+      });
+      return child;
+    },
+  };
+  mock.module('node:child_process', { namedExports: processes, defaultExport: processes });
   replace('deploy', { events: { emit() {} } });
   let active: string | null = null, signedIn = true;
   class ChatGPT {
@@ -53,24 +74,31 @@ async function helper(scenario: string, phase: string, saved: string) {
   const reports = new Map(['Pricing is ready.\n\n' + question, 'The export passed validation.'].map((text, i) =>
     [`T-work${i}`, { message: `M-report${i}`, text, content: [{ type: 'text', text }] }]));
   const now = new Date().toISOString();
-  const work = [...reports].map(([id, r], i) => ({ id, title: i ? 'Export' : 'Pricing', kind: 'chat', state: 'idle',
+  const work = [...reports].map(([id, r], i) => ({ id, title: i ? 'Export' : 'Pricing', kind: 'chat', state: 'idle', archived: false,
     finished: r.message, finishedAt: now, updatedAt: now, asking: i ? null : 'Confirm price' }));
   replace('sidebar', { CUE_BACKGROUND: 'Cue (background)', sidebar: async () => ({ work }), puckConversation: async () => null });
   const reading = `T-${phase}`;
   const words = 'The export is ready for review.';
   let activity = 0;
-  replace('amp/internal', { startPuck: async () => {
+  replace('token', { freshToken: () => 'fixture', tokenSource: () => 'fixture', authFetch: async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    if (init.method !== 'POST') return unexpected(url);
+    if (url === 'https://ampcode.com/api/thread-actors') {
+      assert.deepEqual(body, { executorType: 'virtual', agentMode: 'puck', usesThreadActors: true, features: [] }, 'wrong creation route');
       const thread = activity ? 'T-answer' : reading;
       events.push(`start:${thread}`);
-      return thread;
-    },
-    amp: { update: async (t: string, data: { title: string }) => events.push(`title:${t}:${data.title}`),
-      threads: async () => ({ threads: work.map(w => ({ id: w.id, creatorUserID: owner,
-        userLastInteractedAt: w.id === 'T-work1' ? activity : 0 })) }) } });
-  replace('amp/cli', { amp: async () => '[]', threadCommands: { archive: async (t: string) => {
-    events.push(`archive:${t}`);
-    if (!retry && scenario.endsWith('lost')) throw Error('archive refused');
-  } } });
+      return Response.json({ threadId: thread });
+    }
+    if (url !== `https://ampcode.com/api/internal?${body.method}`) return unexpected(url);
+    if (body.method === 'updateThread') {
+      events.push(`title:${body.params.thread}:${body.params.title}`);
+      return Response.json({ ok: true });
+    }
+    if (body.method !== 'listThreads') return unexpected(url);
+    const threads = work.filter(w => !w.archived || body.params.includeArchived).map(w => ({ id: w.id,
+      archived: w.archived, creatorUserID: owner, userLastInteractedAt: w.id === 'T-work1' ? activity : 0 }));
+    return Response.json({ ok: true, result: { threads } });
+  } });
   replace('amp/history', { findHistoryMessage: async () => null, ownWords: async () => [{ text: words, at: activity }],
     allMessages: async (t: string) => [{ role: 'assistant', state: { type: 'complete' },
       protocolMessageID: reports.get(t)?.message, content: reports.get(t)?.content }],
@@ -143,6 +171,9 @@ async function helper(scenario: string, phase: string, saved: string) {
     assert.ok(sends[1][0].text.includes(words) && sends[1][0].text.includes(question));
     assert.notEqual((await service.read()).record.asks[0].state, 'resolved');
     assert.equal((await cueCatchUpNow(true)).read, 0);
+    work[0].archived = true;
+    assert.equal((await cueCatchUpNow(true)).read, 0);
+    assert.equal((await service.read()).record.asks[0].state, 'resolved', 'archived work left the ask open');
   }
   assert.deepEqual(direct, [], 'direct provider request');
   assert.deepEqual(accounts.status(), before, 'selection changed');
