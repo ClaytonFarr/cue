@@ -2,6 +2,36 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { modelAccounts } from '../server/model-accounts.ts';
 
+test('missing Codex blocks sign-in, resume and a selected turn but leaves disconnect and explicit Puck available', async () => {
+  let available = true, active: number | null = null;
+  const calls: string[] = [];
+  const accounts = modelAccounts(() => 'one', {
+    get codexAvailable() { return available; }, accounts: ['first', 'second'], saved: [true, true],
+    get active() { return active; }, resume(index) { active = index; return 'first'; },
+    async disconnect() { calls.push('disconnect'); active = null; return false; },
+    async discuss() { calls.push(String(active)); throw Error('stopped'); },
+  }, async () => { calls.push('login'); return 'second'; }, async () => 'missing');
+  const send = () => accounts.bind(async text => { calls.push(`Puck: ${text}`); return 'ok'; });
+  const run = (turn = send(), text = 'old') => turn(text, async () => '', AbortSignal.timeout(1000));
+  await accounts.change({ action: 'resume', index: 1 });
+  const stale = send();
+  await accounts.change({ action: 'resume', index: 0 });
+  await assert.rejects(run(stale));
+  await assert.rejects(run(), /stopped/);
+  assert.deepEqual(calls, ['0']);
+  available = false;
+  assert.equal(accounts.status().codexAvailable, false);
+  assert.match(accounts.status().notice!, /Codex/);
+  await assert.rejects(accounts.change({ action: 'login' }));
+  await assert.rejects(accounts.change({ action: 'resume', index: 1 }));
+  await assert.rejects(run());
+  assert.equal((await accounts.change({ action: 'disconnect', index: 0 })).selected, 0);
+  assert.deepEqual(calls, ['0', 'disconnect']);
+  await accounts.change({ action: 'puck' });
+  assert.equal(await run(send(), 'fresh'), 'ok');
+  assert.deepEqual(calls, ['0', 'disconnect', 'Puck: fresh']);
+});
+
 test('provider selection is explicit, local to the owner and never retries another provider', async () => {
   let owner = 'one', checks = 0, logins = 0, active: number | null = null;
   const accounts = modelAccounts(() => owner, {

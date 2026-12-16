@@ -340,8 +340,8 @@ test('terminal refresh failures clear the account, transient errors retain it, n
   assert.ok(!requests.some(r => r.startsWith(resource)));
 });
 
-test('bounded revoke retries, empty 200 only, local logout even when unconfirmed', async t => {
-  for (const [statuses, nonempty, expected] of [[[0, 503, 200], false, true], [[502, 503, 500], false, false], [[200], true, false], [[202], false, false]] as const) {
+test('one revocation attempt, empty 200 only, local logout even when unconfirmed', async t => {
+  for (const [statuses, nonempty, expected] of [[[0], false, false], [[503], false, false], [[200], false, true], [[200], true, false], [[202], false, false]] as const) {
     const { a, controls, begin, requests, profile } = setup(t);
     await a.finish(begin());
     controls.revoke = [...statuses]; controls.nonempty = nonempty;

@@ -1,0 +1,14 @@
+# Tier 3 - local agent setup
+
+Lane P, Dec 16, 2026. Base `43d533d` on `cue-next`. Fresh build decision revision 5 supersedes the earlier onboarding hold for setup in Preferences. First independent slice: existing local Preferences, account controller and explicit Puck selection. No new installer or first-run flow. Four active hours including one reserved for independent review. Start 04:56 UTC. After two failed fixes or 45 minutes without evidence, compare the last pass, record the failed assumption and choose between two alternatives. Change approach or escalate at six active hours or two more failures. Exclude waiting.
+
+| Check before implementation | Positive proof | Negative control |
+| --- | --- | --- |
+| P1 Setup | Render Settings > Preferences with synthetic owner, Puck default, costs and login ownership visible before action. Check wide and narrow layouts. | No browser login, CLI probe or model call on open. No key entry. Do not claim setup changes today's ask handling or readings. |
+| P2 Codex | Simulate sign-in, add a second account, select the first, disconnect, distinguish local removal from remote acknowledgement. | Missing bundled executable blocks login, resume and turns, not disconnect. Refuse unknown or unsaved accounts, cross-owner access and failed authorization. One revocation request even after transport failure. |
+| P3 Claude Code | Explicitly check installed login, identify it, choose it and run one synthetic turn. | Missing, signed out, key, cloud, unknown or changed identity cannot release a prompt. Change the login between check and selection, before a turn and during SDK startup. No silent recovery onto another account. |
+| P4 Fallback | Choose Puck after failure and submit a fresh synthetic turn. Count destination calls. | Failure or disconnect never replays or switches. Block stale turns and owner changes. Restart on Puck, never auto-resume. |
+
+Use the existing offline model suites, signed synthetic fixtures, fake CLI and a browser fixture. No live checks or new permissions. Keep [prior trials and limits](tier3-signin.md) separate. No schema change. To roll back, return to `43d533d` with the helper stopped. Keep each profile in place.
+
+**Dependencies.** Setup uses the reviewed local owner gate, per-owner ChatGPT store, pinned Codex path and installed Claude Code checks. No Tier 1 or 2 branch needed. App actions require verified current asks and delivery (Tier 1), safe typed and spoken intent routing (M8), per-ask context and character (M6), and a Puck adapter at the same turn boundary. M8 and M6 ambiguity failures remain blockers. Tool-free readings need separate refusal and billing proof. Keep existing readings. Do not reopen Amp access research. Live setup, attribution of charges, fallback and delivery remain unverified.

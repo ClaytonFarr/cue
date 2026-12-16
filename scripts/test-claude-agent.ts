@@ -51,7 +51,7 @@ if (args.join(' ') === 'auth status --json') {
     console.log(JSON.stringify({loggedIn:false,authMethod:'none',apiProvider:'firstParty'}));
     process.exit(1);
   }
-  console.log(JSON.stringify({loggedIn:true,authMethod:mode === 'key' ? 'api_key' : 'claude.ai',apiProvider:mode === 'cloud'?'bedrock':'firstParty',email:'private@example.org'}));
+  console.log(JSON.stringify({loggedIn:true,authMethod:mode === 'key' ? 'api_key' : 'claude.ai',apiProvider:mode === 'cloud'?'bedrock':'firstParty',email:mode==='other'?'other@example.org':'private@example.org'}));
   process.exit(mode === 'inconsistent' ? 1 : 0);
 }
 if (process.env.USER !== os.userInfo().username) process.exit(4);
@@ -62,7 +62,7 @@ const send = x => console.log(JSON.stringify(x));
 createInterface({input:process.stdin}).on('line', line => {
  const m = JSON.parse(line);
  if(m.type==='control_request') {
-  const account={email:mode==='changed'?'other@example.org':'private@example.org',apiProvider:mode==='provider'?'bedrock':'firstParty',
+  const account={email:['changed','other'].includes(mode)?'other@example.org':'private@example.org',apiProvider:mode==='provider'?'bedrock':'firstParty',
     apiKeySource:mode==='switch'?'apiKeyHelper':undefined,tokenSource:mode==='override'?'env':undefined,subscriptionType:mode==='blank'?' ':'pro'};
   const mcpServers=[{name:'cue',status:mode==='down'?'failed':'connected',tools:[{name:mode==='wrong'?'other':'propose'}]}];
   const commands=mode==='command'?[{name:'private fixture'}]:[];
@@ -188,6 +188,38 @@ test('no login, API billing, cloud and unknown credentials do not start inferenc
   assert.equal(await claudeStatus(), 'api-key');
   await assert.rejects(claudeTurn('synthetic', async () => 'draft', AbortSignal.timeout(5000)));
   assert.equal(log(), 'status\n'.repeat(10));
+});
+
+test('a different valid Claude login requires a fresh choice before any prompt', async t => {
+  const { mode, log } = setup(t);
+  const { claudeLogin } = await import('../server/claude-agent.ts');
+  const accounts = modelAccounts(() => 'owner', {
+    codexAvailable: true, accounts: [], active: null, saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+  }, async () => { throw Error(); }, claudeLogin);
+  const check = () => accounts.change({ action: 'check' });
+  const choose = (email: string) => accounts.change({ action: 'claude', email });
+  let puck = 0;
+  const run = () => accounts.bind(async () => { puck++; return 'Puck'; })('synthetic', async () => '', AbortSignal.timeout(5000));
+  mode('ok');
+  const first = (await check()).claudeEmail!;
+  assert.equal(first, 'private@example.org');
+  mode('other');
+  assert.equal((await choose(first)).selected, 'puck');
+  mode('ok');
+  await check();
+  assert.equal((await choose(first)).selected, 'claude');
+  mode('other');
+  await assert.rejects(run(), /unavailable/);
+  const next = await check();
+  assert.equal(next.selected, 'claude');
+  assert.match(next.notice!, /unavailable/);
+  await assert.rejects(run());
+  await assert.rejects(choose(first));
+  assert.equal(puck, 0);
+  assert.doesNotMatch(log(), /prompt/);
+  await choose(next.claudeEmail!);
+  assert.equal(await run(), 'synthetic response');
+  assert.equal(log().split('prompt\n').length, 2);
 });
 
 test('Claude preflight updates the selected account and the discussion without a manual status check', async t => {
