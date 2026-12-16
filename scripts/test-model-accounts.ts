@@ -1,6 +1,47 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { modelAccounts } from '../server/model-accounts.ts';
+
+test('M8 history: restart restores the chosen identity, never a replacement or silent Puck', async ctx => {
+  const dir = fs.mkdtempSync('.amp/in/orb-backup/selection-');
+  ctx.after(() => fs.rmSync(dir, { recursive: true }));
+  const calls: string[] = [];
+  let identity = 'codex:original', claude = 'claude:one';
+  const restart = () => {
+    let active: number | null = null;
+    return modelAccounts(() => 'owner', {
+      accounts: ['A'], saved: [true], get active() { return active; }, get identity() { return identity; },
+      resume(index) { active = index; return 'A'; }, async disconnect() { return false; },
+      async discuss() { calls.push(identity); return 'reply'; },
+    }, async () => assert.fail(), async identify => { identify?.(claude); return 'claude.ai'; }, `${dir}/selection.json`);
+  };
+  const run = async (m: ReturnType<typeof restart>) => m.bind(async () => { calls.push('puck'); return 'reply'; })('private', async () => '', AbortSignal.timeout(1000));
+  const a = restart();
+  await a.change({ action: 'resume', index: 0 });
+  a.close();
+  const b = restart();
+  assert.equal(b.identity, identity);
+  await run(b);
+  await b.change({ action: 'puck' });
+  await run(b);
+  await b.change({ action: 'resume', index: 0 });
+  await run(b);
+  b.close();
+  identity = 'codex:replacement';
+  const c = restart();
+  await assert.rejects(run(c));
+  await c.change({ action: 'check' });
+  await c.change({ action: 'claude' });
+  c.close();
+  const d = restart();
+  assert.equal(d.identity, 'claude:one');
+  claude = 'claude:two';
+  await d.change({ action: 'check' });
+  assert.throws(() => d.identity);
+  await assert.rejects(run(d));
+  assert.deepEqual(calls, ['codex:original', 'puck', 'codex:original']);
+});
 
 test('provider selection is explicit, local to the owner and never retries another provider', async () => {
   let owner = 'one', checks = 0, logins = 0, active: number | null = null;

@@ -176,7 +176,7 @@ test('M8 quote: a stale attempt cannot revive after a dialog closes', async ctx 
   assert.deepEqual(t.attempts, []);
 });
 
-test('M8 quote: only the original approved session can confirm across requests', async ctx => {
+test('M8 quote: only the original selected session can confirm across requests', async ctx => {
   const { t, state, submit, prompts } = await routing('Which records should we inspect?');
   ctx.after(t.close);
   const { generation } = await t.service.read();
@@ -191,14 +191,10 @@ test('M8 quote: only the original approved session can confirm across requests',
   const { quoteId } = await submit({ text }, open());
   assert.ok(quoteId);
   const confirm = (chat: Discussions) => submit({ id: crypto.randomUUID(), text: 'send quote', quoteId }, chat);
-  const allow = (chat: Discussions) => chat.permission(ask, { token: chat.permission(ask).token, allow: true });
-  await assert.rejects(confirm(open()), { code: 'DISCUSSION_ACCESS_REQUIRED' });
   for (const other of [open('codex'), open('puck', new AbortController())]) {
-    allow(other);
     await assert.rejects(confirm(other), /expired/);
   }
   assert.deepEqual(t.attempts, []);
-  allow(open());
   assert.equal((await confirm(open())).intent, 'ask-worker');
   assert.deepEqual(t.texts('T-price'), [text]);
   assert.equal(prompts.length, 1);
@@ -253,7 +249,7 @@ test('M8 structural conflict: ambiguous authority cannot become Discuss', async 
   assert.deepEqual(t.attempts, []);
 });
 
-test('M8 structural grant: one approval across requests until revoked', async ctx => {
+test('M8 history: prompt-free follow-ups until revoked, including after restart', async ctx => {
   const { t, submit, state, prompts } = await routing(months, recommendation);
   ctx.after(t.close);
   const { generation } = await t.service.read();
@@ -270,15 +266,21 @@ test('M8 structural grant: one approval across requests until revoked', async ct
   const send = (text: string) => submit({ text, id: crypto.randomUUID() }, open());
   state.intent = 'discuss';
   assert.equal((await send('What do you advise?')).intent, 'discuss');
-  await assert.rejects(send('Why?'), /access required/);
-  const grant = open().permission(ask, { token: open().permission(ask).token, allow: true });
+  const grant = open().permission(ask);
+  assert.equal(grant.allow, true);
   assert.equal((await send('Why?')).intent, 'discuss');
   assert.equal((await send('What else?')).intent, 'discuss');
   assert.deepEqual(open().permission(ask), grant);
   assert.deepEqual(JSON.parse(replies[2]).history, JSON.parse(prompts[2].split('\n').at(-1)!).turns);
   assert.equal(JSON.parse(replies[2]).history.length, 2);
   open().permission(ask, { token: grant.token, allow: false });
-  await assert.rejects(send('Why?'), /access required/);
+  await assert.rejects(send('Why?'), /revoked/);
+  const restarted = new Discussions(db, JSON.stringify([profile, 'puck']), async () => assert.fail(), profile, true);
+  assert.throws(() => restarted.forRouting(ask), /revoked/);
+  assert.equal((await restarted.view(ask)).length, 3);
+  assert.equal(restarted.permission('ask-copy').allow, true);
+  restarted.permission(ask, { token: restarted.permission(ask).token, allow: true });
+  assert.equal(restarted.forRouting(ask).length, 3);
   assert.equal(prompts.length, 3);
   assert.equal(replies.length, 3);
   assert.deepEqual(t.attempts, []);
@@ -322,8 +324,8 @@ test('M8: switching providers or restoring partial history cannot erase advice',
   fs.copyFileSync(file, `${file}.old`);
   for (const id of ['puck', 'codex:B', 'claude:C']) {
     const { db, chat } = open(id);
-    assert.throws(() => chat.turns(ask), /Discussion/);
-    await assert.rejects(chat.discuss({ ask, question: months, text: 'continue', id }, async () => true), /Discussion/);
+    assert.equal(chat.forRouting(ask)[0].reply, 'Pick May.');
+    assert.deepEqual(chat.forRouting('ask-copy'), []);
     db.close();
   }
   assert.equal(calls, 1);
@@ -346,7 +348,7 @@ test('M8: switching providers or restoring partial history cannot erase advice',
   }
 });
 
-test('M8: approved A to B to A preserves ordered history, but approval never travels', async ctx => {
+test('M8 history: selected A to B to A preserves ordered turns without a prompt', async ctx => {
   const { t, submit: route, prompts, state } = await routing(months, recommendation);
   state.intent = 'discuss';
   ctx.after(t.close);
@@ -363,34 +365,35 @@ test('M8: approved A to B to A preserves ordered history, but approval never tra
   }, owner, true, session.signal);
   const submit = (chat: Discussions, text: string) => route({ text, id: crypto.randomUUID() }, chat);
   const a = open('codex:A');
+  a.record({ ask: 'ask-copy', id: 'other', kind: 'clarify', text: 'other secret', reply: 'Which?' });
   await submit(a, 'apricot');
   a.record({ ask, id: 'clarification', kind: 'clarify', text: 'that one', reply: 'Which?' });
   const b = open('claude:B');
-  const approve = (chat: Discussions) => chat.permission(ask, { token: chat.permission(ask).token, allow: true });
   const token = b.permission(ask).token;
-  for (const chat of [open('claude:C'), open('claude:B', undefined, 'other'), open('claude:B')]) {
-    assert.throws(() => chat.permission(ask, { token, allow: true }));
+  for (const foreign of [['other', scope.helperId, scope.base, generation], [scope.ownerId, 'different', scope.base, generation], [scope.ownerId, scope.helperId, '/', 'other']]) {
+    const chat = open('claude:B', undefined, JSON.stringify(foreign));
+    assert.throws(() => chat.permission(ask, { token, allow: false }));
     await assert.rejects(submit(chat, 'blocked'));
   }
-  assert.throws(() => b.permission('ask-copy', { token, allow: true }));
-  assert.throws(() => b.forRouting(ask));
-  await assert.rejects(submit(b, 'unapproved'));
+  for (const chat of [open('claude:C'), open('claude:B')]) assert.throws(() => chat.permission(ask, { token, allow: false }));
+  assert.throws(() => b.permission('ask-copy', { token, allow: false }));
+  const abandoned = new AbortController();
+  const unselected = open('claude:C', abandoned);
+  abandoned.abort();
+  assert.throws(() => unselected.forRouting(ask));
+  await assert.rejects(unselected.discuss({ ask, id: 'direct', text: 'other', question: months }, async () => true));
   assert.equal(calls.length, 1);
   assert.equal(prompts.length, 1);
-  await assert.rejects(b.discuss({ ask, id: 'direct', text: 'other', question: months }, async () => true));
-  const grant = approve(b);
   assert.deepEqual(b.forRouting(ask).map(t => t.text), ['apricot','that one']);
   await submit(b, 'blueberry');
   assert.deepEqual(calls[1].history.map(t => t.reply), ['reply codex:A', 'Which?']);
   const stop = b.disclosureSignal(ask);
-  b.permission(ask, { token: grant.token, allow: false });
+  b.permission(ask, { token, allow: false });
   assert.ok(stop.aborted);
   assert.throws(() => b.permission(ask, { token, allow: true }));
   assert.throws(() => b.forRouting(ask));
   await assert.rejects(submit(b, 'revoked'));
   const back = open('codex:A');
-  await assert.rejects(submit(back, 'not yet'));
-  approve(back);
   await submit(back, 'return');
   assert.equal(prompts.length, 3);
   assert.deepEqual(prompts.map(p => JSON.parse(p.split('\n').at(-1)!).turns.map((t: { text: string }) => t.text)),
@@ -398,7 +401,8 @@ test('M8: approved A to B to A preserves ordered history, but approval never tra
   assert.deepEqual(calls.map(c => c.who), ['codex:A','claude:B','codex:A']);
   assert.deepEqual(calls[2].history.map(t => t.text), ['apricot','that one','blueberry']);
   assert.deepEqual(back.forRouting(ask).map(t => t.reply), ['reply codex:A','Which?','reply claude:B','reply codex:A']);
-  assert.throws(() => open('codex:A').forRouting(ask));
+  assert.deepEqual(open('codex:A').forRouting(ask), back.forRouting(ask));
+  assert.doesNotMatch(JSON.stringify([calls, prompts]), /other secret/);
   const cancel = back.permission(ask);
   state.after = () => back.permission(ask, { token: cancel.token, allow: false });
   await assert.rejects(submit(back, 'revoke before reply'));
