@@ -77,6 +77,9 @@ test('M4: matching questions still have independent destinations', async () => {
       await t.service.change(r.generation, r.record.revision, { kind: 'ask', id: ask.id, subject: id, content: {
         question: 'Which tile?', summary: 'Choose a tile.', blocking: null, dueAt: null, sources: ask.sources,
       } });
+      const updated = await t.service.read();
+      await t.service.change(updated.generation, updated.record.revision, { kind: 'review', id: ask.id });
+      assert.equal((await t.service.read()).record.asks.find(a => a.id === ask.id)?.question, 'Which tile?');
     }
     const request = { id: D1, ask: 'ask-pricing', text, corrects: null };
     const { legs } = await t.directions.plan({ ask: request.ask, text });
