@@ -120,15 +120,20 @@ ${data}`);
   if (!parsed.success) return clarify;
   const result = parsed.data;
   if (result.intent === 'clarify') return pending ? clarify : result;
-  if (result.intent === 'discuss') return result;
-  if ((result.intent === 'ask-worker' || result.basis === 'message') && unspecifiedAssent(text)) return clarify;
+  if ((result.intent !== 'answer' || result.basis === 'message') && unspecifiedAssent(text)) return clarify;
   const report = `${summary}\n${workerText}`;
-  if (result.intent === 'ask-worker') return supported(result.intent, text, question, report, [], turns) ? result : clarify;
-  if (text.includes('?')) return clarify;
-  const answer = { intent: 'answer' } as const;
   const value = normalized(text);
   const ordinal = /^(?:the )?(first|second|third|fourth|last|\d+(?:st|nd|rd|th))(?: one| option)?$/.exec(value);
   const named = options.length && /\sor\s/i.test(question);
+  const workerQuestion = () => supported('ask-worker', text, question, report, [], turns);
+  const decisionInMessage = () => supported('answer', text, question, report, named ? options : [], turns);
+  // A competing interpretation can veto a private reply, never authorize a send.
+  if (result.intent === 'discuss') {
+    return ordinal || decisionInMessage() || workerQuestion() ? clarify : result;
+  }
+  if (result.intent === 'ask-worker') return workerQuestion() ? result : clarify;
+  if (text.includes('?')) return clarify;
+  const answer = { intent: 'answer' } as const;
   if (ordinal && named) {
     const position = ['first', 'second', 'third', 'fourth', 'last'].indexOf(ordinal[1]);
     const index = position === 4 ? options.length - 1 : position < 0 ? parseInt(ordinal[1]) - 1 : position;
@@ -143,7 +148,7 @@ ${data}`);
     const evidence = [...workerText.matchAll(/^(?:I recommend |Recommendation:\s*)([^!?\n]+?)(?:\.(?:\s|$)|$)/gim)];
     return evidence.length === 1 && evidence[0][1].trim().toLowerCase() === pick.toLowerCase() ? answer : clarify;
   }
-  return supported(result.intent, text, question, report, named ? options : [], turns) ? answer : clarify;
+  return decisionInMessage() ? answer : clarify;
 }
 
 const refuse = (message: string): never => { throw Object.assign(Error(message), { status: 409 }); };
