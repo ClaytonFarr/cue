@@ -282,16 +282,29 @@
     if (!snapshot) return;
     const revision = snapshot.record.revision;
     const draft = drafts[ask.id];
+    const quoteId = quote?.ask === ask.id ? quote.id : undefined;
+    const cancel = quoteControl(text) === 'cancel';
+    const clearDraft = () => {
+      if (drafts[ask.id] !== draft) return;
+      drafts[ask.id] = '';
+      const key = `compose:cue:${ask.id}`;
+      if (store.get(key) === draft) store.set(key, null);
+    };
+    // A reload or interruption during cancellation must not re-arm the old answer.
+    if (quoteId && cancel) {
+      quote = null;
+      clearDraft();
+    }
     const controller = new AbortController();
     const id = `d-${crypto.randomUUID()}`;
     const report = (reply: string) => { feedback = { ask: ask.id, question: ask.question, reply }; };
     sending = true;
     feedback = null;
     dialogWorker = null;
-    turn = { ask: ask.id, text, controller };
+    turn = { ask: ask.id, text: boxText(ask.id), controller };
     try {
       const result = await api<{ intent: string; reply?: string; quoteId?: string; local?: boolean; view?: NonNullable<typeof dirView> }>('cue/route', {
-        id, ask: ask.id, generation: snapshot.generation, revision, text, quoteId: quote?.ask === ask.id ? quote.id : undefined,
+        id, ask: ask.id, generation: snapshot.generation, revision, text, quoteId,
       }, 'POST', controller.signal);
       if (controller.signal.aborted) return;
       turn = null;
@@ -302,9 +315,8 @@
         directionRequest++;
         await refresh();
       } else if (!result.reply) throw Error('Check delivery before trying again.');
-      if (result.intent !== 'clarify' && drafts[ask.id] === draft && !result.view?.directions.some(d => d.id === id && d.legs[0].state === 'cancelled')) {
-        drafts[ask.id] = ''; store.set(`compose:cue:${ask.id}`, null);
-      }
+      if (result.local && cancel && !quoteId) clearDraft();
+      if (result.intent !== 'clarify' && !result.view?.directions.some(d => d.id === id && d.legs[0].state === 'cancelled')) clearDraft();
       await tick();
       document.querySelector(`[data-direction="${id}"], [data-route-feedback]`)?.scrollIntoView({ block: 'nearest' });
     } catch (e: any) {
