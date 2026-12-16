@@ -54,21 +54,41 @@ class SpeakerAudio(unittest.TestCase):
             resume = 280 + pause
             playback[280:resume] = 0
             echo = np.convolve(playback.ravel(), response)[:playback.size].reshape(playback.shape)
-            for speaking in (False, True):
-                with self.subTest(pause=pause, speaking=speaking):
+            for speaking, burst in ((False, False), (True, False), (False, True), (True, True)):
+                with self.subTest(pause=pause, speaking=speaking, burst=burst):
                     mic = echo.copy()
                     if speaking:
                         mic[resume:] += rng.normal(0, .3 * echo.std(), mic[resume:].shape)
                     c = Canceller()
                     out = []
                     for i, ref in enumerate(playback):
-                        if not 280 <= i < resume:
+                        if burst and i == resume:
+                            c.far(playback[i:i + pause].tobytes(), 16000)
+                            c.far(playback[i + pause:i + 2 * pause].tobytes(), 16000)
+                        elif not 280 <= i < resume + (2 * pause if burst else 0):
                             c.far(ref.tobytes(), 16000)
                         out.append(c.near(mic[i].astype(np.int16).tobytes(), 16000))
                     heard = np.frombuffer(b''.join(out[resume + 11:resume + 41]), np.int16)
                     expected = (mic - echo)[resume:resume + 30].ravel()
                     self.assertLess(np.linalg.norm(heard - expected),
                                     .1 * np.linalg.norm(echo[resume:resume + 30]))
+
+    def test_playback_batches_cross_partial_mic_packets(self):
+        rng = np.random.default_rng(61)
+        playback = rng.integers(-3000, 3000, 640 * 120, dtype=np.int16)
+        mic = np.r_[np.zeros(16000 + 1920), playback * .5].astype(np.int16)
+        for packet in (304, 320):
+            with self.subTest(packet=packet):
+                c = Canceller()
+                out = []
+                sent = 0
+                for i in range(0, len(mic) - packet + 1, packet):
+                    if 16000 + sent <= i and sent < len(playback):
+                        c.far(playback[sent:sent + 640].tobytes(), 16000)
+                        sent += 640
+                    out.append(c.near(mic[i:i + packet].tobytes(), 16000))
+                heard = np.frombuffer(b''.join(out), np.int16)[32000:80000]
+                self.assertLess(heard.std(), .05 * mic[32000:80000].std())
 
     def test_continuous_move_keeps_quiet_opening_under_louder_playback(self):
         rng = np.random.default_rng(19)
