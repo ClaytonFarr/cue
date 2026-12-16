@@ -164,9 +164,30 @@ ${data}`);
     const eligible = result.quote === 'answer' ? !text.includes('?') && decisionInMessage() : workerQuestion();
     return eligible === true || eligible === 'quote' ? { ...clarify, quote: result.quote } : clarify;
   }
-  // A competing interpretation can veto a private reply, never authorize a send.
+  // A Discuss conflict never authorizes delivery. Offer only a complete worker
+  // choice or a question already eligible for quoted clarification.
   if (result.intent === 'discuss') {
-    return ordinal || decisionInMessage() || workerQuestion() ? clarify : result;
+    if (ordinal) return clarify;
+    const choice = decisionInMessage();
+    const followUp = workerQuestion();
+    if (!choice && !followUp) return result;
+    if (pending || !workerText || quoteControl(text) || sensitive.test(workerText)) return clarify;
+    if (choice === true && !followUp && named && workerText.includes(question)
+      && options.filter(option => normalized(option) === value).length === 1
+      && !nlp(text).has('#Pronoun|#Possessive')) return { ...clarify, quote: 'answer' };
+    if (!choice && (followUp === true || followUp === 'quote')) {
+      // Require a single past-action question. Check the whole topic against
+      // the worker's words, including modifiers regardless of part-of-speech tags.
+      const terms = nlp(text).termList();
+      const subject = terms.findIndex(t => t.normal === 'you');
+      const topic = terms.slice(1, subject - 1).map(t => t.normal).join(' ');
+      const mentions = (source: string) => ` ${normalized(source).replace(/[^\p{L}\d]+/gu, ' ')} `.includes(` ${topic} `);
+      if (subject > 2 && terms[0].tags?.has('QuestionWord') && terms[subject - 1].tags?.has('PastTense')
+        && subject === terms.length - 2 && terms.at(-1)?.tags?.has('Infinitive')
+        && !terms.some(t => t.tags?.has('Negative') || t.tags?.has('Modal') || t.tags?.has('Possessive'))
+        && mentions(workerText) && turns.some(t => t.kind === 'discuss' && t.reply && mentions(t.reply))) return { ...clarify, quote: 'ask-worker' };
+    }
+    return clarify;
   }
   if (result.intent === 'ask-worker') return delivery(result.intent, workerQuestion());
   if (text.includes('?')) return clarify;
