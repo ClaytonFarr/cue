@@ -25,6 +25,10 @@ type Quote = { id: string; intent: 'answer' | 'ask-worker'; digest: string };
 type Grant = { token: string; stop: AbortController; quote?: Quote };
 const sessions = new WeakMap<AbortSignal, Map<string, Grant>>();
 const permissionChange = z.strictObject({ token: z.string().uuid(), allow: z.boolean() });
+const pastOffer = 'Cue asked for confirmation before sending these words.';
+export function isOffer(turn: Pick<BoxTurn, 'kind' | 'reply'>) {
+  return turn.kind === 'clarify' && !!turn.reply && /^Send this (answer|question) to /.test(turn.reply) && turn.reply.includes('“Send quote”');
+}
 
 /** Scope comes from the helper, never from the request. No conversation can supply a worker destination. */
 export class Discussions {
@@ -130,7 +134,7 @@ export class Discussions {
     // A default Puck session cannot inherit local-agent history if selection state was lost.
     if (!this.explicitlySelected && this.db.prepare(`SELECT 1 FROM exchanges WHERE ask=? AND json_extract(scope,'$[0]')=? AND scope<>?`)
       .get(ask, this.profile, this.scope)) throw Object.assign(Error('Select an agent in Settings. Nothing sent.'), { status: 409 });
-    return this.turns(ask);
+    return this.turns(ask).map(turn => isOffer(turn) ? { ...turn, reply: pastOffer } : turn);
   }
 
   hasTurn(id: string) {
@@ -208,10 +212,10 @@ export class Discussions {
       WHEN json_extract(scope,'$[1]') LIKE 'codex:%' THEN 'Codex' ELSE 'Claude Code' END AS provider` : '';
     const rows = this.db.prepare(`SELECT id,kind,name,text,reply${source} FROM exchanges WHERE ${this.ledger}=? AND ask=? AND reply IS NOT NULL
       AND kind IN ('discuss','clarify') ORDER BY rowid`)
-      .all(this.attached ? this.profile : this.scope, ask) as (Exchange & { id: string; kind: string })[];
+      .all(this.attached ? this.profile : this.scope, ask) as (Exchange & { id: string; kind: 'discuss' | 'clarify' })[];
     // Only the tab holding the one-use offer can display the live question.
-    return rows.map(({ id, kind, ...turn }) => kind === 'clarify' && /^Send this (answer|question) to /.test(turn.reply) && turn.reply.includes('“Send quote”')
-      ? { ...turn, quoteTurn: id, reply: 'Cue asked for confirmation before sending these words.' } : turn);
+    return rows.map(({ id, kind, ...turn }) => isOffer({ kind, reply: turn.reply })
+      ? { ...turn, quoteTurn: id, reply: pastOffer } : turn);
   }
 
   async discuss({ ask, question, summary, text, id }: Turn, current: () => Promise<boolean>) {

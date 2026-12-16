@@ -6,7 +6,8 @@ import { unspecifiedAssent } from './assent.ts';
 import { currentAsk, type AskAccess } from './current-ask.ts';
 import type { CueDirections } from './cue-direction.ts';
 import { answers, recommended, screenOrder, sumLines } from './ask-options.ts';
-import type { BoxTurn, Discussions } from './discussions.ts';
+import { isOffer, type BoxTurn, type Discussions } from './discussions.ts';
+import { quoteControl } from './quote-reply.ts';
 
 const request = z.strictObject({
   id: z.string().regex(/^[\w-]{16,90}$/), ask: z.string().min(1), generation: z.string().min(1),
@@ -216,21 +217,17 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
       return { intent: prior.intent, view };
     }
     const { chat } = agent;
-    // Accept only a complete affirmative delivery instruction. Never strip
-    // question marks or ignore trailing words, edits or destination changes.
-    const confirm = /^(?:(?:yes|yeah|ok|okay),? )?(?:please )?(?:send|forward) (?:it|that|this|(?:the |that |this )?(?:quote|message))(?: to the worker)?(?:,? please)?[.!]?$/i.test(text.trim().replace(/[ \t]+/g, ' '));
+    const control = quoteControl(text);
+    const confirm = control === 'confirm';
     if (confirm && !quoteId) return refuse('No matching quote. Nothing sent.');
     // Consume before freshness checks so a stale confirmation cannot revive later.
     const offer = chat.takeQuote(ask);
     if (quoteId && offer?.id !== quoteId) return refuse('Quote expired. Nothing sent.');
     const original = await check();
     if (agent.generation !== undefined && agent.generation !== focus.generation) return refuse('Discussion changed. Nothing sent.');
-    if (quoteId && !confirm) {
-      const reply = 'Nothing sent. The quote was cancelled.';
-      chat.record({ ask, id, text: sensitive.test(text) ? '[Private draft withheld]' : text, kind: 'clarify', reply });
-      return { intent: 'clarify', reply } as const;
-    }
-    const turns = chat.forRouting(ask);
+    const context = chat.forRouting(ask);
+    // Compare the original ledger, including the exact offer, not the masked prompt.
+    const turns = chat.turns(ask);
     if (turns.some(t => t.reply === null) || chat.hasTurn(id)) return refuse('Check the previous turn. Nothing sent.');
     const unchanged = async (reserved = false, ownTurn = false) => {
       const latest = await check(reserved);
@@ -244,21 +241,42 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
     const digest = (history: BoxTurn[]) => createHash('sha256').update(JSON.stringify([
       owner, focus.generation, focus.revision, original, history,
     ])).digest('hex');
-    if (quoteId && (offer?.digest !== digest(turns) || turns.at(-1)?.kind !== 'clarify')) {
+    const last = turns.at(-1);
+    if (quoteId && (offer?.digest !== digest(turns) || !last || !isOffer(last))) {
       return refuse('Quote expired or work changed. Nothing sent.');
     }
-    // Only the server's last saved draft can enter the journal. Never classify a confirmation.
-    const result = quoteId && offer ? { intent: offer.intent } : await classify(original.question, text, async prompt => {
+    const replacement = !confirm && last && isOffer(last);
+    if (replacement) {
+      // A mixed control is not a new draft, even on resubmit after the ID expires.
+      const hold = (reply: string) => ({ intent: 'clarify', reply, local: true } as const);
+      if (control === 'cancel') return hold('Quote cancelled. Nothing sent.');
+      const edit = hold('Nothing sent. Edit your reply to give just the new choice or question.');
+      const { question, summary, workerText = '' } = original;
+      if (!safeDraft(question, text) || unspecifiedAssent(text) || /\b(?:send|forward|quote|confirm|yes|no)\b/i.test(text)) return edit;
+      // Require independent evidence before disclosing a correction. A question
+      // can still be for Cue, so don't require worker evidence to discuss it.
+      const draft = nlp(text);
+      if (draft.length !== 1 || draft.has('#Negative') || draft.has('#Condition')) return edit;
+      if (!draft.has('^#QuestionWord') && !text.trimEnd().endsWith('?')) {
+        const options = /\sor\s/i.test(question) ? answers(question) : [];
+        const report = `${summary}\n${workerText}`;
+        if (supported('answer', text, question, report, options, context, workerText) !== true &&
+            supported('ask-worker', text, question, report, [], context, workerText) !== true) return edit;
+      }
+    }
+    // Only explicit confirmation substitutes the bound draft for the current words.
+    const result = confirm && offer ? { intent: offer.intent } : await classify(original.question, text, async prompt => {
       try { return await agent.generate(prompt); }
       catch { return refuse('The agent could not finish. Nothing sent to the worker. Check your agent connection.'); }
-    }, original.summary, turns, original.workerText);
-    if (quoteId) text = turns.at(-1)!.text;
+    }, original.summary, context, original.workerText);
+    if (confirm) text = last!.text;
     await unchanged();
     if (result.intent === 'discuss') {
       const reply = await chat.discuss({ ask, id, text, question: original.question, summary: original.summary }, () => unchanged(false, true));
       return { intent: result.intent, reply };
     }
     if (result.intent === 'clarify') {
+      if (replacement) return { ...result, local: true } as const;
       const title = original.workerTitle;
       if (result.quote && title && !sensitive.test(title) && !/[\p{C}\p{Zl}\p{Zp}“”]|\*\*/u.test(title + text)) {
         const action = result.quote === 'answer' ? 'answer' : 'question';

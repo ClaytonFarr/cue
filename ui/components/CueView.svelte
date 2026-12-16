@@ -20,6 +20,7 @@
   import type { Attachment } from '../lib/files.ts';
   import LivePuck from './LivePuck.svelte';
   import AskDiscussion from './AskDiscussion.svelte';
+  import { quoteControl } from '../../server/quote-reply.ts';
   import { answers, recommended, same, screenOrder, sumLines, type SumLine } from '../../server/ask-options.ts';
   import { cueOpenAsks, cuePressing } from '../../server/cue-rank.ts';
   import { sampleOn } from '../lib/sample-data.ts';
@@ -268,7 +269,7 @@
   const orderedAnswers = $derived(offered && screenOrder(offered, pick));
   let turn = $state<{ ask: string; text: string; controller: AbortController } | null>(null);
   // Only the tab that received the question can reply to it. Never restore authority from a draft.
-  let quote = $state<{ ask: string; id: string; turn: string; question: string; response: string; revision: number } | null>(null);
+  let quote = $state<{ ask: string; id: string; turn: string; question: string; original: string; response: string; revision: number } | null>(null);
   const boxText = (ask: string) => quote?.ask === ask ? quote.response : drafts[ask] ?? '';
   let feedback = $state<{ ask: string; question: string; reply: string } | null>(null);
   $effect(() => {
@@ -289,12 +290,13 @@
     dialogWorker = null;
     turn = { ask: ask.id, text, controller };
     try {
-      const result = await api<{ intent: string; reply?: string; quoteId?: string; view?: NonNullable<typeof dirView> }>('cue/route', {
+      const result = await api<{ intent: string; reply?: string; quoteId?: string; local?: boolean; view?: NonNullable<typeof dirView> }>('cue/route', {
         id, ask: ask.id, generation: snapshot.generation, revision, text, quoteId: quote?.ask === ask.id ? quote.id : undefined,
       }, 'POST', controller.signal);
       if (controller.signal.aborted) return;
       turn = null;
-      quote = result.quoteId && result.reply ? { ask: ask.id, id: result.quoteId, turn: id, question: result.reply, response: '', revision } : null;
+      quote = result.quoteId && result.reply ? { ask: ask.id, id: result.quoteId, turn: id, question: result.reply, original: text, response: '', revision } : null;
+      if (result.local && result.reply) report(result.reply);
       if (result.view) {
         dirView = result.view;
         directionRequest++;
@@ -673,8 +675,15 @@
         <Composer bind:this={composer} bind:field
           bind:text={() => value, (v) => {
             if (!onAsk) homeDraft = v;
-            else if (quote?.ask === current!.id) quote.response = v;
-            else { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); }
+            else {
+              const ask = current!.id;
+              if (quote?.ask === ask) {
+                quote.response = v;
+                if (!v.trim() || quoteControl(v)) v = quote.original;
+              }
+              drafts[ask] = v;
+              store.set(`compose:cue:${ask}`, v);
+            }
           }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
           attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
