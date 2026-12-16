@@ -62,6 +62,7 @@ async function setup() {
     return directions.view();
   };
   return { dir, live, service, modes, fresh, allowed, vanish: () => { for (const k of hidden) { arrived.delete(k); gone.add(k); } hidden.clear(); }, listLate: () => { for (const k of gone) arrived.add(k); gone.clear(); }, failLooks: (v: boolean) => { lookFails = v; }, attempts, sends, texts: (r: string) => texts.filter(x => x[0] === r).map(x => x[1]), get directions() { return directions; }, settle,
+    transport, access,
     reveal: () => hidden.clear(),
     restart: () => { ops.close(); ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction' }); directions = make(); },
     close: () => { ops.close(); service.close(); } };
@@ -95,6 +96,153 @@ async function routing() {
     generate: async () => { state.turns++; state.after(); return JSON.stringify({ intent: state.intent, reply: state.intent === 'discuss' ? 'Consider tax first.' : undefined }); },
   });
   return { t, submit, state, work, focus, agent };
+}
+
+test('M8: a recorded routed direction is never available for legacy automatic dispatch', async ctx => {
+  const { t, submit } = await routing();
+  const change = t.service.change.bind(t.service);
+  let atRecord: string | undefined;
+  ctx.mock.method(t.service, 'change', async (...args: Parameters<typeof change>) => {
+    const result = await change(...args);
+    const journal = new CoordinatorJournal(path.join(t.dir, 'journal'), scope);
+    try { atRecord = journal.get(`${D1}-1`)?.state; } finally { journal.close(); }
+    return result;
+  });
+  try {
+    await submit();
+    assert.equal(atRecord, 'dispatching');
+    assert.deepEqual(t.sends, ['T-price']);
+  } finally { t.close(); }
+});
+
+// Optional historical checks need the actual detached worktrees, not a copy of their schema.
+if (process.env.M8_ROLLBACK) for (const rev of ['43d533d', 'f2e4386', 'c358960']) {
+  const root = path.resolve('.amp/in/orb-backup', rev, 'server');
+  async function reopen(dir: string, t: Awaited<ReturnType<typeof setup>>, version = root) {
+    const { CueStore } = await import(`${version}/cue-store.ts`);
+    const { CueService } = await import(`${version}/cue-service.ts`);
+    const { CoordinatorOperations } = await import(`${version}/coordinator-operations.ts`);
+    const { CoordinatorJournal } = await import(`${version}/coordinator-journal.ts`);
+    const { CueDirections } = await import(`${version}/cue-direction.ts`);
+    const store = new CueStore(path.join(dir, 'cue'), scope);
+    const service = new CueService(store, { check() {}, source: async (s: any) => t.live.get(`${s.thread}/${s.message}`), visit: async () => false });
+    const journal = new CoordinatorJournal(path.join(dir, 'journal'), scope);
+    const ops = new CoordinatorOperations(journal, t.access, t.transport, { profile: 'cue-direction' });
+    const directions = new CueDirections(service, { operations: () => ops });
+    return { store, service, directions, journal, close() { ops.close(); service.close(); } };
+  }
+
+  for (const pending of [false, true]) test(`rollback ${rev}: migrate inline ${pending ? 'reserved' : 'received'} without replay`, async () => {
+    const t = await setup();
+    t.close();
+    const writer = await reopen(t.dir, t, path.resolve('.amp/in/orb-backup/c358960/server'));
+    const operation = `${D1}-1`, destination = 'T-price', text = 'Keep $249.';
+    const before = writer.store.read();
+    writer.journal.acknowledgeBoundary();
+    const op = writer.journal.reserve({ id: operation, topic: operation, recipient: destination, text, source: { thread: destination, message: 'M-price' } });
+    const saved = writer.store.change(before.revision, { kind: 'direction', direction: { id: D1, ask: 'ask-pricing', question: 'Change checkout?', text,
+      legs: [{ operation, destination, text }], corrects: null, intent: 'answer' } });
+    if (!pending) {
+      writer.journal.claim(operation);
+      writer.journal.recordReceipt(operation, destination, op.messageId);
+    }
+    writer.close();
+    if (rev !== 'c358960') await assert.rejects(reopen(t.dir, t), { status: 503 });
+    for (let i = 0; i < 2; i++) {
+      const now = await reopen(t.dir, t, path.resolve('server'));
+      try {
+        await now.directions.view();
+        assert.deepEqual(now.store.read(), saved);
+      } finally { now.close(); }
+    }
+    const old = await reopen(t.dir, t);
+    try {
+      await old.directions.check?.();
+      assert.equal((await old.directions.view()).directions[0].legs[0].state, pending ? 'cancelled' : 'received');
+      assert.equal(old.journal.get(operation).messageId, op.messageId);
+      assert.deepEqual(t.attempts, []);
+    } finally { old.close(); }
+  });
+
+  for (const intent of ['answer', 'ask-worker']) test(`rollback ${rev}: ${intent}, old edit and retry`, async () => {
+    const { t, submit, state } = await routing();
+    const text = intent === 'answer' ? 'Keep $249.' : 'Ask them what the annual fee covers.';
+    state.intent = intent;
+    const { generation, record } = await t.service.read();
+    try { await submit({ text }); } finally { t.close(); }
+    const old = await reopen(t.dir, t);
+    try {
+      const saved = old.store.read();
+      assert.equal(saved.directions[0].text, text);
+      await old.directions.check?.();
+      assert.equal((await old.directions.view()).directions[0].legs[0].state, 'received');
+      assert.equal(old.journal.get(`${D1}-1`).messageId, t.attempts[0]);
+      old.store.change(saved.revision, { kind: 'subject', subject: { ...saved.subjects[1], title: 'Edited on rollback' } });
+    } finally { old.close(); }
+    const now = await reopen(t.dir, t, path.resolve('server'));
+    try {
+      assert.equal(now.store.read().subjects[1].title, 'Edited on rollback');
+      const retry = (id: string) => routeMessage({ generation, revision: record.revision, ask: 'ask-pricing', id, text },
+        { owner: () => scope.ownerId, knowledge: now.service, work: async () => assert.fail() }, now.directions,
+        { signal: new AbortController().signal, generate: async () => assert.fail() });
+      const result = await retry(D1);
+      assert.equal(result.intent, intent);
+      assert.equal(result.view.directions[0].legs[0].state, 'received');
+      await assert.rejects(retry(`${D1}b`), /Already submitted/);
+      assert.deepEqual(t.attempts, [now.journal.get(`${D1}-1`).messageId]);
+    } finally { now.close(); }
+  });
+
+  test(`rollback ${rev}: interruption snapshots never send`, async ctx => {
+    const { t, submit } = await routing();
+    const snapshots = new Map<string, string>();
+    // Copy synchronously between transactions, including the journal WAL.
+    function capture(point: string) {
+      const dir = `${t.dir}-${point}`;
+      fs.cpSync(t.dir, dir, { recursive: true });
+      snapshots.set(point, dir);
+    }
+    for (const method of ['reserve', 'claim'] as const) {
+      const original = CoordinatorJournal.prototype[method];
+      ctx.mock.method(CoordinatorJournal.prototype, method, function(this: CoordinatorJournal, ...args: any[]) {
+        const result = Reflect.apply(original, this, args);
+        capture(method);
+        return result;
+      });
+    }
+    const change = t.service.change.bind(t.service);
+    ctx.mock.method(t.service, 'change', async (...args: Parameters<typeof change>) => {
+      const result = await change(...args);
+      capture('record');
+      return result;
+    });
+    const send = t.transport.send;
+    ctx.mock.method(t.transport, 'send', async (...args: Parameters<typeof send>) => {
+      await send(...args);
+      capture('send');
+    });
+    t.modes['T-price'] = 'late';
+    try { await submit(); capture('unconfirmed'); } finally { t.close(); ctx.mock.restoreAll(); }
+    assert.equal(snapshots.size, 5);
+    for (const [point, dir] of snapshots) {
+      // A naive field-only fix would make the pre-claim record dispatchable on rollback.
+      if (point === 'record') {
+        const db = new Database(path.join(dir, 'cue/cue-record-v1.sqlite'));
+        db.exec(`UPDATE cue_records SET body = json_remove(body, '$.directions[0].intent')`);
+        db.close();
+      }
+      const old = await reopen(dir, t);
+      try {
+        await old.directions.view();
+        await old.directions.check?.();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(t.attempts.length, 1, `old send after ${point}`);
+        const leg = old.journal.get(`${D1}-1`);
+        assert.equal(leg.state, point === 'reserve' ? 'reserved' : 'unconfirmed', point);
+        assert.equal(old.store.read().directions.length, ['reserve', 'claim'].includes(point) ? 0 : 1, point);
+      } finally { old.close(); }
+    }
+  });
 }
 
 test('M8: the route body cannot supply any destination, even alongside a valid request', async () => {
