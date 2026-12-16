@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Database from 'better-sqlite3';
-import { Discussions } from '../server/discussions.ts';
+import { discussionCharacter, Discussions } from '../server/discussions.ts';
+import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { discussion } from '../server/model-discussion.ts';
 import fs from 'node:fs';
 
@@ -164,6 +165,48 @@ test('unrelated revisions and clarification keep the same thread; scope changes 
     await f.turn(changed, 'a', `fresh-${index}`);
     assert.doesNotMatch(JSON.stringify(f.history.get(`puck-${index + 1}`)), /marker/);
   }
+});
+
+test('character follows the profile across restart and selection, never the routing history', async t => {
+  const dir = fs.mkdtempSync('.amp/in/orb-backup/character-');
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const store = new CueStore(dir, { ownerId: 'user_owner', kind: 'personal', helperId: 'helper', base: '/' });
+  const parts = ['user_owner', 'helper', '/', store.generation];
+  const profile = JSON.stringify(parts);
+  store.change(0, { kind: 'subject', subject: { id: 'launch', title: 'Launch', project: null } });
+  const question = 'Which day?';
+  store.change(1, { kind: 'ask', id: 'day', subject: 'launch', content: { question, summary: 'Launch', blocking: null, dueAt: null,
+    sources: [{ thread: 'T-launch', message: 'M-day', hash: cueSourceHash(question) }] } });
+  store.close();
+  const open = () => {
+    const db = new Database(`${dir}/cue-discussions.sqlite`);
+    db.prepare('ATTACH DATABASE ? AS knowledge').run(`${dir}/cue-record-v1.sqlite`);
+    return db;
+  };
+  const custom = { name: 'Finch', style: 'warm', voice: 'local-only' };
+  const settings = open();
+  discussionCharacter(settings, profile, custom);
+  settings.close();
+  const db = open();
+  t.after(() => db.close());
+  for (const i of parts.keys()) assert.equal(discussionCharacter(db, JSON.stringify(parts.with(i, 'other'))), null);
+  const inputs: any[] = [];
+  const agent = (id: string, selected = true) => new Discussions(db, JSON.stringify([profile, id]), async prompt => {
+    inputs.push(JSON.parse(prompt));
+    return 'Tuesday';
+  }, profile, true, new AbortController().signal, selected);
+  const turn = (chat: Discussions, text: string) => chat.discuss({ ask: 'day', question, id: text, text }, async () => true);
+  await turn(agent('codex:A'), 'First');
+  await assert.rejects(turn(agent('puck', false), 'Blocked'), /Select an agent/);
+  const next = agent('claude:B');
+  assert.deepEqual(next.character(), custom);
+  await turn(next, 'Second');
+  next.character(null);
+  await turn(agent('codex:A'), 'Third');
+  assert.deepEqual(inputs.map(i => [i.character, i.style, i.history.length]), [['Finch', 'warm', 0], ['Finch', 'warm', 1], ['Puck', 'natural', 2]]);
+  assert.doesNotMatch(JSON.stringify(inputs), /local-only/);
+  assert.doesNotMatch(JSON.stringify(next.forRouting('day')), /Finch|warm|local-only|Blocked/);
+  assert.deepEqual((await next.view('day')).map(t => [t.name, t.provider]), [['Finch', 'Codex'], ['Finch', 'Claude Code'], ['Puck', 'Codex']]);
 });
 
 test('style cannot specify orders or targets', () => {
