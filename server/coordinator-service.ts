@@ -256,8 +256,12 @@ export async function cueRoute(input: unknown, signal: AbortSignal) {
       const owner = accountUserId();
       const work = await workThread(thread, owner, true);
       if (!work || work.archived) return null;
-      // lastReply skips later prompts. A collaborator may already have answered this worker.
-      const last = (await sourceHistory(thread, true)).at(-1);
+      // Use the cached length only as an index. A new prompt or a truncated history must fail this fresh read.
+      const count = (await sourceHistory(thread)).length;
+      if (!count) return null;
+      const tail = await amp.messagesPage(thread, count - 1, 2);
+      if (tail.messages.length !== 1 || tail.nextMessageIndex !== null) return null;
+      const last = tail.messages[0];
       if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.state.stopReason !== 'end_turn'
         || cueSourceHash(JSON.stringify(last.content)) !== hash) return null;
       return { owner, thread, open: true, blocked: false, latest: last.protocolMessageID ?? last.messageId };
