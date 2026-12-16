@@ -573,10 +573,10 @@
           <button class="home-link" onclick={goHome}>‹ Home</button>
           <div class="thing ask">
           <header class="hd"><p class="where">{#if s.project}<span class="proj">{s.project.name}</span>{/if}<span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
-          {#if worker}<p class="asked">Asked by <b>{worker.title}</b>{#if starter}{' · '}Started from <a href={`https://ampcode.com/threads/${starter.id}`} target="_blank" rel="noopener noreferrer">{starter.title}</a>{/if}</p>{/if}
           {#if provisional(current)}<small>Provisional</small>{/if}
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
+          {#if worker}<p class="asked">Asked by <b>{worker.title}</b>{#if starter}{' · '}Started from <a href={`https://ampcode.com/threads/${starter.id}`} target="_blank" rel="noopener noreferrer">{starter.title}</a>{/if}</p>{/if}
           <div class="body summary">{@render sum(current)}</div>
           <!-- One block of the report, exactly as written, when seeing it helps decide (decided 2026-12-09). -->
           {#if current.show}{@const code = codeOf(current.show)}<figure class="shown md">{@html markdown(current.show)}{#if code !== null}<button class="text-btn copy" onclick={() => copyShown(code)}>{copied ? 'Copied' : 'Copy'}</button>{/if}</figure>{/if}
