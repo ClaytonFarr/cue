@@ -110,6 +110,44 @@ const assent = 'Sounds good, go with your suggestion.';
 const recommendation = 'Work recommends: April. Dropped 17 rows.';
 const months = 'May or April?';
 
+for (const [intent, text] of [
+  ['answer', '  Linen. '], ['ask-worker', 'Which swatches did you photograph?'],
+] as const) test(`M8 fallback: a Discuss conflict can offer an exact ${intent} but never send it directly`, async ctx => {
+  const { t, submit, state, chat, work, prompts, discussions } = await routing('Fabric: linen or canvas?');
+  ctx.after(t.close);
+  state.intent = 'discuss';
+  work.workerText += '\nThe swatches are ready.';
+  const session = chat();
+  session.record({ ask: 'ask-pricing', id: 'prior', kind: 'discuss', text: 'Any concerns?', reply: 'Check the swatches.' });
+  const offer = await submit({ text }, session);
+  assert.equal(offer.intent, 'clarify');
+  assert.ok(offer.quoteId);
+  assert.ok(offer.reply.includes(`Price audit (T-price): “${text}”`));
+  assert.deepEqual(discussions, []);
+  assert.deepEqual(t.attempts, []);
+  const confirm = () => submit({ id: crypto.randomUUID(), quoteId: offer.quoteId, text: 'Send quote' }, session);
+  assert.equal((await confirm()).intent, intent);
+  await assert.rejects(confirm());
+  assert.deepEqual(t.texts('T-price'), [text]);
+  assert.equal(prompts.length, 1);
+});
+
+for (const [text, source] of [
+  ['Linen', ''], ['Linen?', 'Fabric: linen or canvas?'], ['Linen or canvas', 'Fabric: linen or canvas?'],
+  ['The first option', 'Fabric: linen or canvas?'], ['Maybe linen', 'Fabric: linen or canvas?'],
+  ['Use your suggestion', 'Fabric: linen or canvas?'], ['Linen and my password', 'Fabric: linen or canvas?'],
+  ['Which swatches did you photograph?', 'Only thread samples.'], ['Which swatches did you photograph for it?', 'The swatches are ready.'],
+  ['Which private swatches did you photograph?', 'The swatches are ready.'],
+]) test(`M8 fallback: no quote or delivery for ${text} with source ${source}`, async ctx => {
+  const { t, submit, state, chat, work } = await routing('Fabric: linen or canvas?', 'The swatches are ready.');
+  ctx.after(t.close);
+  state.intent = 'discuss'; work.workerText = source;
+  const session = chat();
+  session.record({ ask: 'ask-pricing', id: 'prior', kind: 'discuss', text: 'Any concerns?', reply: 'Check the private swatches.' });
+  assert.equal((await submit({ text }, session)).quoteId, undefined);
+  assert.deepEqual(t.attempts, []);
+});
+
 for (const [intent, text, confirmation] of [
   ['answer', 'Use slate for the roof.', 'Yes, please send it.'],
   ['ask-worker', 'Which panels did you measure?', 'Send that please'],
@@ -348,11 +386,14 @@ for (const [question, text, intent] of [
     assert.deepEqual(discussions, []);
     assert.deepEqual(t.texts('T-price'), proposal === intent ? [text] : []);
     if (proposal === 'discuss') {
-      assert.match(result.reply, /^[^?]{1,199}\?$/);
+      if (text === 'Zinc') {
+        assert.ok(result.quoteId);
+        assert.match(result.reply, /Price audit \(T-price\): “Zinc”\?/);
+      } else assert.match(result.reply, /^[^?]{1,199}\?$/);
       const next = await submit({ text, id: crypto.randomUUID() });
       assert.equal(next.intent, 'clarify');
       assert.doesNotMatch(next.reply, /\?/);
-      assert.deepEqual(chat().turns('ask-pricing').map(t => t.kind), ['clarify', 'clarify']);
+      assert.deepEqual(chat().turns('ask-pricing').map(t => t.kind), result.quoteId ? ['clarify'] : ['clarify', 'clarify']);
       assert.deepEqual(t.attempts, []);
     }
   }
