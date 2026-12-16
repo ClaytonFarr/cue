@@ -245,12 +245,21 @@ test('M8 replacement: a named option keeps real discussion and masks only the of
   assert.doesNotMatch(prompts[1], /Send quote|Yes, send it/);
 });
 
-test('M8 replacement: uncertain words stay out of subsequent provider history', async ctx => {
-  const { chat, confirm, t, prompts } = await quoted(ctx);
-  const text = 'Maybe Monday';
+for (const text of ['Maybe Monday', 'Monday or Friday', 'Use your suggestion', 'Not Monday', 'Send it but change Friday to Monday']) test(`M8 replacement: keep ${text} local even with an eager agent`, async ctx => {
+  const { chat, confirm, t, prompts, state } = await quoted(ctx);
+  state.intent = 'answer'; state.quote = undefined;
   assert.equal((await confirm({ text })).intent, 'clarify');
   assert.equal(chat.forRouting('ask-pricing').length, 1);
   assert.equal(prompts.length, 1);
+  assert.deepEqual(t.attempts, []);
+});
+
+test('M8 replacement: a discussion sees the earlier draft without the offer', async ctx => {
+  const { confirm, t, discussions, state } = await quoted(ctx);
+  state.intent = 'discuss'; state.quote = undefined;
+  assert.equal((await confirm({ text: 'What are the tradeoffs?' })).intent, 'discuss');
+  assert.match(discussions[0], /Friday/);
+  assert.doesNotMatch(discussions[0], /Send quote|Yes, send it/);
   assert.deepEqual(t.attempts, []);
 });
 
