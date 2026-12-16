@@ -1,0 +1,144 @@
+/** Lane P. Each helper starts in a fresh process with only a synthetic profile and mocked transports. */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { mock, test } from 'node:test';
+
+const cases = ['chatgpt', 'chatgpt-lost', 'chatgpt-disconnected', 'claude', 'claude-signed-out', 'puck'];
+if (process.argv[2] === '--helper') await helper(process.argv[3], process.argv[4], process.argv[5]);
+else for (const scenario of cases) test(`background reading: ${scenario}`, () => {
+  fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
+  const home = fs.mkdtempSync(path.resolve('.amp/in/orb-backup/reading-'));
+  try {
+    let id = '';
+    for (const phase of ['fail', 'restart']) {
+      const child = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--import', 'tsx',
+        import.meta.filename, '--helper', scenario, phase, id], {
+        env: { HOME: home, CUE_HOME: home, CUE_SENDING: '0', CUE_RUNNER_ID: 'fixture' },
+        encoding: 'utf8', timeout: 15_000,
+      });
+      assert.equal(child.status, 0, `${scenario}/${phase}: ${child.error ?? child.stderr}`);
+      id = child.stdout.trim();
+      assert.match(id, /^a-[a-f0-9]{24}$/);
+    }
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+async function helper(scenario: string, phase: string, saved: string) {
+  const retry = phase === 'restart';
+  const owner = 'user_fixture', id = 'chatgpt:fixture', email = 'fixture@example.org';
+  const direct: string[] = [], events: string[] = [];
+  const unexpected = (method: string) => { direct.push(method); throw Error(method); };
+  globalThis.fetch = async () => unexpected('fetch');
+  const replace = (file: string, namedExports: Record<string, unknown>) =>
+    mock.module(new URL(`../server/${file}.ts`, import.meta.url), { namedExports });
+  replace('account-auth', { VERIFIED_AUTH: true, LOCAL_AUTH: true, accountUserId: () => owner,
+    accountToken: () => 'fixture', onAccountAuthStop: () => {} });
+  replace('deploy', { events: { emit() {} } });
+  let active: string | null = null, signedIn = true;
+  class ChatGPT {
+    codexAvailable = true;
+    choices = [{ id, name: email, saved: true }];
+    get activeId() { return active; }
+    resume(key: string) { direct.push('resume'); active = key; }
+    async disconnect() { direct.push('disconnect'); active = null; this.choices[0].saved = false; return true; }
+    async discuss() { return unexpected('ChatGPT'); }
+  }
+  replace('chatgpt', { ChatGPT, RejectedGrant: class extends Error {} });
+  replace('chatgpt-login', { login: async () => unexpected('login') });
+  replace('claude-agent', { claudeLogin: async () => { direct.push('check'); return signedIn ? { email } : 'signed-out'; },
+    claudeTurn: async () => unexpected('Claude') });
+  const question = 'Should we keep the annual price?', summary = 'Checkout still charges $249.';
+  const reports = new Map(['Pricing is ready.\n\n' + question, 'The export passed validation.'].map((text, i) =>
+    [`T-work${i}`, { message: `M-report${i}`, text, content: [{ type: 'text', text }] }]));
+  const now = new Date().toISOString();
+  const work = [...reports].map(([id, r], i) => ({ id, title: i ? 'Export' : 'Pricing', kind: 'chat', state: 'idle',
+    finished: r.message, finishedAt: now, updatedAt: now, asking: i ? null : 'Confirm price' }));
+  replace('sidebar', { CUE_BACKGROUND: 'Cue (background)', sidebar: async () => ({ work }), puckConversation: async () => null });
+  const reading = `T-${phase}`;
+  replace('amp/internal', { startPuck: async () => { events.push(`start:${reading}`); return reading; },
+    amp: { update: async (t: string, data: { title: string }) => events.push(`title:${t}:${data.title}`),
+      threads: async () => ({ threads: work.map(w => ({ id: w.id, creatorUserID: owner })) }) } });
+  replace('amp/cli', { amp: async () => '[]', threadCommands: { archive: async (t: string) => {
+    events.push(`archive:${t}`);
+    if (!retry && scenario.endsWith('lost')) throw Error('archive refused');
+  } } });
+  replace('amp/history', { findHistoryMessage: async () => null, ownWords: async () => [],
+    allMessages: async (t: string) => [{ role: 'assistant', state: { type: 'complete' },
+      protocolMessageID: reports.get(t)?.message, content: reports.get(t)?.content }],
+    lastReply: async (t: string) => {
+      if (reports.has(t)) return reports.get(t);
+      events.push(`reply:${t}`);
+      return { message: 'M-reading', text: JSON.stringify({ asks: [{ report: 1, subject: 'Pricing',
+        question: 'Keep $249?', summary, blocking: null, dueAt: null }] }) };
+    } });
+  const { localModels } = await import('../server/model-setup.ts');
+  const accounts = localModels();
+  assert.equal(accounts.status().selected, 'puck');
+  const claude = scenario.startsWith('claude');
+  if (claude) {
+    await accounts.change({ action: 'check' });
+    await accounts.change({ action: 'claude', email });
+    if (scenario.endsWith('signed-out')) { signedIn = false; await accounts.change({ action: 'check' }); }
+  } else if (scenario !== 'puck') {
+    await accounts.change({ action: 'resume', id });
+    if (scenario.endsWith('lost')) active = null;
+    if (scenario.endsWith('disconnected')) await accounts.change({ action: 'disconnect', id });
+  }
+  assert.deepEqual(direct.splice(0), claude ? Array(signedIn ? 2 : 3).fill('check') :
+    scenario === 'puck' ? [] : scenario.endsWith('disconnected') ? ['resume', 'disconnect'] : ['resume']);
+  const before = structuredClone(accounts.status());
+  assert.equal(before.selected, claude ? 'claude' : scenario === 'puck' ? 'puck' : id);
+  assert.equal(before.blocked, scenario.includes('-'));
+  const sends: { text: string }[][] = [];
+  replace('amp/threadSocket', { messageId: () => 'M-test', threadSocket: (t: string) => ({
+    call: async (run: Function) => run({ sendBlocks: async (blocks: { text: string }[], mode: string) => {
+      events.push(`send:${t}:${mode}`);
+      sends.push(blocks);
+      if (!retry) {
+        saved = await provisional();
+        service.opened(saved);
+        throw Error('reading refused');
+      }
+    } }),
+  }) });
+  const { cueCatchUpNow, cueKnowledge, cueProgress } = await import('../server/coordinator-service.ts');
+  const service = cueKnowledge();
+  async function provisional() {
+    const { record, provisional } = await service.read();
+    assert.equal(record.asks.length, 1);
+    const ask = record.asks[0];
+    assert.deepEqual(provisional, [ask.id]);
+    assert.equal(ask.question, question);
+    assert.deepEqual(ask.sources.map(s => [s.thread, s.message]), [['T-work0', 'M-report0']]);
+    return ask.id;
+  }
+  const leftover = scenario.endsWith('lost');
+  if (!retry) {
+    await assert.rejects(cueCatchUpNow(), /reading refused/);
+    assert.equal(cueProgress().sync?.ok, false);
+    assert.equal(await provisional(), saved);
+    assert.equal((await cueCatchUpNow()).failures, 1);
+  } else {
+    assert.equal(await provisional(), saved);
+    const result = await cueCatchUpNow();
+    assert.equal(result.read, 2, 'restart missed due reports');
+    assert.equal(cueProgress().sync?.ok, true);
+    const { record, provisional: remaining } = await service.read();
+    assert.deepEqual(remaining, []);
+    assert.deepEqual(record.asks.map(a => [a.id, a.question, a.summary]), [[saved, question, summary]]);
+    assert.equal((await cueCatchUpNow(true)).read, 0);
+  }
+  assert.deepEqual(direct, [], 'direct provider request');
+  assert.deepEqual(accounts.status(), before, 'selection changed');
+  assert.deepEqual(events, [...(retry && leftover ? ['archive:T-fail'] : []), `start:${reading}`,
+    `title:${reading}:Cue (background)`, `send:${reading}:puck`, ...(retry ? [`reply:${reading}`] : []), `archive:${reading}`]);
+  assert.equal(sends[0].length, 1);
+  assert.ok(sends[0][0].text.includes(question));
+  assert.match(sends[0][0].text, /export passed validation/);
+  assert.match(sends[0][0].text, /Do not run tools, change anything, or message any thread/);
+  const file = path.join(process.env.CUE_HOME!, 'state', `cue-producer-${owner}-readings.json`);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), !retry && leftover ? ['T-fail'] : [], 'wrong archive backlog');
+  process.stdout.write(saved);
+}
