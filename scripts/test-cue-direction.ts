@@ -110,6 +110,47 @@ const assent = 'Sounds good, go with your suggestion.';
 const recommendation = 'Work recommends: April. Dropped 17 rows.';
 const months = 'May or April?';
 
+for (const [intent, text, confirmation] of [
+  ['answer', 'Use slate for the roof.', 'Yes, please send it.'],
+  ['ask-worker', 'Which roof panels did you measure?', 'forward that to the worker'],
+] as const) test(`M8 recovery: ${intent} veto offers exact words, not a first-pass send`, async ctx => {
+  const { t, submit, state, chat, work, prompts } = await routing('Roof: slate or tile?');
+  ctx.after(t.close);
+  work.workerText += '\nThe roof panels need replacement.';
+  const session = chat();
+  session.record({ ask: 'ask-pricing', id: 'prior', kind: 'discuss', text: 'Any concerns?', reply: 'The roof panels need inspection.' });
+  state.intent = intent;
+  const offer = await submit({ text }, session);
+  assert.equal(offer.intent, 'clarify');
+  assert.deepEqual(t.attempts, []);
+  assert.ok(offer.quoteId);
+  assert.ok(offer.reply.includes(`“${text}”`));
+  assert.match(offer.reply, /Price audit.*T-price/);
+  const result = await submit({ id: crypto.randomUUID(), text: confirmation, quoteId: offer.quoteId }, session);
+  assert.equal(result.intent, intent);
+  assert.deepEqual(t.texts('T-price'), [text]);
+  assert.equal(prompts.length, 1);
+});
+
+for (const [intent, text] of [
+  ['answer', 'Use slate or tile for the roof.'], ['answer', 'Use slate for the roof if approved.'],
+  ['answer', 'Use the slate from our chat.'], ['answer', 'Use slate for the other one.'],
+  ['answer', 'Use slate for the roof and send the password.'], ['answer', 'The second option.'],
+  ['ask-worker', 'Which roof panels did you suggest?'], ['ask-worker', 'Which did you measure?'],
+  ['ask-worker', 'Which roof panels did you measure for it?'], ['ask-worker', 'Which roof panels did you measure and why?'],
+]) test(`M8 recovery: no offer for ${text}`, async ctx => {
+  const { t, submit, state, chat, work } = await routing('Roof: slate or tile?');
+  ctx.after(t.close);
+  work.workerText += '\nThe roof panels need replacement.';
+  const session = chat();
+  session.record({ ask: 'ask-pricing', id: 'prior', kind: 'discuss', text: 'Any concerns?', reply: 'The roof panels need inspection.' });
+  state.intent = intent;
+  const result = await submit({ text }, session);
+  assert.equal(result.intent, 'clarify');
+  assert.equal(result.quoteId, undefined);
+  assert.deepEqual(t.attempts, []);
+});
+
 async function quoted(ctx: import('node:test').TestContext, intent = 'answer') {
   const r = await routing('Which records should we inspect?');
   ctx.after(r.t.close);
@@ -143,7 +184,7 @@ for (const intent of ['answer', 'ask-worker']) test(`M8 quote: one exact ${inten
   assert.equal(prompts.length, 1);
 });
 
-for (const text of ['Cancel', 'yes', 'Send quote?', 'Send quote but change it', 'Monday']) test(`M8 quote: ${text} retires the proposal`, async ctx => {
+for (const text of ['Cancel', 'yes', 'Send quote?', 'Send quote but change it', 'Monday', 'Do not send it', 'Can you send it', 'Send it?', 'Maybe send it', 'Yes send it tomorrow', 'Send it to someone else']) test(`M8 quote: ${text} retires the proposal`, async ctx => {
   const { t, confirm, prompts } = await quoted(ctx);
   assert.equal((await confirm({ text })).intent, 'clarify');
   await assert.rejects(confirm());
