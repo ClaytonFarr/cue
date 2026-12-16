@@ -1,5 +1,7 @@
 # Cue fresh build
 
+Dec 16 order decision from Clayton via Puck, after plan revision 5: “Then start Tier 2 with M8 (agent routing) under the normal builder and reviewer rules. Deferring only changes the order.” [M8 checks](m8.md) start at reviewed `43d533d`. Tier 1 speaker interruptions and room proof remain open on `cue-next-t1`. No merge from that branch. M4 to M7 remain required; none supplies a prerequisite for routing one owned ask to its source. This supersedes the earlier Tier 3 routing order and advisory-only controls.
+
 Decided Dec 15, 2026. Sources: Cue fresh build plan, revision 2 (approved plan and permission list via Puck); [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built) at `e6c6ab2`; Dec 15 build brief and repo and global guidance. Start `cue-next` at `origin/main` (`f2e4386`), never `cue-integrated`. [M0 passed independent review](m0-baseline.md) on `32dfda9`. [M1 passed](m1.md) after focused recheck on `fdc75f6`. [M2 passed independent review](m2.md) on `df41f99`. M3 and later checks remain **Not Verified**. Open questions keep main's behavior in Tier 1. Keep saved records readable by main throughout Tier 1.
 
 ## Spec and acceptance checks
