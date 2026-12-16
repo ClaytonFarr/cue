@@ -82,10 +82,10 @@ async function routing(question?: string, summary?: string) {
   const { generation, record } = await t.service.read();
   const ask = record.asks[0];
   const request = { generation, revision: record.revision, ask: ask.id, text: '  Keep $249.\n', id: D1 };
-  const work = { thread: 'T-price', owner: scope.ownerId, latest: 'M-price', open: true, blocked: false, collaborators: 2, workerText: `${ask.question}\nI recommend April.` };
+  const work = { thread: 'T-price', title: 'Price audit', owner: scope.ownerId, latest: 'M-price', open: true, blocked: false, collaborators: 2, workerText: `${ask.question}\nI recommend April.` };
   const focus = new AbortController(), agent = new AbortController();
   const state = { owner: scope.ownerId, generation, revision: record.revision, provisional: false, competing: false,
-    resolved: false, pending: false, turns: 0, intent: 'answer', basis: 'message', after: () => {}, claim: () => {} };
+    resolved: false, pending: false, turns: 0, intent: 'answer', basis: 'message', quote: undefined as string | undefined, after: () => {}, claim: () => {} };
   const access = { owner: () => state.owner, work: async () => work, knowledge: { read: async () => {
     const read = await t.service.read();
     const reserved = read.record.directions.length > 0;
@@ -101,7 +101,7 @@ async function routing(question?: string, summary?: string) {
   const submit = (patch = {}, selected = chat()) => routeMessage({ ...request, ...patch }, access, t.directions, {
     signal: AbortSignal.any([focus.signal, agent.signal, selected.disclosureSignal(ask.id)]),
     chat: selected,
-    generate: async prompt => { prompts.push(prompt); state.turns++; state.after(); return JSON.stringify({ intent: state.intent, basis: state.intent === 'answer' ? state.basis : undefined }); },
+    generate: async prompt => { prompts.push(prompt); state.turns++; state.after(); return JSON.stringify({ intent: state.intent, basis: state.intent === 'answer' ? state.basis : undefined, quote: state.quote }); },
   });
   return { t, submit, state, work, focus, agent, chat, prompts, discussions, reopen: () => { db.close(); db = open(); } };
 }
@@ -109,6 +109,76 @@ async function routing(question?: string, summary?: string) {
 const assent = 'Sounds good, go with your suggestion.';
 const recommendation = 'Work recommends: April. Dropped 17 rows.';
 const months = 'May or April?';
+
+async function quoted(ctx: import('node:test').TestContext, intent = 'answer') {
+  const r = await routing('Which records should we inspect?');
+  ctx.after(r.t.close);
+  const chat = r.chat();
+  const text = intent === 'answer' ? 'Friday.' : 'Which records did you inspect?';
+  r.state.intent = 'clarify'; r.state.quote = intent;
+  const offer = await r.submit({ text }, chat);
+  assert.equal(offer.intent, 'clarify');
+  assert.ok(offer.reply.includes(`“${text}”`));
+  assert.match(offer.reply, /Price audit.*T-price/);
+  assert.match(offer.reply, /Send quote/i);
+  assert.equal(chat.turns('ask-pricing')[0].reply, offer.reply);
+  assert.ok(offer.quoteId);
+  assert.deepEqual(r.t.attempts, []);
+  const confirm = (patch = {}) => r.submit({ id: crypto.randomUUID(), text: 'Send quote.', quoteId: offer.quoteId, ...patch }, chat);
+  return { ...r, chat, text, confirm };
+}
+
+for (const intent of ['answer', 'ask-worker']) test(`M8 quote: one exact ${intent} despite concurrent and repeated confirmations`, async ctx => {
+  const { t, confirm, text, prompts, chat } = await quoted(ctx, intent);
+  const id = crypto.randomUUID();
+  const results = await Promise.allSettled([confirm({ id }), confirm()]);
+  assert.equal(results[0].status, 'fulfilled');
+  assert.equal(results[0].value.intent, intent);
+  assert.equal(results[1].status, 'rejected');
+  await assert.rejects(confirm({ id }));
+  await assert.rejects(confirm());
+  assert.deepEqual(t.sends, ['T-price']);
+  assert.deepEqual(t.texts('T-price'), [text]);
+  assert.equal(chat.turns('ask-pricing').at(-1)?.text, text);
+  assert.equal(prompts.length, 1);
+});
+
+for (const text of ['Cancel', 'yes', 'Send quote?', 'Send quote but change it', 'Monday']) test(`M8 quote: ${text} retires the proposal`, async ctx => {
+  const { t, confirm, prompts } = await quoted(ctx);
+  assert.equal((await confirm({ text })).intent, 'clarify');
+  await assert.rejects(confirm());
+  assert.deepEqual(t.attempts, []);
+  assert.equal(prompts.length, 1);
+});
+
+for (const fault of ['ask', 'id', 'worker', 'title', 'source', 'revision', 'history', 'revoke', 'claim', 'dialog', 'abort']) test(`M8 quote: refuse changed ${fault}`, async ctx => {
+  const { t, confirm, state, work, chat, focus } = await quoted(ctx);
+  const ask = 'ask-pricing';
+  if (fault === 'worker') work.thread = 'T-copy';
+  if (fault === 'title') work.title = 'New title';
+  if (fault === 'source') work.workerText += ' Changed.';
+  if (fault === 'revision') state.revision++;
+  if (fault === 'history') chat.record({ ask, id: 'other', text: 'other', kind: 'clarify', reply: 'Which?' });
+  if (fault === 'revoke') chat.permission(ask, { token: chat.permission(ask).token, allow: false });
+  if (fault === 'claim') state.claim = () => { work.workerText += ' Changed.'; };
+  if (fault === 'dialog') work.blocked = true;
+  if (fault === 'abort') focus.abort();
+  await assert.rejects(confirm(fault === 'ask' ? { ask: 'ask-copy' } : fault === 'id' ? { quoteId: crypto.randomUUID() } : { revision: state.revision }));
+  assert.deepEqual(t.attempts, []);
+});
+
+test('M8 quote: no authority from model text, private references or reversed labels', async ctx => {
+  for (const [quote, text] of [['answer', 'Use your suggestion.'], ['answer', 'Which records did you inspect?'], ['ask-worker', 'Friday.'], ['answer', 'My password is violet']]) {
+    const { t, state, submit } = await routing('Which records should we inspect?');
+    ctx.after(t.close);
+    state.intent = 'clarify'; state.quote = quote;
+    const result = await submit({ text });
+    assert.equal(result.intent, 'clarify');
+    assert.equal(result.quoteId, undefined);
+    await assert.rejects(submit({ id: crypto.randomUUID(), text: 'Send quote' }));
+    assert.deepEqual(t.attempts, []);
+  }
+});
 
 for (const [question, text, intent] of [
   ['Copper or Zinc?', 'Zinc', 'answer'],
