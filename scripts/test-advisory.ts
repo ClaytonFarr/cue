@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
-import { advicePrompt, parseAdvice } from './advisory.ts';
+import { advicePrompt, parseAdvice } from '../server/advisory.ts';
 import { modelAccounts } from '../server/model-accounts.ts';
 import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { CueService } from '../server/cue-service.ts';

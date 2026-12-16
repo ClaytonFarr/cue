@@ -17,6 +17,7 @@ const refused = (status: number, message: string): never => { throw Object.assig
 export class CueService {
   constructor(private store: CueStore, private access: Access) {}
   close() { this.store.close(); }
+  revision() { this.access.check(); return this.store.read().revision; }
   opened(id: string) {
     this.access.check();
     this.store.opened(id);

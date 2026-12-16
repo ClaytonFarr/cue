@@ -12,6 +12,7 @@ import { cueCatchUp, type CueWatch } from './cue-producer.ts';
 import { CoordinatorJournal } from './coordinator-journal.ts';
 import { CoordinatorOperations } from './coordinator-operations.ts';
 import { CueDirections } from './cue-direction.ts';
+import { routeMessage } from './cue-route.ts';
 import { sendPuckAvatar } from './puck-avatar.ts';
 
 const allow = previewAccess(process.env.PUBLIC_URL, process.env.CUE_PREVIEW_OWNER_ID, { framed: true });
@@ -335,6 +336,23 @@ server.on('request', async (req, res) => {
       if (p === '/cue/catch-up') return json(res, 200, { ...(await cueCatchUp(cue, { work: async () => fixtureWork(), gapMs: 0,
         report: async thread => { const m = lastMessage(thread); return { message: m.messageId, content: m.content, text: m.content.map((b: any) => b.text ?? '').join('\n') }; },
         interpret: fixtureReader, state: { read: () => watch, write: v => { watch = v; } } })), fixture: true });
+      if (p === '/cue/route') {
+        const stop = new AbortController();
+        res.once('close', () => stop.abort());
+        const owner = () => process.env.CUE_PREVIEW_OWNER_ID!;
+        return json(res, 200, await routeMessage(body, { owner, knowledge: cue,
+          work: async thread => {
+            const source = (await cue.read()).record.asks.find(a => a.id === body.ask)?.sources[0];
+            return { owner: owner(), thread, latest: source?.message ?? '', open: !archivedWork.has(thread), blocked: false };
+          },
+        }, directions, { signal: stop.signal, generate: async input => {
+          await wait(900);
+          const { message } = JSON.parse(input.split('\n').at(-1)!);
+          if (/^ask /i.test(message)) return '{"intent":"ask-worker"}';
+          if (/\?|^discuss/i.test(message)) return '{"intent":"discuss","reply":"In this sample, you can compare both options before deciding. What matters most to you?"}';
+          return '{"intent":"answer"}';
+        } }));
+      }
       if (p === '/cue/direction/plan') return json(res, 200, await directions.plan(body));
       if (p === '/cue/direction') return json(res, 200, await directions.send(body));
       const leg = /^\/cue\/direction\/legs\/([\w-]{16,100})\/(cancel|approve)$/.exec(p);

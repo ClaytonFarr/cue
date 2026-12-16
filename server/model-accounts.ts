@@ -106,5 +106,5 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
   function close() {
     scope.abort();
   }
-  return { status, change, bind, start, close };
+  return { status, change, bind, start, close, get session() { return scope.signal; } };
 }

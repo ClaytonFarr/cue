@@ -315,11 +315,41 @@
   // With a recommendation, it leads as the one filled button and the other options are secondary (Clayton, 2026-12-09).
   const pick = $derived(current ? recommended(current) : null);
   const orderedAnswers = $derived(offered && pick ? [pick, ...offered.filter(o => o !== pick)] : offered);
-  /** An answer button sends its option to the work that asked, as a reply; words already in the box go with it, after it. */
-  function answer(option: string) {
-    if (!current) return;
-    const draft = drafts[current.id] ?? '';
-    void direct(draft.trim() ? `${option}\n\n${draft}` : option);
+  let turn = $state<{ ask: string; text: string; controller: AbortController } | null>(null);
+  let feedback = $state<{ ask: string; question: string; message: string; reply: string } | null>(null);
+  $effect(() => {
+    if (turn && (!active || workOpen || selected !== turn.ask || drafts[turn.ask] !== turn.text || pane === 'overview')) turn.controller.abort();
+  });
+  onDestroy(() => turn?.controller.abort());
+
+  async function routeDraft(ask: CueAsk, text: string) {
+    if (!snapshot) return;
+    const controller = new AbortController();
+    const id = `d-${crypto.randomUUID()}`;
+    const report = (reply: string, message = '') => { feedback = { ask: ask.id, question: ask.question, message, reply }; };
+    sending = true;
+    feedback = null;
+    turn = { ask: ask.id, text, controller };
+    try {
+      const result = await api<{ intent: string; reply?: string; view?: NonNullable<typeof dirView> }>('cue/route', {
+        id, ask: ask.id, generation: snapshot.generation, revision: snapshot.record.revision, text,
+      }, 'POST', controller.signal);
+      if (controller.signal.aborted) return;
+      if (result.view) {
+        dirView = result.view;
+        directionRequest++;
+        await refresh();
+      } else if (result.reply) report(result.reply, text);
+      else throw Error('Check delivery before trying again.');
+      if (drafts[ask.id] === text && result.intent !== 'clarify' && !result.view?.directions.some(d => d.id === id && d.legs[0].state === 'cancelled')) {
+        drafts[ask.id] = ''; store.set(`compose:cue:${ask.id}`, null);
+      }
+      await tick();
+      document.querySelector(`[data-direction="${id}"], [data-route-feedback]`)?.scrollIntoView({ block: 'nearest' });
+    } catch (e: any) {
+      report(controller.signal.aborted || e.unreachable ? 'Submission interrupted. Check delivery before trying again.' : failure(e));
+      void loadDirections();
+    } finally { sending = false; turn = null; }
   }
   async function direct(typed?: string) {
     if (!current || sending) return;
@@ -329,6 +359,9 @@
     if (!dirView?.enabled) return say('Sending direction is not enabled here yet. Your draft is kept.');
     if (composer?.busy()) return say('Finish or discard the dictation first.');
     if (split) return say('Finish the pending answer first. Your draft is kept.');
+    if (current.pending || stale(current)) { error = 'Evidence changed. Review the update first. Nothing sent.'; return; }
+    if (provisional(current)) return say('Still checking this ask. Your draft is kept.');
+    if (!typed && !correcting) return routeDraft(current, text);
     sending = true;
     try {
       const ask = current.id, corrects = correcting;
@@ -571,7 +604,7 @@
           <button class="home-link" onclick={goHome}>‹ Home</button>
           <div class="thing ask">
           <header class="hd"><p class="where"><span class="proj">{s.project?.name ?? 'Personal'}</span><span class="eff">{s.title}</span>{#if current.state === 'resolved'}<span class="kind">Done</span>{:else if current.blocking}<span class="kind">Work is stopped until you answer</span>{:else if current.dueAt !== null}<span class="kind">Due {day(current.dueAt)}</span>{/if}</p>
-          {#if provisional(current)}<small>Provisional</small>{/if}
+          {#if provisional(current)}<small>Provisional · Checking this ask. Your draft stays here. <a href={`https://ampcode.com/threads/${current.sources[0].thread}`} target="_blank" rel="noreferrer">Open in Amp</a></small>{/if}
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
           <div class="body summary">{@render sum(current)}</div>
@@ -589,7 +622,7 @@
                is a quiet link at the end. Answering in your own words is the box below. -->
           <div class="chips actions">
             {#if offered}
-              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
+              {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending || !!drafts[current.id]?.trim() || provisional(current)} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}`} onclick={() => direct(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
               {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
             {/if}
             <!-- The quiet actions and Details wrap as one group, so they never split across lines. An ask whose return time
@@ -602,6 +635,12 @@
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
           {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
+          {#if feedback?.ask === current.id && feedback.question === current.question}
+            <section class="handoff" data-route-feedback role="status">
+              {#if feedback.message}<p class="msg">{feedback.message}</p><p class="meta">Only here · Nothing sent to the worker</p>{/if}
+              <p class="msg">{feedback.reply}</p>
+            </section>
+          {/if}
           <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
           </div></div>
           {#if ordered.find(a => a.id !== current.id && subject(a.subject))}{@const n = ordered.find(a => a.id !== current.id && subject(a.subject))!}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
@@ -658,13 +697,14 @@
         {@const onAsk = Boolean(selected && current) && (current?.state !== 'resolved' || Boolean(drafts[current.id]?.trim())) && pane !== 'overview'}
         {@const value = onAsk ? drafts[current!.id] ?? '' : homeDraft}
         {@const sug = !onAsk && pane !== 'overview' ? suggestion ?? '' : ''}
+        {#if turn && turn.ask === selected}<p role="status" class="reason">Working on your message…</p>{/if}
         <Composer bind:this={composer} bind:field
           bind:text={() => value, (v) => { if (onAsk) { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); } else homeDraft = v; }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
           attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
-          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : !offered ? `Reply about ${subject(current!.subject)?.title}` : offered.length ? 'Or answer in your own words' : 'Write your answer') : 'Ask or give direction'}
-          suggestion={sug} label="Send" title={onAsk ? (dirView?.enabled ? 'Send direction' : 'Sending direction is not enabled here yet') : 'Send to Puck'}
-          disabled={sending || !value.trim()} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
+          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : askDirections.length ? 'Use Send a Correction to change your reply' : 'Answer, discuss or ask the worker') : 'Ask or give direction'}
+          suggestion={sug} label="Send" title={onAsk ? (correcting ? 'Send correction' : 'Submit to Cue') : 'Send to Puck'}
+          disabled={sending || !value.trim() || (onAsk && !!provisional(current!))} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
           ontalk={from => talkNow(onAsk, from)}
           onkey={(e) => { if (e.key === 'Escape' && onAsk && correcting) { e.preventDefault(); e.stopPropagation(); correcting = null; } }}
           menu={onAsk && current?.state !== 'resolved' ? askMenu : undefined}>

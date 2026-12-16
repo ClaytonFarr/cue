@@ -21,6 +21,8 @@ import { CueService } from './cue-service.ts';
 import { CueDirections } from './cue-direction.ts';
 import { puckAsker } from './puck-ask.ts';
 import { trial, readOnly } from './trial.ts';
+import { routeMessage } from './cue-route.ts';
+import { routingAgent } from './model-setup.ts';
 
 let root: CoordinatorOperations | undefined;
 let knowledge: CueService | undefined;
@@ -231,12 +233,38 @@ function cueSending() {
 /** One-shot Puck readings of finished work without Amp's waiting flag, each archived once it answers (server/puck-ask.ts). */
 const askPuck = puckAsker({
   start: async title => { const thread = await startPuck(); await amp.update(thread, { title }).catch(() => {}); return thread; },
-  last: lastReply,
+  last: async thread => {
+    const messages = await allMessages(thread);
+    if (messages.some(m => m.content?.some((b: any) => b.type === 'tool_use' || b.type === 'tool_result'))
+      || messages.filter(m => m.role === 'user').length > 1) throw Error('Unexpected activity in a background reading.');
+    const last = messages.at(-1);
+    if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.state.stopReason !== 'end_turn') return;
+    return { message: last.protocolMessageID ?? last.messageId,
+      text: last.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n') };
+  },
   send: (thread, prompt) => threadSocket(thread).call(s => s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() })).then(() => {}),
   archive: thread => threads.archive(thread),
   unarchived: { read: () => { try { const v = JSON.parse(fs.readFileSync(readingsFile(), 'utf8')); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } },
     write: ids => { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(readingsFile(), JSON.stringify(ids), { mode: 0o600 }); } },
 });
+export async function cueRoute(input: unknown, signal: AbortSignal) {
+  if (!cueSending()) throw Object.assign(Error('Sending is disabled.'), { status: 501 });
+  const agent = routingAgent(prompt => askPuck(CUE_BACKGROUND, prompt), signal);
+  return routeMessage(input, {
+    owner: accountUserId, knowledge: cueKnowledge(),
+    work: async (thread, hash) => {
+      const owner = accountUserId();
+      const work = await workThread(thread, owner, true);
+      if (!work || work.archived) return null;
+      // lastReply skips later prompts. A collaborator may already have answered this worker.
+      const last = (await sourceHistory(thread, true)).at(-1);
+      if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.state.stopReason !== 'end_turn'
+        || cueSourceHash(JSON.stringify(last.content)) !== hash) return null;
+      return { owner, thread, open: true, blocked: false, latest: last.protocolMessageID ?? last.messageId };
+    },
+  }, cueDirections(), agent);
+}
+
 /** Background readings not yet archived (server/puck-ask.ts), per owner. */
 const readingsFile = () => path.join(PATHS.state, `cue-producer-${accountUserId()}-readings.json`);
 const stateFile = (ownerId: string, name: string) => path.join(PATHS.state, `cue-producer-${ownerId}-${name}.json`);

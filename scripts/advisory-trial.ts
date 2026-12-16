@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { advicePrompt, parseAdvice } from './advisory.ts';
+import { advicePrompt, parseAdvice } from '../server/advisory.ts';
 import { puckAsker } from '../server/puck-ask.ts';
 
 const source = fs.readFileSync(new URL('./router-natural.json', import.meta.url));

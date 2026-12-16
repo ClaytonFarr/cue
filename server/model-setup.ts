@@ -13,6 +13,15 @@ import { trial, readOnly } from './trial.ts';
 
 let accounts: ReturnType<typeof modelAccounts> | undefined;
 
+/** Only local installations support agent selection. Trials and account portals use their Amp owner. */
+export function routingAgent(puck: (prompt: string) => Promise<string>, signal: AbortSignal) {
+  if (!LOCAL_AUTH || trial || PORTAL_CHECK) return { generate: puck, signal };
+  const models = localModels();
+  const turn = models.bind(puck);
+  const stop = AbortSignal.any([signal, models.session]);
+  return { signal: stop, generate: (prompt: string) => turn(prompt, async () => { throw Error('Unexpected routing tool'); }, stop) };
+}
+
 export function localModels() {
   if (!LOCAL_AUTH || PORTAL_CHECK || MODE === 'preview' || trial || readOnly) throw Error('Local setup unavailable');
   const owner = accountUserId();

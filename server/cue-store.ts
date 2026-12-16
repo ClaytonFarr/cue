@@ -15,7 +15,7 @@ export type CueVisit = { id: string; subject: string; thread: string | null; pri
 /** What the person wrote and the immutable text per destination. Delivery state lives only in the operation journal. */
 export type CueLeg = { operation: string; destination: string; text: string };
 /** `question` is the ask's question when the direction was given (null for directions saved before it was kept). */
-export type CueDirection = { id: string; ask: string; question: string | null; text: string; legs: CueLeg[]; corrects: string | null; createdAt: number };
+export type CueDirection = { id: string; ask: string; question: string | null; text: string; legs: CueLeg[]; corrects: string | null; createdAt: number; intent?: 'answer' | 'ask-worker' };
 export type CueRecord = { revision: number; subjects: CueSubject[]; asks: CueAsk[]; priorities: CuePriority[]; visits: CueVisit[]; directions: CueDirection[] };
 export type CueChange =
   | { kind: 'subject'; subject: CueSubject }
@@ -55,7 +55,8 @@ function priority(v: unknown): v is Omit<CuePriority, 'retiredAt'> {
     Array.isArray(v.projects) && v.projects.length <= 100 && v.projects.every(id) && new Set(v.projects).size === v.projects.length && (v.expiresAt === null || time(v.expiresAt));
 }
 function direction(v: unknown): v is Omit<CueDirection, 'createdAt'> {
-  return object(v, ['id', 'ask', 'question', 'text', 'legs', 'corrects']) && id(v.id) && id(v.ask) && (v.question === null || text(v.question)) && text(v.text, 16000) && (v.corrects === null || id(v.corrects)) &&
+  return object(v, ['id', 'ask', 'question', 'text', 'legs', 'corrects', ...(v && typeof v === 'object' && 'intent' in v ? ['intent'] : [])]) &&
+    (!('intent' in v) || v.intent === 'answer' || v.intent === 'ask-worker') && id(v.id) && id(v.ask) && (v.question === null || text(v.question)) && text(v.text, 16000) && (v.corrects === null || id(v.corrects)) &&
     Array.isArray(v.legs) && v.legs.length > 0 && v.legs.length <= 8 && v.legs.every((l: unknown) => object(l, ['operation', 'destination', 'text']) && id(l.operation) && thread(l.destination) && text(l.text, 16000)) &&
     new Set(v.legs.map((l: CueLeg) => l.operation)).size === v.legs.length && new Set(v.legs.map((l: CueLeg) => l.destination)).size === v.legs.length;
 }
@@ -172,7 +173,7 @@ export class CueStore {
       const operations = new Set<string>();
       for (const d of record.directions) {
         const { createdAt, ...rest } = d;
-        if (!object(d, ['id', 'ask', 'question', 'text', 'legs', 'corrects', 'createdAt']) || !direction(rest) || !time(createdAt) || !record.asks.some(a => a.id === d.ask) ||
+        if (!direction(rest) || !time(createdAt) || !record.asks.some(a => a.id === d.ask) ||
             (d.corrects !== null && !record.directions.some(e => e.id === d.corrects && e.ask === d.ask && e.createdAt <= createdAt))) return unavailable();
         for (const l of d.legs) { if (operations.has(l.operation)) return unavailable(); operations.add(l.operation); }
       }

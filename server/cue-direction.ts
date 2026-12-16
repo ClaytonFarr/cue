@@ -2,6 +2,9 @@ import type { CoordinatorOperations } from './coordinator-operations.ts';
 import type { Operation } from './coordinator-journal.ts';
 import type { CueService } from './cue-service.ts';
 import type { CueAsk, CueDirection, CueLeg } from './cue-store.ts';
+import type { Focus } from './current-ask.ts';
+
+type Routing = { focus: Focus; intent: 'answer' | 'ask-worker'; beforeClaim: () => Promise<void> };
 
 export type CueLegState = Operation['state'] | 'missing';
 export type CueLegView = CueLeg & { state: CueLegState; held: boolean; approval: boolean; review: boolean; archived: boolean; uncertain: boolean; reply: string | null; updated: number | null };
@@ -55,7 +58,8 @@ export class CueDirections {
     } finally { this.checking = false; }
   }
   /** One send at a time, so the one-correction rule cannot race between two tabs. */
-  send(input: unknown) { const run = this.queue.then(() => this.sendNow(input)); this.queue = run.catch(() => {}); return run; }
+  send(input: unknown, route?: Routing) { const run = this.queue.then(() => this.sendNow(input, route)); this.queue = run.catch(() => {}); return run; }
+  private routing = new Set<string>();
   
   /** `destinations`: work the caller may send to; asks touching it are re-read now, with the ask itself. */
   private async ask(id: unknown, destinations: string[] = []) {
@@ -79,7 +83,7 @@ export class CueDirections {
   }
 
   /** Reserves every leg, records the direction, then starts delivery. A repeated request with the same ID sends nothing new. */
-  private async sendNow(input: unknown) {
+  private async sendNow(input: unknown, route?: Routing) {
     const ops = this.ports.operations() ?? disabled();
     const b = input as Record<string, any>;
     if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['id', 'ask', 'text', 'corrects', 'legs'].includes(k)) ||
@@ -88,6 +92,8 @@ export class CueDirections {
     const text = str(b.text, 16000) ?? fail(400, 'Write the direction first');
     const { read, ask } = await this.ask(b.ask, [b.legs[0]?.destination]);
     const prior = read.record.directions.find(d => d.id === b.id);
+    if (route && (read.record.revision !== route.focus.revision || read.generation !== route.focus.generation || prior || read.record.directions.some(d => d.ask === ask.id)))
+      fail(409, 'This ask changed or already has a reply. Check its receipt.');
     const earlier = b.corrects === null ? null : read.record.directions.find(d => d.id === b.corrects && d.ask === ask.id) ?? fail(404, 'The direction being corrected is unavailable');
     // One correction per direction, so two corrections can never race each other; correct the newest one instead.
     const discovered = await ops.discover();
@@ -121,6 +127,17 @@ export class CueDirections {
       }
     }
     const direction = { id: b.id, ask: ask.id, question: prior?.question ?? ask.question, text, legs, corrects: earlier?.id ?? null };
+    if (route) {
+      this.routing.add(operation);
+      try {
+        await this.service.change(route.focus.generation, route.focus.revision, { kind: 'direction', direction: { ...direction, intent: route.intent } });
+        await ops.dispatch(operation, route.beforeClaim);
+      } catch (error) {
+        await ops.cancel(operation).catch(() => {});
+        throw error;
+      } finally { this.routing.delete(operation); }
+      return this.view();
+    }
     for (let attempt = 0; ; attempt++) {
       const now = await this.service.read();
       try { await this.service.change(now.generation, now.record.revision, { kind: 'direction', direction }); break; }
@@ -148,6 +165,11 @@ export class CueDirections {
     if (!ops) return { enabled: false, directions: [] };
     const recorded = new Set(read.record.directions.flatMap(d => d.legs.map(l => l.operation)));
     const all = (await ops.discover()).operations;
+    // After restart a routed reservation has lost its focus and agent session. Never resume it as a manual answer.
+    for (const d of read.record.directions) if (d.intent) for (const leg of d.legs) {
+      const op = all.find(o => o.id === leg.operation);
+      if (op?.state === 'reserved' && !this.routing.has(leg.operation)) Object.assign(op, await ops.cancel(leg.operation));
+    }
     const byId = new Map(all.map(o => [o.id, o]));
     // Unrecorded reservations hold nothing back and are never shown.
     const operations = all.filter(o => recorded.has(o.id));
@@ -173,7 +195,7 @@ export class CueDirections {
     }) }));
     // A queue can stop (a failed check, a restart, an update now reviewed): start the oldest free leg again.
     // Safe to repeat: the journal's claim lets only one caller send it.
-    for (const d of directions) for (const l of d.legs) if (l.state === 'reserved' && !l.held && !l.review && !l.archived) this.next(ops, l);
+    for (const d of directions) if (!d.intent) for (const l of d.legs) if (l.state === 'reserved' && !l.held && !l.review && !l.archived) this.next(ops, l);
     // Only the open ask needs history. A missing reply must never hide the receipt or delay a send.
     if (selected && this.ports.history) {
       const histories = new Map<string, any[]>();

@@ -21,7 +21,7 @@ export function preload(...paths: string[]) {
   }
 }
 
-export async function api<T = any>(path: string, body?: unknown, method?: string): Promise<T> {
+export async function api<T = any>(path: string, body?: unknown, method?: string, signal?: AbortSignal): Promise<T> {
   const version = accessVersion();
   if (accessError()) throw Object.assign(new Error(accessError()), { status: 403 });
   // A demo state (developer only) answers here; the helper never sees its writes.
@@ -43,6 +43,7 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
     if (Date.now() - started.at < 10_000) return started.answer as Promise<T>;
   }
   const r = await fetch(`${BASE}api/${path}`, {
+    signal,
     method: method ?? (body === undefined ? 'GET' : 'POST'),
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),

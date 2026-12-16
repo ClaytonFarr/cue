@@ -92,7 +92,7 @@ async function routing() {
   } } };
   const submit = (patch = {}) => routeMessage({ ...request, ...patch }, access, t.directions, {
     signal: AbortSignal.any([focus.signal, agent.signal]),
-    generate: async () => { state.turns++; state.after(); return JSON.stringify({ intent: state.intent }); },
+    generate: async () => { state.turns++; state.after(); return JSON.stringify({ intent: state.intent, reply: state.intent === 'discuss' ? 'Consider tax first.' : undefined }); },
   });
   return { t, submit, state, work, focus, agent };
 }
@@ -135,6 +135,19 @@ test('M8: fail closed before disclosure, after generation and at claim, even on 
       assert.deepEqual(t.attempts, [], `${phase} ${key}`);
     } finally { t.close(); }
   }
+});
+
+test('M8: discussion and clarification leave the decision open', async () => {
+  const { t, submit, state } = await routing();
+  try {
+    state.intent = 'discuss';
+    assert.equal((await submit({ text: 'What risks do you see?' })).intent, 'discuss');
+    state.intent = 'answer';
+    assert.equal((await submit({ text: 'ok, do that then' })).intent, 'clarify');
+    assert.deepEqual(t.sends, []);
+    assert.equal((await submit()).intent, 'answer');
+    assert.deepEqual(t.texts('T-price'), ['  Keep $249.\n']);
+  } finally { t.close(); }
 });
 
 test('M8: one user message across concurrent submissions, restart and response loss', async () => {
