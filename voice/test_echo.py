@@ -1,6 +1,7 @@
 """Signal checks with the voice environment's actual LiveKit AEC3. No models or network."""
 
 import unittest
+from unittest.mock import Mock
 
 import numpy as np
 
@@ -80,6 +81,7 @@ class SpeakerAudio(unittest.TestCase):
         for packet in (304, 320):
             with self.subTest(packet=packet):
                 c = Canceller()
+                c._apm = Mock(wraps=c._apm)
                 out = []
                 sent = 0
                 for i in range(0, len(mic) - packet + 1, packet):
@@ -87,8 +89,46 @@ class SpeakerAudio(unittest.TestCase):
                         c.far(playback[sent:sent + 640].tobytes(), 16000)
                         sent += 640
                     out.append(c.near(mic[i:i + packet].tobytes(), 16000))
+                    balance = c._apm.process_reverse_stream.call_count - c._apm.process_stream.call_count
+                    self.assertLessEqual(abs(balance), 4)
                 heard = np.frombuffer(b''.join(out), np.int16)[32000:80000]
                 self.assertLess(heard.std(), .05 * mic[32000:80000].std())
+
+    def test_partial_packet_pause_or_late_notification(self):
+        rng = np.random.default_rng(42)
+        source = rng.integers(-4000, 4000, 80000, dtype=np.int16)
+        response = np.zeros(2400)
+        response[[1920, 2010, 2130, 2300]] = [.35, .175, -.12, .09]
+        for packet in (304, 320):
+            start = -(-16000 // packet) * packet
+            pause = 39680 // packet * packet
+            for silent in (True, False):
+                play = source.copy()
+                play[:start] = 0
+                if silent:
+                    play[pause:pause + packet] = 0
+                echo = np.convolve(play, response)[:len(play)]
+                for speaking in (False, True):
+                    with self.subTest(packet=packet, silent=silent, speaking=speaking):
+                        voice = np.zeros(len(play))
+                        if speaking:
+                            voice[40000:] = rng.normal(0, .316 * echo.std(), len(play) - 40000)
+                        mic = (echo + voice).astype(np.int16)
+                        c = Canceller()
+                        output = []
+                        for i in range(0, len(play) - packet + 1, packet):
+                            if i == pause + packet:
+                                j = pause + packet if silent else pause
+                                for k in (j, j + packet):
+                                    c.far(play[k:k + packet].tobytes(), 16000)
+                            elif i >= start and not pause <= i < pause + (3 if silent else 2) * packet:
+                                c.far(play[i:i + packet].tobytes(), 16000)
+                            output.append(c.near(mic[i:i + packet].tobytes(), 16000))
+                        # The first partial block pads the output before the 110 ms buffer.
+                        delay = 1760 + packet % 160
+                        heard = np.frombuffer(b''.join(output), np.int16)[delay:]
+                        for window in (slice(40000, 44800), slice(44800, 72000)):
+                            self.assertLess((heard[window] - voice[window]).std(), .1 * echo[window].std())
 
     def test_continuous_move_keeps_quiet_opening_under_louder_playback(self):
         rng = np.random.default_rng(19)
