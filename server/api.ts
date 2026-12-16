@@ -7,7 +7,7 @@ import { amp as cli, currentUserId, newOrbChat, newRunnerChat, runner, threadCom
 import { amp, internal, startPuck } from './amp/internal.ts';
 import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
-import { askDiscussion } from './ask-discussion.ts';
+import { askDiscussion, characterSettings } from './ask-discussion.ts';
 import { archived, projects, puckConversation, puckConversations, sidebar, sidebarChanged, spaceIds, spaceThreads } from './sidebar.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
@@ -180,6 +180,11 @@ function blocks(text: string, files: Attachment[]) {
 
 route('GET', '/sidebar', () => sidebar());
 route('GET', '/cue', () => cueKnowledge().read());
+route('GET', '/cue/character', () => characterSettings());
+route('POST', '/cue/character', async req => {
+  if (req.headers['content-type'] !== 'application/json') throw httpError(400, 'Expected JSON');
+  return characterSettings(await readJSON(req, 2048));
+});
 route('GET', '/cue/discussion/([\\w-]+)', async (_req, _res, m) => {
   const { chat, provider, current } = await askDiscussion(m[1]);
   const permission = chat.permission(m[1]);

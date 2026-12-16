@@ -9,6 +9,18 @@ const character = z.strictObject({
   voice: z.string().max(256).optional(),
 }).nullable();
 export type Character = z.infer<typeof character>;
+export function discussionCharacter(db: Database.Database, profile: string, value?: unknown): Character {
+  db.exec('CREATE TABLE IF NOT EXISTS characters (profile TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  if (value !== undefined) {
+    const parsed = character.safeParse(value);
+    if (!parsed.success) throw Object.assign(Error('Choose a single name and a listed style.'), { status: 400 });
+    db.prepare('INSERT OR REPLACE INTO characters VALUES (?,?)').run(profile, JSON.stringify(parsed.data));
+    return parsed.data;
+  }
+  const saved = db.prepare('SELECT value FROM characters WHERE profile=?').pluck().get(profile) as string | undefined;
+  return saved ? character.parse(JSON.parse(saved)) : null;
+}
+
 export type Exchange = { name: string; text: string; reply: string; provider?: string; quoteTurn?: string };
 type Turn = { ask: string; question: string; summary?: string; text: string; id: string };
 export type BoxTurn = Pick<Turn, 'id' | 'text'> & { kind: 'discuss' | 'clarify' | 'answer' | 'ask-worker'; reply: string | null };
@@ -33,8 +45,7 @@ export function isOffer(turn: Pick<BoxTurn, 'kind' | 'reply'>) {
 /** Scope comes from the helper, never from the request. No conversation can supply a worker destination. */
 export class Discussions {
   constructor(private db: Database.Database, private scope: string, private agent: Puck | ((prompt: string) => Promise<string>), private profile = scope, private attached = false, private session = new AbortController().signal, private explicitlySelected = true) {
-    db.exec(`CREATE TABLE IF NOT EXISTS characters (profile TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS revoked_history (scope TEXT, ask TEXT, PRIMARY KEY(scope,ask));
+    db.exec(`CREATE TABLE IF NOT EXISTS revoked_history (scope TEXT, ask TEXT, PRIMARY KEY(scope,ask));
       CREATE TABLE IF NOT EXISTS conversations (scope TEXT, ask TEXT, thread TEXT UNIQUE, position INTEGER DEFAULT 0, last TEXT, PRIMARY KEY(scope,ask));
       CREATE TABLE IF NOT EXISTS exchanges (scope TEXT, ask TEXT, id TEXT, name TEXT, text TEXT, reply TEXT, PRIMARY KEY(scope,id));
       CREATE TABLE IF NOT EXISTS appends (thread TEXT PRIMARY KEY, id TEXT, message TEXT);
@@ -157,14 +168,7 @@ export class Discussions {
   }
 
   character(value?: unknown): Character {
-    if (value !== undefined) {
-      const parsed = character.safeParse(value);
-      if (!parsed.success) throw Object.assign(Error('Choose a single name and a listed style.'), { status: 400 });
-      this.db.prepare('INSERT OR REPLACE INTO characters VALUES (?,?)').run(this.profile, JSON.stringify(parsed.data));
-      return parsed.data;
-    }
-    const saved = this.db.prepare('SELECT value FROM characters WHERE profile=?').pluck().get(this.profile) as string | undefined;
-    return saved ? character.parse(JSON.parse(saved)) : null;
+    return discussionCharacter(this.db, this.profile, value);
   }
 
   private binding(ask: string) {

@@ -4,6 +4,7 @@
   import { showThread } from '../lib/optimistic.svelte.ts';
   import Icon from './Icon.svelte';
   import VoiceSettings from './VoiceSettings.svelte';
+  import DiscussionCharacter from './DiscussionCharacter.svelte';
   import ModelAccounts from './ModelAccounts.svelte';
   import type { AccountStatus } from '../../server/model-accounts.ts';
   import { CUE_THEMES, cueTheme, setCueTheme } from '../lib/cue-theme.svelte.ts';
@@ -206,6 +207,7 @@
         </div>
         <p class="note">Only while Cue is open.</p>
       </div>
+      <DiscussionCharacter />
     </section>
 
     <VoiceSettings />

@@ -17,6 +17,7 @@ const refused = (status: number, message: string): never => { throw Object.assig
 export class CueService {
   constructor(private store: CueStore, private access: Access) {}
   close() { this.store.close(); }
+  get generation() { this.access.check(); return this.store.generation; }
   revision() { this.access.check(); return this.store.read().revision; }
   get inlineOperations() { this.access.check(); return this.store.inlineOperations; }
   migrateIntents(safe: Set<string>) {

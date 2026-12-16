@@ -6,12 +6,27 @@ import { threadSocket } from './amp/threadSocket.ts';
 import { BASE, PATHS, PORTAL_CHECK } from './config.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
 import { cueKnowledge } from './coordinator-service.ts';
-import { Discussions } from './discussions.ts';
+import { discussionCharacter, Discussions } from './discussions.ts';
 import { localModels } from './model-setup.ts';
 import { readOnly, trial } from './trial.ts';
 
 let db: Database.Database | undefined;
 let account = new AbortController();
+
+function storage(owner: string, generation: string) {
+  const profile = JSON.stringify([owner, coordinatorIdentity(PATHS.state), BASE, generation]);
+  if (!db) {
+    db = new Database(path.join(PATHS.state, 'cue-discussions.sqlite'));
+    db.prepare('ATTACH DATABASE ? AS knowledge').run(path.join(PATHS.state, 'cue-record-v1.sqlite'));
+    onAccountAuthStop(() => { account.abort(); account = new AbortController(); db?.close(); db = undefined; });
+  }
+  return { database: db, profile };
+}
+
+export function characterSettings(value?: unknown) {
+  const { database, profile } = storage(accountUserId(), cueKnowledge().generation);
+  return { character: discussionCharacter(database, profile, value) };
+}
 
 /** A provider login change invalidates the binding, even when a slot is reused. */
 export async function askDiscussion(ask: string, request = new AbortController().signal) {
@@ -27,18 +42,13 @@ export async function askDiscussion(ask: string, request = new AbortController()
   if (session.aborted || accountUserId() !== owner || !source || unavailable.subjects.includes(source.subject)) {
     throw Object.assign(Error('Discussion unavailable'), { status: 409 });
   }
-  const profile = JSON.stringify([owner, coordinatorIdentity(PATHS.state), BASE, generation]);
-  if (!db) {
-    db = new Database(path.join(PATHS.state, 'cue-discussions.sqlite'));
-    db.prepare('ATTACH DATABASE ? AS knowledge').run(path.join(PATHS.state, 'cue-record-v1.sqlite'));
-    onAccountAuthStop(() => { account.abort(); account = new AbortController(); db?.close(); db = undefined; });
-  }
+  const { database, profile } = storage(owner, generation);
   const scope = JSON.stringify([profile, identity]);
   const current = () => !signal.aborted && accountUserId() === owner && (!models || (models.status().selected === selection
     && (selection === 'puck' || models.identity === identity)));
   const refuse = async (): Promise<never> => { throw Error('Unexpected provider or tool'); };
   const local = selection === 'puck' ? null : models!.bind(refuse);
-  const chat = new Discussions(db, scope, local ? data => local(`Private discussion only. Use the supplied character and style for advice. No tools, proposals or actions.\n${data}`, refuse, signal) : {
+  const chat = new Discussions(database, scope, local ? data => local(`Private discussion only. Use the supplied character and style for advice. No tools, proposals or actions.\n${data}`, refuse, signal) : {
     create: async () => {
       const id = await startPuck();
       trial?.discussion(id);

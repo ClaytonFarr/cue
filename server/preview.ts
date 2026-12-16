@@ -255,9 +255,11 @@ server.on('request', async (req, res) => {
         chunks.push(c);
       }
       body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+      if (req.method === 'POST' && p === '/cue/character') return json(res, 200, { character: chat.character(body) });
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { error: 'Expected an object' });
     }
     if (req.method === 'GET') {
+      if (p === '/cue/character') return json(res, 200, { character: chat.character() });
       const discussion = /^\/cue\/discussion\/([\w-]+)$/.exec(p);
       if (discussion) {
         const ask = discussion[1];
