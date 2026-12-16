@@ -99,6 +99,14 @@ export async function dialogState(socket: Pick<ThreadSocket, 'log' | 'subscribe'
   return socket.log.some(snapshot) ? undefined : 'unknown';
 }
 
+export async function checkDialog(id: string): Promise<Item['dialog']> {
+  if (readOnly) return 'unknown';
+  const socket = threadSocket(id);
+  try { return await socket.call(dialogState); }
+  catch { return 'unknown'; }
+  finally { socket.close(); } // A chat still held by another reader stays open.
+}
+
 function toItem(t: any, side: any | undefined): Item {
   const mode = t.agentMode ?? side?.agentMode ?? side?.meta?.agentMode ?? null;
   const at = side?.updatedAt ?? (t.userLastInteractedAt ? new Date(t.userLastInteractedAt).toISOString() : new Date(t.created).toISOString());
@@ -116,7 +124,7 @@ function toItem(t: any, side: any | undefined): Item {
     model: mode === 'project-puck' ? null : mode,
     status: side?.statusMessage?.text ?? null,
     waitingOnInput: typeof side?.statusMessage?.waitingOnInput === 'boolean' ? side.statusMessage.waitingOnInput : null,
-    asking: asking(side),
+    asking: mode === 'project-puck' ? null : asking(side),
     answeredAt: answeredAt(t, side),
     finishedAt: ['idle', 'error'].includes(side?.meta?.lastKnownAgentState?.state) && typeof side.meta.lastKnownAgentState.updatedAt === 'string' ? side.meta.lastKnownAgentState.updatedAt : null,
     finished: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.messageID === 'string' ? side.meta.lastKnownAgentState.messageID : null,
@@ -234,11 +242,10 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>) {
   });
   const items = mine.map((t) => toItem(t, sideById.get(t.id)));
   // A live choice can be in tool_use without any status flag. Never infer a choice from its text.
-  if (!readOnly) await Promise.all(items.filter(i => i.kind === 'chat' && i.state === 'tool_use').map(async i => {
-    try {
-      i.dialog = await threadSocket(i.id).call(dialogState);
-    } catch { i.dialog = 'unknown'; }
-  }));
+  const busy = items.filter(i => i.kind === 'chat' && i.state === 'tool_use');
+  for (let n = 0; n < busy.length; n += 6) {
+    await Promise.all(busy.slice(n, n + 6).map(async i => { i.dialog = await checkDialog(i.id); }));
+  }
   const spaces = items.filter((i) => i.kind === 'space');
   const kids = await Promise.all(spaces.map((s) => children(s.id)));
   const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);

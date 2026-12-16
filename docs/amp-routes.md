@@ -1,6 +1,6 @@
 # Amp routes: how Cue calls Amp
 
-**[M5](m5.md) discovery:** Home uses the existing unpublished `client_resume` to read `plugin.ui.snapshot` and request events for chats listed in `tool_use` (O: T1). A list row marked idle or missing state does not trigger Home discovery. That is not proof a dialog is absent.
+**[M5](m5.md) discovery:** Home uses the existing unpublished `client_resume` to read `plugin.ui.snapshot` and request events for chats listed in `tool_use` (O: T1). A list row marked idle or missing state does not trigger Home discovery. Answer checks the destination socket independently. Cue removed the native dialog endpoint and both unpublished response methods. Space notices open the Space without posting.
 
 **Local providers:** [Studio's isolated Codex and Claude Code trials](tier3-signin.md) used provider clients outside Amp. They add no Amp call and do not verify Puck fallback or readings in the app.
 
@@ -103,8 +103,6 @@ Route says whether the call is public (CLI) or private (Unpublished). **Public o
 | `client_post_space_chat_message` | Unpublished | Post to a Space as yourself | `server/amp/threadSocket.ts` | Unclear: a v2 post to your own Space messages its agent (D); whether it shows as your Space post is untested |
 | `client_update_thread_feature` | Unpublished | Fast speed for the next message | `server/api.ts` | None |
 | `client_retry` | Unpublished | Retry on an out-of-usage banner | `server/api.ts` | None |
-| `executor_plugin_message` | Unpublished | Carries a dialog answer | `server/amp/threadSocket.ts` | None |
-| `plugin.ui.respond` | Unpublished | Answer a dialog | `server/amp/threadSocket.ts` | None |
 
 ## Cue's own calls
 
