@@ -2,6 +2,10 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
+### M7 - suggested replies inside a report
+
+O (synthetic): The block extractor stops at the first line containing `<suggested-replies>`, even inside a code example. This can hide that example and later blocks. Distinguish literal examples from the actual suggestions boundary without joining fragments or exposing suggestions as evidence.
+
 ### Tier 3 plugin generation
 
 **Keep Puck.** O: [connected generation](model-jobs.md#connected-plugin-trial---dec-15) returned text. The CLI initializer lacked an inference handler. Reopen when Amp supports a host callable from Cue without an agent session, or confirms the workspace and client type, enables both parties and grants `amp.inference:run`. Verify changed inputs, tool isolation, observable writes and billing on that route.
