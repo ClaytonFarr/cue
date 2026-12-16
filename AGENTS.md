@@ -13,7 +13,8 @@ Guidance for agents working in this repository. Start with the [README](README.m
 ## Working method
 
 - Before starting, define what success looks like: concrete criteria, and how each one will be checked.
-- Build checks that fail when the work is wrong or incomplete: tests, evaluations or review loops. Keep iterating until they pass.
+- Build checks that fail when the work is wrong or incomplete: tests, evaluations or review loops.
+- Before an open-ended fix, tuning or optimization, record the fallback or scope cut, a metric and a first limit of 1 to 2 active hours. Include time already spent. Keep any stricter stop rule. At expiry, stop if the numbers do not show clear progress. Never extend silently. Report **NEEDS YOU** with elapsed time, results and two or three options. Flag blockers immediately and keep independent work moving.
 - Audit the work before reporting it. Nothing counts as done until it has been checked, and say what could not be verified and why.
 - Run the checks yourself rather than leaving them to the person you work for.
 - The [fresh build](docs/fresh-build.md) targets `cue-next`. Fetch and rebase on the intended target before pushing. If the reviewed combination changes, repeat the affected checks and independent review before publishing. Keep `main`, the daily app and parked evidence separate.

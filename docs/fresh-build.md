@@ -1,5 +1,17 @@
 # Cue fresh build
 
+## Integration decision - Dec 16
+
+Clayton authorized the combination of M6 `334641c`, M7 `fda3c1c` and M8 `38ac281` with the confirmed quote fallback on `cue-next` only, after independent review of the combined tree. This supersedes the G merge hold. G remains failed on [Clayton's checklist](fresh-build-backlog.md). The last authorized offline attempt (`3fe64b1`, excluded) got 6/9 typed and 3/9 spoken-style decisions correct with zero wrong sends. Each needed 5/9. Do not tune or retry.
+
+The quote fallback is distinct from switching to Puck after a provider fails. Keep separate Tier 3 work out of this merge. No live sends, new trials, change to `main`, daily migration, packaging or release. The [worker stop rule](../AGENTS.md#working-method) applies inside the existing milestone limits. No budget resets.
+
+**Offline review of `66c9978`.** On `30f8627` plus the three approved tips, 435/435 automated checks passed, including 15 rollback checks against `43d533d`, `f2e4386` and `c358960`. The independent reviewer passed the code and tests. Both runs passed 13 dialog, four evidence and three quote groups in Chromium. The build, type check and map passed with existing CLI inventory warnings. O: simulated providers and transports only. No live acceptance for M6, M7 or M8. The Blue meeting and synthetic dictation captures belong to `3375ef2`, not this combination.
+
+**Known direction stop.** The unchanged `scripts/cue-ui/check-direction.mjs` stops at line 37. A compound draft about tax and launch copy gets “Which choice should I send: Yes or No?” with `directions: []` and no send. Independent review reproduced the stop on `38ac281`. In a disposable copy, changing only that draft to “No, keep checkout at $249 for now.” passed 40/40 on `66c9978`. That checks delivery and recovery, not first-pass accuracy. The original test remains unchanged.
+
+## Earlier decisions
+
 Revision 5 governs over the original Dec 15 plan and [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built). `cue-next` started at `origin/main` (`f2e4386`). [M0](m0-baseline.md), [M1](m1.md) and [M2](m2.md) passed independent review. [M3](m3.md) closed with partial first use. Tier 1 remains open. Preserve compatibility with `main`, separate profiles and rollback.
 
 On Dec 15 (Mountain time), Clayton gave approval via Puck to start Tier 2 with [M8 agent routing](advisory-routing.md) while speaker interruption remained open. He reaffirmed that decision on Dec 16. Only the order changed. No acceptance check was waived.
