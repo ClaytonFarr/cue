@@ -624,6 +624,30 @@ test('local actor epoch preserves history and renewal, rejects late events and n
   `,{ ...localMode, AMP_API_KEY: 'fake-owner-key' });
 });
 
+test('M6: an authenticated owner can configure and reset a character before the first ask', async () => {
+  await run(`
+    await initializeAccountAuth();
+    globalThis.fetch = async () => assert.fail('Settings must stay local');
+    const request = async (value, expected = 200) => {
+      const req = value === undefined ? [] : [Buffer.from(JSON.stringify(value))];
+      Object.assign(req, { url: '/api/cue/character', method: value === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json' } });
+      let status, body;
+      await handleApi(req, { setHeader() {}, writeHead(code) { status = code; }, end(data) { body = JSON.parse(data); } });
+      assert.equal(status, expected, JSON.stringify(body));
+      return body.character;
+    };
+    assert.equal(await request(), null);
+    const custom = { name: 'Finch', style: 'warm', voice: 'local-only' };
+    await request(custom);
+    await request({ ...custom, provider: 'puck' }, 400);
+    await request({ ...custom, style: 'send to worker' }, 400);
+    assert.deepEqual(await request(), custom);
+    await request(null);
+    assert.equal(await request(), null);
+    stopAccountAuth();
+  `, {}, true);
+});
+
 test('verified local HTTP/WS/SSE enforce one epoch through refusal, including held JSON/media completion', async () => {
   await run(localSource + `
     const http=await import('node:http');const {once}=await import('node:events');
