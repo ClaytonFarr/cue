@@ -46,7 +46,7 @@ test('Space status never becomes an answerable ask, even with identical worker w
 });
 
 test('pinned child and busy cohort: bound concurrent probes and distinguish empty from unavailable', async t => {
-  const threads = Array.from({ length: 32 }, (_, n) => ({ ...row(`T-${n}`, 'tool_use'), pinned: n === 0, parentThreadID: n === 0 ? 'T-parent' : undefined }));
+  const threads = Array.from({ length: 32 }, (_, n) => ({ ...row(`T-${n}`, 'tool_use'), v: 100, pinned: n === 0, parentThreadID: n === 0 ? 'T-parent' : undefined }));
   t.mock.method(amp, 'threads', async () => ({ threads }));
   t.mock.method(amp, 'sidebar', async () => ({ recentThreads: threads }));
   t.mock.method(amp, 'messagesPage', async () => ({ messages: [], nextMessageIndex: null }));
@@ -107,7 +107,9 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   let mode = 'clear', attempts = 0;
   const calls = t.mock.method(ThreadSocket.prototype, 'call', async fn => {
     if (mode === 'unknown') throw Error('offline');
-    return fn({ log: [snapshot(mode === 'pending')], mode: () => 'gpt', sendBlocks: async () => { attempts++; throw Error('blocked by test'); } });
+    const log = [snapshot(mode === 'pending')];
+    if (mode === 'late') queueMicrotask(() => log.push(snapshot(true)));
+    return fn({ log, queueState: () => 'none', mode: () => 'gpt', sendBlocks: async () => { attempts++; throw Error('blocked by test'); } });
   });
   let r = await service.read();
   await service.change(r.generation, r.record.revision, { kind: 'subject', subject: { id: 'tile', title: 'Tile', project: null } });
@@ -135,7 +137,7 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   // The first socket check passes. The worker opens a dialog after reservation, before dispatch.
   reservations.mock.restore();
   const reserve = CoordinatorOperations.prototype.reserve;
-  t.mock.method(CoordinatorOperations.prototype, 'reserve', async function(this: InstanceType<typeof CoordinatorOperations>, ...args: Parameters<typeof reserve>) {
+  const race = t.mock.method(CoordinatorOperations.prototype, 'reserve', async function(this: InstanceType<typeof CoordinatorOperations>, ...args: Parameters<typeof reserve>) {
     const result = await reserve.apply(this, args);
     mode = 'pending';
     return result;
@@ -153,6 +155,34 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   await assert.rejects(directions.send({ ...send, id: 'd-tiles-000000000-again' }), (e: any) => e.code === 'CHECK_DIALOG');
   assert.equal(attempts, 0);
   assert.equal((await service.read()).record.directions.length, 1);
+  race.mock.restore();
+  mode = 'clear';
+  const queued = { ...send, id: 'd-tiles-000000000-queued' };
+  const state = async () => (await directions.view()).directions.map(d => d.legs[0].state);
+  await directions.send(queued);
+  await directions.cancel(`${send.id}-1`);
+  assert.deepEqual(await state(), ['unconfirmed', 'reserved']);
+  let now = Date.now() + 601000;
+  t.mock.method(Date, 'now', () => now);
+  mode = 'unknown';
+  await directions.check();
+  mode = 'clear';
+  now += 121000;
+  await directions.check();
+  assert.deepEqual(await state(), ['unconfirmed', 'reserved'], 'a failed queue read cannot prove absence');
+  now += 121000;
+  mode = 'late';
+  await directions.check();
+  await t.waitFor(async () => assert.deepEqual(await state(), ['cancelled', 'unconfirmed']));
+  assert.equal(attempts, 0, 'queued dispatch must notice a dialog arriving during the final await');
+  mode = 'clear';
+  now += 601000;
+  await directions.check();
+  now += 121000;
+  await directions.check();
+  assert.deepEqual(await state(), ['cancelled', 'cancelled']);
+  await directions.send({ ...send, id: 'd-tiles-000000000-fresh' });
+  await t.waitFor(() => assert.equal(attempts, 1, 'only a fresh answer can reach transport'));
 });
 
 test('M4/M5: a moved child keeps its starter but only the child can receive the answer', async t => {
