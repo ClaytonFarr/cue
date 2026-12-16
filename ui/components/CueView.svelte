@@ -19,6 +19,8 @@
   import Composer, { voiceDraftFiles } from './Composer.svelte';
   import type { Attachment } from '../lib/files.ts';
   import LivePuck from './LivePuck.svelte';
+  import AskDiscussion from './AskDiscussion.svelte';
+  import { answers, recommended, same, screenOrder, sumLines, type SumLine } from '../../server/ask-options.ts';
   import { cueOpenAsks, cuePressing } from '../../server/cue-rank.ts';
   import { sampleOn } from '../lib/sample-data.ts';
 
@@ -28,6 +30,7 @@
   let workRead = $state<CoordinatorRead | null>(null);
   let workError = $state('');
   let error = $state('');
+  let dialogWorker = $state<string | null>(null);
   /** The saved record can't open because part of the install is missing: rerunning the install fixes it, not Try Again. */
   let notInstalled = $state(false);
   let busy = $state(false);
@@ -234,58 +237,8 @@
     if (n('received') === all) return all === 1 ? 'Received' : 'All received';
     return [n('received') && `${n('received')} received`, n('unconfirmed') && `${n('unconfirmed')} checking delivery`, (n('reserved') + n('dispatching')) && `${n('reserved') + n('dispatching')} sending or waiting`, n('cancelled') && `${n('cancelled')} not sent`].filter(Boolean).join(' · ');
   };
-  /**
-   * The options a question names, such as "D, A or C?", "Light or dark?" or "Next round: small agencies or solo
-   * freelancers?": 2 to 4 short options joined by "or", else none. Without a lead-in ("Next round: ") each option is at
-   * most two words, so a sentence such as "Ship it now or later?" is not split into answers; an option that reads as a
-   * clause ("should I merge") means the question is not a list.
-   */
-  const choices = (q: string) => {
-    const m = q.trim().match(/^(?:([^:?]*):\s+)?([^:?]+)\?$/);
-    if (!m || !/\sor\s/.test(m[2])) return [];
-    const parts = [...new Map(m[2].split(/\s*,\s*(?:or\s+)?|\s+or\s+/).map(p => p.trim().replace(/[.!]$/, '')).filter(Boolean).map(p => [p.toLowerCase(), p] as const)).values()];
-    const words = m[1] ? 4 : 2;
-    if (parts.length < 2 || parts.length > 4 || parts.some(p => p.split(/\s+/).length > words || p.length > 28 || /^(not|neither|both|either)$/i.test(p)
-      || /^(should|shall|do|does|did|can|could|would|will|is|are|was|were|want|who|what|which|where|when|why|how)\b/i.test(p))) return [];
-    return parts;
-  };
-  /**
-   * The answers an ask offers as buttons: the options its question names, else Yes and No when its last sentence is a
-   * yes/no question (no "or", and no who/what/which/where/when/why/how anywhere in it), else none.
-   */
-  const answers = (q: string) => {
-    const opts = choices(q);
-    if (opts.length) return opts;
-    const last = q.trim().split(/(?<=[.!?])\s+/).at(-1) ?? '';
-    return last.endsWith('?') && !/\sor\s/i.test(last) && !/\b(who|whom|whose|what|which|where|when|why|how)\b/i.test(last) ? ['Yes', 'No'] : [];
-  };
-  /**
-   * An ask's summary, read as the reading writes it (decided 2026-12-09): "Work recommends: name. why." (or "Puck
-   * suggests:" when the report gives none), one "name: line" per option its question names, and "Note: …". Any other
-   * line, such as a summary written before or without a model, shows as plain text.
-   */
-  type SumLine = { kind: 'rec'; by: 'work' | 'puck'; name: string; why: string } | { kind: 'opt' | 'note' | 'text'; name: string; text: string };
   // "macOS installer" and "iPhone app" keep their case.
   const cap = (t: string) => t && /^[a-z][a-z]/.test(t) ? t[0].toUpperCase() + t.slice(1) : t;
-  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  const sumLines = (a: CueAsk): SumLine[] => {
-    const opts = answers(a.question);
-    return a.summary.split('\n').filter(Boolean).map((l): SumLine => {
-      let m = /^(Work recommends|Puck suggests):\s*(.+)$/.exec(l);
-      if (m) {
-        // The name is one of the question's options when it is ("Node 24.1" before "Node 24"), else up to a full stop.
-        // A name already stands out, so bold around it is dropped.
-        const rest = m[2].replace(/^\*\*([^*]+)\*\*/, '$1'), by = m[1].startsWith('Work') ? 'work' as const : 'puck' as const;
-        const o = [...opts].sort((x, y) => y.length - x.length).find(x => rest.toLowerCase().startsWith(`${x.toLowerCase()}.`) || same(rest, x));
-        if (o) return { kind: 'rec', by, name: o, why: rest.slice(o.length + 1).trim() };
-        const n = /^(.+?)\.(?:\s+(.*))?$/.exec(rest);
-        return { kind: 'rec', by, name: (n?.[1] ?? rest).trim(), why: (n?.[2] ?? '').trim() };
-      }
-      if ((m = /^Note:\s*(.+)$/.exec(l))) return { kind: 'note', name: 'Note', text: m[1] };
-      if ((m = /^(?:\*\*)?([^:*]{1,40})(?:\*\*)?:\s+(.+)$/.exec(l)) && opts.some(o => same(o, m![1]))) return { kind: 'opt', name: m[1].trim(), text: m[2] };
-      return { kind: 'text', name: '', text: l };
-    });
-  };
   const sumGroups = (a: CueAsk) => {
     const out: (SumLine | SumLine[])[] = [];
     for (const l of sumLines(a)) { const last = out.at(-1); if (l.kind === 'opt') Array.isArray(last) ? last.push(l) : out.push([l]); else out.push(l); }
@@ -304,8 +257,6 @@
   /** Details can take more of the screen (Clayton's review 2026-12-09); the choice is kept. */
   let wide = $state(store.get('cue:details-wide') === '1');
   $effect(() => { store.set('cue:details-wide', wide ? '1' : null); });
-  /** The option the ask recommends, as its question names it, else null. */
-  const recommended = (a: CueAsk) => { const r = sumLines(a).find(l => l.kind === 'rec'); return r ? answers(a.question).find(o => same(o, r.name)) ?? null : null; };
   /**
    * The answer buttons the open ask shows now: none once it is settled, held for new evidence, already answered (a reply
    * that went or may still go), or while a correction is being written; Send a Correction covers a change of mind.
@@ -314,7 +265,7 @@
     || askDirections.some(d => d.legs.some(l => l.state !== 'cancelled')) ? null : answers(current.question));
   // With a recommendation, it leads as the one filled button and the other options are secondary (Clayton, 2026-12-09).
   const pick = $derived(current ? recommended(current) : null);
-  const orderedAnswers = $derived(offered && pick ? [pick, ...offered.filter(o => o !== pick)] : offered);
+  const orderedAnswers = $derived(offered && screenOrder(offered, pick));
   let turn = $state<{ ask: string; text: string; controller: AbortController } | null>(null);
   let feedback = $state<{ ask: string; question: string; message: string; reply: string } | null>(null);
   $effect(() => {
@@ -329,6 +280,7 @@
     const report = (reply: string, message = '') => { feedback = { ask: ask.id, question: ask.question, message, reply }; };
     sending = true;
     feedback = null;
+    dialogWorker = null;
     turn = { ask: ask.id, text, controller };
     try {
       const result = await api<{ intent: string; reply?: string; view?: NonNullable<typeof dirView> }>('cue/route', {
@@ -339,15 +291,18 @@
         dirView = result.view;
         directionRequest++;
         await refresh();
-      } else if (result.reply) report(result.reply, text);
+      } else if (result.reply) {
+        if (FAKE_PREVIEW) report(result.reply, text);
+      }
       else throw Error('Check delivery before trying again.');
-      if (drafts[ask.id] === text && result.intent !== 'clarify' && !result.view?.directions.some(d => d.id === id && d.legs[0].state === 'cancelled')) {
+      if (drafts[ask.id] === text && !result.view?.directions.some(d => d.id === id && d.legs[0].state === 'cancelled')) {
         drafts[ask.id] = ''; store.set(`compose:cue:${ask.id}`, null);
       }
       await tick();
       document.querySelector(`[data-direction="${id}"], [data-route-feedback]`)?.scrollIntoView({ block: 'nearest' });
     } catch (e: any) {
-      report(controller.signal.aborted || e.unreachable ? 'Submission interrupted. Check delivery before trying again.' : failure(e));
+      if (e.code === 'CHECK_DIALOG') dialogWorker = ask.sources[0].thread;
+      else report(controller.signal.aborted || e.unreachable ? 'Submission interrupted. Check delivery before trying again.' : failure(e));
       void loadDirections();
     } finally { sending = false; turn = null; }
   }
@@ -376,6 +331,7 @@
   async function commit() {
     if (!split || sending) return;
     const s = split;
+    dialogWorker = null;
     sending = true;
     try {
       dirView = await api('cue/direction', { id: s.id, ask: s.ask, text: s.text, corrects: s.corrects, legs: s.legs.map(l => ({ destination: l.destination, text: l.text })) });
@@ -389,14 +345,20 @@
       error = e instanceof TypeError ? 'Cue could not reach the helper, so it is not known whether this was sent. Send again checks first and cannot send twice.' : failure(e);
       // A split made before the evidence changed cannot be reused; the draft stays for a fresh answer.
       if (e.status === 409 && /fresh answer/.test(e.message)) split = null;
+      if (e.code === 'CHECK_DIALOG') { dialogWorker = s.legs[0].destination; split = null; error = ''; }
     } finally { sending = false; }
   }
   async function leg(operation: string, action: 'cancel' | 'approve' = 'cancel') {
+    const destination = askDirections.flatMap(d => d.legs).find(l => l.operation === operation)?.destination;
+    dialogWorker = null;
     sending = true;
     try {
       dirView = await api(`cue/direction/legs/${operation}/${action}`, {}); error = '';
       directionRequest++;
-    } catch (e: any) { error = failure(e); } finally { sending = false; }
+    } catch (e: any) {
+      if (e.code === 'CHECK_DIALOG' && destination) dialogWorker = destination;
+      else error = failure(e);
+    } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.
     await tick(); (document.querySelector(`[data-leg="${operation}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
   }
@@ -635,6 +597,10 @@
             {#if current.sources[0]}<button class="text-btn aux" onclick={() => openPane('evidence', current.sources[0])}>Details</button>{/if}</span>
           </div>
           {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
+          {#if !FAKE_PREVIEW}{#key current.id}<AskDiscussion ask={current.id} busy={sending} />{/key}{/if}
+          {#if dialogWorker && current.sources[0]?.thread === dialogWorker}
+            <p class="reason" role="alert">Check for a dialog before answering. <a href={`https://ampcode.com/threads/${dialogWorker}`} target="_blank" rel="noreferrer">Open in Amp</a></p>
+          {/if}
           {#if feedback?.ask === current.id && feedback.question === current.question}
             <section class="handoff" data-route-feedback role="status">
               {#if feedback.message}<p class="msg">{feedback.message}</p><p class="meta">Only here · Nothing sent to the worker</p>{/if}

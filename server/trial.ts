@@ -13,13 +13,23 @@ export class Trial {
   private readonly log: string;
   readonly limit: number;
 
-  constructor(dir: string) {
+  constructor(private dir: string) {
     const { workers, limit } = JSON.parse(fs.readFileSync(path.join(dir, 'trial.json'), 'utf8'));
     if (!Array.isArray(workers) || !workers.length || workers.length > 12 || !workers.every(valid) ||
         !Number.isInteger(limit) || limit < 0 || limit > 40) denied();
     this.workers = new Set(workers);
     this.limit = limit;
     this.log = path.join(dir, 'sends');
+    if (limit) for (const entry of fs.readdirSync(dir)) {
+      if (!entry.startsWith('discussion-')) continue;
+      const id = entry.slice('discussion-'.length);
+      if (fs.readFileSync(path.join(dir, entry), 'utf8') === JSON.stringify(workers)) this.reading(id);
+    }
+  }
+
+  discussion(id: string) {
+    if (!this.readings.has(id)) denied();
+    fs.writeFileSync(path.join(this.dir, `discussion-${id}`), JSON.stringify([...this.workers]), { flag: 'wx', mode: 0o600 });
   }
 
   reading(id: string) {

@@ -6,7 +6,7 @@ export type Focus = { generation: string; revision: number; ask: string };
 export type AskAccess = {
   owner: () => string;
   knowledge: Pick<CueService, 'read'> & Partial<Pick<CueService, 'revision'>>;
-  work: (thread: string, hash: string) => Promise<{ thread: string; owner: string; open: boolean; latest: string; blocked: boolean } | null>;
+  work: (thread: string, hash: string) => Promise<{ thread: string; owner: string; open: boolean; latest: string; blocked: boolean; workerText?: string } | null>;
 };
 
 export async function currentAsk(access: AskAccess, focus: Focus, owner: string, reserved?: string) {
@@ -23,5 +23,5 @@ export async function currentAsk(access: AskAccess, focus: Focus, owner: string,
   if (access.owner() !== owner || !work || work.owner !== owner || work.thread !== source.thread || work.open !== true
     || work.blocked !== false || work.latest !== source.message
     || (access.knowledge.revision && access.knowledge.revision() !== focus.revision)) return null;
-  return ask;
+  return { ...ask, workerText: work.workerText };
 }

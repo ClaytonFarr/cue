@@ -4,7 +4,8 @@ import { amp as cli, currentUserId } from './amp/cli.ts';
 import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { noteThreads } from './amp/history.ts';
-import { trial, denied } from './trial.ts';
+import { trial, denied, readOnly } from './trial.ts';
+import { threadSocket, type ThreadEvent, type ThreadSocket } from './amp/threadSocket.ts';
 
 /**
  * The sidebar (docs/build-plan.md, "Sidebar"): Puck, Pinned, Projects (their Spaces and the chats not in a
@@ -12,6 +13,7 @@ import { trial, denied } from './trial.ts';
  */
 
 export type Item = {
+  dialog?: 'pending' | 'unknown';
   id: string;
   kind: 'chat' | 'space';
   title: string;
@@ -380,4 +382,47 @@ async function isEditorChat(id: string, force = false): Promise<boolean> {
 function saveEditorChats() {
   fs.mkdirSync(PATHS.state, { recursive: true });
   fs.writeFileSync(editorFile(), JSON.stringify(editorChats ?? {}));
+}
+
+export function pendingDialog(log: ThreadEvent[]) {
+  const pending = new Set<string>();
+  for (const { method, params } of log) {
+    if (method !== 'plugin_message') continue;
+    const { event, data } = params.message ?? {};
+    if (event === 'plugin.ui.snapshot') {
+      if (!Array.isArray(data?.requests)) return undefined;
+      pending.clear();
+    }
+    if (event === 'plugin.ui.snapshot' || event === 'plugin.ui.request_added') {
+      for (const r of event === 'plugin.ui.snapshot' ? data.requests : [data?.request]) {
+        if (!r?.requestId || !r.status) return undefined;
+        if (r.status === 'pending') pending.add(r.requestId);
+      }
+    } else if (event === 'plugin.ui.request_settled' || event === 'plugin.ui.request_removed') pending.delete(data?.requestId ?? data?.request?.requestId);
+  }
+  return pending.size > 0;
+}
+
+/** Amp may send the snapshot after the resume acknowledgement, especially on cold starts. */
+export async function dialogState(socket: Pick<ThreadSocket, 'log' | 'subscribe'>): Promise<Item['dialog']> {
+  const snapshot = (e: ThreadEvent) => e.method === 'plugin_message' && e.params.message?.event === 'plugin.ui.snapshot';
+  if (!socket.log.some(snapshot) && !pendingDialog(socket.log)) {
+    await new Promise<void>(resolve => {
+      const done = () => { clearTimeout(timeout); unsubscribe(); resolve(); };
+      const timeout = setTimeout(done, 2000);
+      const unsubscribe = socket.subscribe(e => { if (snapshot(e) || e.method === 'cue_closed' || pendingDialog([e])) done(); });
+    });
+  }
+  const pending = pendingDialog(socket.log);
+  if (pending) return 'pending';
+  return pending === false && socket.log.some(snapshot) ? undefined : 'unknown';
+}
+
+export async function checkDialog(id: string, closeAfterRead = false): Promise<Item['dialog']> {
+  if (readOnly) return 'unknown';
+  const socket = threadSocket(id);
+  try { return await socket.call(dialogState); }
+  catch { return 'unknown'; }
+  // Reuse the live stream for dispatch and the next poll. A large scan must not retain every socket.
+  finally { if (closeAfterRead) socket.close(); }
 }

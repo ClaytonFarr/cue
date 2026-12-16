@@ -7,6 +7,7 @@ import { amp as cli, currentUserId, newOrbChat, newRunnerChat, runner, threadCom
 import { amp, internal, startPuck } from './amp/internal.ts';
 import { connections, whoPays, type Billing } from './amp/billing.ts';
 import { appSettings, setAppSettings } from './settings.ts';
+import { askDiscussion } from './ask-discussion.ts';
 import { archived, projects, puckConversation, puckConversations, sidebar, sidebarChanged, spaceIds, spaceThreads } from './sidebar.ts';
 import { messageId, threadSocket } from './amp/threadSocket.ts';
 import { APP_ROOT, BASE, FALLBACK_FROM, LAST_GOOD, MODE, PATHS, RUNNER_ID } from './config.ts';
@@ -48,7 +49,7 @@ export async function handleApi(req: http.IncomingMessage, res: http.ServerRespo
         if (!res.headersSent) sendJSON(res, 200, out ?? { ok: true });
       } catch (e: any) {
         written();
-        if (!res.headersSent) sendJSON(res, e.status ?? 500, { error: e.message ?? String(e), ...(VERIFIED_AUTH && e.status === 503 && accountLost() ? { code: 'ACCOUNT_ACCESS_UNAVAILABLE' } : e.code === 'AMP_SIGNED_OUT' || e.code === 'CUE_NOT_INSTALLED' ? { code: e.code } : {}) });
+        if (!res.headersSent) sendJSON(res, e.status ?? 500, { error: e.message ?? String(e), ...(VERIFIED_AUTH && e.status === 503 && accountLost() ? { code: 'ACCOUNT_ACCESS_UNAVAILABLE' } : e.code === 'AMP_SIGNED_OUT' || e.code === 'CUE_NOT_INSTALLED' || e.code === 'CHECK_DIALOG' ? { code: e.code } : {}) });
       }
       return;
     }
@@ -179,6 +180,12 @@ function blocks(text: string, files: Attachment[]) {
 
 route('GET', '/sidebar', () => sidebar());
 route('GET', '/cue', () => cueKnowledge().read());
+route('GET', '/cue/discussion/([\\w-]+)', async (_req, _res, m) => {
+  const { chat, provider, current } = await askDiscussion(m[1]);
+  const turns = await chat.view(m[1]);
+  if (!current()) throw httpError(409, 'Agent changed');
+  return { turns, provider, character: chat.character(), uncertain: chat.uncertain(m[1]) };
+});
 route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131072)));
 // Cheap check first; Puck (the person's Amp usage) runs only for newly finished work, at most once per gap.
 route('POST', '/cue/catch-up', async req => cueCatchUpNow((await readJSON(req, 1024))?.now === true));

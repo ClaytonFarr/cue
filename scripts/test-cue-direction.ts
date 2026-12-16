@@ -82,7 +82,7 @@ async function routing(question?: string, summary?: string) {
   const { generation, record } = await t.service.read();
   const ask = record.asks[0];
   const request = { generation, revision: record.revision, ask: ask.id, text: '  Keep $249.\n', id: D1 };
-  const work = { thread: 'T-price', owner: scope.ownerId, latest: 'M-price', open: true, blocked: false, collaborators: 2 };
+  const work = { thread: 'T-price', owner: scope.ownerId, latest: 'M-price', open: true, blocked: false, collaborators: 2, workerText: `${ask.question}\nI recommend April.` };
   const focus = new AbortController(), agent = new AbortController();
   const state = { owner: scope.ownerId, generation, revision: record.revision, provisional: false, competing: false,
     resolved: false, pending: false, turns: 0, intent: 'answer', basis: 'message', after: () => {}, claim: () => {} };
@@ -125,6 +125,26 @@ for (const [summary, advice, basis, send] of [
   assert.equal(result.intent, send ? 'answer' : 'clarify');
   assert.deepEqual(t.texts('T-price'), send ? [assent] : []);
   assert.deepEqual(t.texts('T-copy'), []);
+});
+
+test('M8: a summary cannot invent worker advice or change option order', async ctx => {
+  const { t, state, submit, work } = await routing('April or May?', recommendation);
+  ctx.after(t.close);
+  work.workerText = 'May or April?\nI recommend May.';
+  state.basis = 'worker';
+  assert.equal((await submit({ text: assent })).intent, 'clarify');
+  state.basis = 'message';
+  assert.equal((await submit({ id: `${D1}b`, text: 'The first one' })).intent, 'clarify');
+  assert.deepEqual(t.attempts, []);
+});
+
+test('M8: a refused sensitive draft cannot leak on a later question', async ctx => {
+  const { t, state, submit, prompts, discussions } = await routing(months, recommendation);
+  ctx.after(t.close);
+  assert.equal((await submit({ text: 'My password is violet' })).intent, 'clarify');
+  state.intent = 'discuss';
+  await submit({ id: `${D1}b`, text: 'Which is better?' });
+  assert.doesNotMatch(JSON.stringify([prompts, discussions]), /violet/);
 });
 
 test('M8: full scoped recall, summary evidence and exact worker question', async ctx => {
@@ -185,6 +205,19 @@ for (const phase of ['after', 'claim'] as const) test(`M8 conversation changes a
   };
   await assert.rejects(submit({ text: 'April' }), /Nothing sent/);
   t.restart(); await t.settle(); assert.deepEqual(t.attempts, []);
+});
+
+for (const intent of ['ask-worker', 'answer']) test(`M8: a dialog after claim leaves ${intent} unconfirmed`, async ctx => {
+  const { t, state, submit, chat } = await routing(months, recommendation);
+  ctx.after(t.close);
+  state.intent = intent;
+  state.claim = () => { throw Object.assign(Error('Dialog changed'), { code: 'CHECK_DIALOG' }); };
+  const text = intent === 'answer' ? 'April' : 'Which rows did you remove?';
+  const result = await submit({ text });
+  assert.equal(result.view.directions[0].legs[0].state, 'unconfirmed');
+  assert.equal(chat().turns('ask-pricing')[0].reply, 'unconfirmed');
+  t.restart(); await t.settle();
+  assert.deepEqual(t.attempts, []);
 });
 
 test('M8: a recorded routed direction is never available for legacy automatic dispatch', async ctx => {
@@ -286,17 +319,20 @@ if (process.env.M8_ROLLBACK) for (const rev of ['43d533d', 'f2e4386', 'c358960']
       old.store.change(saved.revision, { kind: 'resolve', id: 'ask-copy', outcome: 'Resolved on rollback' });
     } finally { old.close(); }
     const now = await reopen(t.dir, t, path.resolve('server'));
+    const db = new Database(path.join(t.dir, 'chat.sqlite'));
+    const chat = new Discussions(db, 'owner', async () => assert.fail());
     try {
       assert.equal(now.store.read().asks[1].outcome, 'Resolved on rollback');
       const retry = (id: string) => routeMessage({ generation, revision: record.revision, ask: 'ask-pricing', id, text },
         { owner: () => scope.ownerId, knowledge: now.service, work: async () => assert.fail() }, now.directions,
-        { signal: new AbortController().signal, generate: async () => assert.fail() });
+        { chat, signal: new AbortController().signal, generate: async () => assert.fail() });
       const result = await retry(D1);
       assert.equal(result.intent, intent);
       assert.equal(result.view.directions[0].legs[0].state, 'received');
       await assert.rejects(retry(`${D1}b`), /Already submitted/);
       assert.deepEqual(t.attempts, [now.journal.get(`${D1}-1`).messageId]);
-    } finally { now.close(); }
+      assert.deepEqual(chat.turns('ask-pricing'), [{ id: D1, kind: intent, text, reply: 'received' }]);
+    } finally { db.close(); now.close(); }
   });
 
   test(`rollback ${rev}: interruption snapshots never send`, async ctx => {

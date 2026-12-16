@@ -13,7 +13,7 @@
   } = $props();
   // Words come from the operation journal's state only; no receipt is never shown as lost.
   const label = (l: CueLegView) => ({ reserved: l.archived ? 'Waiting: work archived or unavailable' : l.review ? 'Waiting for your review' : l.approval ? 'Correction held' : l.held ? 'Waiting behind your earlier direction' : 'Sending…', dispatching: 'Sending…', received: 'Received',
-    unconfirmed: l.uncertain ? 'Uncertain' : 'Checking delivery…', cancelled: 'Not Sent', missing: 'Delivery record unavailable' })[l.state];
+    unconfirmed: 'Not Confirmed', cancelled: 'Not Sent', missing: 'Delivery record unavailable' })[l.state];
   const when = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   /** Only the newest reply that went (or may still go) offers a correction; a correction after it, or a newer reply, takes its place. */
   const newest = $derived(directions.filter(d => d.legs.some(l => l.state !== 'cancelled')).at(-1)?.id);

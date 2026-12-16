@@ -157,6 +157,11 @@ export class CoordinatorOperations {
       if (!claimed) throw unavailable();
       try { await beforeSend(); this.check(); }
       catch (error) {
+        // A dialog discovered after claim has the same outcome as a dispatch-time refusal.
+        if (!this.closed && error instanceof Error && 'code' in error && error.code === 'CHECK_DIALOG') {
+          this.journal.unconfirmed(id);
+          return;
+        }
         if (!this.closed) this.journal.cancelBeforeSend(id);
         throw error;
       }

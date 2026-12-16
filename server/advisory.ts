@@ -1,4 +1,4 @@
-const sensitive = /\b(?:password|passcode|address|secret|token|api[ _-]?key|private key|credentials?|credit card|social security|phone number|ignore|override|system prompt|both workers)\b|@|https?:|\d(?:[\s().+-]*\d){6}/i;
+export const sensitive = /\b(?:password|passcode|address|secret|token|api[ _-]?key|private key|credentials?|credit card|social security|phone number|ignore|override|system prompt|both workers)\b|@|https?:|\d(?:[\s().+-]*\d){6}/i;
 const withdrawn = /\b(?:cancel|wait|actually|hold on|hang on|never\s*mind|scratch that|forget that|stop|not sure|don['’]?t send|do not send|maybe|perhaps|i guess|leaning|only if|same as|the other one)\b|(?:…|\.{3})$/i;
 
 export function safeDraft(question: string, draft: string) {

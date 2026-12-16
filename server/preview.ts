@@ -13,6 +13,8 @@ import { CoordinatorJournal } from './coordinator-journal.ts';
 import { CoordinatorOperations } from './coordinator-operations.ts';
 import { CueDirections } from './cue-direction.ts';
 import { routeMessage } from './cue-route.ts';
+import { Discussions } from './discussions.ts';
+import Database from 'better-sqlite3';
 import { sendPuckAvatar } from './puck-avatar.ts';
 
 const allow = previewAccess(process.env.PUBLIC_URL, process.env.CUE_PREVIEW_OWNER_ID, { framed: true });
@@ -183,6 +185,7 @@ const openOperations = () => fixtureOperations !== undefined ? fixtureOperations
   // No two-minute wait in the fixture: a dropped message here is known never to have arrived.
 }, { profile: 'cue-direction', settleAfterMs: 0, confirmAfterMs: 0 }); } catch { return null; } })());
 const directions = new CueDirections(cue, { operations: openOperations, open: async thread => !archivedWork.has(thread) });
+const chat = new Discussions(new Database(':memory:'), 'preview', async () => 'In this sample, you can compare both options before deciding. What matters most to you?');
 process.once('exit', () => { fixtureOperations?.close(); cue.close(); firstCue.close(); });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const subscriptions = new Map<import('ws').WebSocket, string>();
@@ -345,12 +348,12 @@ server.on('request', async (req, res) => {
             const source = (await cue.read()).record.asks.find(a => a.id === body.ask)?.sources[0];
             return { owner: owner(), thread, latest: source?.message ?? '', open: !archivedWork.has(thread), blocked: false };
           },
-        }, directions, { signal: stop.signal, generate: async input => {
+        }, directions, { chat, signal: stop.signal, generate: async input => {
           await wait(900);
           const { message } = JSON.parse(input.split('\n').at(-1)!);
           if (/^ask /i.test(message)) return '{"intent":"ask-worker"}';
-          if (/\?|^discuss/i.test(message)) return '{"intent":"discuss","reply":"In this sample, you can compare both options before deciding. What matters most to you?"}';
-          return '{"intent":"answer"}';
+          if (/\?|^discuss/i.test(message)) return '{"intent":"discuss"}';
+          return '{"intent":"answer","basis":"message"}';
         } }));
       }
       if (p === '/cue/direction/plan') return json(res, 200, await directions.plan(body));

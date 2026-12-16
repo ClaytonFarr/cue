@@ -5,7 +5,7 @@ import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from '.
 import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CUE_BACKGROUND, puckConversation, sidebar } from './sidebar.ts';
+import { checkDialog, CUE_BACKGROUND, dialogState, puckConversation, sidebar } from './sidebar.ts';
 import { allMessages, findHistoryMessage, lastReply, ownWords } from './amp/history.ts';
 import { amp as cli, threadCommands as threads } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
@@ -23,6 +23,7 @@ import { puckAsker } from './puck-ask.ts';
 import { trial, readOnly } from './trial.ts';
 import { routeMessage } from './cue-route.ts';
 import { routingAgent } from './model-setup.ts';
+import { askDiscussion } from './ask-discussion.ts';
 
 let root: CoordinatorOperations | undefined;
 let knowledge: CueService | undefined;
@@ -153,10 +154,22 @@ export function cueKnowledge() {
  */
 let directions: CueDirections | undefined;
 let sending: CoordinatorOperations | null | undefined;
+async function dialogBlocked(id: string) {
+  const blocked = await checkDialog(id) !== undefined;
+  if (blocked) {
+    throw Object.assign(Error('Check for a dialog before answering. Open in Amp. Your draft is kept.'), { status: 409, code: 'CHECK_DIALOG' });
+  }
+  return blocked;
+}
+
 export function cueDirections() {
   return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
     history: async id => (await workThread(id, accountUserId())) ? sourceHistory(id) : [],
-    open: async (id, fresh) => (await workThread(id, accountUserId(), fresh))?.archived === false });
+    open: async (id, fresh) => {
+      if ((await workThread(id, accountUserId(), fresh))?.archived !== false) return false;
+      if (fresh) await dialogBlocked(id);
+      return true;
+    } });
 }
 /**
  * A work conversation the account owns, archived or not; never Puck or a Space. Like source checks, one lookup serves
@@ -202,7 +215,10 @@ function cueSending() {
     send: async (id, messageId, text) => {
       const t = knownWork.get(`${ownerId}/${id}`);
       if (!t) throw Object.assign(new Error('This work is unavailable'), { status: 404 });
-      await threadSocket(id).call(s => s.sendBlocks([{ type: 'text', text }], threadSocket(id).mode() ?? t.agentMode, { messageId }));
+      await threadSocket(id).call(async s => {
+        if (await dialogState(s) !== undefined) throw Error('Dialog status changed before dispatch');
+        return s.sendBlocks([{ type: 'text', text }], s.mode() ?? t.agentMode, { messageId });
+      });
     },
     // Amp may not list a message the moment it is accepted (O 2026-12-08: both legs of the first live send read as
     // missing right after sending, then present). Two looks, not more: each is a full read of the work, which Amp limits.
@@ -250,6 +266,7 @@ const askPuck = puckAsker({
 export async function cueRoute(input: unknown, signal: AbortSignal) {
   if (!cueSending()) throw Object.assign(Error('Sending is disabled.'), { status: 501 });
   const agent = routingAgent(prompt => askPuck(CUE_BACKGROUND, prompt), signal);
+  const session = await askDiscussion(undefined, agent.signal);
   return routeMessage(input, {
     owner: accountUserId, knowledge: cueKnowledge(),
     work: async (thread, hash) => {
@@ -264,9 +281,10 @@ export async function cueRoute(input: unknown, signal: AbortSignal) {
       const last = tail.messages[0];
       if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.state.stopReason !== 'end_turn'
         || cueSourceHash(JSON.stringify(last.content)) !== hash) return null;
-      return { owner, thread, open: true, blocked: false, latest: last.protocolMessageID ?? last.messageId };
+      const workerText = last.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n');
+      return { owner, thread, open: true, blocked: await dialogBlocked(thread), workerText, latest: last.protocolMessageID ?? last.messageId };
     },
-  }, cueDirections(), agent);
+  }, cueDirections(), { ...agent, ...session });
 }
 
 /** Background readings not yet archived (server/puck-ask.ts), per owner. */
