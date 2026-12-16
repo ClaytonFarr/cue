@@ -75,7 +75,9 @@ Choose a network-denied comparison using the existing login over relaxing the gu
 
 ## Open discussion after the trial
 
-The [local setup slice](tier3-setup.md) explains sign-in in Preferences. Cue uses its bundled Codex, never another Codex login. A saved ChatGPT grant can display the email from the validated ID token. Registrations without a grant or usable email retain numbered labels. Claude Code owns its installation and login. Cue compares the checked email at selection, before SDK start and at SDK initialization. A separate first-run flow remains open.
+**Open.** Clayton wants to discuss setup for both Claude Code and Codex in three states: absent, installed but signed out, and already signed in. More ideas will follow. No separate onboarding change is approved.
+
+The [local setup slice](tier3-setup.md) explains sign-in in Preferences. Cue uses its bundled Codex, never another Codex login. A saved ChatGPT grant can display the email from the validated ID token. Registrations without a grant or usable email retain numbered labels. Claude Code owns its installation and login. Cue compares the checked email at selection, before SDK start and at SDK initialization.
 
 ## Agent adapter checks
 
