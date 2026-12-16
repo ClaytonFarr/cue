@@ -437,7 +437,9 @@ function mentions(text: string, ask: Ask, asks: Ask[]): number[] {
 const APP_WORDS = /^(talk|home|puck|cue|work|space|chat|amp)$/i;
 const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 let lastInput = -Infinity; // Per call, independent of the 50-line transcript window.
-/** Reply locally to this input only. Greetings, acknowledgements and Puck lines have no turn ID. */
+const UPCOMING = /\b(next|then|after that|afterwards|later|after this|also|another|second|move on to|come back to|we can get to|get to)\W+(?:\w+\W+){0,4}$/i;
+/** Only the owner of this input may finish it with its final reply (null on cancellation).
+ * Never treat the next transcript line as that reply: greetings and late answers share the channel. */
 export function callLine(line: Line) {
   call.lines = [...call.lines.slice(-49), line];
   if (line.who !== 'you' || !Number.isFinite(line.at) || line.at <= lastInput || !inCall() || call.target?.kind !== 'puck') return;
@@ -445,8 +447,12 @@ export function callLine(line: Line) {
   const turn = beginEvidenceTurn();
   const asks = call.target.asks ?? [];
   const named = asks.filter(a => mentions(line.text, a, asks).length);
-  const target = named.length === 1 && turn.asks.find(a => a.ask === named[0].id);
-  turn.reply(target ? target.id : null);
+  const move = (matches: Ask[]) => turn.reply(matches.length === 1 ? turn.asks.find(a => a.ask === matches[0].id)?.id ?? null : null);
+  if (named.length) move(named);
+  return (reply: string | null) => {
+    if (!reply || !inCall() || call.target?.asks !== asks) return turn.reply(null);
+    return move(asks.filter(a => mentions(reply, a, asks).some(at => !UPCOMING.test(reply.slice(0, at)))));
+  };
 }
 
 /** The ask the call is on (call.onAsk). */

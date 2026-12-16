@@ -9,6 +9,7 @@ import { lastReply } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
 import { cueBlocks, cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
+fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
 const report = (thread: string, message: string, text: string): CueReport =>
   ({ thread, title: `Thread ${thread}`, project: { id: 'p1', name: 'Product' }, message, content: [{ type: 'text', text }], text });

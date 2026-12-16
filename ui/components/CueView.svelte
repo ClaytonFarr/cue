@@ -95,17 +95,27 @@
   // page he is on, Home or an ask, and the talk moves it by opening that ask, as if he clicked it.
   const askInfo = (a: CueAsk) => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, sourceKey: JSON.stringify(a.sources) });
   const available = (a: CueAsk) => !a.pending && !stale(a) && !error;
+  // A refresh that returns the same deck must not invalidate a reply still in flight.
+  const targetKey = $derived.by(() => {
+    const valid = ordered.filter(a => available(a) && deck.some(d => d.id === a.id && d.title === subject(a.subject)?.title &&
+      d.question === a.question && d.sourceKey === JSON.stringify(a.sources)));
+    return JSON.stringify(valid.map(a => a.id));
+  });
+  const targetIds: string[] = $derived(JSON.parse(targetKey));
+  let talkSelection = $state<string | null>(null);
   $effect(() => {
-    call.onAsk = puckCall && active && current ? { ...askInfo(current), show: available(current) && current.state === 'open' && !work && !pane ? current.show : undefined } : null;
+    if (!puckCall || active) talkSelection = puckCall ? selected : null;
+    const focus = active ? current : asks.find(a => a.id === talkSelection && targetIds.includes(a.id));
+    call.onAsk = puckCall && focus ? { ...askInfo(focus), show: available(focus) && focus.state === 'open' && !(active && (work || pane)) ? focus.show : undefined } : null;
   });
   $effect(() => {
-    if (!cueCall || work || workOpen || cueBar.open || busy || sending) return;
-    const here = selected;
-    const targets = ordered.filter(a => available(a) && deck.some(d => d.id === a.id && d.title === subject(a.subject)?.title &&
-      d.question === a.question && d.sourceKey === JSON.stringify(a.sources)));
-    return indexAsks(targets.map(a => a.id), id => {
-      const a = targets.find(t => t.id === id);
-      if (!a || here === id || (here ? drafts[here]?.trim() : homeDraft.trim()) || (typing && document.activeElement === field)) return false;
+    if (!puckCall || (active && (!cueCall || work || workOpen || cueBar.open || busy || sending))) return;
+    const here = active ? selected : talkSelection;
+    return indexAsks(targetIds, id => {
+      const a = asks.find(t => t.id === id);
+      if (!a || here === id) return false;
+      if (!active) { talkSelection = id; return true; }
+      if ((here ? drafts[here]?.trim() : homeDraft.trim()) || (typing && document.activeElement === field)) return false;
       void choose(a, true);
       return true;
     });
@@ -435,7 +445,8 @@
     };
     const changed = (e: Event) => {
       progress((e as CustomEvent).detail);
-      if (active) { void refresh(); if (!reading) loadWork(); }
+      if (active || puckCall) void refresh();
+      if (active && !reading) loadWork();
     };
     if (!fixture) window.addEventListener('cue-progress', changed);
     api('cue/catch-up').then(progress, () => { sync = { ok: false, at: Date.now() }; });
@@ -496,7 +507,7 @@
     // Home is where Talk is: the voice process loads now (about 2 GB for 10 minutes), so a call starts at once
     // (2026-12-09: Clayton's first call took over 20 s). It never starts the first download unasked.
     if (!FAKE_PREVIEW) prewarmVoice();
-    const timer = setInterval(() => { now = Date.now(); if (active) void refresh(); }, 15000);
+    const timer = setInterval(() => { now = Date.now(); if (active || puckCall) void refresh(); }, 15000);
     const media = matchMedia('(max-width: 850px)');
     const resize = () => narrow = media.matches;
     media.addEventListener('change', resize);

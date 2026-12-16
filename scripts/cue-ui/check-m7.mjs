@@ -114,6 +114,11 @@ try {
   assert.equal(run(`return line('What about the pricing one?', 9)('Annual Pricing is waiting.')`), true);
   assert.deepEqual(run('return stateOfScreen()'), [onPrice[0], onPrice[1], research[2]]);
   assert.equal(run(`return location.search`), '?settings=1');
+  run(`c.focus = false`);
+  wait('!document.querySelector(".talk-mode")');
+  shot('settings');
+  run(`c.focus = true`);
+  wait('!!document.querySelector(".talk-mode h1")');
   run(`navigate('/')`);
   wait('!document.querySelector("section.cue").closest("[hidden]")');
   assert.deepEqual(run('return stateOfScreen()'), research);
@@ -139,6 +144,7 @@ try {
   ab('wait', '--fn', '!!document.querySelector(".hold") && !document.querySelector("figure.shown, .talk-mode .visual")', '--timeout', '22000');
   assert.equal(run('return late.reply(late.parts[7].id)'), false);
   assert.equal(run(`return begin().asks.some(a => a.ask === 'ask-pricing') || !!begin().parts.length`), false);
+  assert.equal(run(`return line('What about the pricing one?', 13)('Annual Pricing')`), false);
   assert.deepEqual(run('return stateOfScreen()'), onPrice);
   shot('stale');
   run(`c.focus = false`);

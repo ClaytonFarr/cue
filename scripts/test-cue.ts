@@ -10,6 +10,7 @@ import { CueStore, cueOpenAsks, cuePressing, cueSourceHash, type CueAskContent, 
 import { CueService } from '../server/cue-service.ts';
 import type { JournalScope } from '../server/coordinator-journal.ts';
 
+fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
 const scope: JournalScope = { ownerId: 'user_testA', kind: 'personal', helperId: 'cue-test-helper', base: '/' };
 const directory = () => fs.mkdtempSync(path.resolve('.amp/in/orb-backup/cue-test-'));
 const content = (question = 'Change checkout now, or wait?'): CueAskContent => ({ question, summary: 'Checkout charges $249; the launch draft says $290.', blocking: 'Checkout verification', dueAt: null, sources: [{ thread: 'T-checkout', message: 'M-checkout-result', hash: cueSourceHash('Checkout charges $249.') }] });
