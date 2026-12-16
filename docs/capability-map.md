@@ -1,6 +1,6 @@
 # Capability map
 
-**M6 trial (I):** [Per-ask discussion](m6.md) and a local character use existing Puck calls. The working character does not change Amp settings, account or provider. No new Amp capability, count or verification credit. One-box use requires the disposable M8 combination.
+**M6 trial (O):** [Per-ask discussion](m6.md) and a local character use existing Puck calls. The disposable M8 combination preserved separate histories across restart. Recall remains unverified. Routing and rollback failed. No new Amp capability, count or verification credit.
 
 **Local agent selection:** [Separate Studio trials](tier3-signin.md) verified one live synthetic proposal each through Codex and Claude Code. Preferences and Puck fallback still need end-to-end proof. No change to Amp's own model picker, calls or verification counts.
 

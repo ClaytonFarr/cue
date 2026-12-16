@@ -1,6 +1,6 @@
 # Amp routes: how Cue calls Amp
 
-**M6 trial (I):** [Ask discussions](m6.md) reuse unpublished Puck creation, `listThreads`, `getThreadMessagesPage` and `client_append_user_msg`. No new Amp method. Local `GET/POST /api/cue/character` changes only presentation. `GET /api/cue/discussion/:ask` reads authorized history. The disposable M8 combination alone initiates a turn via its existing route after Discuss.
+**M6 trial (O):** [Ask discussions](m6.md) reuse unpublished Puck creation, `listThreads`, `getThreadMessagesPage` and `client_append_user_msg`. No new Amp method. Local `GET/POST /api/cue/character` changes only presentation. `GET /api/cue/discussion/:ask` reads authorized history. The disposable M8 combination alone initiates a turn after Discuss. An ambiguous follow-up took the Answer route and reached a test worker. Live checks stopped.
 
 **Local providers:** [Studio's isolated Codex and Claude Code trials](tier3-signin.md) used provider clients outside Amp. They add no Amp call and do not verify Puck fallback or readings in the app.
 
