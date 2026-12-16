@@ -37,4 +37,24 @@ Reproduce with `pnpm exec tsx --test scripts/test-{model-accounts,model-setup,cl
 
 **Offline review closed.** Opus accepted the restored three-state setup question at `61b7db6`. It remains open for Clayton. No code changed after `13f8ebf`.
 
+## Background reading isolation - offline, Dec 16
+
+Lane P on setup tip `ebaa9be`, base `43d533d`. Checks `0a8462c` and `4f75629` only. No product defect reproduced or product change made. One active builder hour budget. Independent review separate from the setup review above.
+
+**Observed in simulation.** Six journeys passed: ChatGPT selected, active grant lost, disconnected, Claude Code selected, signed out in Claude Code, and Puck by default. Each used `localModels()` and `cueCatchUpNow()` together with the real producer, Puck asker, SQLite store and per-owner files. Each started a second Node process on the same profile, checked the Puck default, then explicitly recreated the synthetic scenario. The fixture does not test grant persistence. Claude Code owns its login. Cue has no Claude disconnect action.
+
+- One flagged price question and one unflagged export report reached one Puck conversation. The question was visible and opened before the simulated send failed. The immediate poll backed off. The same ID, source and wording survived restart. The first automatic retry read both reports, updated the summary and kept the opened wording despite a different proposed question.
+- New words about the export triggered a separate Puck answer check. The unrelated words left the price ask open. A repeat check sent nothing. Across all six journeys: 18 Puck send attempts including six refusals, zero direct model requests, no changes to the selected or blocked state during catch-up. Each conversation had an archive attempt. One refused archive remained on disk and succeeded before the next conversation started.
+- Nine temporary regressions failed at the expected checks: hidden extra ChatGPT and Claude calls, silent Puck selection after disconnect, wrong socket mode for either reading, missing archive, dropped archive backlog, skipped restart retry and overwritten question. The controls run against copies, never the working server.
+
+Reproduce from the repository root with installed dependencies and a working `better-sqlite3` build. Linux orb, Node 26.13.1 (repo pins 24), experimental Node module mocks. The orb used the existing pnpm cache for `zod` and `jose`.
+
+```sh
+node --import tsx --test scripts/test-reading-isolation.ts
+bash scripts/check-reading-controls.sh
+node --import tsx --test scripts/test-{cue-producer,puck-ask,model-accounts}.ts
+```
+
+The related suites passed 57 checks. **Limits:** synthetic owner, history, provider sessions, Puck replies, socket and archive. Worker delivery disabled. This checks Cue's routing and prompt instructions only. Actual Amp handling, tool use, billing, live sign-in, UI and Studio remain unverified (I). No new Amp calls or capabilities.
+
 **Next:** keep the live gate closed. Future authorized app proof must cover the actual owner, sign-in, selection, login loss, a fresh explicit fallback, readings and billing separately. Do not repeat the closed provider trials.
