@@ -1,7 +1,7 @@
 /**
  * Smoke test for the private calls and the CLI routes the client uses. Run after each Amp CLI update:
  *   pnpm smoke          read-only checks
- *   pnpm smoke --full   also starts a throwaway orb chat, sends, queues, interrupts, answers a dialog,
+ *   pnpm smoke --full   also starts a throwaway orb chat, sends, queues, interrupts,
  *                       labels, marks read, archives, then deletes it
  * Both end with the capability map's drift check (pnpm check:map).
  */
@@ -98,12 +98,6 @@ if (full) {
       await s.cancel();
       await waitFor(s, (m, p) => m === 'message_added' && p.message.role === 'assistant' && JSON.stringify(p.message.content).includes('queued'));
       await waitFor(s, (m, p) => m === 'agent_state' && p.state === 'idle');
-    });
-    await check('dialog (ui.select) answered', async () => {
-      await s.send("Call ask_user_choice with question 'Smoke' and options Alpha and Beta, then reply with my choice.", mode());
-      const req = await waitFor(s, (m, p) => m === 'plugin_message' && p.message?.event === 'plugin.ui.request_added');
-      await s.respondDialog(req.message.data.request.requestId, 'Beta');
-      await waitFor(s, (m, p) => m === 'message_added' && p.message.role === 'user' && JSON.stringify(p.message.content).includes('Beta'));
     });
     await check('label, mark read, archive', async () => {
       await threadCommands.label(id, 'smoke');

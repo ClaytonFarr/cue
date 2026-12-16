@@ -1,5 +1,7 @@
 # Capability map
 
+**[M5](m5.md) discovery:** Home links a pending dialog or unavailable check to the requesting thread in Amp. O: T1 observed a pending choice without a waiting flag. No new verification credit.
+
 **M4 (O, restricted):** [Origin and settlement checks](m4.md) found a direct Cue message with no author and a relay with an author. Placement and unrestricted settlement checks are simulated. No new capability, count change or live Space credit.
 
 **Local agent selection:** [Separate Studio trials](tier3-signin.md) verified one live synthetic proposal each through Codex and Claude Code. [Preferences and explicit fallback](tier3-setup.md) have offline fixtures only. O: no change to Amp's own model picker, calls or verification counts. I: live setup, routing and billing.
@@ -20,7 +22,7 @@ Counts and call sites checked 2026-12-12 against `e6c6ab2`. Each row compares Am
 
 | Area | Capabilities | In the client | Done another way | Not yet | No |
 | --- | --- | --- | --- | --- | --- |
-| [Threads](#threads) | 28 | 22 | - | 2 | 4 |
+| [Threads](#threads) | 28 | 19 | 3 | 2 | 4 |
 | [Spaces](#spaces) | 12 | 5 | 2 | 3 | 2 |
 | [Puck](#puck) | 7 | 5 | - | 1 | 1 |
 | [Projects](#projects) | 6 | 4 | 1 | 1 | - |
@@ -30,10 +32,10 @@ Counts and call sites checked 2026-12-12 against `e6c6ab2`. Each row compares Am
 | [Automations](#automations) | 1 | 1 | - | - | - |
 | [Account and settings](#account-and-settings) | 5 | 2 | 2 | 1 | - |
 | [Client only](#client-only) | 30 | 15 | - | 15 | - |
-| **Total** | **100** | **55** | **7** | **27** | **11** |
+| **Total** | **100** | **52** | **10** | **27** | **11** |
 
-- **In the client:** Built; 39 verified end to end with proof, 5 partly, 11 No.
-- **Done another way:** 3 Ask in chat (an agent does the work), 4 Open in Amp (Amp's page does it).
+- **In the client:** Built; 36 verified end to end with proof, 5 partly, 11 No.
+- **Done another way:** 3 Ask in chat (an agent does the work), 7 Open in Amp (Amp's page does it).
 - **Not yet:** 2 Planned, 25 Idea (no decision to build).
 - **No:** 10 Not planned (Amp has a route; no plan uses it), 1 Not possible (no route in Amp).
 
@@ -41,7 +43,7 @@ What each column holds:
 
 - **In the client:** Cue's asks from finished work and direction sent word for word; the daily chat loop with steer, queued-message edits, message edits, suggested replies, a jump-to-bottom button and the conversation outline; Back and Forward; checked deploys with a fallback when a new server fails to start; the token from the Keychain that repairs itself after `amp login`; one command each to install and update a copy on a Mac; the Mac app (a thin Swift shell that runs the helper and its runner only while it is open); updates that check, then apply automatically or on Apply; the rail (Home, Boxes, Settings); the Work drawer (Pinned, Projects, No Project; hover cards; ⌘B opens it); the chat and project menus; Puck topics with pins and Amp's avatar; the model menu's who pays, greyed-out models and out-of-usage banners with a one-click switch to a subscription model; Puck voice calls (local speech in and out, Puck as the brain); Space posts and child threads; adding projects; and Cue's seven themes. Shaper is set aside in `shaper/` (unfinished, not in the app).
 - **Partly verified (4):** the model picker by account (greyed-out-for-credits rows, the out-of-usage banners and Continue were tested only with stubbed models and events: no account in those states), the Mac app (a real logout with the app open is not tested), a box's own page (no box exists yet) and Cue's asks (restricted workers only). **No (12):** the Work drawer, the rail, Cue's themes, schedules on their work and Live Puck on Home (fixture preview only), Cue's direction and startup states (partial live evidence only), dictation and calls across composers, the changed Puck voice pipeline, the fixture-only Linux preview, the opt-in coordinator read slice, and Settings > Account's signed-in profile (rendered with the real account, no linked proof yet); synthetic and fake-chat checks are not end-to-end Amp verification.
-- **Done another way:** Ship, Review, Amp settings and Space changes work by asking in a chat. Space settings, project delete and settings, Desktop, Huddle, billing and security open in Amp.
+- **Done another way:** Ship, Review, Amp settings and Space changes work by asking in a chat. Dialogs, Space settings, project delete and settings, Desktop, Huddle, billing and security open in Amp.
 - **Not yet:** planned are Puck's topic time-out and the Shaper comparisons. Voice vocabulary and live dictation words remain later work, not part of the built voice row. Ideas: tabs (their wait for the Mac shell is over), Need You and Running, a Space's status groups (Running, Idle, Older Than 72h), reacting to, editing and commenting on Space posts (deferred; they do not block parity), rail pins, a custom sidebar order, a Terminal, thread search, multiplayer, keyboard shortcuts, runner folders in Settings, a box for other devices, and Shaper's later features.
 - **No, not planned:** Import Threads (Amp's app does it), a Space's children nested in the sidebar, labels and snooze, sharing, cost and context, the Files pane, notifications, archiving a Puck conversation, starting a chat in a Space, and Activity and Live Now as rail items.
 - **No, not possible:** moving a chat into a project, in any route we can reach (see [Threads](#threads), Findings).
@@ -137,9 +139,9 @@ Last checked: 2026-11-30 against the client's code at `9963b08` (model-by-accoun
 
 | Capability | Exposure | Amp's app | Client | Verified | Note |
 | --- | --- | --- | --- | --- | --- |
-| Answer question dialogs (choose, type) | **Unpublished `executor_plugin_message` with `plugin.ui.respond`**; Message (a reply, for dialogs without `requireHuman`) | Yes (D) | Built | Yes · 2026-11-29 · 0595da2 · verification record | Click an option, or type in Other and press Enter; Amp's tool result had each answer |
-| Answer yes-or-no dialogs (`ui.confirm`) | **Unpublished `executor_plugin_message` with `plugin.ui.respond`** | Yes (D) | Built | Yes · 2026-11-28 · 5a90dd9 · verification record | Yes and No by mouse; the agent got each answer. Section 9, after the UI pass |
-| Answer human-only dialogs | **Unpublished `executor_plugin_message` with `plugin.ui.respond`**; App only | Yes (D) | Built | Yes · 2026-11-28 · 5a90dd9 · verification record | Shows "Needs you". Amp removes tool approvals on 2026-12-04. Section 9 |
+| Answer question dialogs (choose, type) | **App only**; Unpublished `executor_plugin_message` with `plugin.ui.respond` | Yes (D) | Open in Amp | - | O: a cancelled dialog can echo an option. I: durable choice receipt |
+| Answer yes-or-no dialogs (`ui.confirm`) | **App only**; Unpublished `executor_plugin_message` with `plugin.ui.respond` | Yes (D) | Open in Amp | - | Open the requesting thread |
+| Answer human-only dialogs | **App only**; Unpublished `executor_plugin_message` with `plugin.ui.respond` | Yes (D) | Open in Amp | - | Shows “Needs you” in Work |
 
 ### Organize
 
@@ -498,7 +500,7 @@ Rows by their first Exposure route, and by the Amp's app value.
 
 | Area | SDK, CLI or API | Agent or Message | Unpublished | App only | Own | None | Yes | No | ? |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Threads](#threads) | 8 | - | 15 | - | 4 | 1 | 26 | 1 | 1 |
+| [Threads](#threads) | 8 | - | 12 | 3 | 4 | 1 | 26 | 1 | 1 |
 | [Spaces](#spaces) | 2 | 1 | 8 | 1 | - | - | 9 | - | 3 |
 | [Puck](#puck) | 2 | - | 3 | - | 2 | - | 6 | - | 1 |
 | [Projects](#projects) | 4 | - | - | 1 | 1 | - | 4 | - | 2 |
@@ -508,7 +510,7 @@ Rows by their first Exposure route, and by the Amp's app value.
 | [Automations](#automations) | - | - | 1 | - | - | - | 1 | - | - |
 | [Account and settings](#account-and-settings) | - | 2 | 1 | 1 | 1 | - | 5 | - | - |
 | [Client only](#client-only) | - | - | 3 | - | 27 | - | 6 | - | 24 |
-| **Total** | **21** | **4** | **34** | **5** | **35** | **1** | **67** | **1** | **32** |
+| **Total** | **21** | **4** | **31** | **8** | **35** | **1** | **67** | **1** | **32** |
 
 ## Open questions
 

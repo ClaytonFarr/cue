@@ -10,7 +10,7 @@ export type Block = { type: string; text?: string; thinking?: string; id?: strin
  * meta: Amp's message meta, which says what sent it (fromPuck, fromSubagentToolUseID, automationType, generatedByPlugin).
  */
 export type Message = { id: string; role: 'user' | 'assistant'; content: Block[]; streaming?: boolean; createdAt?: string; interrupted?: boolean; from?: string; auto?: boolean; meta?: Record<string, any> };
-export type Dialog = { requestId: string; method: string; title: string; message?: string; options: string[]; allowOther: boolean; requireHuman: boolean };
+type Dialog = { requestId: string; title: string; message?: string; requireHuman: boolean };
 /** A queued message. steer: Amp sends it into the running turn at the next step. textOnly: safe to edit as text. */
 export type Queued = { id: string; text: string; steer: boolean; textOnly: boolean };
 /** One post in a Space's chat feed (Amp's `space_chat`): the agent's `post` tool posts and people's own posts. */
@@ -295,11 +295,8 @@ function dialogOf(r: any): Dialog {
   const o = r.params?.options ?? {};
   return {
     requestId: r.requestId,
-    method: r.method,
     title: o.title ?? o.message ?? 'Question',
     message: o.title ? o.message : undefined,
-    options: o.options ?? [],
-    allowOther: Boolean(o.allowOther),
     requireHuman: Boolean(o.requireHuman),
   };
 }

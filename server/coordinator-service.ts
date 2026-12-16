@@ -5,7 +5,7 @@ import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from '.
 import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CUE_BACKGROUND, puckConversation, sidebar } from './sidebar.ts';
+import { checkDialog, CUE_BACKGROUND, dialogState, puckConversation, sidebar } from './sidebar.ts';
 import { allMessages, findHistoryMessage, lastReply, ownWords } from './amp/history.ts';
 import { amp as cli, threadCommands as threads } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
@@ -154,7 +154,13 @@ let sending: CoordinatorOperations | null | undefined;
 export function cueDirections() {
   return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
     history: async id => (await workThread(id, accountUserId())) ? sourceHistory(id) : [],
-    open: async (id, fresh) => (await workThread(id, accountUserId(), fresh))?.archived === false });
+    open: async (id, fresh) => {
+      if ((await workThread(id, accountUserId(), fresh))?.archived !== false) return false;
+      if (fresh && await checkDialog(id)) {
+        throw Object.assign(new Error('Check for a dialog before answering. Open in Amp. Nothing was sent.'), { status: 409, code: 'CHECK_DIALOG' });
+      }
+      return true;
+    } });
 }
 /**
  * A work conversation the account owns, archived or not; never Puck or a Space. Like source checks, one lookup serves
@@ -200,7 +206,11 @@ function cueSending() {
     send: async (id, messageId, text) => {
       const t = knownWork.get(`${ownerId}/${id}`);
       if (!t) throw Object.assign(new Error('This work is unavailable'), { status: 404 });
-      await threadSocket(id).call(s => s.sendBlocks([{ type: 'text', text }], threadSocket(id).mode() ?? t.agentMode, { messageId }));
+      await threadSocket(id).call(async s => {
+        // A reserved leg can outlive the original check, including across a restart.
+        if (await dialogState(s)) throw new Error('Dialog status changed before dispatch');
+        return s.sendBlocks([{ type: 'text', text }], s.mode() ?? t.agentMode, { messageId });
+      });
     },
     // Amp may not list a message the moment it is accepted (O 2026-12-08: both legs of the first live send read as
     // missing right after sending, then present). Two looks, not more: each is a full read of the work, which Amp limits.

@@ -4,7 +4,8 @@ import { amp as cli, currentUserId } from './amp/cli.ts';
 import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { directTurn, noteThreads } from './amp/history.ts';
-import { trial, denied } from './trial.ts';
+import { trial, denied, readOnly } from './trial.ts';
+import { threadSocket, type ThreadEvent, type ThreadSocket } from './amp/threadSocket.ts';
 
 /**
  * The sidebar (docs/build-plan.md, "Sidebar"): Puck, Pinned, Projects (their Spaces and the chats not in a
@@ -42,6 +43,7 @@ export type Item = {
   startedBy?: string | null;
   /** Listed sender of the first turn, independent of later moves and relays. */
   starter?: { id: string; title: string };
+  dialog?: 'pending' | 'unknown';
   /** The Space a pinned child thread belongs to, for Pinned's hover card. */
   spaceName?: string;
   /** In a Space's Chats: 1 when the row belongs under the nearest row above it with depth 0, which started it. */
@@ -91,6 +93,49 @@ async function answeredAt(t: any, side: any, open: boolean, receipts?: ReadonlyM
   return turn.message && receipts?.get(turn.message) === t.id ? at : null;
 }
 
+export function pendingDialog(log: ThreadEvent[]) {
+  const pending = new Set<string>();
+  for (const { method, params } of log) {
+    if (method !== 'plugin_message') continue;
+    const { event, data } = params.message ?? {};
+    if (event === 'plugin.ui.snapshot') {
+      if (!Array.isArray(data?.requests)) return undefined;
+      pending.clear();
+    }
+    if (event === 'plugin.ui.snapshot' || event === 'plugin.ui.request_added') {
+      for (const r of event === 'plugin.ui.snapshot' ? data.requests : [data?.request]) {
+        if (!r?.requestId || !r.status) return undefined;
+        if (r.status === 'pending') pending.add(r.requestId);
+      }
+    } else if (event === 'plugin.ui.request_settled' || event === 'plugin.ui.request_removed') pending.delete(data?.requestId ?? data?.request?.requestId);
+  }
+  return pending.size > 0;
+}
+
+/** Amp may send the snapshot after the resume acknowledgement, especially on cold starts. */
+export async function dialogState(socket: Pick<ThreadSocket, 'log' | 'subscribe'>): Promise<Item['dialog']> {
+  const snapshot = (e: ThreadEvent) => e.method === 'plugin_message' && e.params.message?.event === 'plugin.ui.snapshot';
+  if (!socket.log.some(snapshot) && !pendingDialog(socket.log)) {
+    await new Promise<void>(resolve => {
+      const done = () => { clearTimeout(timeout); unsubscribe(); resolve(); };
+      const timeout = setTimeout(done, 2000);
+      const unsubscribe = socket.subscribe(e => { if (snapshot(e) || e.method === 'cue_closed' || pendingDialog([e])) done(); });
+    });
+  }
+  const pending = pendingDialog(socket.log);
+  if (pending) return 'pending';
+  return pending === false && socket.log.some(snapshot) ? undefined : 'unknown';
+}
+
+export async function checkDialog(id: string, closeAfterRead = false): Promise<Item['dialog']> {
+  if (readOnly) return 'unknown';
+  const socket = threadSocket(id);
+  try { return await socket.call(dialogState); }
+  catch { return 'unknown'; }
+  // Reuse the live stream for dispatch and the next poll. A large scan must not retain every socket.
+  finally { if (closeAfterRead) socket.close(); }
+}
+
 function toItem(t: any, side: any | undefined, answer: string | null = null): Item {
   const mode = t.agentMode ?? side?.agentMode ?? side?.meta?.agentMode ?? null;
   const at = side?.updatedAt ?? (t.userLastInteractedAt ? new Date(t.userLastInteractedAt).toISOString() : new Date(t.created).toISOString());
@@ -108,7 +153,7 @@ function toItem(t: any, side: any | undefined, answer: string | null = null): It
     model: mode === 'project-puck' ? null : mode,
     status: side?.statusMessage?.text ?? null,
     waitingOnInput: typeof side?.statusMessage?.waitingOnInput === 'boolean' ? side.statusMessage.waitingOnInput : null,
-    asking: asking(side, answer),
+    asking: mode === 'project-puck' ? null : asking(side, answer),
     answeredAt: answer,
     finishedAt: ['idle', 'error'].includes(side?.meta?.lastKnownAgentState?.state) && typeof side.meta.lastKnownAgentState.updatedAt === 'string' ? side.meta.lastKnownAgentState.updatedAt : null,
     finished: side?.meta?.lastKnownAgentState?.state === 'idle' && typeof side.meta.lastKnownAgentState.messageID === 'string' ? side.meta.lastKnownAgentState.messageID : null,
@@ -238,6 +283,11 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>, open?: Readon
     const starter = id && items.find(t => t.id === id);
     if (starter && starter !== i) i.starter = { id: starter.id, title: starter.title };
   }));
+  // A live choice can be in tool_use without any status flag. Never infer a choice from its text.
+  const busy = items.filter(i => i.kind === 'chat' && i.state === 'tool_use');
+  for (let n = 0; n < busy.length; n += 6) {
+    await Promise.all(busy.slice(n, n + 6).map(async i => { i.dialog = await checkDialog(i.id, busy.length > 6); }));
+  }
   const spaces = items.filter((i) => i.kind === 'space');
   const kids = await Promise.all(spaces.map((s) => children(s.id)));
   const spaceIds = new Map([...fam.space, ...kids.flatMap((ids, n) => ids.map((id) => [id, spaces[n].id] as const))]);

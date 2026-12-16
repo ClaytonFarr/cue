@@ -338,11 +338,6 @@ export class ThreadSocket {
   removeQueued(queuedMessageId: string) {
     return this.request('client_remove_queued_msg', { queuedMessageId });
   }
-  respondDialog(requestId: string, result: unknown) {
-    return this.request('executor_plugin_message', {
-      message: { type: 'request', id: `plugin-ui-respond-${requestId}-1`, method: 'plugin.ui.respond', params: { requestId, result } },
-    });
-  }
 }
 
 /** The last full log of recently closed chats, shown at once on the next open while the fresh one loads. */

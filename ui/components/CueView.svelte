@@ -4,6 +4,7 @@
   import { api, store, FAKE_PREVIEW, BROWSER_SPEECH, INSTALL_COMMAND } from '../lib/api.ts';
   import { call, callStatus, dock, endCall, flyFrom, inCall, prewarmVoice, setFocusHost, startCall, toggleMute } from '../lib/voice.svelte.ts';
   import { talkDeck, talkOpening } from '../lib/talk-opening.ts';
+  import { ampUrl } from '../lib/actions.ts';
   import { CUE_THEMES, cueTheme, cueBar, setCueBar, setCueTheme, cueProjectStyle } from '../lib/cue-theme.svelte.ts';
   import { CUE_GLYPHS } from '../lib/cue-themes.ts';
   import { puck, loadPuck } from '../lib/puck.svelte.ts';
@@ -75,7 +76,7 @@
     const working = (workRead?.work ?? []).filter(w => w.kind === 'chat' && w.model !== 'puck' && !w.archived && w.state && !['idle', 'error'].includes(w.state)).length;
     // Before Home has read the asks it cannot say what is on deck: that call opens as any other.
     const deck = ordered.map(a => ({ project: subject(a.subject)?.project?.name ?? null, title: subject(a.subject)?.title ?? '', question: a.question }));
-    const opening = snapshot ? talkOpening(deck, working) : undefined;
+    const opening = snapshot && (deck.length || !dialogs.length) ? talkOpening(deck, working) : undefined;
     await requestVoice('talk', () => startCall({ kind: 'puck', thread: null, title: 'Puck', opening, deck: snapshot ? talkDeck(deck) || undefined : undefined,
       asks: snapshot ? ordered.slice(0, 10).map(a => ({ id: a.id, project: subject(a.subject)?.project ?? null, title: subject(a.subject)?.title ?? '', question: a.question, show: a.show })) : undefined }), from);
   }
@@ -115,9 +116,12 @@
   const closeBar = async () => { setCueBar(false); await tick(); (document.querySelector('#cue-draft, #cue-home') as HTMLElement | null)?.focus({ preventScroll: true }); };
   const stepTheme = (by: number) => setCueTheme(themeIds[(themeIds.indexOf(cueTheme.id) + by + themeIds.length) % themeIds.length]);
   const asks = $derived(snapshot?.record.asks ?? []);
+  const dialogs = $derived(workRead?.work.filter(w => w.dialog) ?? []);
   const current = $derived(asks.find(a => a.id === selected));
   const worker = $derived(workRead?.work.find(w => w.id === current?.sources[0]?.thread));
   const starter = $derived(worker?.starter);
+  const currentDialog = $derived(dialogs.find(w => w.id === current?.sources[0]?.thread));
+  let dialogRefusal = $state<{ message: string; thread: string } | null>(null);
   const pressing = (a: CueAsk) => cuePressing(a, now);
   const provisional = (a: CueAsk) => snapshot?.provisional?.includes(a.id);
   const priorityText = $derived(snapshot?.record.priorities.filter(p => p.retiredAt === null && (p.expiresAt === null || p.expiresAt > now)).at(-1)?.text ?? '');
@@ -324,7 +328,7 @@
     void direct(draft.trim() ? `${option}\n\n${draft}` : option);
   }
   async function direct(typed?: string) {
-    if (!current || sending) return;
+    if (!current || sending || currentDialog) return;
     // An answer button passes its words; they never enter the box, so a refused answer can't ride along with a later one.
     const text = typed ?? (drafts[current.id] ?? '');
     if (!text.trim()) return;
@@ -358,14 +362,19 @@
       error = e instanceof TypeError ? 'Cue could not reach the helper, so it is not known whether this was sent. Send again checks first and cannot send twice.' : failure(e);
       // A split made before the evidence changed cannot be reused; the draft stays for a fresh answer.
       if (e.status === 409 && /fresh answer/.test(e.message)) split = null;
+      if (e.code === 'CHECK_DIALOG') { dialogRefusal = { message: error, thread: s.legs[0].destination }; split = null; }
     } finally { sending = false; }
   }
   async function leg(operation: string, action: 'cancel' | 'approve' = 'cancel') {
+    const destination = askDirections.flatMap(d => d.legs).find(l => l.operation === operation)?.destination;
     sending = true;
     try {
       dirView = await api(`cue/direction/legs/${operation}/${action}`, {}); error = '';
       directionRequest++;
-    } catch (e: any) { error = failure(e); } finally { sending = false; }
+    } catch (e: any) {
+      error = failure(e);
+      if (e.code === 'CHECK_DIALOG' && destination) dialogRefusal = { message: error, thread: destination };
+    } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.
     await tick(); (document.querySelector(`[data-leg="${operation}"]`) as HTMLElement | null)?.focus({ preventScroll: true });
   }
@@ -546,14 +555,16 @@
   {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}</div>{/snippet}
 <!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
 {#snippet quiet()}{#if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
-  {:else if sync?.ok && !sync.waiting}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
+  {:else if sync?.ok && !sync.waiting && !dialogs.length && workRead && !workError}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
 {#snippet fr(w: (typeof finished)[number])}<button class="ur finished" data-thread={w.id} style={cueProjectStyle(w.projectId)} onclick={() => openThread(w.id)}><span class="lp">{w.projectName ?? 'Personal'}</span><span class="t"><b>{w.title}</b>{#if w.status}{` · ${w.status}`}{/if}</span><span class="when">{w.commits ? `${w.commits} commit${w.commits === 1 ? '' : 's'}` : new Date(w.finishedAt!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></button>{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
 
 <svelte:window onkeydown={e => { if (active && e.key === ' ' && !pane && !selected && !(e.target instanceof Element && e.target.closest('input, textarea, button, select, a, [contenteditable], aside.flyout, dialog'))) { e.preventDefault(); if (inCall()) { call.focus = true; return; } const big = document.querySelector<HTMLElement>('section.cue .talk-big'); void (composer ? composer.talk(big) : talkNow(false, big)); return; } if (active && cueBar.open && !pane && e.key === 'Escape') { void closeBar(); return; } if (active && pane && e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('aside.flyout, .menu, dialog'))) { e.preventDefault(); void closePane(); } }} />
 <section class="cue" class:split={pane === 'evidence'} aria-label="Cue" style:--dock-h="{dockH}px">
   <div class="primary" inert={narrow && pane === 'evidence'}>
-    {#if error && snapshot}<div class="error" role="alert">{error} <button onclick={refresh}>Try Again</button></div>{/if}
+    {#if error && snapshot}<div class="error" role="alert">
+      {#if dialogRefusal?.message === error}Nothing was sent. <a href={ampUrl(dialogRefusal.thread)} target="_blank" rel="noopener noreferrer">Open in Amp</a> to check for a dialog.
+      {:else}{error} <button onclick={refresh}>Try Again</button>{/if}</div>{/if}
     {#if !snapshot}{#if error && notInstalled}<div class="boot now" role="alert"><h1>Cue Isn't Fully Installed</h1><p>Part of Cue didn't install, so it can't open what it keeps on this computer. Your chats in Amp aren't affected. Run the install command again in Terminal:</p><code class="command">{INSTALL_COMMAND}</code></div>
       {:else if error}<div class="boot now" role="alert"><h1>Couldn't Load Home</h1><p>Cue couldn't open what it keeps on this computer. Your chats in Amp aren't affected. Try again. If it still doesn't load, run the install command again in Terminal: <code>{INSTALL_COMMAND}</code></p><div class="actions"><button class="btn" onclick={refresh}>Try Again</button></div></div>
       <!-- Home's frame shows at once, in the theme's own layout, so nothing moves when the asks arrive; only they wait for the saved record. -->
@@ -591,7 +602,9 @@
                Yes and No), else Answer, which puts you in the box; then Decide Later and Already Handled. Details only adds to the decision, so it
                is a quiet link at the end. Answering in your own words is the box below. -->
           <div class="chips actions">
-            {#if offered}
+            {#if currentDialog}
+              <p role="status">{currentDialog.dialog === 'pending' ? 'Dialog waiting' : 'Couldn’t check for a dialog'} · <a href={ampUrl(currentDialog.id)} target="_blank" rel="noopener noreferrer">Open in Amp</a></p>
+            {:else if offered}
               {#each orderedAnswers ?? [] as o (o)}<button class="btn" class:answer={!pick || o === pick} class:option={pick && o !== pick} disabled={sending} title={`Answer “${o}” to ${workName(current.sources[0]?.thread ?? '')}${o === pick ? ' (recommended)' : ''}${drafts[current.id]?.trim() ? ', with what you wrote below' : ''}`} onclick={() => answer(o)}>{o[0].toUpperCase() + o.slice(1)}</button>
               {:else}<button class="btn answer" onclick={() => field?.focus()}>Answer</button>{/each}
             {/if}
@@ -613,6 +626,10 @@
       </div>
     {:else}
       <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
+      {#each dialogs as item (item.id)}
+        <p class="dialog-wait" role="status">{item.title} · {item.dialog === 'pending' ? 'Dialog waiting' : 'Couldn’t check for a dialog'}
+          <a href={ampUrl(item.id)} target="_blank" rel="noopener noreferrer">Open in Amp</a></p>
+      {/each}
       {#if look.frame === 'board'}
         <section class="home f-board"><div class="tile b-hero">{@render puckImage()}{@render talk()}{@render status()}{#if ordered.length}{@render pri()}{/if}</div>
           {#if !ordered.length && (sync || firstLook)}<div class="tile b-quiet">{@render quiet()}</div>{/if}
@@ -665,9 +682,9 @@
           bind:text={() => value, (v) => { if (onAsk) { drafts[current!.id] = v; store.set(`compose:cue:${current!.id}`, v); } else homeDraft = v; }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
           attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
-          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (correcting ? 'Correct your direction' : !offered ? `Reply about ${subject(current!.subject)?.title}` : offered.length ? 'Or answer in your own words' : 'Write your answer') : 'Ask or give direction'}
+          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (currentDialog ? 'Check the dialog in Amp before sending' : correcting ? 'Correct your direction' : !offered ? `Reply about ${subject(current!.subject)?.title}` : offered.length ? 'Or answer in your own words' : 'Write your answer') : 'Ask or give direction'}
           suggestion={sug} label="Send" title={onAsk ? (dirView?.enabled ? 'Send direction' : 'Sending direction is not enabled here yet') : 'Send to Puck'}
-          disabled={sending || !value.trim()} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
+          disabled={sending || !value.trim() || Boolean(onAsk && currentDialog)} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
           ontalk={from => talkNow(onAsk, from)}
           onkey={(e) => { if (e.key === 'Escape' && onAsk && correcting) { e.preventDefault(); e.stopPropagation(); correcting = null; } }}
           menu={onAsk && current?.state !== 'resolved' ? askMenu : undefined}>
@@ -710,7 +727,13 @@
         {#each columns as c (c.key)}<h3 style={cueProjectStyle(c.id)}><span class="mk">{c.name}</span></h3>{/each}
         {#snippet orow(a: CueAsk)}{@const st = subject(a.subject)}<button class="orow overview-row" data-ask={a.id} style={cueProjectStyle(st?.project?.id)} onclick={() => choose(a)}>{#if a.id === selected}<em>On now</em>{/if}<b>{st?.title ?? 'Unavailable Subject'}</b><small class="detail">{a.state === 'resolved' ? outcomeText(a) : parkedNow(a) ? `Parked${a.returnAt ? ` until ${stamp(a.returnAt)}` : ''} · Unresolved` : a.blocking ? a.blocking : waitText(a)}</small></button>{/snippet}
         {#each bands as band}{#if band.rows.length}<h4 class="band">{band.title}</h4>{#each columns as c (c.key)}<div class="cell" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each band.rows.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}{/each}
-        {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}<div class="orow work-row" style={cueProjectStyle(c.id)}><em class:failed={row.state === 'error'}>{row.waitingOnInput ? 'Waiting for input' : row.state === 'idle' ? 'Idle' : row.state === 'error' ? 'Error' : row.state ? 'Running' : 'State unknown'}</em><b>{row.title}</b>{#if row.status}<small>{row.status}</small>{/if}</div>{/each}</div>{/each}{/if}
+        {#if workRead?.work.length}<h4 class="band">In Progress</h4>{#each columns as c (c.key)}<div class="cell run" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each workRead.work.filter(row => workColumn(row) === c.key) as row (row.id)}
+          <div class="orow work-row" style={cueProjectStyle(c.id)}>
+            {#if row.kind === 'space'}<em>Space</em><b>{row.title}</b><a href={ampUrl(row.id)} target="_blank" rel="noopener noreferrer">Open in Amp</a>
+            {:else}<em class:failed={row.state === 'error'}>{row.waitingOnInput ? 'Waiting for input' : row.state === 'idle' ? 'Idle' : row.state === 'error' ? 'Error' : row.state ? 'Running' : 'State unknown'}</em><b>{row.title}</b>{/if}
+            {#if row.status}<small>{row.status}</small>{/if}
+          </div>
+        {/each}</div>{/each}{/if}
         {#if done.length}<h4 class="band">Completed</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each done.filter(a => column(a) === c.key) as a (a.id)}{@render orow(a)}{/each}</div>{/each}{/if}
         {#if dirView?.directions.length}<h4 class="band">Earlier Directions</h4>{#each columns as c (c.key)}<div class="cell past" data-project={c.name} data-key={c.key} style={cueProjectStyle(c.id)}>{#each [...dirView.directions].reverse().filter(d => { const a = asks.find(a => a.id === d.ask); return a && column(a) === c.key; }) as d (d.id)}{@const a = asks.find(a => a.id === d.ask)!}<button class="orow direction-row" style={cueProjectStyle(subject(a.subject)?.project?.id)} onclick={() => choose(a)}><b>{subject(a.subject)?.title ?? 'Unavailable Subject'}</b><small class="detail">“{d.text}” · {legSummary(d)}</small></button>{/each}</div>{/each}{/if}
       </div>
@@ -731,6 +754,8 @@
 </section>
 
 <style>
+  .dialog-wait { margin: var(--sp-3) auto; width: min(100%, 42rem); overflow-wrap: anywhere; }
+  .dialog-wait a { margin-inline-start: var(--sp-2); white-space: nowrap; }
   .cue { height:100%; display:flex; min-width:0; }
   .primary { flex:1; min-width:0; display:flex; flex-direction:column; }
   .identity { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }

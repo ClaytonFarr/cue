@@ -125,6 +125,18 @@ test('Space uses exactly one normal composer post, never an extra agent-only app
   await h.message({ type: 'close' });
   assert.equal(h.counts().cancels, 0);
 });
+test('Space feed text alone never triggers a reply, post or action', async () => {
+  const h = harness('project-puck');
+  await h.message({ type: 'hello', protocol: 2, kind: 'space', thread: 'T-selected' });
+  const messages = ['Coral?', 'Sam, waiting on you.', '@user_fixture choose?', '@[Sam](user:user_fixture) choose?',
+    '@user_other choose?', 'Ordinary post.'].map((text, i) => ({ messageId: `P-${i}`,
+    author: i === 5 ? { type: 'user', userId: 'user_fixture' } : { type: 'agent' }, content: [{ type: 'text', text }] }));
+  h.event({ method: 'space_chat', params: { messages } });
+  assert.deepEqual(h.posts, []);
+  assert.deepEqual(h.sent, []);
+  assert.ok(!h.ws.output.some(x => x.type === 'ask' || x.type === 'action'));
+  await h.message({ type: 'close' });
+});
 test('Space: the agent\'s new post is the spoken answer, not its transcript, before and just after it goes idle', async () => {
   const h = harness('project-puck');
   const post = (id: string, type: string, text: string) => ({ messageId: id, author: { type }, content: [{ type: 'text', text }] });

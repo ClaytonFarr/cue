@@ -47,7 +47,7 @@ export async function handleApi(req: http.IncomingMessage, res: http.ServerRespo
         if (!res.headersSent) sendJSON(res, 200, out ?? { ok: true });
       } catch (e: any) {
         written();
-        if (!res.headersSent) sendJSON(res, e.status ?? 500, { error: e.message ?? String(e), ...(VERIFIED_AUTH && e.status === 503 && accountLost() ? { code: 'ACCOUNT_ACCESS_UNAVAILABLE' } : e.code === 'AMP_SIGNED_OUT' || e.code === 'CUE_NOT_INSTALLED' ? { code: e.code } : {}) });
+        if (!res.headersSent) sendJSON(res, e.status ?? 500, { error: e.message ?? String(e), ...(VERIFIED_AUTH && e.status === 503 && accountLost() ? { code: 'ACCOUNT_ACCESS_UNAVAILABLE' } : e.code === 'AMP_SIGNED_OUT' || e.code === 'CUE_NOT_INSTALLED' || e.code === 'CHECK_DIALOG' ? { code: e.code } : {}) });
       }
       return;
     }
@@ -508,10 +508,6 @@ route('POST', '/puck', async (req) => {
   return { id };
 });
 route('POST', '/chats/(T-[\\w-]+)/cancel', async (_q, _r, m) => threadSocket(m[1]).call((s) => s.cancel()));
-route('POST', '/chats/(T-[\\w-]+)/dialog', async (req, _r, m) => {
-  const b = await readJSON<{ requestId: string; result: unknown }>(req);
-  return threadSocket(m[1]).call((s) => s.respondDialog(b.requestId, b.result));
-});
 route('POST', '/chats/(T-[\\w-]+)/queued/([\\w-]+)/steer', (_q, _r, m) => threadSocket(m[1]).call((s) => s.steerQueued(m[2])));
 route('POST', '/chats/(T-[\\w-]+)/queued/reorder', async (req, _r, m) => {
   const { ids } = await readJSON<{ ids: string[] }>(req);
