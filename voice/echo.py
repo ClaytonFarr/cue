@@ -254,6 +254,8 @@ class Canceller:
         self._checked = 0
         self._resuming = False
         self._missing = 0
+        self._straddled = False
+        self._catchup = 0
         self._path = None
         self._room = RoomReturn(self.chunk)
         # Keep the start of the syllable until the 120 ms comparison is in.
@@ -432,11 +434,13 @@ class Canceller:
     def _render_queued(self):
         if not self._queued_render:
             return
-        # A real pause resumes with one current packet. Only repair the
-        # history if the intervening callbacks supplied the missing audio
-        # in addition to that packet before the next mic input.
+        # A mic packet can straddle a playback boundary. The next batch
+        # then covers the end of that packet, even without a second write.
         extra = len(self._queued_render) - self._batch
-        repair = extra if 0 < extra == self._missing <= 4 else 0
+        self._catchup = extra if 0 < extra == self._missing <= 4 else 0
+        repair = self._catchup
+        if self._straddled and not extra and self._missing < self._batch:
+            repair = self._missing
         self._missing = 0
         while self._queued_render:
             block = self._queued_render.popleft()
@@ -494,12 +498,22 @@ class Canceller:
         raw = np.frombuffer(audio, np.int16)
         a = np.concatenate([self._near_rest, resample(raw, rate, self.rate)])
         whole = len(a) // self.chunk * self.chunk
+        self._straddled = 0 < self._ahead * self.chunk < whole
         for i in range(0, whole, self.chunk):
             if self.talk.unpaired >= 60:
                 self._ahead = min(self._ahead, self._batch)
             # AEC3 expects an unbroken reference: while Puck is silent the output sends nothing, so silence stands in.
             if self._ahead > 0:
                 self._ahead -= 1
+            elif self._catchup:
+                # The following packet did not arrive. The two writes
+                # were a burst after a pause, not a late and a current
+                # packet. Restore the silence before both in the history.
+                tail = [self._render.pop() for _ in range(self._catchup + self._batch)]
+                self._render.extend([np.zeros(self.chunk, np.int16)] * self._catchup)
+                self._render.extend(reversed(tail))
+                self._ahead = self._catchup - 1
+                self._catchup = 0
             else:
                 # Allow one 40 ms packet to arrive late during playback.
                 # Longer silence separates replies and must stay silent.
