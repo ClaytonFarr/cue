@@ -42,3 +42,11 @@ test('an unspecified reference after discussion cannot authorize a send', async 
   const result = await classify(question, 'ok, do that then', answer);
   assert.equal(result.intent, 'clarify');
 });
+
+test('clear short decisions still answer the actual question', async () => {
+  for (const [ask, draft] of [
+    ['Run the optional checks or skip them?', 'Skip them.'],
+    ['Release to staff first or all users?', 'Staff first.'],
+    ['When should the export run?', 'Run it at 4am UTC.'],
+  ]) assert.equal((await classify(ask, draft, answer)).intent, 'answer', draft);
+});

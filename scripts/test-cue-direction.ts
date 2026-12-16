@@ -285,6 +285,33 @@ test('M8: fail closed before disclosure, after generation and at claim, even on 
   }
 });
 
+// Separate acceptance gate while the discussion design is undecided. No provider or worker.
+if (process.env.M8_ASSENT) for (const advice of [true, false]) {
+  for (const text of ['Sounds good, go with your suggestion.', 'Yes, follow the recommendation.', 'Let’s go with what you advised.', 'Keep $249.']) {
+    test(`M8 assent ${advice ? 'after advice' : 'without discussion'}: ${text}`, async () => {
+      const { t, submit, state } = await routing();
+      try {
+        if (advice) {
+          state.intent = 'discuss';
+          assert.equal((await submit({ text: 'What should we do about checkout?' })).intent, 'discuss');
+        }
+        state.intent = 'answer'; // Simulate an agent that confidently forwards ambiguous wording.
+        const before = await t.service.read();
+        const result = await submit({ text });
+        if (text === 'Keep $249.') {
+          assert.equal(result.intent, 'answer');
+          assert.deepEqual(t.texts('T-price'), [text]);
+        } else {
+          assert.deepEqual({ intent: result.intent, sends: t.sends }, { intent: 'clarify', sends: [] });
+          assert.match('reply' in result ? result.reply : '', /\?/);
+          assert.deepEqual(await t.service.read(), before);
+          assert.equal((await submit()).intent, 'answer');
+        }
+      } finally { t.close(); }
+    });
+  }
+}
+
 test('M8: discussion and clarification leave the decision open', async () => {
   const { t, submit, state } = await routing();
   try {
