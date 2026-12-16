@@ -14,5 +14,5 @@ export GIT_INDEX_FILE="$PWD/$dir/index"
 git read-tree "$m8"
 git diff "$base" "$m6" -- server ui ':!server/model-accounts.ts' ':!ui/components/CueView.svelte' | git apply --cached -3
 git show "$m6:scripts/m6-combination.patch" | git apply --cached --unidiff-zero
-git restore --staged --source="$m6" scripts/m6-combination.test.ts
+git restore --staged --source="$m6" scripts/m6-combination.test.ts scripts/test-{m6,model-discussion,trial}.ts
 git commit-tree "$(git write-tree)" -p "$m8" -m "Disposable M6 trial $m6 with M8 $m8"

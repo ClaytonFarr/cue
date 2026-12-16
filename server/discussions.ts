@@ -26,6 +26,7 @@ export class Discussions {
     db.exec(`CREATE TABLE IF NOT EXISTS characters (profile TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS conversations (scope TEXT, ask TEXT, thread TEXT UNIQUE, position INTEGER DEFAULT 0, last TEXT, PRIMARY KEY(scope,ask));
       CREATE TABLE IF NOT EXISTS exchanges (scope TEXT, ask TEXT, id TEXT, name TEXT, text TEXT, reply TEXT, PRIMARY KEY(scope,id));
+      CREATE TABLE IF NOT EXISTS appends (thread TEXT PRIMARY KEY, id TEXT, message TEXT);
       CREATE UNIQUE INDEX IF NOT EXISTS pending_turn ON exchanges(scope,ask) WHERE reply IS NULL;`);
   }
 
@@ -44,9 +45,40 @@ export class Discussions {
     return this.db.prepare('SELECT thread,position,last FROM conversations WHERE scope=? AND ask=?').get(this.scope, ask) as Binding | undefined;
   }
 
+  uncertain(ask: string) {
+    return this.db.prepare('SELECT thread FROM conversations JOIN appends USING(thread) WHERE scope=? AND ask=?')
+      .pluck().get(this.scope, ask) as string | undefined ?? null;
+  }
+
+  private async settle({ thread, position }: Binding, id: string, message: string) {
+    if (typeof this.agent === 'function') return conflict();
+    const messages = await this.agent.history(thread, position);
+    const [user, answer] = messages;
+    if (messages.length > 2 || user && (user.role !== 'user' || mid(user) !== message)
+      || answer && answer.role !== 'assistant') conflict();
+    if (answer?.state?.type !== 'complete') return;
+    if (answer.state.stopReason !== 'end_turn' || !mid(answer) || !await this.agent.owned(thread)) conflict();
+    const reply: string = answer.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n').trim();
+    if (!reply) conflict();
+    this.db.transaction(() => {
+      // A second tab may have recovered this turn while the first was polling.
+      if (!this.db.prepare('DELETE FROM appends WHERE thread=? AND message=?').run(thread, message).changes) return;
+      this.db.prepare('UPDATE conversations SET position=?,last=? WHERE thread=?').run(position + 2, mid(answer), thread);
+      this.db.prepare('UPDATE exchanges SET reply=? WHERE scope=? AND id=?').run(reply, this.scope, id);
+    })();
+    return reply;
+  }
+
   async view(ask: string) {
     const binding = this.binding(ask);
     if (binding && (typeof this.agent === 'function' || !await this.agent.owned(binding.thread))) conflict();
+    if (binding) {
+      const pending = this.db.prepare('SELECT id,message FROM appends WHERE thread=?').get(binding.thread) as { id: string; message: string } | undefined;
+      if (pending) {
+        try { await this.settle(binding, pending.id, pending.message); }
+        catch { /* Keep the uncertain link until Amp confirms this exact turn. */ }
+      }
+    }
     return this.db.prepare('SELECT name,text,reply FROM exchanges WHERE scope=? AND ask=? AND reply IS NOT NULL ORDER BY rowid')
       .all(this.scope, ask) as Exchange[];
   }
@@ -80,26 +112,19 @@ export class Discussions {
         if (last ? tail.length !== 1 || mid(tail[0]) !== last : tail.length) conflict();
         if (!await current()) conflict();
         const message = messageId();
+        this.db.prepare('INSERT INTO appends VALUES (?,?,?)').run(thread, id, message);
         sent = true;
         await this.agent.send(thread, message, prompt);
         const end = Date.now() + 300_000;
         for (;;) {
-          const messages = await this.agent.history(thread, position);
-          const [user, answer] = messages;
-          if (messages.length > 2 || user && (user.role !== 'user' || mid(user) !== message)
-            || answer && answer.role !== 'assistant') conflict();
-          if (answer?.state?.type === 'complete') {
-            if (answer.state.stopReason !== 'end_turn' || !mid(answer) || !await this.agent.owned(thread)) conflict();
-            reply = answer.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n').trim();
-            this.db.prepare('UPDATE conversations SET position=?,last=? WHERE thread=?').run(position + 2, mid(answer), thread);
-            break;
-          }
+          const completed = await this.settle(binding, id, message);
+          if (completed) { reply = completed; break; }
           if (Date.now() >= end) conflict();
           await new Promise(resolve => setTimeout(resolve, 3000));
         }
       }
       if (!reply.trim()) conflict();
-      this.db.prepare('UPDATE exchanges SET reply=? WHERE scope=? AND id=?').run(reply, this.scope, id);
+      if (!sent) this.db.prepare('UPDATE exchanges SET reply=? WHERE scope=? AND id=?').run(reply, this.scope, id);
       if (!await current()) conflict();
       return reply;
     } finally {

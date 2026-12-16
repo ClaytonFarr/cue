@@ -5,7 +5,7 @@ import { Discussions } from '../server/discussions.ts';
 import { discussion } from '../server/model-discussion.ts';
 import fs from 'node:fs';
 
-function fixture(beforeReply = async (_prompt: string) => {}) {
+function fixture(beforeReply = async (_prompt: string) => {}, failRead = false) {
   const db = new Database(':memory:');
   const history = new Map<string, any[]>();
   let available = true, fresh = true, sends = 0;
@@ -16,7 +16,10 @@ function fixture(beforeReply = async (_prompt: string) => {}) {
       return id;
     },
     owned: async () => available,
-    history: async (id, from) => history.get(id)!.slice(from),
+    history: async (id, from) => {
+      if (sends && failRead) { failRead = false; throw Error('offline'); }
+      return history.get(id)!.slice(from);
+    },
     send: async (id, mid, prompt) => {
       await beforeReply(prompt);
       sends++;
@@ -89,6 +92,24 @@ test('different tabs proceed independently; late A cannot appear in selected B',
   await late;
   assert.deepEqual(await b.view('b'), visible);
   assert.deepEqual(await a.view('a'), [{ name: 'Puck', text: 'apricot', reply: 'advice 2' }]);
+});
+
+test('an uncertain append recovers only its exact reply after reopening, without a resend', async () => {
+  const f = fixture(undefined, true);
+  await assert.rejects(f.turn(f.open(), 'a', 'first'), /offline/);
+  const [user] = f.history.get('puck-0')!;
+  const original = user.protocolMessageID;
+  user.protocolMessageID = 'foreign';
+  const reopened = f.open();
+  assert.deepEqual(await reopened.view('a'), []);
+  assert.equal(reopened.uncertain('a'), 'puck-0');
+  await assert.rejects(f.turn(reopened, 'a', 'next'));
+  user.protocolMessageID = original;
+  assert.deepEqual(await reopened.view('a'), [{ name: 'Puck', text: 'first', reply: 'advice 1' }]);
+  assert.equal(reopened.uncertain('a'), null);
+  await assert.rejects(f.turn(reopened, 'a', 'first'));
+  await f.turn(reopened, 'a', 'next');
+  assert.equal(f.count(), 2);
 });
 
 test('navigation after append retains the remote reply only for its originating ask', async () => {

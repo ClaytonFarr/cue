@@ -192,7 +192,7 @@ route('GET', '/cue/discussion/([\\w-]+)', async (_req, _res, m) => {
   const { chat, provider, current } = await askDiscussion(m[1]);
   const turns = await chat.view(m[1]);
   if (!current()) throw httpError(409, 'Agent changed');
-  return { turns, provider, character: chat.character() };
+  return { turns, provider, character: chat.character(), uncertain: chat.uncertain(m[1]) };
 });
 route('POST', '/cue', async req => cueKnowledge().update(await readJSON(req, 131072)));
 // Cheap check first; Puck (the person's Amp usage) runs only for newly finished work, at most once per gap.

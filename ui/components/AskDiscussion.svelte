@@ -5,7 +5,7 @@
   import type { Character, Exchange } from '../../server/discussions.ts';
 
   let { ask, busy }: { ask: string; busy: boolean } = $props();
-  let history = $state<{ turns: Exchange[]; provider: string; character: Character }>();
+  let history = $state<{ turns: Exchange[]; provider: string; character: Character; uncertain: string | null }>();
   let unavailable = $state(false);
   let submitted = false;
   $effect(() => {
@@ -33,11 +33,14 @@
     <section class="handoff" aria-label="Discussion" data-discussion>
       <p class="msg">{turn.text}</p>
       <p class="meta">{#if turn.name !== 'Puck'}<span class="mono" aria-hidden="true">{turn.name.slice(0, 1).toUpperCase()}</span>{/if}{turn.name} · {history.provider} · Nothing sent to the worker</p>
-      <p class="msg">{turn.reply}</p>
+      <p class="msg">{turn.reply.replace(/^---\s*(?:\*\*ANSWER\*\*\s*)?/, '').replace(/\*\*([^*]+)\*\*/g, '$1')}</p>
       <button class="text-btn" onclick={() => playing ? stopSpeech() : speak(turn.reply, key, history?.character?.voice)}>{playing ? 'Stop' : 'Read Aloud'}</button>
       {#if browserSpeech.key === key && browserSpeech.error}<p role="alert">{browserSpeech.error}</p>{/if}
     </section>
   {/each}
+  {#if history.uncertain}
+    <p class="reason" role="status">Discussion reply uncertain. Cue won’t resend. <a href={`https://ampcode.com/threads/${history.uncertain}`} target="_blank" rel="noreferrer">Open in Amp</a></p>
+  {/if}
 {/if}
 
 <style>
