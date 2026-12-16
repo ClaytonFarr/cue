@@ -1,6 +1,6 @@
 # Capability map
 
-**M4 (simulated):** [Origin and settlement checks](m4.md) distinguish the listed first sender from placement and a relay from an owner turn. No new capability, count change or live Space credit.
+**M4 (O, restricted):** [Origin and settlement checks](m4.md) found a direct Cue message with no author and a relay with an author. Placement and unrestricted settlement checks are simulated. No new capability, count change or live Space credit.
 
 **Local agent selection:** [Separate Studio trials](tier3-signin.md) verified one live synthetic proposal each through Codex and Claude Code. Preferences and Puck fallback still need end-to-end proof. No change to Amp's own model picker, calls or verification counts.
 

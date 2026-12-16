@@ -60,19 +60,35 @@ function asking(side: any, answer: string | null): string | null {
   return Number.isNaN(user) || (!Number.isNaN(set) && set > user) ? s.text.trim() : null;
 }
 
+// Cache only the turn evidence, never message content or the current account's receipt decision.
+const turns = new Map<string, { version: number; at: string; author?: string; message?: string }>();
+
 // Check only timestamps that could hide a wait or reply, or settle an existing ask.
-async function answeredAt(t: any, side: any, open: boolean): Promise<string | null> {
+async function answeredAt(t: any, side: any, open: boolean, receipts?: ReadonlyMap<string, string>): Promise<string | null> {
   const at = side?.meta?.lastUserMessageAt, by = side?.meta?.lastUserMessageBy;
-  if (typeof at !== 'string' || !by || by !== (t.creatorUserID ?? side.creatorUserID)) return null;
+  const owner = t.creatorUserID ?? side?.creatorUserID;
+  if (typeof at !== 'string' || !owner || (by ? by !== owner : !receipts?.size)) return null;
   if (trial) return at; // Already checked against the export and received message IDs.
   const time = Date.parse(at), last = side.meta.lastKnownAgentState;
   if (!open && !(side.statusMessage?.waitingOnInput && time >= Date.parse(side.statusMessage.updatedAt))
     && !(['idle', 'error'].includes(last?.state) && time >= Date.parse(last.updatedAt))) return null;
-  const from = Math.max(0, (side.messageCount ?? 0) - 40);
-  const page = await amp.messagesPage(t.id, from, 40).catch(() => null);
-  if (!page || page.nextMessageIndex !== null) return null;
-  const matches = page.messages.filter(m => m.role === 'user' && m.meta?.sentAt === time);
-  return matches.length === 1 && directTurn(matches[0]) && matches[0].meta.fromUserID === by ? at : null;
+  let turn = turns.get(t.id);
+  if (!turn || turn.at !== at || turn.version !== side.v) {
+    const from = Math.max(0, (side.messageCount ?? 0) - 40);
+    const page = await amp.messagesPage(t.id, from, 40).catch(() => null);
+    if (!page || page.nextMessageIndex !== null) return null;
+    const matches = page.messages.filter(m => m.role === 'user' && m.meta?.sentAt === time);
+    if (!matches.length) return null;
+    const m = matches[0];
+    turn = { version: side.v, at };
+    if (matches.length === 1 && directTurn(m)) {
+      turn.author = m.meta.fromUserID;
+      turn.message = m.protocolMessageID ?? m.messageId;
+    }
+    if (Number.isInteger(side.v)) turns.set(t.id, turn);
+  }
+  if (turn.author) return by === owner && turn.author === owner ? at : null;
+  return turn.message && receipts?.get(turn.message) === t.id ? at : null;
 }
 
 function toItem(t: any, side: any | undefined, answer: string | null = null): Item {
@@ -167,7 +183,7 @@ export async function spaceIds() {
  */
 let reading: ReturnType<typeof readSidebar> | null = null;
 export function sidebar(receipts?: ReadonlyMap<string, string>, open?: ReadonlySet<string>) {
-  if (!trial && open?.size) return readSidebar(receipts, open);
+  if (!trial && (open?.size || receipts?.size)) return readSidebar(receipts, open);
   // A trial export is a full thread read. The helper refreshes it once per check; page requests share that result.
   if (trial && receipts) reading = null;
   const mine = (reading ??= readSidebar(receipts).finally(() => { if (!trial && reading === mine) reading = null; }));
@@ -180,14 +196,14 @@ export function trialAnswerAt(messages: any[], owner: string, worker: string, re
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (!directTurn(m)) continue;
-    if (m.meta.fromUserID === owner || receipts?.get(m.protocolMessageID ?? m.messageId) === worker) return new Date(m.meta.sentAt).toISOString();
+    if (m.meta.fromUserID ? m.meta.fromUserID === owner : receipts?.get(m.protocolMessageID ?? m.messageId) === worker) return new Date(m.meta.sentAt).toISOString();
   }
 }
 
-async function listedItems(threads: any[], sideById: Map<string, any>, open?: ReadonlySet<string>) {
+async function listedItems(threads: any[], sideById: Map<string, any>, open?: ReadonlySet<string>, receipts?: ReadonlyMap<string, string>) {
   return Promise.all(threads.map(async t => {
     const side = sideById.get(t.id);
-    return toItem(t, side, await answeredAt(t, side, open?.has(t.id) ?? false));
+    return toItem(t, side, await answeredAt(t, side, open?.has(t.id) ?? false, receipts));
   }));
 }
 
@@ -216,7 +232,7 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>, open?: Readon
     if ((s?.labels ?? []).some((l: any) => (l.name ?? l) === 'shaper')) return false;
     return !me || !t.creatorUserID || t.creatorUserID === me;
   });
-  const items = await listedItems(mine, sideById, open);
+  const items = await listedItems(mine, sideById, open, receipts);
   await Promise.all(items.filter(i => i.kind === 'chat' && (i.asking || i.startedBy || fam.space.has(i.id) || open?.has(i.id))).map(async i => {
     const id = await sourceOf(i.id).catch(() => null);
     const starter = id && items.find(t => t.id === id);
