@@ -67,6 +67,13 @@ export async function findHistoryMessage(id: string, messageId: string) {
   return undefined;
 }
 
+// A relay can carry the owner's ID. Check the sending turn, not the thread's origin or activity time.
+export function directTurn(m: any) {
+  const meta = m.meta;
+  return m.role === 'user' && Number.isFinite(meta?.sentAt) && !meta.fromToolUseID && !meta.fromExecutorThreadID
+    && !meta.fromSubagentToolUseID && !meta.fromAutomation && !meta.fromThreadOutsideSpace;
+}
+
 /**
  * What the owner wrote themselves in a thread after `since` (ms): user messages with their `meta.fromUserID` and no
  * `fromToolUseID` or `fromExecutorThreadID`, which mark a message another thread sent (O 2026-12-09). Read back from the
@@ -94,7 +101,7 @@ export async function ownWords(id: string, owner: string, since: number, activit
   }
   const read = await rest(id, from);
   const fresh = read
-    .filter((m) => m.role === 'user' && m.meta?.fromUserID === owner && !m.meta.fromToolUseID && !m.meta.fromExecutorThreadID && typeof m.meta.sentAt === 'number')
+    .filter((m) => directTurn(m) && m.meta.fromUserID === owner)
     .map((m) => ({ message: (m.protocolMessageID ?? m.messageId) as string, at: m.meta.sentAt as number,
       text: (m.content ?? []).filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text ?? '').join('\n\n').trim() }))
     // Cue's own prompts go out under the person's name; a reading whose title change failed must not count as their words.

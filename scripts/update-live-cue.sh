@@ -11,6 +11,10 @@ main=$(dirname "$(git -C "$repo" rev-parse --path-format=absolute --git-common-d
 live=${CUE_LIVE_DIR:-$HOME/cue-live}
 git -C "$repo" fetch -q origin
 ref=$(git -C "$repo" rev-parse --verify --end-of-options 'origin/cue-next^{commit}')
+if [[ $1 == origin/cue-next-m4 && $2 == --trial ]]; then
+  git -C "$repo" merge-base --is-ancestor "$ref" "$1"
+  ref=$(git -C "$repo" rev-parse --verify 'origin/cue-next-m4^{commit}')
+fi
 [[ $(git -C "$repo" rev-parse --verify --end-of-options "$1^{commit}") == "$ref" ]] || exit 1
 git -C "$repo" cat-file -e "$ref:server/trial.ts"
 [ -d "$live" ] || git -C "$repo" worktree add -q --detach "$live" "$ref"

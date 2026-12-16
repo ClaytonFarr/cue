@@ -267,8 +267,8 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   const retest = !catching && !retestedSaved && (before?.failures ?? 0) > 0;
   if (!catching) retestedSaved = true;
   let listed: ReturnType<typeof sidebar> | undefined;
-  const list = async () => {
-    if (!trial) return sidebar();
+  const list = async (open?: string[]) => {
+    if (!trial) return sidebar(undefined, new Set(open));
     const receipts = new Map<string, string>();
     try {
       for (const op of (await cueSending()?.discover())?.operations ?? []) {
@@ -277,13 +277,13 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
     } catch { /* Without receipts the trial can still notice asks, but cannot infer an author. */ }
     return sidebar(receipts);
   };
-  const items = () => (listed ??= list());
+  const items = (open?: string[]) => (listed ??= list(open));
   if (catching) return catching;
   catching = cueCatchUp(service, {
     flagsOnly: readOnly,
     onFlag: () => events.emit('cue'),
     look: async threads => {
-      const { work } = await items();
+      const { work } = await items(threads);
       const { threads: found } = await amp.threads({ limit: threads.length, threadIDs: threads, includeArchived: true });
       return new Map(threads.map(id => {
         const t = found.find(t => t.id === id), w = work.find(w => w.id === id);

@@ -19,6 +19,7 @@ test("another person's message in a shared thread is not the owner's answer", as
   t.mock.method(amp, 'threads', async () => ({ threads }));
   t.mock.method(amp, 'sidebar', async () => ({ recentThreads: [space, side('T-mine', owner), side('T-theirs', 'user_other'), side('T-unknown', undefined)], recentThreadsHasMore: false }));
   t.mock.method(amp, 'startedThreads', async () => [{ threadID: 'T-mine' }, { threadID: 'T-theirs' }, { threadID: 'T-unknown' }]);
+  t.mock.method(amp, 'messagesPage', async () => ({ messages: [{ role: 'user', meta: { sentAt: Date.parse(at), fromUserID: owner } }], nextMessageIndex: null }));
   const rows = new Map((await spaceThreads('T-space')).map(r => [r.id, r.answeredAt]));
   assert.equal(rows.get('T-mine'), at);
   assert.equal(rows.get('T-theirs'), null, "someone else's message would settle the owner's ask or hide a reply");

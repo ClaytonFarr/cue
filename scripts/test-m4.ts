@@ -91,6 +91,7 @@ test('same text: trial and cross-work settlement exclude relays and automation, 
   for (const m of turns) {
     assert.equal(trialAnswerAt([m], owner, 'worker'), m.protocolMessageID === 'direct' ? iso : undefined, m.protocolMessageID);
     history.splice(1, history.length, m, { role: 'assistant', state: { type: 'complete' }, content: text, protocolMessageID: 'reply' } as any);
-    assert.equal(Boolean((await lastReply('worker'))?.relay), ['relay', 'tool'].includes(m.protocolMessageID));
+    // A subagent result is not a new prompt. The reply still answers the Space's initial relay.
+    assert.equal(Boolean((await lastReply('worker'))?.relay), ['relay', 'tool', 'subagent'].includes(m.protocolMessageID), m.protocolMessageID);
   }
 });
