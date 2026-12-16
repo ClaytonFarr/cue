@@ -14,7 +14,7 @@
 
 **Lane P (O, Dec 15):** [Disposable probes](lane-p.md) distinguished a child relay from identical direct text. No new capability or verification credit for routing, dialog receipts or Space post targeting.
 
-Counts and call sites checked 2026-12-12 against `e6c6ab2`. Each row compares Amp's app with Cue and records proof for the named build only. [Amp routes](amp-routes.md) lists the calls, including those Amp has not published. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) is historical.
+Counts and call sites checked 2026-12-16 against `bcef79d`. Each row compares Amp's app with Cue and records proof for the named build only. [Amp routes](amp-routes.md) lists the calls, including those Amp has not published. The [November parity check](build-plan.md#parity-gap-check-2026-11-29) is historical.
 
 **Verification scope (O):** The Linux fixture preview needs no credential. In the owner-only account portal, chat creation, follow-up, streaming, reload, interrupt, attachments, queue edits, steer, questions and Space posts passed on throwaway threads (2026-12-08). Browser voice checks used synthetic speech, plus one Chrome dictation on a real Mac. They do not verify Mac app audio. Rows verified before 2026-12-02 refer to the owner's former Mac install. See [Cue design](intent-and-direction.md#cue-design) for current behavior and planned changes.
 

@@ -30,4 +30,4 @@ Guidance for agents working in this repository. Start with the [README](README.m
 - The Mac app runs the helper only while it is open (`docs/intent-and-direction.md`, Lifecycle). Test app and helper changes with throwaway copies (`CUE_INSTANCE`, `pnpm test:mac-install`), never by quitting or replacing the copy someone uses every day.
 - On a Mac, don't search, scan or watch from `/` or `~`, and stay out of `~/Library/CloudStorage` and other cloud-synced folders: macOS then asks the user for access. Search known places instead: the repo and its worktrees, `~/.cue*` (live checkout, builds, state, logs), the voice venv (`voice/.venv`), `~/.cache/uv` and the speech models in `~/.cache/huggingface/hub`.
 - `shaper/` is unfinished work set aside: the app doesn't import or build it. Don't wire it back in without a decision.
-- After merge remove only your own disposable worktrees with `git worktree remove`. Preserve Studio worktrees, uncommitted work and trial evidence.
+- After merge remove only your own disposable worktrees with `git worktree remove`. Never use `--force` over uncommitted changes. Preserve Studio worktrees and trial evidence.

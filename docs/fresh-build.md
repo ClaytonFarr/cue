@@ -2,7 +2,9 @@
 
 Revision 5 governs over the original Dec 15 plan and [target architecture](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built). `cue-next` started at `origin/main` (`f2e4386`). [M0](m0-baseline.md), [M1](m1.md) and [M2](m2.md) passed independent review. [M3](m3.md) closed with partial first use. Tier 1 remains open. Preserve compatibility with `main`, separate profiles and rollback.
 
-Dec 16 exception: park speaker interruption and start Tier 2 with [M8 agent routing](advisory-routing.md). Keep the familiar ask, proposed action and one box for typing or speech. Show progress and report the outcome. Clarify ambiguous messages before acting. Verify account, ownership, current ask and one destination, including on owned threads with collaborators. No Suggest Action button. [M4](m4.md) and [M5](m5.md) supply attribution and Open in Amp checks, not agent routing acceptance. See the [holds](fresh-build-backlog.md#studio-and-routing-holds---dec-16).
+On Dec 15 (Mountain time), Clayton gave approval via Puck to start Tier 2 with [M8 agent routing](advisory-routing.md) while speaker interruption remained open. He reaffirmed that decision on Dec 16. Only the order changed. No acceptance check was waived.
+
+Keep the familiar ask, proposed action and one box for typing or speech. Show progress and report the outcome. Clarify ambiguous messages before acting. Verify account, ownership, current ask and one destination, including on owned threads with collaborators. No Suggest Action button. [M4](m4.md) and [M5](m5.md) supply attribution and Open in Amp checks, not agent routing acceptance. See the [holds](fresh-build-backlog.md#studio-and-routing-holds---dec-16).
 
 Tier 3 runs in parallel. Explain [provider sign-in](tier3-signin.md) and [explicit fallback](tier3-setup.md) without API keys or silent billing changes. The isolated sign-in trials ended. Do not repeat them. Stop at Tier 4 for Clayton's decision before merging to `main`, packaging or migrating daily use.
 
