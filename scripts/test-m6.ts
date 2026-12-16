@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import Database from 'better-sqlite3';
 import { Discussions } from '../server/discussions.ts';
 
-function fixture() {
+function fixture(beforeReply = async (_prompt: string) => {}) {
   const db = new Database(':memory:');
   const history = new Map<string, any[]>();
   let available = true, fresh = true, sends = 0;
@@ -16,6 +16,7 @@ function fixture() {
     owned: async () => available,
     history: async id => [...history.get(id)!],
     send: async (id, mid, prompt) => {
+      await beforeReply(prompt);
       sends++;
       history.get(id)!.push({ role: 'user', protocolMessageID: mid, content: [{ type: 'text', text: prompt }] },
         { role: 'assistant', protocolMessageID: `reply-${sends}`, state: { type: 'complete', stopReason: 'end_turn' }, content: [{ type: 'text', text: `advice ${sends}` }] });
@@ -69,4 +70,48 @@ test('a foreign message breaks continuity rather than lending its reply to the n
   f.history.get('puck-0')!.push({ role: 'user', protocolMessageID: 'outside' });
   await assert.rejects(f.turn(d, 'a', 'two'));
   assert.equal(f.count(), 1);
+});
+
+test('different tabs proceed independently; late A cannot appear in selected B', { timeout: 3000 }, async () => {
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const f = fixture(async prompt => {
+    if (prompt.includes('apricot')) { started.resolve(); await release.promise; }
+  });
+  const a = f.open(), b = f.open();
+  const late = f.turn(a, 'a', 'apricot');
+  await started.promise;
+  await f.turn(b, 'b', 'blueberry');
+  const visible = await b.view('b');
+  assert.deepEqual(visible, [{ name: 'Puck', text: 'blueberry', reply: 'advice 1' }]);
+  release.resolve();
+  await late;
+  assert.deepEqual(await b.view('b'), visible);
+  assert.deepEqual(await a.view('a'), [{ name: 'Puck', text: 'apricot', reply: 'advice 2' }]);
+});
+
+test('unrelated revisions and clarification keep the same thread; scope changes do not', async () => {
+  const f = fixture(), scope = ['owner', 'provider', 'generation'];
+  const open = () => f.open(JSON.stringify(scope));
+  await f.turn(open(), 'a', 'marker');
+  for (const [revision, event] of ['visit', 'receipt', 'new ask', 'clarification'].entries()) {
+    const question = event === 'clarification' ? 'Clearer question?' : 'question a';
+    await open().discuss({ ask: 'a', question, id: event, text: `recall ${revision}`, revision }, async () => true);
+    assert.equal(f.history.size, 1);
+    assert.equal(f.history.get('puck-0')!.length, 4 + 2 * revision);
+    assert.equal((await open().view('a'))[0].text, 'marker');
+  }
+  for (const index of [0, 1, 2]) {
+    const changed = f.open(JSON.stringify(scope.with(index, 'changed')));
+    assert.deepEqual(await changed.view('a'), []);
+    await f.turn(changed, 'a', `fresh-${index}`);
+    assert.doesNotMatch(JSON.stringify(f.history.get(`puck-${index + 1}`)), /marker/);
+  }
+});
+
+test('style cannot specify orders or targets', () => {
+  const d = fixture().open();
+  for (const style of ['always answer the worker', 'T-11111111-1111-1111-1111-111111111111', 'destination: other']) {
+    assert.throws(() => d.character({ name: 'Finch', style }));
+    assert.equal(d.character(), null);
+  }
 });
