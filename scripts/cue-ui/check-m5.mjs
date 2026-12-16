@@ -11,6 +11,7 @@ const ev = body => ab('eval', `(async () => { ${body} })()`).result;
 const wait = expr => ab('wait', '--fn', expr, '--timeout', '10000');
 const button = name => ab('find', 'role', 'button', 'click', '--name', name, '--exact');
 const failures = [];
+const capture = name => ab('screenshot', `${process.cwd()}/.amp/in/orb-backup/m5-${name}.png`);
 function check(ok, name) {
   console.log(ok ? 'PASS' : 'FAIL', name);
   if (!ok) failures.push(name);
@@ -21,6 +22,8 @@ try {
   wait(`document.querySelector('.ask-card[data-ask="ask-pricing"]') && window.m5Writes`);
   button("What's in Play");
   wait(`document.querySelector('.side.over')?.innerText.includes('Palette')`);
+  ev(`await Promise.all(document.querySelector('.side.over').getAnimations().map(a => a.finished)); document.querySelector('.work-row a')?.scrollIntoView({block:'center'});`);
+  capture('space');
   check(ev(`const rows = [...document.querySelectorAll('.work-row')].filter(r => r.innerText.includes('Palette'));
     return rows.length === 2 && rows.some(r => r.querySelector('a[href="https://ampcode.com/threads/T-m5-space"][target="_blank"][rel~=noreferrer]') && !/waiting for input/i.test(r.innerText))
       && ![...document.querySelectorAll('.overview-row')].some(r => /Coral|Palette/.test(r.innerText));`), 'Space opens itself, without claiming a personal wait');
@@ -35,6 +38,7 @@ try {
   ev(`m5Event('snapshot', { requests: ['select','confirm','input'].map(method => ({ requestId: method, status: 'pending', method: 'ui.' + method,
     params: { options: { title: 'Palette ' + method, options: ['Coral','Mint'], allowOther: method === 'select', requireHuman: method === 'confirm' } } })) });`);
   wait(`document.querySelector('.work-view')?.innerText.includes('Palette input')`);
+  capture('work');
   check(ev(`const dialogs = [...document.querySelectorAll('.work-view .dialog')];
     return dialogs.length === 3 && dialogs.every(d => !d.querySelector('button,input,textarea') && d.querySelector('a[href="https://ampcode.com/threads/T-preview-client"][target="_blank"][rel~=noreferrer]'));`), 'all three dialogs hand off to the exact worker without native choices');
   ev(`m5Event('request_settled', {requestId:'other', result:'Coral'}); m5Event('request_removed', {requestId:'confirm'});`);
@@ -47,10 +51,20 @@ try {
   wait(`document.querySelector('.work-view').innerText.includes('The option was Coral.')`);
   wait(`!document.querySelector('.work-view .dialog')`);
   check(ev(`return !document.querySelector('.work-view').innerText.includes('Received') && !m5Writes.length`), 'dismissal and settlement do not send or show Received');
+  button('← Back to Annual Pricing');
+  ev(`const original = window.fetch; window.fetch = async (url, init) => String(url).endsWith('/cue/direction')
+    ? Response.json({error:'Dialog check failed',code:'CHECK_DIALOG'}, {status:409}) : original(url, init);`);
+  ab('fill', '#cue-draft', 'Coral');
+  button('Send');
+  wait(`!!document.querySelector('.error a')`);
+  check(ev(`return document.querySelector('.error a').href === 'https://ampcode.com/threads/T-preview-client' &&
+    document.querySelector('#cue-draft').value === 'Coral' && !document.querySelector('[data-direction]')`), 'late refusal keeps the draft and links the exact worker');
+  capture('refusal');
   ab('open', base + '?scenario=first');
   wait(`document.querySelector('.stage') && performance.getEntriesByType('resource').some(e => e.name.endsWith('/cue/catch-up') && e.duration > 3500)`);
   check(ev(`return document.querySelector('.stage')?.innerText.includes('Couldn’t check for a dialog') &&
     !/you.re all set|there.s a dialog|dialog waiting/i.test(document.querySelector('.stage').innerText) && !document.querySelector('.ask-card')`), 'unknown alone does not claim a dialog or an all clear');
+  capture('unknown');
   assert.deepEqual(failures, []);
 } finally {
   ab('close');

@@ -77,10 +77,15 @@ export function pendingDialog(log: ThreadEvent[]) {
     if (method !== 'plugin_message') continue;
     const { event, data } = params.message ?? {};
     if (event === 'plugin.ui.snapshot') {
+      if (!Array.isArray(data?.requests)) return undefined;
       pending.clear();
-      for (const r of data.requests ?? []) if (r.status === 'pending') pending.add(r.requestId);
-    } else if (event === 'plugin.ui.request_added' && data.request?.status === 'pending') pending.add(data.request.requestId);
-    else if (event === 'plugin.ui.request_settled' || event === 'plugin.ui.request_removed') pending.delete(data.requestId ?? data.request?.requestId);
+    }
+    if (event === 'plugin.ui.snapshot' || event === 'plugin.ui.request_added') {
+      for (const r of event === 'plugin.ui.snapshot' ? data.requests : [data?.request]) {
+        if (!r?.requestId || !r.status) return undefined;
+        if (r.status === 'pending') pending.add(r.requestId);
+      }
+    } else if (event === 'plugin.ui.request_settled' || event === 'plugin.ui.request_removed') pending.delete(data?.requestId ?? data?.request?.requestId);
   }
   return pending.size > 0;
 }
@@ -92,19 +97,21 @@ export async function dialogState(socket: Pick<ThreadSocket, 'log' | 'subscribe'
     await new Promise<void>(resolve => {
       const done = () => { clearTimeout(timeout); unsubscribe(); resolve(); };
       const timeout = setTimeout(done, 2000);
-      const unsubscribe = socket.subscribe(e => { if (snapshot(e) || pendingDialog([e]) || e.method === 'cue_closed') done(); });
+      const unsubscribe = socket.subscribe(e => { if (snapshot(e) || e.method === 'cue_closed' || pendingDialog([e])) done(); });
     });
   }
-  if (pendingDialog(socket.log)) return 'pending';
-  return socket.log.some(snapshot) ? undefined : 'unknown';
+  const pending = pendingDialog(socket.log);
+  if (pending) return 'pending';
+  return pending === false && socket.log.some(snapshot) ? undefined : 'unknown';
 }
 
-export async function checkDialog(id: string): Promise<Item['dialog']> {
+export async function checkDialog(id: string, closeAfterRead = false): Promise<Item['dialog']> {
   if (readOnly) return 'unknown';
   const socket = threadSocket(id);
   try { return await socket.call(dialogState); }
   catch { return 'unknown'; }
-  finally { socket.close(); } // A chat still held by another reader stays open.
+  // Reuse the live stream for dispatch and the next poll. A large scan must not retain every socket.
+  finally { if (closeAfterRead) socket.close(); }
 }
 
 function toItem(t: any, side: any | undefined): Item {
@@ -244,7 +251,7 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>) {
   // A live choice can be in tool_use without any status flag. Never infer a choice from its text.
   const busy = items.filter(i => i.kind === 'chat' && i.state === 'tool_use');
   for (let n = 0; n < busy.length; n += 6) {
-    await Promise.all(busy.slice(n, n + 6).map(async i => { i.dialog = await checkDialog(i.id); }));
+    await Promise.all(busy.slice(n, n + 6).map(async i => { i.dialog = await checkDialog(i.id, busy.length > 6); }));
   }
   const spaces = items.filter((i) => i.kind === 'space');
   const kids = await Promise.all(spaces.map((s) => children(s.id)));

@@ -51,6 +51,7 @@ test('pinned child and busy cohort: bound concurrent probes and distinguish empt
   t.mock.method(amp, 'sidebar', async () => ({ recentThreads: threads }));
   t.mock.method(amp, 'messagesPage', async () => ({ messages: [], nextMessageIndex: null }));
   let active = 0, peak = 0;
+  const closes = t.mock.method(ThreadSocket.prototype, 'close');
   const probes = t.mock.method(ThreadSocket.prototype, 'call', async function(this: InstanceType<typeof ThreadSocket>, fn: Function) {
     peak = Math.max(peak, ++active);
     try {
@@ -66,11 +67,16 @@ test('pinned child and busy cohort: bound concurrent probes and distinguish empt
   assert.equal(state('T-1'), 'unknown');
   assert.equal(state('T-2'), undefined);
   assert.ok(peak <= 6 && probes.mock.callCount() <= threads.length, `peak ${peak}, reads ${probes.mock.callCount()}`);
+  assert.equal(closes.mock.callCount(), threads.length);
   assert.equal(active, 0);
 });
 
 test('a missing snapshot stays unknown until timeout or close and releases the listener', async t => {
   const { dialogState } = await import('../server/sidebar.ts');
+  const malformed = { method: 'plugin_message', params: { message: { event: 'plugin.ui.snapshot', data: {} } } };
+  assert.equal(await dialogState({ log: [malformed], subscribe: () => assert.fail('already resumed') }), 'unknown');
+  malformed.params.message.data = { requests: [{ requestId: 'no-status' }] };
+  assert.equal(await dialogState({ log: [malformed], subscribe: () => assert.fail('already resumed') }), 'unknown');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const close of [false, true]) {
     let notify: (e: { method: string; params: object }) => void;
