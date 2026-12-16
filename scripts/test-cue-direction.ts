@@ -9,6 +9,8 @@ import { CueService } from '../server/cue-service.ts';
 import { CoordinatorJournal } from '../server/coordinator-journal.ts';
 import { CoordinatorOperations } from '../server/coordinator-operations.ts';
 import { CueDirections, replyAfter } from '../server/cue-direction.ts';
+import { routeMessage } from '../server/cue-route.ts';
+import { routeLabel } from '../ui/lib/route-label.ts';
 
 const scope = { ownerId: 'user_directionA', kind: 'personal' as const, helperId: 'cue-direction-test', base: '/' };
 const body = (text: string) => JSON.stringify([{ type: 'text', text }]);
@@ -66,6 +68,103 @@ async function setup() {
 }
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
 const D1 = 'd-pricing-0000000000001';
+
+async function routing() {
+  const t = await setup();
+  const { generation, record } = await t.service.read();
+  const ask = record.asks[0];
+  const request = { generation, revision: record.revision, ask: ask.id, text: '  Keep $249.\n', id: D1 };
+  const work = { thread: 'T-price', owner: scope.ownerId, latest: 'M-price', open: true, blocked: false, collaborators: 2 };
+  const focus = new AbortController(), agent = new AbortController();
+  const state = { owner: scope.ownerId, generation, revision: record.revision, provisional: false, competing: false,
+    resolved: false, pending: false, turns: 0, intent: 'answer', after: () => {}, claim: () => {} };
+  const access = { owner: () => state.owner, work: async () => work, knowledge: { read: async () => {
+    const read = await t.service.read();
+    const reserved = read.record.directions.length > 0;
+    if (reserved) state.claim();
+    read.generation = state.generation;
+    read.record.revision += state.revision - record.revision;
+    if (state.provisional) read.provisional.push(ask.id);
+    if (state.competing) read.record.asks.push({ ...ask, id: 'competing' });
+    if (state.resolved) read.record.asks[0].state = 'resolved';
+    if (state.pending) read.record.asks[0].pending = ask;
+    return read;
+  } } };
+  const submit = (patch = {}) => routeMessage({ ...request, ...patch }, access, t.directions, {
+    signal: AbortSignal.any([focus.signal, agent.signal]),
+    generate: async () => { state.turns++; state.after(); return JSON.stringify({ intent: state.intent }); },
+  });
+  return { t, submit, state, work, focus, agent };
+}
+
+test('M8: the route body cannot supply any destination, even alongside a valid request', async () => {
+  const { t, submit, state } = await routing();
+  try {
+    for (const patch of [{ thread: 'T-copy' }, { destination: 'T-copy' }, { legs: [{ destination: 'T-price' }, { destination: 'T-copy' }] }])
+      await assert.rejects(submit(patch));
+    assert.equal(state.turns, 0);
+    assert.deepEqual(t.attempts, []);
+  } finally { t.close(); }
+});
+
+test('M8: fail closed before disclosure, after generation and at claim, even on restart', async () => {
+  for (const phase of ['before', 'after', 'claim'] as const) for (const key of ['latest', 'collaborator', 'resolved', 'closed', 'owner', 'account', 'agent', 'focus', 'revision', 'generation', 'pending', 'provisional', 'competing', 'restart']) {
+    if (key === 'restart' && phase !== 'claim') continue;
+    const { t, submit, state, work, agent, focus } = await routing();
+    const change = () => {
+      switch (key) {
+        case 'latest': work.latest = 'M-new-reply'; break;
+        case 'collaborator': work.latest = 'M-new-user'; break;
+        case 'closed': work.open = false; break;
+        case 'owner': work.owner = 'other'; break;
+        case 'account': state.owner = 'other'; break;
+        case 'agent': agent.abort(); break;
+        case 'focus': focus.abort(); break; // returning to the same ask cannot un-abort a turn
+        case 'generation': state.generation = 'new'; break;
+        case 'revision': state.revision++; break;
+        case 'restart': t.restart(); break;
+        case 'pending': case 'provisional': case 'competing': case 'resolved': state[key] = true;
+      }
+    };
+    if (phase === 'before') change(); else state[phase] = change;
+    try {
+      await assert.rejects(submit(), `${phase} ${key}`);
+      if (phase === 'before') assert.equal(state.turns, 0);
+      else assert.equal(state.turns, 1, `${phase} ${key}`);
+      t.restart(); await t.settle();
+      assert.deepEqual(t.attempts, [], `${phase} ${key}`);
+    } finally { t.close(); }
+  }
+});
+
+test('M8: one user message across concurrent submissions, restart and response loss', async () => {
+  const { t, submit, state } = await routing();
+  try {
+    state.intent = 'ask-worker';
+    const text = 'Ask them what the annual fee covers.';
+    const other = { text, id: `${D1}b` };
+    const results = await Promise.allSettled([submit({ text }), submit(other)]);
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+    const first = results[0].status === 'fulfilled' ? { text } : other;
+    await t.settle(); t.restart();
+    const retry = await submit(first);
+    assert.equal(retry.intent, 'ask-worker');
+    assert.equal(state.turns, 1);
+    await assert.rejects(submit({ text, id: `${D1}c` }));
+    await assert.rejects(submit({ revision: (await t.service.read()).record.revision, id: `${D1}d` }));
+    assert.deepEqual(t.texts('T-price'), [text]);
+    assert.deepEqual(t.sends, ['T-price']);
+    assert.equal((await t.settle()).directions[0].legs[0].state, 'received');
+  } finally { t.close(); }
+});
+
+test('M8: receipt wording cannot claim success before history confirms it', () => {
+  for (const intent of ['answer', 'ask-worker'] as const) {
+    for (const state of ['reserved', 'dispatching', 'unconfirmed', 'cancelled', 'missing'] as const)
+      assert.equal(routeLabel(intent, state), '');
+    assert.equal(routeLabel(intent, 'received'), intent === 'answer' ? 'Answered' : 'Asked Worker');
+  }
+});
 
 test('the words go as written: straight to the work that asked only', async () => {
   const t = await setup();

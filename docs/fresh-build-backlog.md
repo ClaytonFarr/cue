@@ -2,6 +2,14 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
+### Clayton's checklist - deferred
+
+- [ ] M8: identify an approved, owned, disposable Cue test worker with one actual contributor. O: Dec 16 search found no open matching fixture. Two archived workspace throwaways don't establish participation. D: [Amp Multiplayer](https://ampcode.com/docs/collaborate/multiplayer) enables prompts. Read access alone does not prove that. If no existing fixture qualifies, first review the scope with Clayton: one isolated synthetic billing worker, one consenting teammate he names, one test prompt and independent author check. Tagging can notify the person. Multiplayer on a private thread opens access to **the whole workspace**, including files, secrets and portals, even for the minimum five minutes. Don't enable it or invite anyone. Reserve one worker and six sends within the M8 builder limit. No real work or replacement Space.
+
+### M8 worker comprehension
+
+Watch for a worker interpreting verbatim “Find out from the team…” as delegation rather than answering the question. Inspect the worker reply separately from proof of delivery. Don't silently rewrite the message.
+
 ### Tier 3 plugin generation
 
 **Keep Puck.** O: [connected generation](model-jobs.md#connected-plugin-trial---dec-15) returned text. The CLI initializer lacked an inference handler. Reopen when Amp supports a host callable from Cue without an agent session, or confirms the workspace and client type, enables both parties and grants `amp.inference:run`. Verify changed inputs, tool isolation, observable writes and billing on that route.

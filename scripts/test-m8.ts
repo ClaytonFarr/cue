@@ -37,3 +37,8 @@ test('discussion answers here, a worker question routes, provider failure never 
   await assert.rejects(classify(question, text, async () => { calls++; throw Error('offline'); }));
   assert.equal(calls, 1);
 });
+
+test('an unspecified reference after discussion cannot authorize a send', async () => {
+  const result = await classify(question, 'ok, do that then', answer);
+  assert.equal(result.intent, 'clarify');
+});
