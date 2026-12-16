@@ -112,6 +112,33 @@ test('authorless Cue answer requires an exact received ID on the same worker and
   assert.deepEqual(await check(new Map()), [], 'never cache authorization');
 });
 
+test('a later relay in the same thread cannot inherit an earlier direct answer', async t => {
+  const row = { id: 'changed', creatorUserID: owner, created: 1, messageCount: 55, v: 90,
+    meta: { lastUserMessageAt: iso, lastUserMessageBy: owner } };
+  t.mock.method(amp, 'threads', async () => ({ threads: [row] }));
+  t.mock.method(amp, 'sidebar', async () => ({ recentThreads: [row] }));
+  let tails = 0;
+  t.mock.method(amp, 'messagesPage', async (_: string, from: number) => {
+    if (!from) return { messages: [message({})], nextMessageIndex: 1 };
+    tails++;
+    const sentAt = Date.parse(row.meta.lastUserMessageAt);
+    const relay = row.v !== 90 || sentAt !== at;
+    return { messages: [message({ sentAt, ...(relay ? { fromExecutorThreadID: 'other' } : {}) })], nextMessageIndex: null };
+  });
+  const answer = async () => (await sidebar(undefined, new Set([row.id]))).work[0].answeredAt;
+  assert.equal(await answer(), iso);
+  assert.equal(await answer(), iso);
+  assert.equal(tails, 1);
+  row.meta.lastUserMessageAt = new Date(at + 1000).toISOString();
+  assert.equal(await answer(), null);
+  assert.equal(tails, 2);
+  row.meta.lastUserMessageAt = iso;
+  assert.equal(await answer(), iso);
+  row.v++;
+  assert.equal(await answer(), null);
+  assert.equal(tails, 4);
+});
+
 test('same text: trial and cross-work settlement exclude relays and automation, independent of starter', async t => {
   const turns = Object.entries(variants).filter(([k]) => k !== 'unavailable').map(([id, meta]) => ({ ...message(meta), protocolMessageID: id }));
   const history = [message({ fromExecutorThreadID: 'T-space', sentAt: at - 5000 }), ...turns];
