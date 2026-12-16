@@ -19,4 +19,10 @@ On `0eceb22`, 438/438 passed at the repository root with a clean environment, No
 
 The independent reviewer passed 422/422 in a separate run including 15 rollback checks. Reverting the three server files caused all three new controls to fail. Restoring them passed. The browser journey above is the builder's observation only. The fixture used built Cue, loopback HTTP, synthetic accounts and asks, mocked unrelated shell data and simulated external transports. At 810 pixels tall the composer covered the Next button's click point after multiple replies. The cancellation check used a taller viewport.
 
-O: the tests intercept Puck at the socket and HTTP boundaries and Codex at its discussion method. No live sends, billing, Studio, model quality or remote cancellation verified. Amp's unpublished routes remain unchanged. G remains failed. Before any separately authorized integration, rebase onto the reviewed `cue-next` tip (`a4a2ad7` at review) and repeat affected checks.
+O: the tests intercept Puck at the socket and HTTP boundaries and Codex at its discussion method. No live sends, billing, Studio, model quality or remote cancellation verified. Amp's unpublished routes remain unchanged. G remains failed.
+
+## Next stays above the reply box
+
+The isolated rebase of `52b19fc` onto `a4a2ad7` is `1314303`. On that baseline, Chromium at 910 × 810 with three simulated replies and a 260 px discussion scroll placed the bottom of Next at 738 px. The text field began at 683 px. The composer intercepted a real click. The regression check in `bash scripts/cue-ui/run.sh m5` failed before the layout change.
+
+The discussion now scrolls separately above Next. In the same fixture Next ended at 634 px with one line and 535 px with six lines. At heights 720, 780, 810, 840 and 900 px, Next stayed 49 px above the text field in both cases. All 20 clicks switched asks. Typing and returning preserved both drafts, including line breaks. No live calls or worker messages. This candidate remains separate from `cue-next`.

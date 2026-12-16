@@ -601,7 +601,8 @@
       {#if work && current}<div class="work-view" inert={pane === 'overview'}><div class="work-heading"><button id="cue-work-back" onclick={async () => { work = null; await tick(); field?.focus({ preventScroll: true }); }}>← Back to {subject(current.subject)?.title ?? 'Cue'}</button><span>Replying in {titles[work.thread] ?? 'this conversation'} · Separate Draft</span></div>
         {#key work.thread}{#await views.chat() then { default: ChatView }}<ChatView id={work.thread} sourceMessage={work.message} active={active && !pane} onopenthread={(thread, _title, message) => openPane('evidence', { thread, message: message ?? '', hash: '' })} />{:catch}{@render unopened()}{/await}{/key}
       </div>{/if}
-      <div class="subject-scroll" hidden={Boolean(work)} inert={pane === 'overview'}>
+      <div class="subject-page" hidden={Boolean(work)} inert={pane === 'overview'}>
+      <div class="subject-scroll">
       {#if current && subject(current.subject)}
         {@const s = subject(current.subject)!}
         <article class="subject" style={cueProjectStyle(s.project?.id)}>
@@ -657,9 +658,16 @@
           {/if}
           <CueDirections bind:split directions={askDirections} question={current.question} done={current.state === 'resolved'} busy={sending} work={workOf} onsend={commit} oncancel={() => { split = null; void tick().then(() => field?.focus({ preventScroll: true })); }} onleg={leg} oncorrect={correct} />
           </div></div>
-          {#if ordered.find(a => a.id !== current.id && subject(a.subject))}{@const n = ordered.find(a => a.id !== current.id && subject(a.subject))!}{@const ns = subject(n.subject)!}<div class="nx-row"><button class="nx-under" onclick={() => choose(n)}>Next<i class="sq" style={cueProjectStyle(ns.project?.id)}></i><b>{ns.title}</b></button></div>{/if}
         </article>
       {:else}<article class="subject"><button class="home-link" onclick={goHome}>‹ Home</button><h1>This subject is unavailable</h1><p>The saved history has not been replaced. Recover source access, then refresh.</p></article>{/if}
+      </div>
+      {#if current && subject(current.subject)}
+        {@const next = ordered.find(a => a.id !== current.id && subject(a.subject))}
+        {#if next}
+          {@const target = subject(next.subject)!}
+          <div class="nx-row"><button class="nx-under" onclick={() => choose(next)}>Next<i class="sq" style={cueProjectStyle(target.project?.id)}></i><b>{target.title}</b></button></div>
+        {/if}
+      {/if}
       </div>
     {:else}
       <div class="home-scroll" inert={pane === 'overview'}><div class="stage"><h1 class="visually-hidden" bind:this={homeHeading} tabindex="-1">Cue</h1>
@@ -810,8 +818,6 @@
   .identity { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
   .project { font-weight:inherit; color:inherit; }
   .project::before { content:''; display:inline-block; width:7px; height:7px; margin-right:6px; background:var(--project); border-radius:2px; }
-  .subject-scroll { overflow:auto; flex:1; }
-  .subject-scroll[hidden] { display:none; }
   h1[tabindex='-1']:focus { outline:none; }
   h1[tabindex='-1']:focus-visible { outline:2px solid var(--fg); outline-offset:4px; }
   .reason { color:var(--muted); }
@@ -877,13 +883,15 @@
   @keyframes over-in { from { opacity:0; transform:translateY(-14px); } }
   @media (prefers-reduced-motion:reduce) { .side.over { animation:none; } }
   @media(max-width:850px) { .side.over .overview { padding:16px 16px 28px; } }
-  /* The prototype's surface: the page scrolls under a dock that keeps the reply box at the bottom. */
   .primary { position:relative; }
-  /* 52px above the stage is the prototype's space for its project flag (#main padding-top). */
-  .home-scroll,.subject-scroll { flex:1; min-height:0; overflow:auto; padding:52px 20px 0; scroll-padding-bottom:calc(var(--dock-h) + 8px); }
-  /* The room under the last row for the dock (its What's in Play pill and composer) is the content's own padding, not
-     the scroller's: WebKit can leave a scroller's bottom padding out of what it scrolls, so a row ended under the pill. */
-  .stage,.subject { max-width:var(--measure); margin:0 auto; padding-bottom:calc(var(--dock-h) + 8px); overflow-wrap:anywhere; }
+  .home-scroll,.subject-scroll { min-height:0; overflow:auto; padding:52px 20px 0; }
+  .home-scroll { flex:1; scroll-padding-bottom:calc(var(--dock-h) + 8px); }
+  .stage,.subject { max-width:var(--measure); margin:0 auto; overflow-wrap:anywhere; }
+  .stage { padding-bottom:calc(var(--dock-h) + 8px); }
+  /* Reserve the dock except for its transparent fade. Only the ask scrolls, never Next. */
+  .subject-page:not([hidden]) { display:flex; flex-direction:column; min-height:0; margin-bottom:calc(var(--dock-h) - 36px); }
+  .subject { padding-bottom:8px; }
+  .nx-row { flex:none; width:min(var(--measure),100% - 40px); margin-inline:auto; }
   .h-greeting .greet { margin:0; }
   .greet-side { display:flex; align-items:center; gap:14px; }
   .hold { margin:16px 0 0; }
