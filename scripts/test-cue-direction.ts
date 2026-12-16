@@ -109,6 +109,74 @@ async function routing(question?: string, summary?: string) {
 const assent = 'Sounds good, go with your suggestion.';
 const recommendation = 'Work recommends: April. Dropped 17 rows.';
 const months = 'May or April?';
+
+for (const [question, text, intent] of [
+  ['Copper or Zinc?', 'Zinc', 'answer'],
+  ['When should the audit start?', 'Friday', 'answer'],
+  ['Which records are missing?', 'Which records did you inspect?', 'ask-worker'],
+] as const) test(`M8 structural conflict: ${question}`, async ctx => {
+  for (const proposal of ['discuss', intent]) {
+    const { t, submit, state, discussions, chat } = await routing(question);
+    ctx.after(t.close);
+    state.intent = proposal;
+    const result = await submit({ text });
+    assert.equal(result.intent, proposal === intent ? intent : 'clarify');
+    assert.equal(state.turns, 1);
+    assert.deepEqual(discussions, []);
+    assert.deepEqual(t.texts('T-price'), proposal === intent ? [text] : []);
+    if (proposal === 'discuss') {
+      assert.match(result.reply, /^[^?]{1,199}\?$/);
+      const next = await submit({ text, id: crypto.randomUUID() });
+      assert.equal(next.intent, 'clarify');
+      assert.doesNotMatch(next.reply, /\?/);
+      assert.deepEqual(chat().turns('ask-pricing').map(t => t.kind), ['clarify', 'clarify']);
+      assert.deepEqual(t.attempts, []);
+    }
+  }
+});
+
+test('M8 structural conflict: ambiguous authority cannot become Discuss', async ctx => {
+  const { t, submit, state, discussions } = await routing(months, recommendation);
+  ctx.after(t.close);
+  state.intent = 'discuss';
+  for (const text of ['the second option', 'I agree with you']) {
+    assert.equal((await submit({ id: crypto.randomUUID(), text })).intent, 'clarify');
+  }
+  assert.deepEqual(discussions, []);
+  assert.deepEqual(t.attempts, []);
+});
+
+test('M8 structural grant: one approval across requests until revoked', async ctx => {
+  const { t, submit, state, prompts } = await routing(months, recommendation);
+  ctx.after(t.close);
+  const { generation } = await t.service.read();
+  const profile = JSON.stringify([scope.ownerId, scope.helperId, scope.base, generation]);
+  const db = new Database(path.join(t.dir, 'history.sqlite'));
+  ctx.after(() => db.close());
+  db.prepare('ATTACH DATABASE ? AS knowledge').run(path.join(t.dir, 'cue/cue-record-v1.sqlite'));
+  const ask = 'ask-pricing', session = new AbortController();
+  const replies: string[] = [];
+  const open = () => new Discussions(db, JSON.stringify([profile, 'puck']), async input => {
+    replies.push(input);
+    return 'The move has a cost.';
+  }, profile, true, session.signal);
+  const send = (text: string) => submit({ text, id: crypto.randomUUID() }, open());
+  state.intent = 'discuss';
+  assert.equal((await send('What do you advise?')).intent, 'discuss');
+  await assert.rejects(send('Why?'), /access required/);
+  const grant = open().permission(ask, { token: open().permission(ask).token, allow: true });
+  assert.equal((await send('Why?')).intent, 'discuss');
+  assert.equal((await send('What else?')).intent, 'discuss');
+  assert.deepEqual(open().permission(ask), grant);
+  assert.deepEqual(JSON.parse(replies[2]).history, JSON.parse(prompts[2].split('\n').at(-1)!).turns);
+  assert.equal(JSON.parse(replies[2]).history.length, 2);
+  open().permission(ask, { token: grant.token, allow: false });
+  await assert.rejects(send('Why?'), /access required/);
+  assert.equal(prompts.length, 3);
+  assert.equal(replies.length, 3);
+  assert.deepEqual(t.attempts, []);
+});
+
 for (const intent of ['answer', 'ask-worker']) test(`M8: a wrong ${intent} cannot forward private references`, async ctx => {
   const { t, submit, state } = await routing('What date, vendor and name should we use for the launch?');
   ctx.after(t.close);
