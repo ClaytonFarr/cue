@@ -131,7 +131,7 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'codexAvai
         stop.throwIfAborted();
         const current = status();
         if (current.selected !== choice) throw Error('Account changed');
-        if (selectionFile && !current.explicit) throw new AgentUnavailable('Select a Cue agent in Preferences first.');
+        if (selectionFile && !current.explicit) throw new AgentUnavailable('Select an agent in Settings. Nothing sent.');
         if (current.blocked) throw new AgentUnavailable(current.notice);
       }
       verify();
