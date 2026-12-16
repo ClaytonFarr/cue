@@ -167,6 +167,43 @@ for (const fault of ['ask', 'id', 'worker', 'title', 'source', 'revision', 'hist
   assert.deepEqual(t.attempts, []);
 });
 
+test('M8 quote: a stale attempt cannot revive after a dialog closes', async ctx => {
+  const { work, confirm, t } = await quoted(ctx);
+  work.blocked = true;
+  await assert.rejects(confirm());
+  work.blocked = false;
+  await assert.rejects(confirm());
+  assert.deepEqual(t.attempts, []);
+});
+
+test('M8 quote: only the original approved session can confirm across requests', async ctx => {
+  const { t, state, submit, prompts } = await routing('Which records should we inspect?');
+  ctx.after(t.close);
+  const { generation } = await t.service.read();
+  const profile = JSON.stringify([scope.ownerId, scope.helperId, scope.base, generation]);
+  const db = new Database(path.join(t.dir, 'history.sqlite'));
+  ctx.after(() => db.close());
+  db.prepare('ATTACH DATABASE ? AS knowledge').run(path.join(t.dir, 'cue/cue-record-v1.sqlite'));
+  const ask = 'ask-pricing', session = new AbortController();
+  const open = (actor = 'puck', key = session) => new Discussions(db, JSON.stringify([profile, actor]), async () => assert.fail(), profile, true, key.signal);
+  state.intent = 'clarify'; state.quote = 'ask-worker';
+  const text = 'Which records did you inspect?';
+  const { quoteId } = await submit({ text }, open());
+  assert.ok(quoteId);
+  const confirm = (chat: Discussions) => submit({ id: crypto.randomUUID(), text: 'send quote', quoteId }, chat);
+  const allow = (chat: Discussions) => chat.permission(ask, { token: chat.permission(ask).token, allow: true });
+  await assert.rejects(confirm(open()), { code: 'DISCUSSION_ACCESS_REQUIRED' });
+  for (const other of [open('codex'), open('puck', new AbortController())]) {
+    allow(other);
+    await assert.rejects(confirm(other), /expired/);
+  }
+  assert.deepEqual(t.attempts, []);
+  allow(open());
+  assert.equal((await confirm(open())).intent, 'ask-worker');
+  assert.deepEqual(t.texts('T-price'), [text]);
+  assert.equal(prompts.length, 1);
+});
+
 test('M8 quote: no authority from model text, private references or reversed labels', async ctx => {
   for (const [quote, text] of [['answer', 'Use your suggestion.'], ['answer', 'Which records did you inspect?'], ['ask-worker', 'Friday.'], ['answer', 'My password is violet']]) {
     const { t, state, submit } = await routing('Which records should we inspect?');
