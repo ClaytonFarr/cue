@@ -28,7 +28,7 @@ test('non-trial: first turn identifies the starter, not a later relay or placeme
   const threads = ['S', 'moved', 'P', 'personal', 'missing', ...starts.keys()].map(id => ({
     id, title: `Title ${id}`, creatorUserID: owner, created: 1, agentMode: ['S', 'moved'].includes(id) ? 'project-puck' : 'gpt',
     joinedSpaceThreadID: id === 'child' ? 'moved' : undefined,
-    parentThreadID: ({ grandchild: 'child', loop1: 'loop2', loop2: 'loop1' } as Record<string, string>)[id],
+    parentThreadID: ({ child: 'moved', grandchild: 'child', loop1: 'loop2', loop2: 'loop1' } as Record<string, string>)[id],
     statusMessage: { text: 'Which tile?', waitingOnInput: true, updatedAt: iso },
   }));
   t.mock.method(amp, 'threads', async () => ({ threads }));
@@ -81,6 +81,35 @@ test('identical words on Space workers: only a direct owner turn clears the wait
   }
   assert(reads.length <= workers.length * 3);
   assert(reads.every(([from, limit]) => from === 0 ? limit === 1 : from >= 9900 && limit <= 100));
+});
+
+test('authorless Cue answer requires an exact received ID on the same worker and no relay', async t => {
+  const workers = ['received', 'relay-copy', 'wrong-worker', 'wrong-id', 'other-author', 'ambiguous'].map(id => ({
+    id, creatorUserID: owner, created: 1, messageCount: 60, v: 70,
+    meta: { lastUserMessageAt: iso, lastUserMessageBy: id === 'received' ? undefined : owner,
+      lastKnownAgentState: { state: 'idle', updatedAt: new Date(at + 5000).toISOString() } },
+  }));
+  const open = new Set(workers.map(w => w.id));
+  const receipts = new Map(workers.map(w => [`M-${w.id}`, w.id]));
+  t.mock.method(amp, 'threads', async () => ({ threads: workers }));
+  t.mock.method(amp, 'sidebar', async () => ({ recentThreads: workers }));
+  let tails = 0;
+  t.mock.method(amp, 'messagesPage', async (id: string, from: number) => {
+    if (!from) return { messages: [message({})], nextMessageIndex: 1 };
+    tails++;
+    const protocolMessageID = id === 'wrong-worker' ? 'M-received' : id === 'wrong-id' ? 'unconfirmed' : `M-${id}`;
+    const meta = { sentAt: at, ...(id === 'relay-copy' ? { fromExecutorThreadID: 'parent' } : id === 'other-author' ? { fromUserID: 'user_else' } : {}) };
+    const messages = [{ role: 'user', protocolMessageID, meta, content: text }];
+    if (id === 'ambiguous') messages.push(message({ fromExecutorThreadID: 'parent' }));
+    return { messages, nextMessageIndex: null };
+  });
+  const check = async (seen: Map<string, string>) => (await sidebar(seen, open)).work.filter(w => w.answeredAt === iso).map(w => w.id);
+  assert.deepEqual(await check(new Map()), []);
+  assert.deepEqual(await check(receipts), ['received']);
+  const reads = tails;
+  assert.deepEqual(await check(receipts), ['received']);
+  assert.equal(tails, reads, 'unchanged turns should not require another read');
+  assert.deepEqual(await check(new Map()), [], 'never cache authorization');
 });
 
 test('same text: trial and cross-work settlement exclude relays and automation, independent of starter', async t => {
