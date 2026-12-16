@@ -1,0 +1,104 @@
+// Production account boundaries, sidebar, directions and journal. Only synthetic identities and transports.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { test } from 'node:test';
+import Database from 'better-sqlite3';
+
+const home = process.env.CUE_HOME = fs.mkdtempSync(`${process.cwd()}/.amp/in/orb-backup/m5-work-`);
+process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
+process.env.CUE_LOCAL_AUTH = '1';
+process.env.CUE_AMP_BIN = `${home}/amp`;
+fs.writeFileSync(process.env.CUE_AMP_BIN, `#!/bin/sh
+case "$1" in projects|threads) echo '[]';; *) exit 1;; esac
+`, { mode: 0o700 });
+const owner = 'user_fixture';
+globalThis.fetch = async (_, init) => {
+  assert.equal(JSON.parse(String(init?.body)).method, 'getUserInfo');
+  return Response.json({ ok: true, result: { id: owner } });
+};
+const { initializeAccountAuth } = await import('../server/account-auth.ts');
+await initializeAccountAuth('fake');
+const { amp } = await import('../server/amp/internal.ts');
+const { ThreadSocket } = await import('../server/amp/threadSocket.ts');
+const { sidebar, spaceThreads } = await import('../server/sidebar.ts');
+const { cueKnowledge, cueDirections } = await import('../server/coordinator-service.ts');
+const { CoordinatorOperations } = await import('../server/coordinator-operations.ts');
+const { cueSourceHash } = await import('../server/cue-store.ts');
+const { PATHS } = await import('../server/config.ts');
+const row = (id: string, state: string) => ({ id, title: id, creatorUserID: owner, created: 1, archived: false,
+  agentMode: 'gpt', meta: { lastKnownAgentState: { state } } });
+const snapshot = (pending: boolean) => ({ method: 'plugin_message', params: { message: { event: 'plugin.ui.snapshot', data: {
+  requests: pending ? [{ requestId: 'palette', method: 'ui.select', status: 'pending', params: { options: { options: ['Mint', 'Coral'] } } }] : [],
+} } } });
+
+test('Space status never becomes an answerable ask, even with identical worker words', async t => {
+  const statusMessage = { text: 'Coral?', waitingOnInput: true, updatedAt: new Date().toISOString() };
+  const space = { ...row('T-space', 'idle'), agentMode: 'project-puck', statusMessage };
+  const child = { ...row('T-child', 'idle'), parentThreadID: space.id, statusMessage };
+  t.mock.method(amp, 'threads', async ({ threadIDs }: { threadIDs?: string[] }) => ({ threads: threadIDs ? [child] : [space, child] }));
+  t.mock.method(amp, 'sidebar', async () => ({ recentThreads: [space, child] }));
+  t.mock.method(amp, 'startedThreads', async () => [{ threadID: child.id }]);
+  t.mock.method(amp, 'messagesPage', async () => ({ messages: [], nextMessageIndex: null }));
+  const { work } = await sidebar();
+  assert.deepEqual((await spaceThreads(space.id)).map(w => w.asking), ['Coral?']);
+  assert.equal(work.find(w => w.id === child.id)?.asking, 'Coral?');
+  assert.equal(work.find(w => w.id === space.id)?.asking, null);
+});
+
+test('pinned child and busy cohort: bound concurrent probes and distinguish empty from unavailable', async t => {
+  const threads = Array.from({ length: 32 }, (_, n) => ({ ...row(`T-${n}`, 'tool_use'), pinned: n === 0, parentThreadID: n === 0 ? 'T-parent' : undefined }));
+  t.mock.method(amp, 'threads', async () => ({ threads }));
+  t.mock.method(amp, 'sidebar', async () => ({ recentThreads: threads }));
+  t.mock.method(amp, 'messagesPage', async () => ({ messages: [], nextMessageIndex: null }));
+  let active = 0, peak = 0;
+  const probes = t.mock.method(ThreadSocket.prototype, 'call', async function(this: InstanceType<typeof ThreadSocket>, fn: Function) {
+    peak = Math.max(peak, ++active);
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      if (this.threadId === 'T-1') throw Error('offline');
+      return await fn({ log: [snapshot(this.threadId === 'T-0')] });
+    } finally { active--; }
+  });
+  const { work } = await sidebar();
+  assert.equal(work.length, 32);
+  const state = (id: string) => Reflect.get(work.find(w => w.id === id)!, 'dialog');
+  assert.equal(state('T-0'), 'pending');
+  assert.equal(state('T-1'), 'unknown');
+  assert.equal(state('T-2'), undefined);
+  assert.ok(peak <= 6 && probes.mock.callCount() <= threads.length, `peak ${peak}, reads ${probes.mock.callCount()}`);
+  assert.equal(active, 0);
+});
+
+test('a new dialog after planning blocks Answer before reservation, even with stale idle metadata', async t => {
+  const service = cueKnowledge(), directions = cueDirections();
+  const worker = row('T-worker', 'idle');
+  const content = [{ type: 'text', text: 'Which tile?' }];
+  t.mock.method(amp, 'threads', async () => ({ threads: [worker] }));
+  t.mock.method(amp, 'sidebar', async () => ({ recentThreads: [worker] }));
+  t.mock.method(amp, 'messagesPage', async () => ({ messages: [{ role: 'assistant', protocolMessageID: 'M-ask', state: { type: 'complete' }, content }], nextMessageIndex: null }));
+  const reservations = t.mock.method(CoordinatorOperations.prototype, 'reserve', async () => { throw Error('unsafe reservation'); });
+  let mode = 'clear', attempts = 0;
+  t.mock.method(ThreadSocket.prototype, 'call', async fn => {
+    if (mode === 'unknown') throw Error('offline');
+    return fn({ log: [snapshot(mode === 'pending')], sendBlocks: async () => { attempts++; throw Error('blocked by test'); } });
+  });
+  let r = await service.read();
+  await service.change(r.generation, r.record.revision, { kind: 'subject', subject: { id: 'tile', title: 'Tile', project: null } });
+  r = await service.read();
+  await service.change(r.generation, r.record.revision, { kind: 'ask', id: 'ask-tile', subject: 'tile', content: {
+    question: 'Which tile?', summary: 'Tile sample.', blocking: null, dueAt: null,
+    sources: [{ thread: worker.id, message: 'M-ask', hash: cueSourceHash(JSON.stringify(content)) }],
+  } });
+  const input = { ask: 'ask-tile', text: 'Coral' };
+  const { legs } = await directions.plan(input);
+  assert.deepEqual(legs, [{ destination: worker.id, text: 'Coral' }]);
+  for (mode of ['pending', 'unknown']) {
+    await assert.rejects(directions.send({ ...input, legs, id: `d-tiles-000000000-${mode}`, corrects: null }),
+      (e: any) => e.status === 409 && /open.*amp/i.test(e.message));
+    assert.equal(reservations.mock.callCount(), 0);
+    assert.equal(attempts, 0);
+    assert.deepEqual((await service.read()).record.directions, []);
+    const db = new Database(`${PATHS.state}/cue-directions/coordinator-operations-v1.sqlite`, { readonly: true });
+    try { assert.deepEqual(db.prepare('SELECT id FROM operations').all(), []); } finally { db.close(); }
+  }
+});
