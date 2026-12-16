@@ -5,7 +5,7 @@ import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
 import { noteThreads } from './amp/history.ts';
 import { trial, denied, readOnly } from './trial.ts';
-import { threadSocket, type ThreadEvent, type ThreadSocket } from './amp/threadSocket.ts';
+import { threadSocket, type ThreadEvent, ThreadSocket } from './amp/threadSocket.ts';
 
 /**
  * The sidebar (docs/build-plan.md, "Sidebar"): Puck, Pinned, Projects (their Spaces and the chats not in a
@@ -418,11 +418,10 @@ export async function dialogState(socket: Pick<ThreadSocket, 'log' | 'subscribe'
   return pending === false && socket.log.some(snapshot) ? undefined : 'unknown';
 }
 
-export async function checkDialog(id: string, closeAfterRead = false): Promise<Item['dialog']> {
+export async function checkDialog(id: string, probeVersion?: number): Promise<Item['dialog']> {
   if (readOnly) return 'unknown';
-  const socket = threadSocket(id);
+  const socket = probeVersion === undefined ? threadSocket(id) : new ThreadSocket(id, probeVersion);
   try { return await socket.call(dialogState); }
   catch { return 'unknown'; }
-  // Reuse the live stream for dispatch and the next poll. A large scan must not retain every socket.
-  finally { if (closeAfterRead) socket.close(); }
+  finally { if (probeVersion !== undefined) socket.close(); }
 }

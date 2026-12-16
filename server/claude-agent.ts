@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,20 +64,22 @@ async function installed(cwd: string) {
     if (status.loggedIn !== true) return 'unknown';
     if (status.authMethod !== 'claude.ai' || status.apiProvider !== 'firstParty') return 'unknown';
     if (typeof status.email !== 'string' || !status.email.trim()) return 'unknown';
-    return { binary, env, email: status.email };
+    const identity = 'claude:' + createHash('sha256').update(JSON.stringify([status.email, status.orgId])).digest('hex');
+    return { binary, env, email: status.email, identity };
   } catch { return 'unknown'; }
 }
 
-export async function claudeStatus() {
+export async function claudeStatus(identify?: (identity: string) => void) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-status-'));
   try {
     const result = await installed(cwd);
+    if (typeof result !== 'string') identify?.(result.identity);
     return typeof result === 'string' ? result : 'claude.ai';
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 }
 
 export async function claudeTurn(text: string, propose: (args: unknown) => Promise<string>, signal: AbortSignal,
-  stage?: (name: string) => void) {
+  stage?: (name: string) => void, expectedIdentity?: string) {
   stage?.('login preflight');
   signal.throwIfAborted();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cue-claude-'));
@@ -93,6 +96,7 @@ export async function claudeTurn(text: string, propose: (args: unknown) => Promi
   try {
     const login = await installed(cwd);
     if (typeof login === 'string') throw new ClaudeUnavailable(login);
+    if (expectedIdentity !== undefined && login.identity !== expectedIdentity) throw new ClaudeUnavailable('unknown');
     controller.signal.throwIfAborted();
     let used = false, initialized = false;
     const cue = createSdkMcpServer({ name: 'cue', tools: [tool('propose', 'Draft for review only. Nothing is sent.', {

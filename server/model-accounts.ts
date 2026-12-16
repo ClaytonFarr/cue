@@ -20,11 +20,11 @@ export type AccountStatus = {
 };
 
 /** Construct only for a single local owner. Inspecting preferences never opens a browser or runs a CLI. */
-export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts' | 'active' | 'saved' | 'resume' | 'disconnect' | 'discuss'>,
+export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts' | 'active' | 'saved' | 'resume' | 'disconnect' | 'discuss'> & Partial<Pick<ChatGPT, 'identity'>>,
   login: (index: number | undefined, signal: AbortSignal) => Promise<string>, check: typeof claudeStatus) {
   const user = owner();
   let scope = new AbortController();
-  let sessionId = crypto.randomUUID();
+  let claudeIdentity: string | undefined;
   let selected: AccountStatus['selected'] = 'puck', claude: AccountStatus['claude'] = 'unchecked';
   let busy = false;
   function unavailable() {
@@ -46,7 +46,6 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
     busy = true;
     scope.abort();
     scope = new AbortController();
-    sessionId = crypto.randomUUID();
     try {
       let notice: string | undefined;
       switch (request.action) {
@@ -54,7 +53,8 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
         case 'check':
         case 'claude':
           if (request.action === 'claude' && claude !== 'claude.ai') throw Error();
-          claude = await check();
+          claudeIdentity = undefined;
+          claude = await check(id => { claudeIdentity = id; });
           if (request.action === 'claude' && claude === 'claude.ai') selected = 'claude';
           break;
         case 'login': {
@@ -90,8 +90,8 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
         if (current.selected !== choice || current.notice) throw Error(current.notice ?? 'Account changed');
       }
       verify();
-      const turn = typeof choice === 'number' ? gpt.discuss.bind(gpt)
-        : choice === 'claude' ? claudeTurn : puck;
+      const turn: ModelTurn = typeof choice === 'number' ? gpt.discuss.bind(gpt)
+        : choice === 'claude' ? (text, propose, signal) => claudeTurn(text, propose, signal, undefined, claudeIdentity) : puck;
       const result = await turn(text, async args => { verify(); return propose(args); }, stop).catch(error => {
         if (!stop.aborted && choice === 'claude' && error instanceof ClaudeUnavailable) claude = error.method;
         throw error;
@@ -108,5 +108,10 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'accounts'
   function close() {
     scope.abort();
   }
-  return { status, change, bind, start, close, get session() { return scope.signal; }, get identity() { return sessionId; } };
+  return { status, change, bind, start, close, get session() { return scope.signal; }, get identity() {
+    if (selected === 'puck') return 'puck';
+    const id = selected === 'claude' ? claudeIdentity : gpt.identity;
+    if (!id || unavailable() || busy) throw Error('Verify your agent account before continuing.');
+    return id;
+  } };
 }

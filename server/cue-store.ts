@@ -82,6 +82,7 @@ export function cueChange(v: unknown): CueChange {
 export class CueStore {
   private db: Database.Database;
   private scope: string;
+  private profile: string;
   readonly generation: string;
   constructor(directory: string, scope: JournalScope) {
     if (!/^user_[A-Za-z0-9]+$/.test(scope.ownerId) || scope.kind !== 'personal' || !text(scope.helperId) || !/^\/.*\/$|^\/$/.test(scope.base)) unavailable();
@@ -116,6 +117,8 @@ export class CueStore {
       if (!identity || !/^[a-f0-9-]{36}$/.test(identity.generation) || JSON.parse(fs.readFileSync(manifest, 'utf8')).generation !== identity.generation) unavailable();
       fs.chmodSync(manifest, 0o600);
       this.generation = identity.generation;
+      this.profile = JSON.stringify([scope.ownerId, scope.helperId, scope.base, this.generation]);
+      db.exec('CREATE TABLE IF NOT EXISTS cue_history (profile TEXT, ask TEXT, scope TEXT, digest TEXT, PRIMARY KEY(profile, ask))');
       // Older helpers require exact record keys. Keep new metadata in the same SQLite transaction.
       db.exec('CREATE TABLE IF NOT EXISTS cue_provisional (scope TEXT, ask TEXT, locked INTEGER DEFAULT 0, PRIMARY KEY(scope, ask))');
       db.exec('CREATE TABLE IF NOT EXISTS cue_intents (scope TEXT, direction TEXT, intent TEXT NOT NULL, PRIMARY KEY(scope, direction))');
@@ -258,6 +261,7 @@ export class CueStore {
           } else {
             if (r.asks.some(a => a.subject === change.subject && a.state !== 'resolved')) return fail(409, 'This subject already has an unresolved ask');
             if (phase === 'flag') this.db.prepare('INSERT INTO cue_provisional (scope, ask) VALUES (?, ?)').run(this.scope, change.id);
+            this.db.prepare('INSERT INTO cue_history (profile, ask) VALUES (?, ?)').run(this.profile, change.id);
             r.asks.push({ ...change.content, id: change.id, subject: change.subject, state: 'open', returnAt: null, openedAt: now, updatedAt: now, outcome: null, pending: null });
           }
           break;

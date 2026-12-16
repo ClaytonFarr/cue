@@ -59,6 +59,12 @@ export class ChatGPT {
 
   get accounts() { return this.profile.accounts.map((_, i) => `ChatGPT account ${i + 1}`); }
   get saved() { return this.profile.accounts.map(a => !!this.profile.read(a.client)); }
+  get identity() {
+    const index = this.active;
+    if (index === null) return undefined;
+    const { client, subject } = this.profile.accounts[index];
+    return 'codex:' + createHash('sha256').update(JSON.stringify([client, subject])).digest('hex');
+  }
   get active() {
     const s = this.session;
     if (!s || this.profile.read(s.client)?.id !== s.id) return null;

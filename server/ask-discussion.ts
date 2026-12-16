@@ -27,6 +27,7 @@ export async function askDiscussion(ask?: string, signal = new AbortController()
   const profile = JSON.stringify([owner, coordinatorIdentity(PATHS.state), BASE, generation]);
   if (!db) {
     db = new Database(path.join(PATHS.state, 'cue-discussions.sqlite'));
+    db.prepare('ATTACH DATABASE ? AS knowledge').run(path.join(PATHS.state, 'cue-record-v1.sqlite'));
     onAccountAuthStop(() => { db?.close(); db = undefined; });
   }
   const scope = JSON.stringify([profile, identity]);
@@ -51,6 +52,6 @@ export async function askDiscussion(ask?: string, signal = new AbortController()
       if (!current()) throw Error('Account changed');
       return socket.sendBlocks([{ type: 'text', text }], 'puck', { messageId });
     }).then(() => {}),
-  }, profile);
+  }, profile, true);
   return { chat, provider, current, generation };
 }

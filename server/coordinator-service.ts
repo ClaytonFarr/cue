@@ -5,7 +5,7 @@ import { VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from '.
 import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkDialog, CUE_BACKGROUND, dialogState, puckConversation, sidebar } from './sidebar.ts';
+import { checkDialog, CUE_BACKGROUND, dialogState, pendingDialog, puckConversation, sidebar } from './sidebar.ts';
 import { allMessages, findHistoryMessage, lastReply, ownWords } from './amp/history.ts';
 import { amp as cli, threadCommands as threads } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
@@ -216,7 +216,8 @@ function cueSending() {
       const t = knownWork.get(`${ownerId}/${id}`);
       if (!t) throw Object.assign(new Error('This work is unavailable'), { status: 404 });
       await threadSocket(id).call(async s => {
-        if (await dialogState(s) !== undefined) throw Error('Dialog status changed before dispatch');
+        const log = s.log;
+        if (await dialogState(s) !== undefined || log !== s.log || pendingDialog(log) !== false) throw Error('Dialog status changed before dispatch');
         return s.sendBlocks([{ type: 'text', text }], s.mode() ?? t.agentMode, { messageId });
       });
     },

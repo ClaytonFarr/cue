@@ -30,7 +30,7 @@
   let workRead = $state<CoordinatorRead | null>(null);
   let workError = $state('');
   let error = $state('');
-  let dialogWorker = $state<string | null>(null);
+  let dialogWorker = $state<{ ask: string; thread: string } | null>(null);
   /** The saved record can't open because part of the install is missing: rerunning the install fixes it, not Try Again. */
   let notInstalled = $state(false);
   let busy = $state(false);
@@ -301,7 +301,7 @@
       await tick();
       document.querySelector(`[data-direction="${id}"], [data-route-feedback]`)?.scrollIntoView({ block: 'nearest' });
     } catch (e: any) {
-      if (e.code === 'CHECK_DIALOG') dialogWorker = ask.sources[0].thread;
+      if (e.code === 'CHECK_DIALOG') dialogWorker = { ask: ask.id, thread: ask.sources[0].thread };
       else report(controller.signal.aborted || e.unreachable ? 'Submission interrupted. Check delivery before trying again.' : failure(e));
       void loadDirections();
     } finally { sending = false; turn = null; }
@@ -345,10 +345,11 @@
       error = e instanceof TypeError ? 'Cue could not reach the helper, so it is not known whether this was sent. Send again checks first and cannot send twice.' : failure(e);
       // A split made before the evidence changed cannot be reused; the draft stays for a fresh answer.
       if (e.status === 409 && /fresh answer/.test(e.message)) split = null;
-      if (e.code === 'CHECK_DIALOG') { dialogWorker = s.legs[0].destination; split = null; error = ''; }
+      if (e.code === 'CHECK_DIALOG') { dialogWorker = { ask: s.ask, thread: s.legs[0].destination }; split = null; error = ''; }
     } finally { sending = false; }
   }
   async function leg(operation: string, action: 'cancel' | 'approve' = 'cancel') {
+    const ask = current?.id;
     const destination = askDirections.flatMap(d => d.legs).find(l => l.operation === operation)?.destination;
     dialogWorker = null;
     sending = true;
@@ -356,7 +357,7 @@
       dirView = await api(`cue/direction/legs/${operation}/${action}`, {}); error = '';
       directionRequest++;
     } catch (e: any) {
-      if (e.code === 'CHECK_DIALOG' && destination) dialogWorker = destination;
+      if (e.code === 'CHECK_DIALOG' && destination && ask) dialogWorker = { ask, thread: destination };
       else error = failure(e);
     } finally { sending = false; }
     // The pressed button may be gone; focus stays on that leg.
@@ -598,8 +599,8 @@
           </div>
           {#if parkedNow(current)}<p class="reason">Parked{current.returnAt ? ` until ${stamp(current.returnAt)}` : ' until you bring it back'} · Still unresolved</p>{/if}
           {#if !FAKE_PREVIEW}{#key current.id}<AskDiscussion ask={current.id} busy={sending} />{/key}{/if}
-          {#if dialogWorker && current.sources[0]?.thread === dialogWorker}
-            <p class="reason" role="alert">Check for a dialog before answering. <a href={`https://ampcode.com/threads/${dialogWorker}`} target="_blank" rel="noreferrer">Open in Amp</a></p>
+          {#if dialogWorker?.ask === current.id && current.sources[0]?.thread === dialogWorker.thread}
+            <p class="reason" role="alert">Check for a dialog before answering. <a href={`https://ampcode.com/threads/${dialogWorker.thread}`} target="_blank" rel="noreferrer">Open in Amp</a></p>
           {/if}
           {#if feedback?.ask === current.id && feedback.question === current.question}
             <section class="handoff" data-route-feedback role="status">
