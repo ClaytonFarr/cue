@@ -204,12 +204,62 @@ for (const intent of ['answer', 'ask-worker']) test(`M8 quote: one exact ${inten
   assert.equal(prompts.length, 1);
 });
 
-for (const text of ['Cancel', 'yes', 'Send quote?', 'Send quote but change it', 'Monday', 'Do not send it', 'Can you send it', 'Send it?', 'Maybe send it', 'Yes send it tomorrow', 'Send it to someone else']) test(`M8 quote: ${text} retires the proposal`, async ctx => {
+for (const text of ['Cancel', 'yes', 'Send quote?', 'Send quote but change it', 'Do not send it', 'Can you send it', 'Send it?', 'Maybe send it', 'Yes send it tomorrow', 'Send it to someone else', 'No, Monday', 'Maybe Monday', 'Cancel and use Monday', 'Forward Monday instead']) test(`M8 quote: ${text} retires the proposal`, async ctx => {
   const { t, confirm, prompts } = await quoted(ctx);
   assert.equal((await confirm({ text })).intent, 'clarify');
   await assert.rejects(confirm());
   assert.deepEqual(t.attempts, []);
   assert.equal(prompts.length, 1);
+});
+
+for (const [intent, text] of [['answer', 'Monday'], ['ask-worker', 'Which records did you inspect?']]) {
+  test(`M8 replacement: ${intent} uses fresh words once`, async ctx => {
+    const { t, confirm, prompts, state } = await quoted(ctx);
+    state.intent = intent; state.quote = undefined;
+    assert.equal((await confirm({ text })).intent, intent);
+    await assert.rejects(confirm());
+    assert.deepEqual(t.texts('T-price'), [text]);
+    assert.equal(prompts.length, 2);
+    assert.doesNotMatch(prompts[1], /Send quote|Yes, send it/);
+  });
+}
+
+test('M8 replacement: a named option keeps real discussion and masks only the offer', async ctx => {
+  const { t, submit, state, chat, prompts } = await routing('Finish: satin or gloss?');
+  ctx.after(t.close);
+  const session = chat();
+  const prior = { id: 'prior', kind: 'discuss', text: 'Why?', reply: 'Satin hides scratches.' } as const;
+  session.record({ ask: 'ask-pricing', ...prior });
+  state.intent = 'clarify'; state.quote = 'answer';
+  const offer = await submit({ text: 'Satin' }, session);
+  assert.ok(offer.quoteId);
+  const history = session.forRouting('ask-pricing');
+  assert.deepEqual(history[0], prior);
+  assert.equal(history[1].text, 'Satin');
+  assert.equal(history[1].reply, (await session.view('ask-pricing'))[1].reply);
+  state.intent = 'answer'; state.quote = undefined;
+  const text = '  gloss. ';
+  await submit({ id: crypto.randomUUID(), quoteId: offer.quoteId, text }, session);
+  assert.deepEqual(t.texts('T-price'), [text]);
+  assert.match(prompts[1], /Satin hides scratches/);
+  assert.doesNotMatch(prompts[1], /Send quote|Yes, send it/);
+});
+
+test('M8 replacement: uncertain words stay out of subsequent provider history', async ctx => {
+  const { chat, confirm, t, prompts } = await quoted(ctx);
+  const text = 'Maybe Monday';
+  assert.equal((await confirm({ text })).intent, 'clarify');
+  assert.equal(chat.forRouting('ask-pricing').length, 1);
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(t.attempts, []);
+});
+
+test('M8 replacement: a changed recipient blocks fresh words before routing', async ctx => {
+  const { work, confirm, t, prompts } = await quoted(ctx);
+  work.title = 'Other work';
+  await assert.rejects(confirm({ text: 'Monday' }));
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(t.attempts, []);
 });
 
 for (const fault of ['ask', 'id', 'worker', 'title', 'source', 'revision', 'history', 'revoke', 'claim', 'dialog', 'abort']) test(`M8 quote: refuse changed ${fault}`, async ctx => {
