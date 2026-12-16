@@ -49,7 +49,7 @@ test('accept owned collaborative work, never a different account, destination or
     return state;
   } };
   const accounts = modelAccounts(access.owner, {
-    codexAvailable: false, active: null, accounts: [], saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+    codexAvailable: false, activeId: null, choices: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
   }, async () => { throw Error(); }, async () => 'signed-out');
   const submit = accounts.start(access, async prompt => {
     calls++;
@@ -86,11 +86,12 @@ test('accept owned collaborative work, never a different account, destination or
   let activeId: string | null = null, attempts = 0;
   const local = modelAccounts(access.owner, {
     codexAvailable: true, choices: [{ id: 'chatgpt:a', name: 'sample', saved: true }], get activeId() { return activeId; },
-    resume(id) { activeId = String(id); return 'sample'; }, async disconnect() { throw Error(); }, async discuss() { attempts++; return 'wrong'; },
+    resume(id) { activeId = String(id); return 'sample'; }, async disconnect() { throw Error(); },
+    async discuss() { attempts++; activeId = null; throw Error('private provider diagnostic'); },
   }, async () => { throw Error(); }, async () => 'signed-out');
   await local.change({ action: 'resume', id: 'chatgpt:a' });
   const askLocal = local.start(access, async () => { attempts++; return 'Puck'; });
-  activeId = null;
+  await assert.rejects(askLocal(focus, 'Friday', AbortSignal.timeout(1000)), /ChatGPT is signed out/);
   await assert.rejects(askLocal(focus, 'Friday', AbortSignal.timeout(1000)), { message: local.status().notice });
-  assert.equal(attempts, 0);
+  assert.equal(attempts, 1);
 });

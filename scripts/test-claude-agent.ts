@@ -204,7 +204,7 @@ test('no login, API billing, cloud and unknown credentials do not start inferenc
 test('a different valid Claude login requires a fresh choice before any prompt', async t => {
   const { mode, log } = setup(t);
   const accounts = modelAccounts(() => 'owner', {
-    codexAvailable: true, accounts: [], active: null, saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+    codexAvailable: true, choices: [], activeId: null, resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
   }, async () => { throw Error(); }, claudeLogin);
   const check = () => accounts.change({ action: 'check' });
   const choose = (email: string) => accounts.change({ action: 'claude', email });
@@ -235,7 +235,7 @@ test('a different valid Claude login requires a fresh choice before any prompt',
 test('Claude preflight updates the selected account and the discussion without a manual status check', async t => {
   const { mode, log } = setup(t);
   const accounts = modelAccounts(() => 'owner', {
-    codexAvailable: true, accounts: [], active: null, saved: [], resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
+    codexAvailable: true, choices: [], activeId: null, resume() { throw Error(); }, async disconnect() { throw Error(); }, async discuss() { throw Error(); },
   }, async () => { throw Error(); }, claudeLogin);
   let puck = 0;
   for (const [name, expected] of [['out', 'signed-out'], ['key', 'api-key'], ['changed', 'unknown']]) {
