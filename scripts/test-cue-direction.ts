@@ -109,6 +109,68 @@ async function routing(question?: string, summary?: string) {
 const assent = 'Sounds good, go with your suggestion.';
 const recommendation = 'Work recommends: April. Dropped 17 rows.';
 const months = 'May or April?';
+for (const intent of ['answer', 'ask-worker']) test(`M8: a wrong ${intent} cannot forward private references`, async ctx => {
+  const { t, submit, state } = await routing('What date, vendor and name should we use for the launch?');
+  ctx.after(t.close);
+  state.intent = 'discuss';
+  await submit({ text: 'What would you pick?' });
+  state.intent = intent;
+  for (const text of ["Let's use the date you suggested.", 'Go with that vendor you mentioned.', 'Pick the vendor Cue liked.',
+    'Use the name from our discussion.', 'What did you suggest earlier for the launch?', 'Use your suggestion for the 14th.',
+    'Ask them what you suggested.', 'Which vendor did Cue recommend?', 'Go with idea 2 from our chat.']) {
+    assert.equal((await submit({ id: crypto.randomUUID(), text })).intent, 'clarify', text);
+    assert.deepEqual(t.attempts, []);
+    assert.deepEqual((await t.service.read()).record.directions, []);
+  }
+  const text = intent === 'answer' ? "Let's use the 14th." : 'Ask them what the launch costs.';
+  assert.equal((await submit({ id: crypto.randomUUID(), text })).intent, intent);
+  assert.deepEqual(t.texts('T-price'), [text]);
+});
+
+test('M8: switching providers or restoring partial history cannot erase advice', async ctx => {
+  const t = await setup(months, recommendation);
+  ctx.after(t.close);
+  const { generation } = await t.service.read();
+  const profile = JSON.stringify([scope.ownerId, scope.helperId, scope.base, generation]);
+  const file = path.join(t.dir, 'chat.sqlite');
+  const ask = 'ask-pricing';
+  let calls = 0;
+  function open(identity: string, selected = profile) {
+    const db = new Database(file);
+    db.prepare('ATTACH DATABASE ? AS knowledge').run(path.join(t.dir, 'cue/cue-record-v1.sqlite'));
+    const chat = new Discussions(db, JSON.stringify([selected, identity]), async () => { calls++; return 'Pick May.'; }, selected, true);
+    return { db, chat };
+  }
+  const original = open('codex:A');
+  await original.chat.discuss({ ask, question: months, text: 'private', id: 'one' }, async () => true);
+  original.db.close();
+  fs.copyFileSync(file, `${file}.old`);
+  for (const id of ['puck', 'codex:B', 'claude:C']) {
+    const { db, chat } = open(id);
+    assert.throws(() => chat.turns(ask), /Discussion/);
+    await assert.rejects(chat.discuss({ ask, question: months, text: 'continue', id }, async () => true), /Discussion/);
+    db.close();
+  }
+  assert.equal(calls, 1);
+  const other = open('codex:A', 'foreign-profile');
+  assert.throws(() => other.chat.turns(ask), /Discussion/);
+  other.db.close();
+  const resumed = open('codex:A');
+  assert.equal(resumed.chat.turns(ask)[0].reply, 'Pick May.');
+  resumed.chat.record({ ask, id: 'two', kind: 'clarify', text: 'ok', reply: 'Which month?' });
+  resumed.db.close();
+  fs.copyFileSync(file, `${file}.full`);
+  for (const mode of ['stale', 'missing', 'altered', 'complete']) {
+    if (mode === 'missing') fs.unlinkSync(file);
+    else fs.copyFileSync(`${file}.${mode === 'stale' ? 'old' : 'full'}`, file);
+    const { db, chat } = open('codex:A');
+    if (mode === 'altered') db.exec(`UPDATE exchanges SET reply='wrong' WHERE id='one'`);
+    if (mode === 'complete') assert.deepEqual(chat.turns(ask).map(x => x.reply), ['Pick May.', 'Which month?']);
+    else assert.throws(() => chat.turns(ask), /Discussion/);
+    db.close();
+  }
+});
+
 for (const [summary, advice, basis, send] of [
   [recommendation, true, 'worker', false], [recommendation, false, 'worker', true],
   ['Puck suggests: April.', false, 'worker', false], [recommendation, true, 'message', false],

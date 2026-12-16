@@ -30,6 +30,26 @@ const snapshot = (pending: boolean) => ({ method: 'plugin_message', params: { me
   requests: pending ? [{ requestId: 'palette', method: 'ui.select', status: 'pending', params: { options: { options: ['Mint', 'Coral'] } } }] : [],
 } } } });
 
+test('a versioned discovery probe never replaces or closes the delivery socket', async t => {
+  const { checkDialog } = await import('../server/sidebar.ts');
+  const { threadSocket } = await import('../server/amp/threadSocket.ts');
+  const shared = threadSocket('T-isolated');
+  const seen: ThreadSocket[] = [];
+  t.mock.method(ThreadSocket.prototype, 'call', async function(this: ThreadSocket, read) {
+    seen.push(this);
+    return read({ log: [snapshot(this === shared)] });
+  });
+  const close = t.mock.method(shared, 'close');
+  assert.equal(await checkDialog('T-isolated'), 'pending');
+  assert.equal(await checkDialog('T-isolated', 73), undefined);
+  assert.equal(await checkDialog('T-isolated'), 'pending');
+  assert.equal(seen[0], shared);
+  assert.notEqual(seen[1], shared);
+  assert.equal(seen[2], shared);
+  assert.equal(close.mock.callCount(), 0);
+  shared.close();
+});
+
 test('a missing snapshot stays unknown until timeout or close and releases the listener', async t => {
   const { dialogState } = await import('../server/sidebar.ts');
   const malformed = { method: 'plugin_message', params: { message: { event: 'plugin.ui.snapshot', data: {} } } };
@@ -66,7 +86,9 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   let mode = 'clear', attempts = 0;
   const calls = t.mock.method(ThreadSocket.prototype, 'call', async fn => {
     if (mode === 'unknown') throw Error('offline');
-    return fn({ log: [snapshot(mode === 'pending')], mode: () => 'gpt', sendBlocks: async () => { attempts++; throw Error('blocked by test'); } });
+    const log = [snapshot(mode === 'pending')];
+    if (mode === 'late') queueMicrotask(() => log.push(snapshot(true)));
+    return fn({ log, queueState: () => 'none', mode: () => 'gpt', sendBlocks: async () => { attempts++; throw Error('blocked by test'); } });
   });
   let r = await service.read();
   await service.change(r.generation, r.record.revision, { kind: 'subject', subject: { id: 'tile', title: 'Tile', project: null } });
@@ -94,7 +116,7 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   // The first socket check passes. The worker opens a dialog after reservation, before dispatch.
   reservations.mock.restore();
   const reserve = CoordinatorOperations.prototype.reserve;
-  t.mock.method(CoordinatorOperations.prototype, 'reserve', async function(this: InstanceType<typeof CoordinatorOperations>, ...args: Parameters<typeof reserve>) {
+  const race = t.mock.method(CoordinatorOperations.prototype, 'reserve', async function(this: InstanceType<typeof CoordinatorOperations>, ...args: Parameters<typeof reserve>) {
     const result = await reserve.apply(this, args);
     mode = 'pending';
     return result;
@@ -112,4 +134,32 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   await assert.rejects(directions.send({ ...send, id: 'd-tiles-000000000-again' }), (e: any) => e.code === 'CHECK_DIALOG');
   assert.equal(attempts, 0);
   assert.equal((await service.read()).record.directions.length, 1);
+  race.mock.restore();
+  mode = 'clear';
+  const queued = { ...send, id: 'd-tiles-000000000-queued' };
+  const state = async () => (await directions.view()).directions.map(d => d.legs[0].state);
+  await directions.send(queued);
+  await directions.cancel(`${send.id}-1`);
+  assert.deepEqual(await state(), ['unconfirmed', 'reserved']);
+  let now = Date.now() + 601000;
+  t.mock.method(Date, 'now', () => now);
+  mode = 'unknown';
+  await directions.check();
+  mode = 'clear';
+  now += 121000;
+  await directions.check();
+  assert.deepEqual(await state(), ['unconfirmed', 'reserved'], 'a failed queue read cannot prove absence');
+  now += 121000;
+  mode = 'late';
+  await directions.check();
+  await t.waitFor(async () => assert.deepEqual(await state(), ['cancelled', 'unconfirmed']));
+  assert.equal(attempts, 0, 'queued dispatch must notice a dialog arriving during the final await');
+  mode = 'clear';
+  now += 601000;
+  await directions.check();
+  now += 121000;
+  await directions.check();
+  assert.deepEqual(await state(), ['cancelled', 'cancelled']);
+  await directions.send({ ...send, id: 'd-tiles-000000000-fresh' });
+  await t.waitFor(() => assert.equal(attempts, 1, 'only a fresh answer can reach transport'));
 });
