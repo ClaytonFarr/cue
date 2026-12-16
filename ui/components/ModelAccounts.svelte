@@ -29,7 +29,7 @@
 
 <section class="group" aria-labelledby="model-heading">
   <h2 id="model-heading">Cue Agent</h2>
-  <p class="note">The agent you select receives your message and the full discussion for that ask, including earlier turns with other agents. You can revoke access on the ask.</p>
+  <p class="note">Choose an agent before submitting an ask. Cue remembers your choice on this Mac. The agent receives your message and the full discussion for that ask, including earlier turns with other agents. You can revoke access on the ask.</p>
   <h3>Signed-in Accounts</h3>
   <div class="item">
     <div class="set">
@@ -73,9 +73,9 @@
   <div class="item set">
     <span>Puck</span>
     {#if current.selected === 'puck' && current.explicit}<span class="value">Selected</span>
-    {:else}<button disabled={!!pending} onclick={() => update({ action: 'puck' })}>Use Puck</button>{/if}
+    {:else}<button disabled={!!pending} onclick={() => update({ action: 'puck' })}>Use Puck on Amp</button>{/if}
   </div>
-  <p class="note">Puck uses your Amp account and its billing. Background readings still use Puck when you choose another agent. Cue remembers your choice and never switches agents automatically.</p>
+  <p class="note">Background readings use Puck and your Amp billing. To use Puck for asks, select it here. If your agent signs out, you can still read the discussion. Sign in again or choose another agent, then resubmit your draft.</p>
   {#if error}<p class="note error" role="alert">{error}</p>
   {:else if pending || current.notice}<p class="note" role="status">{pending || current.notice}</p>{/if}
 </section>

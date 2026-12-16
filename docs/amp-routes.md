@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**Tier 3 (O, simulated):** [Explicit local selection](puck-fallback.md) gates submissions. Signed-out history stays readable. Background readings remain separate. No additional Amp calls or live verification credit.
+
 **M7 (O, synthetic only):** [Evidence checks](m7.md) compare the block with visible text in the existing source read. The source cache adds block hashes, never report text. A hash-only legacy check withholds the block until rechecked. Screen targets stay local. No new call or change to the unpublished Amp routes.
 
 **M6 character:** Local `GET` and `POST /api/cue/character` read, set or reset the profile's discussion character. Only the name and style enter the next discussion prompt. The local voice stays on the device. No new Amp call, agent selection or history permission. See [offline checks](m6.md).

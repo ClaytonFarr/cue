@@ -1,5 +1,7 @@
 # Capability map
 
+**Tier 3 (O, simulated):** [Explicit local selection](puck-fallback.md) gates submissions. Signed-out history stays readable. Background readings remain separate. No additional Amp calls or live verification credit.
+
 **M7 (O, synthetic only):** [Evidence and local screen targets](m7.md) use the existing report read. No new Amp capability, row or live verification credit.
 
 **[M5](m5.md) discovery:** Home links a pending dialog or unavailable check to the requesting thread in Amp. O: T1 observed a pending choice without a waiting flag. O (offline): large scans resume from listed versions without loading chat histories. I: live behavior at scale. No new verification credit.

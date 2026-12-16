@@ -36,6 +36,34 @@ test('stale Preferences cannot select or disconnect a replacement row or replay 
 const choices = ['first', 'second'].map(name => ({ id: `chatgpt:${name}`, name, saved: true }));
 const id = choices[0].id;
 
+test('local selection must commit before the first turn or a change in billing', async t => {
+  const dir = fs.mkdtempSync('.amp/in/orb-backup/selection-');
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = `${dir}/selection.json`, calls: string[] = [];
+  let activeId: string | null = null;
+  const accounts = modelAccounts(() => 'owner', {
+    codexAvailable: true, choices, get activeId() { return activeId; }, identity: 'codex:first',
+    resume(key) { activeId = String(key); return 'first'; }, async disconnect() { return true; },
+    async discuss() { calls.push('codex'); return 'ok'; },
+  }, async () => assert.fail(), async () => 'missing', file);
+  const run = () => accounts.bind(async () => { calls.push('puck'); return 'ok'; })('private', async () => '', AbortSignal.timeout(1000));
+  await assert.rejects(run(), /select/i);
+  fs.mkdirSync(file);
+  await assert.rejects(accounts.change({ action: 'resume', id }));
+  assert.equal(accounts.status().selected, 'puck');
+  await assert.rejects(run());
+  fs.rmdirSync(file);
+  await accounts.change({ action: 'resume', id });
+  fs.renameSync(dir, `${dir}-moved`);
+  try {
+    await assert.rejects(accounts.change({ action: 'puck' }));
+    assert.equal(accounts.status().selected, id);
+    await run();
+    assert.deepEqual(calls, ['codex']);
+  } finally { fs.renameSync(`${dir}-moved`, dir); }
+  assert.deepEqual(fs.readdirSync(dir), ['selection.json']);
+});
+
 test('changing the account mid-turn cancels proposals and late replies without replay', async () => {
   let activeId: string | null = null, effects = 0;
   const accounts = modelAccounts(() => 'owner', {

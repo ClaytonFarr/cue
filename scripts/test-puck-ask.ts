@@ -38,6 +38,21 @@ test('revoking disclosure during setup archives the reading without releasing th
   assert.deepEqual(archived, ['T-1']);
 });
 
+test('cancelling before setup creates nothing; cancelling during polling ignores late replies and archives', async () => {
+  const { io, titles, archived } = scripted();
+  const stop = new AbortController();
+  let reads = 0;
+  const ask = puckAsker({ ...io, wait: async () => stop.abort(), last: async () => {
+    reads++;
+    return { message: 'late', text: 'discard' };
+  } });
+  await assert.rejects(ask('first', 'private', AbortSignal.abort()), { name: 'AbortError' });
+  assert.deepEqual(titles, []);
+  await assert.rejects(ask('second', 'private', stop.signal), { name: 'AbortError' });
+  assert.equal(reads, 0);
+  assert.deepEqual(archived, ['T-1']);
+});
+
 test('two prompts at once each get their own conversation and their own answer, and both are archived', async () => {
   const s = scripted();
   const ask = puckAsker(s.io);

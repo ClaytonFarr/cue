@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+
 /** What a one-shot Puck reading needs: a new conversation, its latest finished reply, a send and an archive. */
 export type PuckAskIO = {
   start: (title: string) => Promise<string>;
@@ -21,7 +23,6 @@ export type PuckAskIO = {
  * before the next reading starts.
  */
 export function puckAsker(io: PuckAskIO) {
-  const wait = io.wait ?? (ms => new Promise<void>(res => setTimeout(res, ms)));
   const running = new Set<string>();
   const failed = new Map<string, number>();
   // Losing the record of a reading is acceptable; losing the reading or its answer is not.
@@ -40,8 +41,10 @@ export function puckAsker(io: PuckAskIO) {
     if (n >= 3) note(null, thread);
   });
   return async (title: string, prompt: string, signal?: AbortSignal) => {
+    signal?.throwIfAborted();
     // Leftovers from an earlier run, or whose archive failed; one still running here is not a leftover.
     for (const old of io.unarchived?.read() ?? []) if (!running.has(old)) await archive(old);
+    signal?.throwIfAborted();
     const thread = await io.start(title);
     running.add(thread);
     note(thread, null);
@@ -51,8 +54,10 @@ export function puckAsker(io: PuckAskIO) {
       // Puck's finished reply is read from its message pages (O 2026-12-07: waiting for an idle agent_state never
       // resolved on a live run, although Puck had replied).
       for (const end = Date.now() + (io.timeoutMs ?? 300_000); ; ) {
-        await wait(3000);
+        await (io.wait ? io.wait(3000) : delay(3000, undefined, { signal }));
+        signal?.throwIfAborted();
         const reply = await io.last(thread);
+        signal?.throwIfAborted();
         if (reply) return reply.text;
         if (Date.now() > end) throw Object.assign(new Error('Puck did not answer in 5 minutes; nothing was saved'), { status: 504 });
       }

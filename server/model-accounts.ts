@@ -131,6 +131,7 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'codexAvai
         stop.throwIfAborted();
         const current = status();
         if (current.selected !== choice) throw Error('Account changed');
+        if (selectionFile && !current.explicit) throw new AgentUnavailable('Select a Cue agent in Preferences first.');
         if (current.blocked) throw new AgentUnavailable(current.notice);
       }
       verify();
@@ -161,9 +162,12 @@ export function modelAccounts(owner: () => string, gpt: Pick<ChatGPT, 'codexAvai
   function close() {
     scope.abort();
   }
-  return { status, change, bind, start, close, get session() { return scope.signal; }, get identity() {
-    const id = identity();
-    if (!id || unavailable() || busy) throw Error('Verify your agent account before continuing.');
-    return id;
-  } };
+  return { status, change, bind, start, close, get session() { return scope.signal; },
+    get selectedIdentity() { return expected; },
+    get identity() {
+      const id = identity();
+      if (!id || unavailable() || busy) throw Error('Verify your agent account before continuing.');
+      return id;
+    },
+  };
 }

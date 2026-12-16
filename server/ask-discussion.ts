@@ -29,14 +29,22 @@ export function characterSettings(value?: unknown) {
 }
 
 /** A provider login change invalidates the binding, even when a slot is reused. */
-export async function askDiscussion(ask: string, request = new AbortController().signal) {
+export async function askDiscussion(ask: string, request?: AbortSignal) {
   const owner = accountUserId();
   const models = LOCAL_AUTH && !PORTAL_CHECK && !trial && !readOnly ? localModels() : null;
   const session = models?.session ?? account.signal;
   const status = models?.status();
   const selection = status?.selected ?? 'puck';
-  const provider = selection === 'puck' ? 'Amp/Puck' : selection === 'claude' ? 'Claude Code' : `Codex · ChatGPT account ${status!.accounts.findIndex(a => a.id === selection) + 1}`;
-  const identity = models?.identity ?? 'puck';
+  const unselected = status && selection === 'puck' && !status.explicit;
+  if (request && (unselected || status?.blocked)) {
+    throw Object.assign(Error(status?.notice ?? 'Select an agent in Settings. Nothing sent.'), { status: 409 });
+  }
+  const provider = unselected ? 'Select an agent in Settings' : selection === 'puck' ? 'Amp/Puck' : selection === 'claude' ? 'Claude Code'
+    : `Codex · ${status?.accounts.find(a => a.id === selection)?.name ?? 'ChatGPT'}`;
+  // An expired login can still display its local history. Never use the saved identity for a submission.
+  const boundIdentity = () => !models || unselected ? 'puck' : !request && status?.blocked ? models.selectedIdentity : models.identity;
+  const identity = boundIdentity();
+  if (!identity) throw Object.assign(Error('Discussion unavailable'), { status: 409 });
   const { generation, record, unavailable } = await cueKnowledge().read();
   const source = record.asks.find(a => a.id === ask);
   if (session.aborted || accountUserId() !== owner || !source || unavailable.subjects.includes(source.subject)) {
@@ -44,12 +52,13 @@ export async function askDiscussion(ask: string, request = new AbortController()
   }
   const { database, profile } = storage(owner, generation);
   const scope = JSON.stringify([profile, identity]);
-  const current = () => !signal.aborted && accountUserId() === owner && (!models || (models.status().selected === selection
-    && (selection === 'puck' || models.identity === identity)));
+  const current = () => !signal.aborted && accountUserId() === owner
+    && (!models || (models.status().selected === selection && boundIdentity() === identity));
   const refuse = async (): Promise<never> => { throw Error('Unexpected provider or tool'); };
   const local = selection === 'puck' ? null : models!.bind(refuse);
   const chat = new Discussions(database, scope, local ? data => local(`Private discussion only. Use the supplied character and style for advice. No tools, proposals or actions.\n${data}`, refuse, signal) : {
     create: async () => {
+      if (!request || !current()) throw Error('Discussion unavailable');
       const id = await startPuck();
       trial?.discussion(id);
       return id;
@@ -62,10 +71,11 @@ export async function askDiscussion(ask: string, request = new AbortController()
     },
     history: async (id, from) => (await amp.messagesPage(id, from, 3)).messages,
     send: (id, messageId, text) => threadSocket(id).call(socket => {
-      if (!current()) throw Error('Account changed');
+      if (!request || !current()) throw Error('Account changed');
       return socket.sendBlocks([{ type: 'text', text }], 'puck', { messageId });
     }).then(() => {}),
   }, profile, true, session, status?.explicit === true);
-  const signal = AbortSignal.any([request, chat.disclosureSignal(ask)]);
+  const disclosure = chat.disclosureSignal(ask);
+  const signal: AbortSignal = request ? AbortSignal.any([request, disclosure]) : disclosure;
   return { chat, provider, current, generation, signal };
 }
