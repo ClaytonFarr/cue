@@ -311,6 +311,7 @@ test('natural voice downloads only from the switch, remembers it, and turning it
 
 test('natural voice plays its stream without gaps, resolves when playback ends, and Stop drops stale audio', async t => {
   const h = setup(t), n = phononHarness(h);
+  h.replace('caches', { open: async () => ({ match: async () => ({ ok: true, blob: async () => new Blob(['voice']) }) }) });
   const loading = loadNeuralSpeech(); await flush();
   const model = new n.Model(); n.loads[0].d.resolve(model); await loading;
   assert.equal(neuralSpeech.status, 'ready');
@@ -332,6 +333,18 @@ test('natural voice plays its stream without gaps, resolves when playback ends, 
   assert.equal(n.nodes.length, 2, 'audio from a stopped reply never plays');
   assert.equal(browserSpeech.key, 'new');
   stopSpeech(); useSystemSpeech();
+});
+
+test('selecting another voice after reload caches it before the first reply', async t => {
+  const h = setup(t), n = phononHarness(h);
+  const added = [];
+  h.replace('caches', { open: async () => ({ match: async () => undefined, add: async url => added.push(url) }) });
+  speechChoice.engine = 'neural';
+  chooseNeuralVoice('Zoey'); await flush();
+  assert.equal(added.length, 1);
+  assert.match(added[0], /\/voices\/NbpkqMVS3CJeq2j8\.safetensors$/);
+  assert.equal(n.loads.length, 0);
+  assert.equal(neuralSpeech.status, 'off');
 });
 
 test('a remembered natural voice loads from the cache on the first reply', async t => {
