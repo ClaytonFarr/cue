@@ -15,6 +15,7 @@
       { ...row, id: 'T-m5-wait', title: 'Palette', startedBy: 'T-m5-space', state: 'tool_use', dialog: 'pending' },
       { ...row, id: 'T-m5-unknown', title: 'Samples', state: 'tool_use', dialog: 'unknown' },
     );
+    if (location.search.includes('scenario=first')) data.work = data.work.slice(-1);
     return Response.json(data, { headers: response.headers });
   };
   window.WebSocket = class extends WebSocket {

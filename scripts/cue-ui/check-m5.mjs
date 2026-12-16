@@ -47,6 +47,10 @@ try {
   wait(`document.querySelector('.work-view').innerText.includes('The option was Coral.')`);
   wait(`!document.querySelector('.work-view .dialog')`);
   check(ev(`return !document.querySelector('.work-view').innerText.includes('Received') && !m5Writes.length`), 'dismissal and settlement do not send or show Received');
+  ab('open', base + '?scenario=first');
+  wait(`document.querySelector('.stage') && performance.getEntriesByType('resource').some(e => e.name.endsWith('/cue/catch-up') && e.duration > 3500)`);
+  check(ev(`return document.querySelector('.stage')?.innerText.includes('Couldn’t check for a dialog') &&
+    !/you.re all set|there.s a dialog|dialog waiting/i.test(document.querySelector('.stage').innerText) && !document.querySelector('.ask-card')`), 'unknown alone does not claim a dialog or an all clear');
   assert.deepEqual(failures, []);
 } finally {
   ab('close');

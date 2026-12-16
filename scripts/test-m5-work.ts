@@ -69,6 +69,27 @@ test('pinned child and busy cohort: bound concurrent probes and distinguish empt
   assert.equal(active, 0);
 });
 
+test('a missing snapshot stays unknown until timeout or close and releases the listener', async t => {
+  const { dialogState } = await import('../server/sidebar.ts');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const close of [false, true]) {
+    let notify: (e: { method: string; params: object }) => void;
+    let released = 0;
+    const result = dialogState({ log: [], subscribe(listener) {
+      notify = listener;
+      return () => { released++; return true; };
+    } });
+    t.mock.timers.tick(100);
+    assert.equal(released, 0);
+    if (close) notify!({ method: 'cue_closed', params: {} });
+    else t.mock.timers.tick(1900);
+    assert.equal(released, 1);
+    assert.equal(await result, 'unknown');
+    t.mock.timers.tick(2000);
+    assert.equal(released, 1);
+  }
+});
+
 test('a new dialog after planning blocks Answer before reservation, even with stale idle metadata', async t => {
   const service = cueKnowledge(), directions = cueDirections();
   const worker = row('T-worker', 'idle');
@@ -92,6 +113,9 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   const input = { ask: 'ask-tile', text: 'Coral' };
   const { legs } = await directions.plan(input);
   assert.deepEqual(legs, [{ destination: worker.id, text: 'Coral' }]);
+  await assert.rejects(directions.send({ ...input, legs, id: 'd-tiles-000000000-clear', corrects: null }), /unsafe reservation/);
+  assert.equal(reservations.mock.callCount(), 1);
+  reservations.mock.resetCalls();
   for (mode of ['pending', 'unknown']) {
     await assert.rejects(directions.send({ ...input, legs, id: `d-tiles-000000000-${mode}`, corrects: null }),
       (e: any) => e.status === 409 && /open.*amp/i.test(e.message));
