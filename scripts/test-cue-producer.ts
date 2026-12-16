@@ -726,6 +726,39 @@ test('an ask can show one block of its report exactly as written; the reading on
   assert.equal('show' in by('T-b'), false, 'a block the report does not have shows nothing');
 });
 
+test('M7: a valid message hash does not authorize invented, stitched or hidden evidence', async () => {
+  const list = '- Café: $25\n- Café: $29';
+  const hidden = '- Hidden A\n- Hidden B';
+  const other = '- Neighbor A\n- Neighbor B';
+  const a = report('T-a', 'M-one', list);
+  a.content = [{ type: 'text', text: `${list}\n\n<suggested-replies>\n- Yes\n- No\n</suggested-replies>\n\n- Left` },
+    { type: 'text', text: hidden, hidden: true }, { type: 'text', text: '- Right' }];
+  const t = setup([a, report('T-a', 'M-two', other)]);
+  t.ports.reports = async () => [a];
+  t.answer({ asks: [ask(1, { show: 1 })] });
+  await cueProduce(t.service, t.ports);
+  const r = await t.service.read(), saved = r.record.asks[0];
+  assert.equal(saved.show, list);
+  for (const show of [list.replace('29', '28'), list.normalize('NFD'), hidden, other, '- Yes\n- No', '- Left\n- Right', '- Café: $25']) {
+    await assert.rejects(t.service.update({ generation: r.generation, revision: r.record.revision, change: {
+      kind: 'ask', id: saved.id, subject: saved.subject, content: { question: 'Which?', summary: 'Two options', blocking: null, dueAt: null, sources: saved.sources, show },
+    } }), { status: 409 }, show);
+  }
+  assert.deepEqual((await t.service.read()).record, r.record);
+  t.live.set('T-a/M-one', JSON.stringify([{ type: 'text', text: other }]));
+  assert.equal((await t.service.read()).record.asks[0].show, undefined);
+  t.live.delete('T-a/M-one');
+  assert.deepEqual((await t.service.read()).unavailable.asks, [saved.id]);
+  t.live.set('T-a/M-one', JSON.stringify(a.content));
+  assert.equal((await t.service.read()).record.asks[0].show, list);
+});
+
+test('M7: extracting blocks never joins words across an omitted suggestion', () => {
+  const blocks = ['- A\n- B', '| A | B |\n|---|---|\n| 0 | 1 |', '```txt\n  a < b\n```', '![A](https://example.invalid/a.png)'];
+  const report = blocks.join('\n\n') + '\n\n- Not <suggested-replies>this</suggested-replies>joined\n- End';
+  assert.deepEqual(cueBlocks(report).map(b => b.text), blocks);
+});
+
 test('a shown block is checked, and a reviewed update without one shows none', async () => {
   const reports = [report('T-a', 'M-a1', '```sh\nnpm run x\n```\nRun it?')];
   const t = setup(reports);
