@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CueStore } from '../server/cue-store.ts';
+import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { amp } from '../server/amp/internal.ts';
 import { lastReply } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
@@ -751,6 +751,31 @@ test('M7: a valid message hash does not authorize invented, stitched or hidden e
   assert.deepEqual((await t.service.read()).unavailable.asks, [saved.id]);
   t.live.set('T-a/M-one', JSON.stringify(a.content));
   assert.equal((await t.service.read()).record.asks[0].show, list);
+});
+
+test('M7: pending evidence belongs to its own visible message, not the old ask or the JSON encoding', async () => {
+  const old = '- First\n- Second', code = '```txt\nnever run "reset"\n```';
+  const t = setup([report('T-a', 'M-one', old)]);
+  t.answer({ asks: [ask(1, { show: 1 })] });
+  await cueProduce(t.service, t.ports);
+  const r = await t.service.read(), saved = r.record.asks[0];
+  const body = JSON.stringify([{ type: 'text', text: code }]);
+  const source = { thread: 'T-b', message: 'M-one', hash: cueSourceHash(body) };
+  const change = (show: string) => t.service.change(r.generation, r.record.revision, { kind: 'ask', id: saved.id, subject: saved.subject,
+    content: { question: 'Continue?', summary: 'Check this', blocking: null, dueAt: null, sources: [source], show } }, 'reading');
+  await assert.rejects(change(code), { status: 409 });
+  t.live.set('T-b/M-one', body);
+  for (const show of [old, 'run "reset"', JSON.stringify(code).slice(1, -1), code.replace('never', 'Never'), code.replace(' ', '  '), code.replace('"', '“'), code.replace('reset', 'reset.')]) {
+    await assert.rejects(change(show), { status: 409 }, show);
+  }
+  assert.deepEqual((await t.service.read()).record, r.record);
+  const next = (await change(code)).record.asks[0];
+  assert.equal(next.show, old);
+  assert.equal(next.pending?.show, code);
+  t.live.set('T-b/M-one', '[]');
+  const changed = (await t.service.read()).record.asks[0];
+  assert.equal(changed.pending?.show, undefined);
+  assert.equal(changed.show, old);
 });
 
 test('M7: extracting blocks never joins words across an omitted suggestion', () => {
