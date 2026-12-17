@@ -291,15 +291,25 @@
   // With a recommendation, it leads as the one filled button and the other options are secondary (Clayton, 2026-12-09).
   const pick = $derived(current ? recommended(current) : null);
   const orderedAnswers = $derived(offered && screenOrder(offered, pick));
-  let turn = $state<{ ask: string; text: string | null; controller: AbortController } | null>(null);
+  let turn = $state<{ id: string; ask: string; text: string | null; controller: AbortController } | null>(null);
   // Only the tab that received the question can reply to it. Never restore authority from a draft.
   let quote = $state<{ ask: string; id: string; turn: string; question: string; original: string; response: string; revision: number } | null>(null);
   const boxText = (ask: string) => quote?.ask === ask ? quote.response : drafts[ask] ?? '';
-  let feedback = $state<{ ask: string; question: string; reply: string } | null>(null);
+  let feedback = $state<{ ask: string; question: string; reply: string; confirmation?: { id: string; clearDraft: () => void } } | null>(null);
   $effect(() => {
-    if (quote && (!active || workOpen || selected !== quote.ask || pane === 'overview' || snapshot?.record.revision !== quote.revision)) quote = null;
+    // Reserving this turn advances the revision before the POST returns. It isn't an edit.
+    if (quote && (!active || workOpen || selected !== quote.ask || pane === 'overview'
+      || (snapshot?.record.revision !== quote.revision && !snapshot?.record.directions.some(d => d.id === turn?.id && d.ask === quote?.ask)))) quote = null;
     if (turn && (!active || workOpen || selected !== turn.ask || pane === 'overview'
       || (turn.text !== null && boxText(turn.ask) !== turn.text))) turn.controller.abort();
+  });
+  $effect(() => {
+    // A lost POST response is uncertain only until this exact confirmation is received.
+    const confirmation = feedback?.confirmation;
+    if (confirmation && dirView?.directions.some(d => d.ask === feedback?.ask && d.id === confirmation.id && d.legs[0].state === 'received')) {
+      confirmation.clearDraft();
+      feedback = null;
+    }
   });
   onDestroy(() => turn?.controller.abort());
 
@@ -308,7 +318,8 @@
     const revision = snapshot.record.revision;
     const draft = drafts[ask.id];
     const quoteId = quote?.ask === ask.id ? quote.id : undefined;
-    const cancel = quoteControl(text) === 'cancel';
+    const control = quoteControl(text);
+    const cancel = control === 'cancel';
     const clearDraft = () => {
       if (drafts[ask.id] !== draft) return;
       drafts[ask.id] = '';
@@ -322,12 +333,15 @@
     }
     const controller = new AbortController();
     const id = `d-${crypto.randomUUID()}`;
-    const report = (reply: string) => { feedback = { ask: ask.id, question: ask.question, reply }; };
+    const report = (reply: string) => {
+      const confirmation = quoteId && control === 'confirm' ? { id, clearDraft } : undefined;
+      feedback = { ask: ask.id, question: ask.question, reply, confirmation };
+    };
     sending = true;
     feedback = null;
     dialogWorker = null;
     // Cancelling the offer doesn't depend on the next draft in the cleared box.
-    turn = { ask: ask.id, text: quoteId && cancel ? null : text, controller };
+    turn = { id, ask: ask.id, text: quoteId && cancel ? null : text, controller };
     try {
       const result = await api<{ intent: string; reply?: string; quoteId?: string; local?: boolean; view?: NonNullable<typeof dirView> }>('cue/route', {
         id, ask: ask.id, generation: snapshot.generation, revision, text, quoteId,

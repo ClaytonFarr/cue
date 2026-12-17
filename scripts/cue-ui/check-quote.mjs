@@ -65,6 +65,39 @@ try {
     assert.deepEqual(directions.map(d => d.text), submitted === 'Cancel' ? [] : ['Monday']);
     console.log('PASS typing during ' + submitted + ': ' + expected);
   }
+
+  browser('set', 'viewport', '1280', '1440', '2');
+  browser('open', base + '?scenario=quote');
+  browser('click', '[data-ask="ask-copy"]');
+  browser('fill', field, '$249');
+  browser('press', 'Enter');
+  browser('wait', '--text', 'Send quote');
+  // Let the periodic snapshot see our own reservation before the POST resolves.
+  browser('eval', `const send = window.fetch;
+    window.fetch = async (url, options) => {
+      const response = await send(url, options);
+      if (String(url).endsWith('/cue/route')) {
+        window.confirmation = options.signal;
+        await new Promise(resolve => window.release = resolve);
+        throw new TypeError('Lost confirmation response');
+      }
+      return response;
+    }; void 0`);
+  browser('fill', field, 'Yes, send it');
+  browser('press', 'Enter');
+  browser('wait', '--fn', '!!window.release');
+  browser('wait', '--text', 'Received', '--timeout', '25000');
+  assert.equal(browser('eval', 'window.confirmation.aborted').trim(), 'false');
+  browser('eval', 'window.release()');
+  browser('wait', '--fn', `!document.body.innerText.includes('Working on your message')`);
+  assert.equal(browser('get', 'value', field).trim(), '');
+  assert.equal(browser('get', 'count', '[data-route-feedback]').trim(), '0');
+  browser('eval', `history.replaceState(null, '', '/')`);
+  browser('reload');
+  browser('click', '[data-ask="ask-copy"]');
+  browser('wait', '--text', 'Received');
+  assert.equal(browser('get', 'value', field).trim(), '');
+  console.log('PASS refreshing during confirmation leaves only the receipt and no saved draft');
 } finally {
   browser('close');
 }
