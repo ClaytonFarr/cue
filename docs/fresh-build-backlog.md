@@ -4,10 +4,11 @@ See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decis
 
 ## Trial guard
 
-Required builder change before live use, not implemented in the rules reset:
+Open builder work. The [first active hour](../AGENTS.md#working-method) includes these preparations. No trial starts from this rules change.
 
-- Replace the worker and send quotas and per-attempt files in `server/trial.ts` with a generous runaway ceiling that pauses the pass on activity spikes. Keep read-only mode explicit, including on restart. Retain method checks and reject every target outside a trusted record of threads this build created. A valid ID or title alone does not prove origin. Include only trial-created Puck readings and discussions, with their existing separation on restart.
-- Pin `scripts/update-live-cue.sh` and `scripts/account-helper.mjs` to the exact work candidate and isolated trial state instead of old branch tips or a shared profile. Update trial configuration writers and `scripts/test-{trial,trial-launch,m5-readonly}.ts`. Prove ordinary sustained use, spike pause across overlapping helpers, and rejection before transport for wrong builds, unrelated IDs, read-only writes and unknown methods. Never bypass the guard to meet the first-hour check.
+- Before any live attempt, repin the committed restricted launcher (`scripts/update-live-cue.sh` and `scripts/account-helper.mjs`) to the exact candidate with isolated state. Enforce a code allowlist backed by verifiable creation records: this build created the standalone worker, or this build created the Space and that Space started the worker. Membership, a title or a listed ID alone never qualifies. Only trial-created Puck readings and discussions qualify, with their existing separation on restart.
+- For Engine's first rough attempt only, the builder may retain the existing tighter limits in `server/trial.ts` after offline negative controls prove the boundary. Reject wrong builds, unrelated or unproven IDs, membership without creation, unknown methods and read-only writes before transport, including after restart. Pair denials with allowed disposable controls. If safety is unproven or the hour will pass without a live attempt, post **NEEDS YOU** with the blocker. No bypass.
+- For every subsequent attempt and final acceptance, replace worker and send quotas and per-attempt files. The builder sets and records a generous runaway ceiling and pauses the pass on spikes. Keep the allowlist, method checks and explicit read-only mode. Update configuration writers and `scripts/test-{trial,trial-launch,m5-readonly}.ts`. Repeat the controls and prove ordinary sustained use and spike pause across overlapping helpers. Record fresh live proof on the exact final build with the replacement guard. The rough attempt cannot pass Engine.
 
 ### Realistic project discovery - open
 
@@ -19,7 +20,13 @@ With routing off, use explicit Send. Match one message ID and exact words in the
 
 Use real typed and dictated asks for [routing](m8.md). Compare speech with the transcript and independent delivery evidence. Silence and interrupted partial speech cannot submit. Injected text is simulation. O: `c358960` had microphone permission for one signature only. Recheck the isolated app's permissions. Use only approved devices, including BlackHole where applicable.
 
-O: the earlier search found no suitable owned disposable worker with a contributor. D: [Amp Multiplayer](https://ampcode.com/docs/collaborate/multiplayer) on a private thread opens the workspace, including files, secrets and portals. Do not enable it or invite anyone without Clayton's approval. Read access alone does not prove participation.
+## Unresolved review questions
+
+- Shared-worker F: [Routing](m8.md) needs an actual collaborator on a qualifying build-created worker. O: the earlier search found no suitable fixture. Read access alone cannot prove participation. No authority to invite anyone or enable multiplayer. D: [Amp Multiplayer](https://ampcode.com/docs/collaborate/multiplayer) on a private thread opens the workspace, including files, secrets and portals.
+- Daily update exposure: `server/deploy.ts` tracks `origin/main` and can apply updates automatically. Before asking for each merge approval, state whether that merge could update the daily install and how to protect it. Merge approval alone does not authorize daily migration.
+- Human proof: the timing of required sign-ins, prompts, microphone and speaker checks remains open. Under the current rule, waiting for required human proof does not permit advancing to the next pass. A simulation cannot close that gap.
+
+## Other open findings
 
 ### M8 local clarification rules
 

@@ -12,9 +12,9 @@ Guidance for agents working in this repository. Start with the [README](README.m
 
 ## Working method
 
-- Follow the [five passes](docs/fresh-build.md) and the Cue Space's fresh build plan. Use one builder and one work branch. Attempt the live journey within the first active hour of each pass or post **NEEDS YOU** naming the blocker.
+- Use one builder and one work branch for the [five passes](docs/fresh-build.md). Base Engine on the exact `cue-rule-reset` SHA pinned in the Cue Space's fresh build plan once independent review passes. Attempt the live end-to-end journey within the first active hour of each pass. Engine's clock starts when the builder starts, including setup and guard work. If unsafe or unable to attempt it in time, post **NEEDS YOU** naming the blocker. Never bypass the [trial guard](docs/fresh-build-backlog.md#trial-guard).
 - Before an open-ended fix or tuning, name the baseline, measurable target, agreed fallback and a limit of 1 to 2 active hours including prior attempts. At the limit or the same failure twice, whichever comes first, take the fallback or post **NEEDS YOU** with results and options. No silent extensions.
-- Until the pass has recorded live proof, only fix it or take the agreed fallback. Independent review must block without that proof on the exact build. Fetch and rebase before pushing. If the build changes, renew proof and review. Get Clayton's specific approval for each reviewed pass before pushing or merging it to `main`. The [scheduled changelog](docs/changelog.md) exception covers only its own entry.
+- Review the decisions covered by the pass's journey and reject contradictions with any decision. Until proof passes, only fix this pass or take the agreed fallback. Independent review must block without recorded live proof on the exact final build. Fetch and rebase before pushing. If the build changes, renew proof and review. Disclose [automatic update exposure](docs/fresh-build-backlog.md#unresolved-review-questions) before asking Clayton for specific approval to push or merge each reviewed pass to `main`. The [scheduled changelog](docs/changelog.md) exception covers only its own entry.
 
 ## Running and testing
 
