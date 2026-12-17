@@ -19,7 +19,7 @@ import { authFetch, tokenSource } from './token.ts';
 import { LOCAL_AUTH, VERIFIED_AUTH, accountToken, accountUserId, onAccountAuthStop } from './account-auth.ts';
 import { coordinatorIdentity } from './coordinator-identity.ts';
 import { modelSetup } from './model-setup.ts';
-import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueProgress, cueClock } from './coordinator-service.ts';
+import { coordinatorOperations, cueKnowledge, cueCatchUpNow, cueDirections, cueProgress, cueClock, cueRoute } from './coordinator-service.ts';
 
 export type Route = (req: http.IncomingMessage, res: http.ServerResponse, m: RegExpExecArray) => Promise<unknown> | unknown;
 const routes: { method: string; re: RegExp; fn: Route }[] = [];
@@ -214,9 +214,12 @@ route('POST', '/cue/open/(a-[a-f0-9]{24})', (_q, _r, m) => {
   return cueKnowledge().read();
 });
 // Direction on an ask. Sending is on unless CUE_SENDING=0 (then planning and sending return 501).
-route('GET', '/cue/directions(?:/([\\w-]+))?', async (_q, _r, m) => ({ ...await cueDirections().view(m[1]), routing: false }));
-route('POST', '/cue/route', () => {
-  throw httpError(501, 'Routing is off. Use Send to answer this worker.');
+route('GET', '/cue/directions(?:/([\\w-]+))?', (_q, _r, m) => cueDirections().view(m[1]));
+route('POST', '/cue/route', async (req, res) => {
+  if (req.headers['content-type'] !== 'application/json') throw httpError(400, 'Expected JSON');
+  const turn = new AbortController();
+  res.once('close', () => turn.abort());
+  return cueRoute(await readJSON(req, 65536), turn.signal);
 });
 route('POST', '/cue/direction/plan', async req => cueDirections().plan(await readJSON(req, 65536)));
 route('POST', '/cue/direction', async req => cueDirections().send(await readJSON(req, 131072)));

@@ -9,7 +9,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 # Orb services belong to the directory they are started from: always the main checkout, wherever this runs from.
 main=$(dirname "$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)")
 live=$HOME/cue-engine-$1
-git -C "$repo" fetch -q origin cue-engine-pass1
+git -C "$repo" fetch -q origin stage-2-routing
 ref=$(git -C "$repo" rev-parse FETCH_HEAD)
 [[ $1 == "$ref" && $(git -C "$repo" rev-parse HEAD) == "$ref" && -z $(git -C "$repo" status --porcelain) ]] || exit 1
 git -C "$repo" cat-file -e "$ref:server/trial.ts"

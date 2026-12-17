@@ -46,7 +46,7 @@ test('local Cue switches to Puck only by choice and returns private advice to th
   const { ChatGPT } = await import('../server/chatgpt.ts');
   const { ChatGPTProfile } = await import('../server/chatgpt-profile.ts');
   const { PATHS } = await import('../server/config.ts');
-  const { cueKnowledge, cueRoute } = await import('../server/coordinator-service.ts');
+  const { cueKnowledge } = await import('../server/coordinator-service.ts');
   const { cueSourceHash } = await import('../server/cue-store.ts');
   const profile = new ChatGPTProfile(path.join(PATHS.state, 'agents', owner));
   await profile.update('fixture', async () => ({ client: 'fixture', subject: 'one', id: 'one', access: 'fake', refresh: 'fake',
@@ -98,14 +98,9 @@ test('local Cue switches to Puck only by choice and returns private advice to th
     assert.equal(response.status, status, JSON.stringify(data));
     return data;
   };
-  assert.equal((await api('cue/directions')).routing, false);
-  await api('cue/route', { ask: 'ask-tile', text: 'What about cost?' }, 501);
-  // The router remains offline in Engine. Exercise provider isolation directly at its service boundary.
-  const submit = async (ask: string, text: string, status = 200) => {
-    const result = cueRoute({ ask, text, generation: service.generation, revision: service.revision(), id: crypto.randomUUID() }, new AbortController().signal);
-    if (status !== 200) return assert.rejects(result, { status });
-    return result;
-  };
+  const submit = (ask: string, text: string, status = 200) => api('cue/route', {
+    ask, text, generation: service.generation, revision: service.revision(), id: crypto.randomUUID(),
+  }, status);
   assert.deepEqual((await api('cue/discussion/ask-tile')).turns, []);
   await submit('ask-tile', 'What about cost?', 409);
   assert.equal(count, 0);

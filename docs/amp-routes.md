@@ -1,6 +1,6 @@
 # Amp routes: how Cue calls Amp
 
-**Engine:** The installed and restricted helpers both reject `POST /api/cue/route` with 501. Explicit Send uses the direction journal. The M8 routing flow below is offline only until Pass 2.
+**Routing:** `POST /api/cue/route` runs the M8 flow below. The same direction journal handles current words, confirmed quotes and explicit choices. No new Amp calls.
 
 O, `9ff32d0`: Amp copied a worker answer into a report to the parent Space. Cue warns about coordinator visibility and does not send a second message to the Space. See [Lane P](lane-p.md).
 

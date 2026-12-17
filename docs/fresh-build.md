@@ -1,10 +1,10 @@
 # Cue fresh build
 
-## Five passes - decided
+## Five stages - decided
 
-Engine starts from the final reviewed `cue-rule-reset` revision pinned in the Space plan. `cue-next` at `1b1f53c` is its ancestor, not the starting checkout. These journeys replace the milestone sequence. Prior trials describe their named builds only. See [Working method](../AGENTS.md#working-method) for review and merge authority. This rules revision starts no trials.
+Run one stage at a time. Engine merged at `595c059`. Routing starts there. Evidence and actions waits for the Routing merge. Preserving Clayton's daily app or its data is not required. This grants no authority to delete data, change that installation or use real work for trials. See [Working method](../AGENTS.md#working-method) for review and merge authority.
 
-1. Engine. Start with clean onboarding and no imports. Prove [discovery and delivery](fresh-build-backlog.md#realistic-project-discovery---open) using explicit Send for current words only, with routing off. Apply the three [Lane P defaults](lane-p.md) to attribution, dialogs and posts. Exercise isolated Studio clean install, update and rollback. Compare daily files and processes before and after. Restore matching knowledge, journal, profile and discussions together and check for replay.
+1. Engine. Start with clean onboarding and no imports. Prove [discovery and delivery](fresh-build-backlog.md#realistic-project-discovery---open) using explicit Send for current words only, with routing off. Apply the three [Lane P defaults](lane-p.md) to attribution, dialogs and posts. Exercise isolated Studio clean install, update and rollback. Restore matching trial knowledge, journal, profile and discussions together and check for replay.
 2. Routing. Introduce agent routing and the [confirmed quote exception in the same box](m8.md). Prove [ownership](advisory-routing.md) and [separate discussions and character](m6.md) on real asks. Show progress and the actual outcome. Keep the [broader quote fallback](m8.md#more-quote-offers) when intent is unclear.
 3. Evidence and actions. Verify [source words, screen targets and turn identity](m7.md) together.
 4. Connect model subscriptions. Explain [ChatGPT through Codex and Claude through Claude Code](tier3-signin.md) in setup, including potential Anthropic blocking or rebilling. Verify account selection, actions, lost login, [explicit Puck fallback](puck-fallback.md) and [separate readings](tier3-setup.md). No API keys or silent billing changes.

@@ -37,7 +37,7 @@ test('M1: an old launcher cannot start unrestricted Cue, and the trial checks co
       process.exit(0);
     };`);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, env, stdio: 'pipe' });
-  git('init', '-b', 'cue-engine-pass1'); git('add', '.');
+  git('init', '-b', 'stage-2-routing'); git('add', '.');
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--no-gpg-sign', '-m', 'trial');
   git('remote', 'add', 'origin', repo);
   const build = git('rev-parse', 'HEAD').toString().trim();

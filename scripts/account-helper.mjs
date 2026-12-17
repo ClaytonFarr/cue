@@ -30,7 +30,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!trial && (credential !== undefined || process.argv.length !== 2)) throw new Error('This helper requires --trial');
   const build = process.env.CUE_TRIAL_BUILD;
   const git = (...args) => execFileSync('git', args, { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
-  if (trial && (!build || git('rev-parse', 'HEAD') !== build || git('rev-parse', 'origin/cue-engine-pass1') !== build || git('status', '--porcelain'))) throw Error('Wrong Engine build');
+  if (trial && (!build || git('rev-parse', 'HEAD') !== build || git('rev-parse', 'origin/stage-2-routing') !== build || git('status', '--porcelain'))) throw Error('Wrong Routing build');
   const state = path.join(os.homedir(), '.local/state/cue-engine', build ?? 'probe');
   // Keep the credential-free startup probe's temporary CLI home separate from all trial state.
   const parent = trial ? state : path.join(os.homedir(), '.local/state/cue');
