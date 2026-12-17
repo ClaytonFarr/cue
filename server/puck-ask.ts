@@ -53,12 +53,19 @@ export function puckAsker(io: PuckAskIO) {
       await io.send(thread, prompt, signal);
       // Puck's finished reply is read from its message pages (O 2026-12-07: waiting for an idle agent_state never
       // resolved on a live run, although Puck had replied).
+      let interval = 3000;
       for (const end = Date.now() + (io.timeoutMs ?? 300_000); ; ) {
-        await (io.wait ? io.wait(3000) : delay(3000, undefined, { signal }));
+        await (io.wait ? io.wait(interval) : delay(interval, undefined, { signal }));
         signal?.throwIfAborted();
-        const reply = await io.last(thread);
+        // A throttle applies to reads. Keep the original prompt and wait on this conversation only.
+        const reply = await io.last(thread).catch(e => {
+          if (e.ampCode !== 'rate-limit-exceeded' || Date.now() + 60_000 > end) throw e;
+          console.info('cue reading: history throttled, waiting 60s');
+          interval = 60_000;
+        });
         signal?.throwIfAborted();
         if (reply) return reply.text;
+        if (interval < 15_000) interval = Math.min(interval * 2, 15_000);
         if (Date.now() > end) throw Object.assign(new Error('Puck did not answer in 5 minutes; nothing was saved'), { status: 504 });
       }
     } finally {

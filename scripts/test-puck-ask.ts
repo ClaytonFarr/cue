@@ -25,6 +25,24 @@ function scripted() {
   return { io, silent, archived, titles };
 }
 
+test('a throttled reading waits a minute on the same prompt without sending it again', async () => {
+  const { io, archived } = scripted();
+  const waits: number[] = [], sent: string[] = [];
+  const ask = puckAsker({ ...io, timeoutMs: 300_000,
+    wait: async ms => { waits.push(ms); },
+    send: async id => { sent.push(id); },
+    last: async id => {
+      if (waits.length === 1) return;
+      if (waits.length === 2) throw Object.assign(Error('slow down'), { ampCode: 'rate-limit-exceeded' });
+      return { message: 'M-read', text: id };
+    },
+  });
+  assert.equal(await ask('Cue (background)', 'read once'), 'T-1');
+  assert.deepEqual(waits, [3000, 6000, 60000]);
+  assert.deepEqual(sent, ['T-1']);
+  assert.deepEqual(archived, ['T-1']);
+});
+
 test('revoking disclosure during setup archives the reading without releasing the prompt', async () => {
   const { io, archived } = scripted();
   const stop = new AbortController();

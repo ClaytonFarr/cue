@@ -78,7 +78,12 @@ async function helper(scenario: string, phase: string, saved: string) {
   const now = new Date().toISOString();
   const work = [...reports].map(([id, r], i) => ({ id, title: i ? 'Export' : 'Pricing', kind: 'chat', state: 'idle', archived: false,
     finished: r.message, finishedAt: now, updatedAt: now, asking: i ? null : 'Confirm price' }));
-  replace('sidebar', { CUE_BACKGROUND: 'Cue (background)', sidebar: async () => ({ work }), puckConversation: async () => null,
+  let throttle = false, reads = 0;
+  replace('sidebar', { CUE_BACKGROUND: 'Cue (background)', sidebar: async () => {
+    reads++;
+    if (throttle) throw Object.assign(Error('history limited'), { ampCode: 'rate-limit-exceeded' });
+    return { work };
+  }, puckConversation: async () => null,
     checkDialog: () => unexpected('dialog preflight'), dialogState: () => unexpected('dialog dispatch'),
     pendingDialog: () => unexpected('dialog recheck') });
   const reading = `T-${phase}`;
@@ -158,6 +163,20 @@ async function helper(scenario: string, phase: string, saved: string) {
   }
   const leftover = scenario.endsWith('lost');
   if (!retry) {
+    // Existing work predates onboarding. Both reports arrive after that first empty read.
+    const clock = Date.now() - 60000;
+    mock.method(Date, 'now', () => clock);
+    for (const item of work) item.finishedAt = new Date(clock - 1).toISOString();
+    assert.equal((await cueCatchUpNow()).read, 0);
+    assert.deepEqual((await service.read()).record.asks, []);
+    for (const item of work) item.finishedAt = new Date(clock + 1).toISOString();
+    throttle = true;
+    await assert.rejects(cueCatchUpNow(), /history limited/);
+    throttle = false;
+    mock.method(Date, 'now', () => clock + 59999);
+    await assert.rejects(cueCatchUpNow(true), { status: 429 });
+    assert.equal(reads, 2);
+    mock.method(Date, 'now', () => clock + 60000);
     await assert.rejects(cueCatchUpNow(), /reading refused/);
     assert.equal(cueProgress().sync?.ok, false);
     assert.equal(await provisional(), saved);

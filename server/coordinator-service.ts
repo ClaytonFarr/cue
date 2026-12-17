@@ -327,6 +327,11 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   // One sidebar read serves both the settle check and the work list.
   // Try Now while another catch-up runs: that one may wait out the gap, so read again once it ends.
   if (now && catching) return catching.catch(() => {}).then(() => cueCatchUpNow(true));
+  const backoff = loadState(ownerId, 'throttle');
+  if (!catching && backoff?.until > Date.now()) {
+    lastCheck = { ok: false, at: Date.now() };
+    return Promise.reject(Object.assign(Error('Amp limited history reads. Cue will retry automatically.'), { status: 429 }));
+  }
   // A retest that failed before it reached a reading (such as a sidebar error while the helper starts) stays due.
   const before = loadState(ownerId, 'watch');
   let startedAt = loadState(ownerId, 'started-at');
@@ -407,11 +412,20 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
       catch { return new Set<string>(); }
     },
     state: { read: () => loadState(ownerId, 'watch'), write: v => saveState(ownerId, 'watch', v) },
-    ...(now || retest ? { gapMs: 0 } : {}),
+    ...(now || retest || backoff ? { gapMs: 0 } : {}),
   }).then(result => {
+    if (backoff) {
+      fs.rmSync(stateFile(ownerId, 'throttle'), { force: true });
+      console.error(`cue catch-up: resumed, checked ${result.checked} threads`);
+    }
     lastCheck = { ok: !result.failures, at: Date.now(), waiting: Boolean(result.waiting) };
     return result;
   }).catch(e => {
+    if (e.ampCode === 'rate-limit-exceeded') {
+      const wait = Math.min(300_000, (backoff?.wait ?? 30_000) * 2);
+      saveState(ownerId, 'throttle', { wait, until: Date.now() + wait });
+      console.error(`cue catch-up: throttled, waiting at least ${wait / 1000}s`);
+    } else if (backoff) fs.rmSync(stateFile(ownerId, 'throttle'), { force: true });
     lastCheck = { ok: false, at: Date.now() };
     console.error(`cue catch-up: ${e.status ?? ''} ${e.message}`); throw e;
   }).finally(() => {

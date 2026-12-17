@@ -46,7 +46,7 @@ export function refusal(what: string, status: number, body: any) {
   const code = typeof raw === 'string' && /^[A-Za-z][\w-]{0,59}$/.test(raw) ? raw : null;
   console.error(`amp ${what}: HTTP ${status}${code ? ` ${code}` : ''}${VERIFIED_AUTH ? '' : ` ${JSON.stringify(body).slice(0, 300)}`}`);
   const gone = Boolean(code && /^thread[-_]not[-_]found$/i.test(code));
-  return Object.assign(new Error(gone ? 'Amp no longer has this.' : "Amp didn't answer just now."), { status: gone ? 404 : 502, ampCode: code });
+  return Object.assign(new Error(gone ? 'Amp no longer has this.' : "Amp didn't answer just now."), { status: gone ? 404 : 502, ampCode: status === 429 ? 'rate-limit-exceeded' : code });
 }
 
 export const amp = {
