@@ -288,6 +288,27 @@ export class ThreadSocket {
   sendBlocks(content: unknown[], agentMode: string, o: { messageId?: string; meta?: Record<string, unknown> } = {}) {
     return this.request('client_append_user_msg', { messageId: o.messageId ?? messageId(), agentMode, content, ...(o.meta ? { meta: o.meta } : {}) });
   }
+
+  /** Completion only wakes the history reader. It never proves which prompt Puck answered. */
+  async sendPuck(text: string, id: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    let wake!: () => void;
+    const finished = new Promise<void>(resolve => { wake = resolve; });
+    const unsubscribe = this.subscribe(({ method, params }) => {
+      if (method === 'cue_closed' || (method === 'delta' && params.state === 'complete') ||
+          (method === 'message_added' && params.message?.role === 'assistant' && params.message.state?.type === 'complete')) wake();
+    });
+    const timer = setTimeout(wake, 30_000);
+    signal?.addEventListener('abort', wake, { once: true });
+    try {
+      await this.sendBlocks([{ type: 'text', text }], 'puck', { messageId: id });
+      await finished;
+    } finally {
+      clearTimeout(timer);
+      unsubscribe();
+      signal?.removeEventListener('abort', wake);
+    }
+  }
   /** Post to a Space's chat as yourself: text, or content blocks (text and images, as a message takes). */
   postSpace(content: string | unknown[], mid = messageId()) {
     return this.request('client_post_space_chat_message', { messageId: mid, content: typeof content === 'string' ? [{ type: 'text', text: content }] : content });

@@ -60,8 +60,10 @@ test('trial verifies creation, confines transport and pauses overlapping helpers
   trial.discussion(other);
   new Trial(dir).read(other);
   new Trial(dir).socket(other, send);
+  assert.equal(new Trial(dir).cli(['threads', 'archive', other]), undefined);
   fixture(dir, [worker.replace(/1$/, '4')]);
   assert.throws(() => new Trial(dir).read(other), refusal);
+  assert.throws(() => new Trial(dir).cli(['threads', 'archive', other]), refusal);
   for (const ids of [['*'], [worker, worker]]) {
     fixture(dir, ids);
     assert.throws(() => new Trial(dir), refusal);

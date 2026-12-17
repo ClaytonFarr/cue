@@ -79,6 +79,16 @@ if (action === '--start') {
   save({ kind: 'createWorker', id, response: out });
   console.log('Created', id);
 } else {
+  if (action === '--archive') {
+    for (const file of fs.readdirSync(dir)) {
+      if (!file.startsWith('discussion-')) continue;
+      const id = file.slice('discussion-'.length);
+      const args = ['threads', 'archive', id];
+      trial.cli(args); // Requires the signed discussion binding and takes the write gate.
+      run(args);
+      console.log('Archived discussion', id);
+    }
+  }
   for (const id of [...trial.workers, ...trial.spaces.keys()]) {
     if (action === '--archive') {
       trial.write();

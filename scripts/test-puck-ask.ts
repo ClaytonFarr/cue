@@ -2,6 +2,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { puckAsker } from '../server/puck-ask.ts';
+import { ThreadSocket } from '../server/amp/threadSocket.ts';
+
+test('Puck waits for completion or a bounded fallback before reading, with one append', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const event of [true, false]) {
+    const socket = new ThreadSocket('T-reading');
+    const send = t.mock.method(socket, 'request', async () => {});
+    let ready = false;
+    const pending = socket.sendPuck('Read this', 'M-original').then(() => { ready = true; });
+    socket['onEvent']('delta', { state: 'generating' });
+    t.mock.timers.tick(24_000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ready, false);
+    if (event) socket['onEvent']('delta', { state: 'complete' });
+    else t.mock.timers.tick(6000);
+    await pending;
+    assert.deepEqual(send.mock.calls.map(c => c.arguments), [['client_append_user_msg', {
+      messageId: 'M-original', agentMode: 'puck', content: [{ type: 'text', text: 'Read this' }],
+    }]]);
+  }
+});
 
 /** Puck answers a prompt during the asker's wait step, unless the prompt is silent (a reply that never comes in time). */
 function scripted() {

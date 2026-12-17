@@ -5,11 +5,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { amp } from '../server/amp/internal.ts';
-import { lastReply } from '../server/amp/history.ts';
+import { lastReply, loadHistory, ownWords } from '../server/amp/history.ts';
 import { CueService } from '../server/cue-service.ts';
 import { cueBlocks, cueCatchUp, cueClosingQuestion, cueHeard, CUE_SAID_CHARS, cueProduce, cueProducerPrompt, cueSettle, cueStale, type CueWorkNow, CUE_GAP_MS, CUE_READ_CHARS, CUE_REPORT_CHARS, type CueReport, type CueWatch, type CueWork } from '../server/cue-producer.ts';
 
 fs.mkdirSync('.amp/in/orb-backup', { recursive: true });
+
+test('short worker and new Puck histories take one page per read without sidebar counts', async t => {
+  const messages = [{ role: 'user', meta: { fromUserID: 'owner', sentAt: 42 }, protocolMessageID: 'one', content: [{ type: 'text', text: 'Review' }] },
+    { role: 'assistant', state: { type: 'complete' }, protocolMessageID: 'two', content: [{ type: 'text', text: 'Which?' }] }];
+  t.mock.method(amp, 'threads', async () => ({ threads: [{ id: 'new-chat', v: 9 }] }));
+  const pages = t.mock.method(amp, 'messagesPage', async (_id: string, from: number, limit: number) => ({
+    messages: messages.slice(from, from + limit), nextMessageIndex: from + limit < messages.length ? from + limit : null,
+  }));
+  assert.equal((await lastReply('new-work'))?.message, 'two');
+  assert.equal((await ownWords('new-work', 'owner', 0, 42))[0].message, 'one');
+  assert.equal((await loadHistory('new-chat', () => {})).events.length, 2);
+  assert.equal(pages.mock.callCount(), 3);
+  messages.unshift(...Array(410).fill({ role: 'info' }));
+  assert.equal((await lastReply('long-work'))?.message, 'two');
+});
+
 const scope = { ownerId: 'user_testA', kind: 'personal' as const, helperId: 'cue-producer-test', base: '/' };
 const report = (thread: string, message: string, text: string): CueReport =>
   ({ thread, title: `Thread ${thread}`, project: { id: 'p1', name: 'Product' }, message, content: [{ type: 'text', text }], text });

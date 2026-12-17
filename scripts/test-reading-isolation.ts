@@ -140,9 +140,9 @@ async function helper(scenario: string, phase: string, saved: string) {
   assert.equal(before.blocked, scenario.includes('-'));
   const sends: { text: string }[][] = [];
   replace('amp/threadSocket', { messageId: () => 'M-test', threadSocket: (t: string) => ({
-    call: async (run: Function) => run({ sendBlocks: async (blocks: { text: string }[], mode: string) => {
-      events.push(`send:${t}:${mode}`);
-      sends.push(blocks);
+    call: async (run: Function) => run({ sendPuck: async (text: string) => {
+      events.push(`send:${t}:puck`);
+      sends.push([{ text }]);
       if (!retry) {
         saved = await provisional();
         service.opened(saved);

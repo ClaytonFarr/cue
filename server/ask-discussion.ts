@@ -72,8 +72,8 @@ export async function askDiscussion(ask: string, request?: AbortSignal) {
     history: async (id, from) => (await amp.messagesPage(id, from, 3)).messages,
     send: (id, messageId, text) => threadSocket(id).call(socket => {
       if (!request || !current()) throw Error('Account changed');
-      return socket.sendBlocks([{ type: 'text', text }], 'puck', { messageId });
-    }).then(() => {}),
+      return socket.sendPuck(text, messageId, signal);
+    }),
   }, profile, true, session, status?.explicit === true);
   const disclosure = chat.disclosureSignal(ask);
   const signal: AbortSignal = request ? AbortSignal.any([request, disclosure]) : disclosure;

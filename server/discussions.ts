@@ -269,7 +269,8 @@ export class Discussions {
           const completed = await this.settle(ask, binding, id, message);
           if (completed) { reply = completed; break; }
           if (Date.now() >= end) conflict();
-          await new Promise(resolve => setTimeout(resolve, 3000));
+          // Missing completion event or a reply not yet visible in history.
+          await new Promise(resolve => setTimeout(resolve, 20_000));
         }
       }
       if (!reply.trim()) conflict();

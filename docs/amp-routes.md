@@ -2,6 +2,8 @@
 
 **Routing:** `POST /api/cue/route` runs the M8 flow below. The same direction journal handles current words, confirmed quotes and explicit choices. No new Amp calls.
 
+O, simulated: [read counts](m8.md#routing-stage---live-proof-open) fell when Cue used the existing socket completion event to wake a history check and stopped probing ten offsets on short chats. A socket event cannot confirm delivery. Fresh worker checks still read the tail.
+
 O, `9ff32d0`: Amp copied a worker answer into a report to the parent Space. Cue warns about coordinator visibility and does not send a second message to the Space. See [Lane P](lane-p.md).
 
 **Engine trial (O, `2088c46`):** `scripts/engine-worker.ts` used existing CLI create, export and archive calls for disposable work. Only `--start` used the unpublished Space chat socket on a new private Space. The [guard](fresh-build-backlog.md#trial-guard) verified the Space's creation result and the worker's first sender. `--space` alone did not prove origin. The restricted helper disabled `/cue/route` and used the direct direction path.
@@ -82,7 +84,7 @@ Route says whether the call is public (CLI) or private (Unpublished). **Public o
 | `amp projects archive` | CLI | Archive or unarchive a project (`archive` or `unarchive`) | `server/api.ts` | Is public (CLI) |
 | `amp spaces create` | CLI | New Space without a project, or isolated project Space for Engine | `server/api.ts`, `scripts/engine-worker.ts` | Is public (CLI) |
 | `amp threads search` | CLI | Puck conversations (`puck:true archived:false`); the 100 newest Puck chats, archived too (`puck:true`), whose words Cue's answer check reads; with the person's own login, renewing `amp login`'s short-lived session (`archived:false --limit 1`) | `server/sidebar.ts`, `server/account-auth.ts`, `server/token.ts` | Is public (CLI) |
-| `amp threads archive` | CLI | Archive and unarchive (`--unarchive`); archive each Cue background reading | `server/amp/cli.ts`, `server/amp/smoke.ts` | Is public (CLI) |
+| `amp threads archive` | CLI | Archive and unarchive (`--unarchive`); archive each Cue background reading and retire signed trial fixtures including discussions | `server/amp/cli.ts`, `server/amp/smoke.ts`, `scripts/engine-worker.ts` | Is public (CLI) |
 | `amp threads export` | CLI | M1 and M2 restricted trials only. O: an allowlisted worker's export has `meta.statusMessage.waitingOnInput` and `meta.lastKnownAgentState`. Discard the transcript. | `server/sidebar.ts` | Is public (CLI) |
 | `amp threads rename` | CLI | Rename a chat (the title goes after `--`) | `server/amp/cli.ts` | Is public (CLI) |
 | `amp threads label` | CLI | Add a label (the label goes after `--`): the `/chats/:id/label` route, which no screen calls yet, and the smoke test | `server/amp/cli.ts`, `server/amp/smoke.ts` | Is public (CLI) |

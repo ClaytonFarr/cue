@@ -16,8 +16,10 @@ export async function internal<T = any>(method: string, params: Record<string, u
       for (const id of ids) trial.read(id);
       if (!ids.length) return { threads: [] } as T;
       params = { ...params, threadIDs: ids };
-    } else if (method === 'getThreadMessagesPage') trial.read(params.thread as string);
-    else if (method === 'updateThread' && Object.keys(params).length === 2 && params.title === 'Cue (background)' && !trial.workers.has(params.thread as string)) {
+    } else if (method === 'getThreadMessagesPage') {
+      trial.read(params.thread as string);
+      console.info('trial history page', params.thread, params.fromIndex, params.limit);
+    } else if (method === 'updateThread' && Object.keys(params).length === 2 && params.title === 'Cue (background)' && !trial.workers.has(params.thread as string)) {
       trial.read(params.thread as string);
       trial.write();
     }

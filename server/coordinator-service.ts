@@ -275,10 +275,7 @@ const askPuck = puckAsker({
     return { message: last.protocolMessageID ?? last.messageId,
       text: last.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n') };
   },
-  send: (thread, prompt, signal) => threadSocket(thread).call(s => {
-    signal?.throwIfAborted();
-    return s.sendBlocks([{ type: 'text', text: prompt }], 'puck', { messageId: messageId() });
-  }).then(() => {}),
+  send: (thread, prompt, signal) => threadSocket(thread).call(s => s.sendPuck(prompt, messageId(), signal)),
   archive: thread => threads.archive(thread),
   unarchived: { read: () => { try { const v = JSON.parse(fs.readFileSync(readingsFile(), 'utf8')); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } },
     write: ids => { fs.mkdirSync(PATHS.state, { recursive: true, mode: 0o700 }); fs.writeFileSync(readingsFile(), JSON.stringify(ids), { mode: 0o600 }); } },

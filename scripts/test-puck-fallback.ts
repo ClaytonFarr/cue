@@ -72,6 +72,7 @@ test('local Cue switches to Puck only by choice and returns private advice to th
     if (fail) throw Error('offline');
     messages.get(this.threadId)!.push({ role: 'user', protocolMessageID: params.messageId, content: params.content },
       assistant(text.startsWith('Cue routing.') ? '{"intent":"discuss"}' : 'Puck recommends a smaller trial.'));
+    this['onEvent']('delta', { state: 'complete' });
   });
   const service = cueKnowledge();
   for (const [id, question] of [['tile', 'Which tile should we test?'], ['paper', 'Which paper should we use?']]) {

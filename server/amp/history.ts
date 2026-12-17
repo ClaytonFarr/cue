@@ -21,18 +21,21 @@ export function noteThreads(list: any[]) {
 
 const exists = (id: string, i: number) => amp.messagesPage(id, i, 1).then((r) => r.messages.length > 0);
 
-/** Message count within `slack`: parallel 1-message probes, two rounds. */
-async function countAbout(id: string): Promise<number> {
-  const steps = [25, 50, 100, 200, 400, 800, 1600, 3200, 6400, 12800];
-  const hit = await Promise.all(steps.map((i) => exists(id, i)));
-  let lo = 0;
-  let hi = Infinity;
-  steps.forEach((i, k) => (hit[k] ? (lo = Math.max(lo, i)) : (hi = Math.min(hi, i))));
-  if (hi === Infinity || hi - lo <= 50) return lo;
-  const mid = Array.from({ length: 7 }, (_, k) => Math.round(lo + ((hi - lo) * (k + 1)) / 8));
-  const hit2 = await Promise.all(mid.map((i) => exists(id, i)));
-  mid.forEach((i, k) => hit2[k] && (lo = Math.max(lo, i)));
-  return lo;
+// A new chat often has no sidebar count. One page can answer the whole question.
+async function recent(id: string) {
+  const count = hints.get(id)?.count;
+  if (count !== undefined) return { count };
+  const page = await amp.messagesPage(id, 0, 200);
+  if (!page.messages.length || page.nextMessageIndex === null) return { count: page.messages.length, messages: page.messages };
+  // Long chat without a count: locate the tail without a burst or downloading the middle.
+  let lo = page.nextMessageIndex, hi = lo * 2;
+  while (hi <= 12800 && await exists(id, hi)) { lo = hi; hi *= 2; }
+  while (hi <= 12800 && hi - lo > 50) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (await exists(id, mid)) lo = mid;
+    else hi = mid;
+  }
+  return { count: lo };
 }
 
 function toEvents(messages: any[]): HistoryEvent[] {
@@ -86,20 +89,22 @@ const words = new Map<string, { activity: number; next: number; since: number; o
 export async function ownWords(id: string, owner: string, since: number, activity: number): Promise<OwnWords[]> {
   const c = words.get(id);
   if (c && c.since <= since && c.activity >= activity) return c.out.filter((w) => w.at > since);
-  let from: number;
+  let from: number, messages: any[] | undefined;
   if (c && c.since <= since) from = c.next;
   else {
-    // Most Puck chats and short threads end before message 200: one probe, then one page from the start.
-    const end = hints.get(id)?.count ?? ((await exists(id, 200)) ? await countAbout(id) : 0);
-    from = end;
+    const page = await recent(id);
+    messages = page.messages;
+    const end = page.count;
+    from = messages ? 0 : end;
     // Pages of 100 back from the end until one starts before `since`; the count can be 50 short, so the read forward still reaches the end.
     while (from > 0 && end - from < WORDS_BACK) {
       from = Math.max(0, from - 100);
+      if (!from) break;
       const first = (await amp.messagesPage(id, from, 1)).messages[0];
       if (first && Date.parse(first.createdAt) <= since) break;
     }
   }
-  const read = await rest(id, from);
+  const read = messages ?? await rest(id, from);
   const fresh = read
     .filter((m) => directTurn(m) && m.meta.fromUserID === owner)
     .map((m) => ({ message: (m.protocolMessageID ?? m.messageId) as string, at: m.meta.sentAt as number,
@@ -119,9 +124,9 @@ export async function ownWords(id: string, owner: string, since: number, activit
  * before that event stands for the work. `relay`: the message the reply answers came from another thread.
  */
 export async function lastReply(id: string, stopped = false) {
-  const about = hints.get(id)?.count ?? (await countAbout(id));
-  let start = Math.max(0, about - TAIL);
-  let msgs = await rest(id, start);
+  const { count: about, messages } = await recent(id);
+  let start = messages ? 0 : Math.max(0, about - TAIL);
+  let msgs = messages ?? await rest(id, start);
   if (!msgs.length && about > 0) msgs = await rest(id, (start = 0));
   const first = start;
   // A long tool loop can push the prompt out of the tail: read back a page at a time, at most RELAY_BACK messages.
@@ -165,10 +170,12 @@ export async function lastReply(id: string, stopped = false) {
  */
 export async function loadHistory(id: string, ontail: (events: HistoryEvent[]) => void): Promise<History> {
   const hint = hints.get(id);
-  const version = hint?.version ?? (await amp.threads({ limit: 1, threadIDs: [id], includeArchived: true })).threads[0]?.v;
+  const metadata = hint ? undefined : (await amp.threads({ limit: 1, threadIDs: [id], includeArchived: true })).threads.find(t => t.id === id);
+  const version = hint?.version ?? metadata?.v;
   if (typeof version !== 'number') throw new Error('thread version unknown');
   // A count from the sidebar can be 15 s old; the tail page reads to the end, so a newer message is still in it.
-  const about = hint?.count ?? (await countAbout(id));
+  // We need every page for replay anyway. Without a count, start at zero rather than probing offsets.
+  const about = hint?.count ?? metadata?.messageCount ?? 0;
   let start = Math.max(0, about - TAIL);
   let tail = await rest(id, start);
   if (!tail.length && start > 0) tail = await rest(id, (start = 0)); // the chat got shorter
