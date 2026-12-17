@@ -13,6 +13,14 @@ O, read-only incident investigation on `595c059`: a stale Dec 10 ask showed a pe
 - Settle or flag asks when evidence shows the source has moved on. Do not present a stale decision as ready to send.
 - Always name the recipient beside Send, including while the box contains text.
 
+### Voice in the same follow-up queue
+
+Decided Dec 17: queue this separately from Routing. Clayton must approve the follow-up merge.
+
+- Measure the Puck bridge from submission through first text and first speech. O: one turn took 31.05 seconds to first text. Give a short, useful spoken answer before longer work. Keep Parakeet and Kokoro.
+- Verify that Cue releases microphone tracks and another app can take over. Warn only when capture actually fails. O: the 682 ms toast had no confirmed source. Do not add a warning for it.
+- Restore the visible Cancel, level meter, timer and Stop from `3c4e2b4`. Remove the bubble, dots and hidden cancel from `63de2f3`.
+
 ## Trial guard
 
 Before starting the helper, use `--prior` to create one signed worker and confirm it has finished asking via `--history`. It must be visible in Work but absent from decisions. After `--start`, finish `--collect` before creating another fixture. The creation lock protects against unknown results.
