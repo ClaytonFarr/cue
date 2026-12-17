@@ -3,8 +3,8 @@ import path from 'node:path';
 import { amp as cli, currentUserId } from './amp/cli.ts';
 import { PATHS } from './config.ts';
 import { amp } from './amp/internal.ts';
-import { directTurn, noteThreads } from './amp/history.ts';
-import { trial, denied, readOnly } from './trial.ts';
+import { directTurn, discoveryHistory, noteThreads } from './amp/history.ts';
+import { trial, readOnly } from './trial.ts';
 import { threadSocket, type ThreadEvent, ThreadSocket } from './amp/threadSocket.ts';
 
 /**
@@ -70,7 +70,7 @@ async function answeredAt(t: any, side: any, open: boolean, receipts?: ReadonlyM
   const at = side?.meta?.lastUserMessageAt, by = side?.meta?.lastUserMessageBy;
   const owner = t.creatorUserID ?? side?.creatorUserID;
   if (typeof at !== 'string' || !owner || (by ? by !== owner : !receipts?.size)) return null;
-  if (trial) return at; // Already checked against the export and received message IDs.
+  if (trial) return at; // Already checked against direct turns and received message IDs.
   const time = Date.parse(at), last = side.meta.lastKnownAgentState;
   if (!open && !(side.statusMessage?.waitingOnInput && time >= Date.parse(side.statusMessage.updatedAt))
     && !(['idle', 'error'].includes(last?.state) && time >= Date.parse(last.updatedAt))) return null;
@@ -228,7 +228,7 @@ export async function spaceIds() {
 let reading: ReturnType<typeof readSidebar> | null = null;
 export function sidebar(receipts?: ReadonlyMap<string, string>, open?: ReadonlySet<string>) {
   if (!trial && (open?.size || receipts?.size)) return readSidebar(receipts, open);
-  // A trial export is a full thread read. The helper refreshes it once per check; page requests share that result.
+  // Refresh the scoped worker list once per helper check, not per page request.
   if (trial && receipts) reading = null;
   const mine = (reading ??= readSidebar(receipts).finally(() => { if (!trial && reading === mine) reading = null; }));
   return mine;
@@ -251,21 +251,42 @@ async function listedItems(threads: any[], sideById: Map<string, any>, open?: Re
   }));
 }
 
+// The scoped list omits status. Only a successful status publication in this turn
+// supplies a flag. A request in prose, a failed tool or an older turn cannot set it.
+function publishedStatus(messages: any[]) {
+  const results = new Map();
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === 'user' && m.content?.some((b: any) => b.type === 'text')) return;
+    for (const b of (m.content ?? []).slice().reverse()) {
+      if (m.role === 'user' && b.type === 'tool_result' && b.run?.status === 'done') results.set(b.toolUseID, b.run.result?.status);
+      if (m.role !== 'assistant' || b.type !== 'tool_use' || b.name !== 'set_thread_status') continue;
+      if (!b.id || typeof b.input?.status !== 'string' || results.get(b.id) !== b.input.status) return;
+      return { text: b.input.status, waitingOnInput: b.input.waiting_on_input === true, updatedAt: m.createdAt };
+    }
+  }
+}
+
 async function readSidebar(receipts?: ReadonlyMap<string, string>, open?: ReadonlySet<string>) {
   me ??= await currentUserId();
-  const [{ threads }, side, projs] = await Promise.all([amp.threads({ limit: 200 }), amp.sidebar(), projects()]);
-  // The trial's scoped list lacks the live sidebar's status. Keep only the worker's status and turn evidence.
+  const [side, listed, projs] = await Promise.all([amp.sidebar(), trial ? null : amp.threads({ limit: 200 }), projects()]);
+  const threads = listed?.threads ?? side.recentThreads;
+  const starters = new Map<string, string>();
   if (trial) await Promise.all(side.recentThreads.map(async t => {
-    const { id, meta, updatedAt, messages } = JSON.parse(await cli(['threads', 'export', t.id], { timeoutMs: 15000 }));
-    if (id !== t.id) denied();
-    const at = me ? trialAnswerAt(messages, me, id, receipts) : undefined;
+    const messages = await discoveryHistory(t.id, t.v);
+    const last = messages.at(-1);
+    const at = me ? trialAnswerAt(messages, me, t.id, receipts) : undefined;
+    if (messages[0]?.meta?.fromExecutorThreadID) starters.set(t.id, messages[0].meta.fromExecutorThreadID);
     t.parentThreadID ??= messages[0]?.meta?.fromExecutorThreadID;
-    t.statusMessage = meta?.statusMessage;
+    t.messageCount = messages.length;
+    const state = last?.state?.type === 'error' ? 'error' : last?.state?.stopReason === 'tool_use' ? 'tool_use'
+      : last?.role === 'assistant' && last.state?.type === 'complete' && last.state.stopReason === 'end_turn' ? 'idle' : 'working';
+    t.statusMessage = publishedStatus(messages);
     t.meta = {
-      deleted: meta?.deleted, lastKnownAgentState: meta?.lastKnownAgentState,
+      ...t.meta, lastKnownAgentState: { state, messageID: last?.protocolMessageID ?? last?.messageId, updatedAt: last?.createdAt },
       lastUserMessageAt: at, lastUserMessageBy: at ? me : undefined,
     };
-    t.updatedAt = updatedAt;
+    t.updatedAt = last?.createdAt ?? t.updatedAt;
   }));
   noteThreads(side.recentThreads);
   const sideById = new Map(side.recentThreads.map((t: any) => [t.id, t]));
@@ -278,7 +299,7 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>, open?: Readon
   });
   const items = await listedItems(mine, sideById, open, receipts);
   await Promise.all(items.filter(i => i.kind === 'chat' && (i.asking || i.startedBy || fam.space.has(i.id) || open?.has(i.id))).map(async i => {
-    const id = await sourceOf(i.id).catch(() => null);
+    const id = trial ? starters.get(i.id) : await sourceOf(i.id).catch(() => null);
     const starter = id && items.find(t => t.id === id);
     if (starter && starter !== i) i.starter = { id: starter.id, title: starter.title };
     else if (id && trial && trial.starts.get(i.id) === id) i.starter = { id, title: trial.spaces.get(id)! };

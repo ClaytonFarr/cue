@@ -6,7 +6,7 @@ import { BASE, PATHS } from './config.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkDialog, CUE_BACKGROUND, dialogState, pendingDialog, puckConversation, sidebar } from './sidebar.ts';
-import { allMessages, findHistoryMessage, lastReply, ownWords } from './amp/history.ts';
+import { allMessages, discoveryCount, discoveryHistory, findHistoryMessage, lastReply, ownWords, sourceAt } from './amp/history.ts';
 import { amp as cli, threadCommands as threads } from './amp/cli.ts';
 import { amp } from './amp/internal.ts';
 import { messageId } from './amp/threadSocket.ts';
@@ -30,32 +30,7 @@ let knowledge: CueService | undefined;
 
 /** The last good check of each source: the hash of its exact text and when. Never the text itself. */
 const sourceCache = new Map<string, { hash: string; at: number; blocks?: string[] }>();
-/**
- * One read of a thread's history serves every source in it, and every step of a send, for 15 seconds: the evidence
- * check, then each operation's source check on discover, dispatch and attempt. Amp limits full reads of one thread (O
- * 2026-12-08, the first live send: "Too many full reads of this thread. Try again in a minute." after about six reads
- * of one source thread), and several asks often come from one thread. Receipts, which look for a message just sent,
- * never use it.
- */
-const reads = new Map<string, { at: number; messages: Promise<any[]> }>();
 const RECHECK_MS = 15_000;
-function sourceHistory(thread: string, fresh = false) {
-  const hit = reads.get(thread);
-  if (!fresh && hit && Date.now() - hit.at < RECHECK_MS) return hit.messages;
-  const mine = { at: Date.now(), messages: allMessages(thread) };
-  reads.set(thread, mine);
-  const drop = () => { if (reads.get(thread) === mine) reads.delete(thread); };
-  mine.messages.then(() => setTimeout(drop, RECHECK_MS).unref?.(), drop);
-  return mine.messages;
-}
-async function sourceMessage(thread: string, message: string) {
-  const find = (ms: any[]) => ms.find(m => (m.role === 'user' || m.role === 'assistant') && (m.protocolMessageID ?? m.messageId) === message);
-  const hit = reads.get(thread);
-  const found = find(await sourceHistory(thread));
-  // A cached read may predate this message or its completion.
-  if (hit && hit === reads.get(thread) && (!found || (found.role === 'assistant' && found.state?.type !== 'complete'))) return find(await sourceHistory(thread, true));
-  return found;
-}
 /** A source rechecked within a minute is reused: the page refreshes every 15 seconds and a saved message rarely changes. */
 const SOURCE_FRESH_MS = 60_000;
 /**
@@ -115,7 +90,7 @@ export function cueKnowledge() {
       const key = `${source.thread}/${source.message}`, known = sourceCache.get(key);
       const check = async () => {
         try {
-          const message = await sourceMessage(source.thread, source.message);
+          const message = await sourceAt(source.thread, source.message);
           const body = message ? JSON.stringify(message.content) : undefined;
           if (body === undefined) sourceCache.delete(key); else sourceCache.set(key, { hash: cueSourceHash(body), blocks: blockHashes(message.content), at: Date.now() });
           saveChecks(ownerId);
@@ -125,8 +100,7 @@ export function cueKnowledge() {
           throw e;
         }
       };
-      // A fresh read skips the cache and its last-good fallback (a failed read refuses the send), but shares a check up
-      // to 15 seconds old (sourceMessage).
+      // A fresh read skips both the cache and the last-good fallback.
       if (!fresh && known) {
         if (Date.now() - known.at >= SOURCE_FRESH_MS && !rechecking.has(key)) {
           rechecking.add(key);
@@ -164,7 +138,7 @@ async function dialogBlocked(id: string) {
 
 async function currentReply(thread: string, hash: string) {
   // Use the cached length only as an index. A new prompt or a truncated history must fail this fresh read.
-  const count = (await sourceHistory(thread)).length;
+  const count = discoveryCount(thread) ?? (await discoveryHistory(thread)).length;
   if (!count) return null;
   const tail = await amp.messagesPage(thread, count - 1, 2);
   if (tail.messages.length !== 1 || tail.nextMessageIndex !== null) return null;
@@ -180,7 +154,10 @@ export function cueDirections() {
       const last = await currentReply(source.thread, source.hash);
       return (last?.protocolMessageID ?? last?.messageId) === source.message;
     },
-    history: async id => (await workThread(id, accountUserId())) ? sourceHistory(id) : [],
+    history: async id => {
+      const work = await workThread(id, accountUserId());
+      return work ? discoveryHistory(id, work.version) : [];
+    },
     open: async (id, fresh) => {
       if ((await workThread(id, accountUserId(), fresh))?.archived !== false) return false;
       if (fresh) await dialogBlocked(id);
@@ -193,7 +170,7 @@ export function cueDirections() {
  * new Amp call, so a failing call cannot strike between the claim and the send (where it would leave the leg
  * unconfirmed with nothing sent).
  */
-type Work = { agentMode: string; archived: boolean; title?: string };
+type Work = { agentMode: string; archived: boolean; title?: string; version?: number };
 const works = new Map<string, { at: number; found: Promise<Work | null> }>();
 /** The last lookup that found the work, kept past 15 s: sending takes the agent mode from it instead of a new call. */
 const knownWork = new Map<string, Work>();
@@ -202,7 +179,7 @@ function workThread(id: string, ownerId: string, fresh = false) {
   if (!fresh && hit && Date.now() - hit.at < RECHECK_MS) return hit.found;
   const found = amp.threads({ limit: 1, threadIDs: [id], includeArchived: true }).then(({ threads }) => {
     const t = threads.find(t => t.id === id);
-    const work = t && t.creatorUserID === ownerId && t.agentMode && !['puck', 'project-puck'].includes(t.agentMode) ? { agentMode: t.agentMode as string, archived: Boolean(t.archived), title: t.title || undefined } : null;
+    const work = t && t.creatorUserID === ownerId && t.agentMode && !['puck', 'project-puck'].includes(t.agentMode) ? { agentMode: t.agentMode as string, archived: Boolean(t.archived), title: t.title || undefined, version: t.v } : null;
     if (work) knownWork.set(key, work); else knownWork.delete(key);
     return work;
   });
@@ -223,7 +200,7 @@ function cueSending() {
     // Archived work stays a known recipient: discovery re-checks every journal entry, and earlier legs to work archived
     // since must not block all sending (O 2026-12-08, after archiving the test threads). New legs to it are refused.
     recipient: async id => Boolean(await workThread(id, ownerId)),
-    source: async source => Boolean(await sourceMessage(source.thread, source.message)),
+    source: async source => Boolean(await sourceAt(source.thread, source.message)),
   }, {
     create: async () => { throw new Error('Directions never create conversations'); },
     // No new lookup here: the recipient was authorized just before the claim, and any failure from now on leaves the

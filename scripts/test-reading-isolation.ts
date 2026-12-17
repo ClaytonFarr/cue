@@ -109,10 +109,11 @@ async function helper(scenario: string, phase: string, saved: string) {
     return Response.json({ ok: true, result: { threads } });
   } });
   replace('amp/history', { findHistoryMessage: async () => null, ownWords: async () => [{ text: words, at: activity }],
+    discoveryCount: () => undefined, discoveryHistory: async () => unexpected('discovery'),
+    sourceAt: async (t: string, message: string) => reports.get(t)?.message === message ? { content: reports.get(t)?.content } : undefined,
     lastReply: async (t: string) => reports.get(t),
     allMessages: async (t: string) => {
       const state = { type: 'complete', stopReason: 'end_turn' };
-      if (reports.has(t)) return [{ role: 'assistant', state, protocolMessageID: reports.get(t)?.message, content: reports.get(t)?.content }];
       events.push(`reply:${t}`);
       const text = t === 'T-answer' ? '{"answered":[]}' : JSON.stringify({ asks: [{ report: 1, subject: 'Pricing',
         question: 'Keep $249?', summary, blocking: null, dueAt: null }] });

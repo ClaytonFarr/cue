@@ -41,7 +41,7 @@ test('trial verifies creation, confines transport and pauses overlapping helpers
   await assert.rejects(cli(['threads', 'archive', worker]), refusal);
   await assert.rejects(cli(['threads', 'export', other]), refusal);
   await assert.rejects(cli(['threads', 'export', worker, other]), refusal);
-  assert.equal(trial?.cli(['threads', 'export', worker]), undefined);
+  await assert.rejects(cli(['threads', 'export', worker]), refusal);
   assert.equal(await cli(['threads', 'search', 'puck:true', '--json']), '[]');
   assert.equal(calls, 2);
   result = other;

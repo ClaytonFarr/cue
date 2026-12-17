@@ -17,17 +17,21 @@ test('a zero-send trial labels tool use unknown without opening a socket', async
   process.env.CUE_AMP_BIN = `${dir}/amp`;
   process.env.CUE_TRIAL_BUILD = 'a'.repeat(40);
   fixture(dir, [id, idle], true, undefined, worker.creatorUserID);
-  fs.writeFileSync(process.env.CUE_AMP_BIN, `#!/bin/sh
-if [ "$3" = '${idle}' ]; then
-echo '${JSON.stringify({ id: idle, messages: [], meta: { lastKnownAgentState: { state: 'idle' } } })}'
-else
-echo '${JSON.stringify({ id, messages: [], meta: { lastKnownAgentState: { state: 'tool_use' } } })}'
-fi
-`, { mode: 0o700 });
+  let v = 1;
+  const pages: number[] = [];
+  const turn = { role: 'assistant', state: { type: 'complete', stopReason: 'tool_use' }, protocolMessageID: 'call',
+    content: [{ type: 'tool_use', name: 'set_thread_status', id: 'tool', input: { status: 'Which?', waiting_on_input: true } }] };
+  const history: any[] = [turn, { role: 'user', protocolMessageID: 'result', content: [{ type: 'tool_result', toolUseID: 'tool', run: { status: 'done', result: { status: 'Which?' } } }] },
+    { role: 'assistant', protocolMessageID: 'reply', content: [], state: { type: 'complete', stopReason: 'end_turn' } }];
   t.mock.method(globalThis, 'fetch', async (_, init) => {
-    const { method } = JSON.parse(init.body);
+    const { method, params } = JSON.parse(init.body);
+    if (method === 'getThreadMessagesPage') {
+      pages.push(params.fromIndex);
+      const messages = (params.thread === id ? [turn] : history).slice(params.fromIndex, params.fromIndex + params.limit);
+      return Response.json({ ok: true, result: { messages, nextMessageIndex: null } });
+    }
     assert.ok(['getUserInfo', 'listThreads'].includes(method));
-    return Response.json({ ok: true, result: method === 'getUserInfo' ? { id: worker.creatorUserID } : { threads: [worker, { ...worker, id: idle }] } });
+    return Response.json({ ok: true, result: method === 'getUserInfo' ? { id: worker.creatorUserID } : { threads: [{ ...worker, v: 1 }, { ...worker, id: idle, v }] } });
   });
   const { initializeAccountAuth } = await import('../server/account-auth.ts');
   await initializeAccountAuth();
@@ -47,4 +51,21 @@ fi
   assert.equal(Reflect.get(work[1], 'dialog'), undefined);
   assert.equal(socket.mock.callCount(), 0);
   assert.equal(Reflect.get(work[0], 'dialog'), 'unknown');
+  assert.equal(work[0].asking, null, 'unconfirmed tool call');
+  assert.equal(work[1].asking, 'Which?');
+  const { lastReply, sourceAt } = await import('../server/amp/history.ts');
+  assert.equal((await lastReply(idle))?.message, 'reply');
+  await sidebar(new Map());
+  assert.deepEqual(pages, [0, 0], 'unchanged version and report share discovery');
+  history.push({ role: 'user', protocolMessageID: 'answer', content: [{ type: 'text', text: 'Yes' }] });
+  v++;
+  assert.equal((await sidebar(new Map())).work[1].asking, null, 'old status cannot carry forward');
+  assert.deepEqual(pages, [0, 0, 2]);
+  history[2].protocolMessageID = 'replaced';
+  assert.equal(await sourceAt(idle, 'reply'), undefined, 'dispatch never trusts discovery');
+  assert.equal(pages.at(-1), 2);
+  history.splice(1);
+  v++;
+  assert.equal((await sidebar(new Map())).work[1].state, 'tool_use');
+  assert.deepEqual(pages.slice(-2), [3, 0], 'rewind invalidates cursor');
 });

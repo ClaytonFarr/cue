@@ -64,9 +64,6 @@ function run(args: string[], opts: RunOptions): Promise<string> {
       }
       // The CLI reads its saved login itself: if that changed during the call, its output counts only once it names the same person.
       if (code === 0) (VERIFIED_AUTH ? ownLoginCurrent() : Promise.resolve()).then(() => resolve(out), reject);
-      else if (args[0] === 'threads' && args[1] === 'export' && /Too many full reads of this thread/i.test(err || out)) {
-        reject(Object.assign(Error('Amp limited history reads.'), { status: 429, ampCode: 'rate-limit-exceeded' }));
-      }
       // Like a success, a "not found" counts only once the saved login still names the same person.
       else if (opts.gone?.test(err || out)) (VERIFIED_AUTH ? ownLoginCurrent() : Promise.resolve()).then(() => reject(Object.assign(new Error('Amp no longer has this.'), { status: 404 })), reject);
       else if (VERIFIED_AUTH) { logCliFailure(`amp ${args.slice(0, 2).join(' ')} exited ${code}${e.AMP_API_KEY ? '' : ' (own login)'}`, err || out, e.AMP_API_KEY); void confirmAccount(`CLI amp ${args[0]} exited ${code}`); reject(Object.assign(new Error('Account CLI failed'), { status: 502 })); }
