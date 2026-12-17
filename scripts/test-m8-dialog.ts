@@ -81,7 +81,7 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   const content = [{ type: 'text', text: 'Which tile?' }];
   t.mock.method(amp, 'threads', async () => ({ threads: [worker] }));
   t.mock.method(amp, 'sidebar', async () => ({ recentThreads: [worker] }));
-  t.mock.method(amp, 'messagesPage', async () => ({ messages: [{ role: 'assistant', protocolMessageID: 'M-ask', state: { type: 'complete' }, content }], nextMessageIndex: null }));
+  t.mock.method(amp, 'messagesPage', async () => ({ messages: [{ role: 'assistant', protocolMessageID: 'M-ask', state: { type: 'complete', stopReason: 'end_turn' }, content }], nextMessageIndex: null }));
   const reservations = t.mock.method(CoordinatorOperations.prototype, 'reserve', async () => { throw Error('unsafe reservation'); });
   let mode = 'clear', attempts = 0;
   const calls = t.mock.method(ThreadSocket.prototype, 'call', async fn => {
@@ -99,6 +99,8 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   } });
   const input = { ask: 'ask-tile', text: 'Coral' };
   const { legs } = await directions.plan(input);
+  r = await service.read();
+  Object.assign(input, { generation: r.generation, revision: r.record.revision });
   assert.deepEqual(legs, [{ destination: worker.id, text: 'Coral' }]);
   await assert.rejects(directions.send({ ...input, legs, id: 'd-tiles-000000000-clear', corrects: null }), /unsafe reservation/);
   assert.equal(reservations.mock.callCount(), 1);
@@ -136,7 +138,7 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   assert.equal((await service.read()).record.directions.length, 1);
   race.mock.restore();
   mode = 'clear';
-  const queued = { ...send, id: 'd-tiles-000000000-queued' };
+  const queued = { ...send, revision: (await service.read()).record.revision, corrects: send.id, id: 'd-tiles-000000000-queued' };
   const state = async () => (await directions.view()).directions.map(d => d.legs[0].state);
   await directions.send(queued);
   await directions.cancel(`${send.id}-1`);
@@ -152,6 +154,8 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   now += 121000;
   mode = 'late';
   await directions.check();
+  assert.deepEqual(await state(), ['cancelled', 'reserved']);
+  await directions.approve(`${queued.id}-1`);
   await t.waitFor(async () => assert.deepEqual(await state(), ['cancelled', 'unconfirmed']));
   assert.equal(attempts, 0, 'queued dispatch must notice a dialog arriving during the final await');
   mode = 'clear';
@@ -160,6 +164,6 @@ test('a new dialog after planning blocks Answer before reservation, even with st
   now += 121000;
   await directions.check();
   assert.deepEqual(await state(), ['cancelled', 'cancelled']);
-  await directions.send({ ...send, id: 'd-tiles-000000000-fresh' });
+  await directions.send({ ...send, revision: (await service.read()).record.revision, id: 'd-tiles-000000000-fresh' });
   await t.waitFor(() => assert.equal(attempts, 1, 'only a fresh answer can reach transport'));
 });

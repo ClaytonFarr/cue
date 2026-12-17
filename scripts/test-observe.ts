@@ -16,6 +16,7 @@ test('M3: catch up on a fresh profile and reject writes and recovery before any 
   Object.assign(process.env, { HOME: home, CUE_ACCOUNT_HOME: home, CUE_HOME: `${dir}/app`, CUE_ACCOUNT_AUTH: '1',
     CUE_ACCOUNT_ACCESS_TOKEN: 'fake', CUE_PORTAL_OWNER_ID: owner, CUE_SENDING: '1', CUE_COORDINATOR_OPERATIONS: '1', CUE_AMP_BIN: `${dir}/missing` });
   const now = new Date().toISOString();
+  t.mock.method(Date, 'now', () => Date.parse(now));
   const worker = { id, title: 'Private title', creatorUserID: owner, agentMode: 'smart', created: Date.now(), updatedAt: now,
     messageCount: 2, v: 1, statusMessage: { waitingOnInput: true, text: 'Pick one', updatedAt: now },
     meta: { lastKnownAgentState: { state: 'idle', messageID: 'M-2', updatedAt: now } } };

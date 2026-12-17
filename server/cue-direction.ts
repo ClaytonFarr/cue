@@ -123,7 +123,7 @@ export class CueDirections {
     if (!prior && this.ports.open && !await this.ports.open(destination, true)) fail(409, 'This work is archived or unavailable. Nothing was sent.');
     if (!prior && !route && this.ports.current) {
       if (b.generation !== read.generation || b.revision !== read.record.revision || read.provisional.includes(ask.id) ||
-          (!earlier && (read.record.directions.some(d => d.ask === ask.id) || !await this.ports.current(ask.sources[0]))))
+          (!earlier && (read.record.directions.some(d => d.ask === ask.id && counts(d)) || !await this.ports.current(ask.sources[0]))))
         fail(409, 'This ask changed or already has a reply. Check its receipt before writing a fresh answer.');
     }
     if (!prior) {
