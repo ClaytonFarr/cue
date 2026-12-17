@@ -1,6 +1,6 @@
 # Amp routes: how Cue calls Amp
 
-**Engine trial (O, `853d816`):** `scripts/engine-worker.ts` used existing CLI create, export and archive calls for disposable work. The restricted helper disabled `/cue/route` and used the direct direction path. The [guard](fresh-build-backlog.md#trial-guard) checks signed creation records before startup. I: Space attribution needs the first sender, not just `--space`.
+**Engine trial (O, `2088c46`):** `scripts/engine-worker.ts` used existing CLI create, export and archive calls for disposable work. Only `--start` used the unpublished Space chat socket on a new private Space. The [guard](fresh-build-backlog.md#trial-guard) verified the Space's creation result and the worker's first sender. `--space` alone did not prove origin. The restricted helper disabled `/cue/route` and used the direct direction path.
 
 **Tier 3 (O, simulated):** [Explicit local selection](puck-fallback.md) gates submissions. Signed-out history stays readable. Background readings remain separate. No additional Amp calls or live verification credit.
 

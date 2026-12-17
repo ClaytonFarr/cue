@@ -48,7 +48,7 @@ export class Trial {
       if (item.kind === 'spaceStart') {
         if (!this.spaces.has(item.space) || item.id !== spaceChild(item.call, item.response)) denied();
         this.starts.set(item.id, item.space);
-      } else if (item.kind !== 'createWorker' || item.space !== undefined || typeof item.response !== 'string' || !item.response.includes(item.id)) denied();
+      } else if (item.kind !== 'createWorker' || item.space !== undefined || typeof item.response !== 'string' || item.response.trim() !== `https://ampcode.com/threads/${item.id}`) denied();
       this.workers.add(item.id);
     }
     this.db = new Database(path.join(dir, 'guard.db'));
@@ -58,6 +58,17 @@ export class Trial {
       const id = entry.slice('discussion-'.length);
       if (fs.readFileSync(path.join(dir, entry), 'utf8') === seal(['discussion', signature, id])) this.reading(id);
     }
+  }
+
+  // A lost creation response requires investigation, not a second creation on restart.
+  beginCreation(action: string) {
+    if (this.readOnly) denied();
+    this.db.exec('CREATE TABLE IF NOT EXISTS creating (id INTEGER PRIMARY KEY, action TEXT)');
+    if (!this.db.prepare('INSERT OR IGNORE INTO creating VALUES (1, ?)').run(action).changes) denied();
+  }
+
+  endCreation(action: string) {
+    this.db.prepare('DELETE FROM creating WHERE id=1 AND action=?').run(action);
   }
 
   // A shared burst of 120 writes, draining at two per second. Persist the pause before throwing.

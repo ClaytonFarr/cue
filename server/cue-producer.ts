@@ -136,13 +136,23 @@ export function cueClosingQuestion(text: string): string | null {
 }
 const clip = (t: string, max: number) => t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 
-/** An ask from Amp's flag and the reply, with no model: the reply's closing question (else the status) and its opening. */
+// A worker can ask first and explain the tradeoff afterwards. Only use an opening question
+// when the worker is explicitly waiting and there is no competing question in the reply.
+function flaggedQuestion(text: string) {
+  const words = plain(body(text)).replace(/^@user_[A-Za-z0-9]+,?\s+/, '');
+  const opening = /^([^.!?]+\?)(?:\s+[^?]+)?$/.exec(words)?.[1];
+  return opening ?? cueClosingQuestion(text)?.replace(/^@user_[A-Za-z0-9]+,?\s+/, '');
+}
+
+/** An ask from Amp's flag and the reply, with no model. */
 export function cueFlaggedAsk(report: CueReport, status: string): Proposal {
   const subject = clip(report.title.trim() || 'Untitled', 80);
   if (report.stopped) return { report, subject, question: CUE_STOP_QUESTION, summary: clip(status.trim(), 2000), blocking: null, dueAt: null };
-  const closing = cueClosingQuestion(report.text);
-  const question = clip(closing && closing.length <= 400 ? closing : status.trim(), 400);
-  const summary = clip(plain(paragraphs(report.text)[0] ?? '') || question, 2000);
+  const original = flaggedQuestion(report.text);
+  const question = clip(original && original.length <= 400 ? original : status.trim(), 400);
+  const parts = paragraphs(report.text);
+  const first = plain(parts[0] ?? '').replace(/^@user_[A-Za-z0-9]+,?\s+/, '');
+  const summary = clip((first.startsWith(question) ? first.slice(question.length).trim() || plain(parts[1] ?? '') : first) || question, 2000);
   return { report, subject, question, summary, blocking: null, dueAt: null };
 }
 type Proposal = { report: CueReport; subject: string; question: string; summary: string; blocking: string | null; dueAt: number | null; show?: string | null };
@@ -279,7 +289,7 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
     let read = await service.read();
     const existing = read.record.asks.find(a => a.state !== 'resolved' && a.sources.some(s => s.thread === report.thread));
     // Enrich the explanation without paraphrasing an actual question published from this turn.
-    if (phase === 'reading' && existing && read.provisional.includes(existing.id) && existing.sources[0].message === report.message && cueClosingQuestion(report.text)) p.question = existing.question;
+    if (phase === 'reading' && existing && read.provisional.includes(existing.id) && existing.sources[0].message === report.message && flaggedQuestion(report.text)) p.question = existing.question;
     if (existing && phase === 'flag') continue; // New turns on an open ask still require evidence review.
     const fresh = `a-${crypto.createHash('sha256').update(`${report.thread}\n${report.message}${report.stopped ? `\nerror:${report.stoppedAt ?? ''}` : ''}`).digest('hex').slice(0, 24)}`;
     // This exact reply was already an ask the person settled: handled, never raised again.

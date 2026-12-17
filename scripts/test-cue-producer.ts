@@ -342,6 +342,16 @@ test('one reading writes every ask, flagged ones too; a flagged report the readi
   assert.deepEqual(t.cursor(), { 'T-a': 'M-a1', 'T-b': 'M-b1', 'T-c': 'M-c1', 'T-d': 'M-d1' });
 });
 
+test('a waiting worker can ask before explaining the options', async () => {
+  const t = setup([{ ...report('T-a', 'M-a1', '@user_ABC123, should we use **Settings** or **Terminal**?\n\nSettings is easier.'), asking: 'Update instructions?' },
+    { ...report('T-b', 'M-b1', 'Should we use app controls? Terminal requires another install.'), asking: 'Controls?' }]);
+  t.answer('not JSON');
+  await assert.rejects(cueProduce(t.service, t.ports));
+  assert.deepEqual((await t.service.read()).record.asks.map(a => [a.question, a.summary]), [
+    ['should we use Settings or Terminal?', 'Settings is easier.'], ['Should we use app controls?', 'Terminal requires another install.'],
+  ]);
+});
+
 test('the closing question is the last sentence of the reply, without list or quote marks', () => {
   assert.equal(cueClosingQuestion('Should I? I checked and went ahead.\n\nDone.'), null);
   assert.equal(cueClosingQuestion('Done.\n\nThe tests pass. Do you want me to push it?'), 'Do you want me to push it?');

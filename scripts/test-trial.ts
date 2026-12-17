@@ -79,6 +79,13 @@ test('trial verifies creation, confines transport and pauses overlapping helpers
   const device = new Trial(dir);
   assert.throws(() => device.read(other), refusal);
   assert.throws(() => device.reading(other), refusal);
+  assert.throws(() => device.beginCreation('--create'), refusal);
+  trial.beginCreation('--start');
+  trial.endCreation('--create');
+  assert.throws(() => trial.beginCreation('--dialog'), refusal);
+  trial.endCreation('--start');
+  trial.beginCreation('--dialog');
+  trial.endCreation('--dialog');
   assert.throws(() => device.socket(worker, send), refusal);
   assert.throws(() => device.cli(['threads', 'archive', worker]), refusal);
   const call = { type: 'tool_use', name: 'create_thread', id: 'create' };

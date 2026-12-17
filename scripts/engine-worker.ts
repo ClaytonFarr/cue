@@ -16,11 +16,8 @@ const [space] = trial.spaces.keys();
 if (action === '--collect' || action === '--start') {
   if (!space || trial.spaces.size !== 1 || trial.readOnly || trial.starts.size) denied();
 }
-if (action === '--start') fs.writeFileSync(path.join(dir, 'starting'), space, { flag: 'wx' });
-if (creating) {
-  if (trial.readOnly || record.created.some((entry: { action: string }) => entry.action === action)) denied();
-  if (action !== '--collect') fs.writeFileSync(path.join(dir, `creating-${action}`), action, { flag: 'wx' });
-}
+if (creating && record.created.some((entry: { action: string }) => entry.action === action)) denied();
+if (action === '--start' || (creating && action !== '--collect')) trial.beginCreation(action);
 if (action === '--archive' && trial.readOnly) denied();
 await initializeAccountAuth();
 function run(args: string[]) {
@@ -45,6 +42,7 @@ if (action === '--start') {
     const temp = path.join(dir, 'created.json');
     fs.writeFileSync(temp, JSON.stringify({ record, signature: seal(record) }), { mode: 0o600, flag: 'wx' });
     fs.renameSync(temp, file);
+    trial.endCreation(action === '--collect' ? '--start' : action);
   };
   if (action === '--space') {
     trial.write();
@@ -75,10 +73,10 @@ if (action === '--start') {
   const task = `Prepare a short alternative passage for the Cue README. ${goal} Explain each tradeoff in one sentence and mark the thread waiting for input. Stop for each answer. Give the draft here. Do not change files, contact anyone or launch other threads.`;
   trial.write();
   const out = run(['-ox', task, '--no-archive-after-execute', '--project', 'ClaytonFarr/cue', '--model', 'openai/gpt-6.2-sol', '--visibility', 'private']);
-  const ids = out.match(/T-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/g);
-  if (!ids || new Set(ids).size !== 1) throw Error('Unclear creation response. Stop.');
-  save({ kind: 'createWorker', id: ids[0], response: out });
-  console.log('Created', ids[0]);
+  const id = /^https:\/\/ampcode\.com\/threads\/(T-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(out.trim())?.[1];
+  if (!id || trial.workers.has(id) || trial.spaces.has(id)) denied();
+  save({ kind: 'createWorker', id, response: out });
+  console.log('Created', id);
 } else {
   for (const id of [...trial.workers, ...trial.spaces.keys()]) {
     if (action === '--archive') {
