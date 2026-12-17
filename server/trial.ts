@@ -14,6 +14,15 @@ export function seal(record: unknown) {
   return createHmac('sha256', key).update(JSON.stringify(['cue-engine', build, owner, record])).digest('hex');
 }
 
+/** Require the actual tool result paired to the Space's creation call, never a mention in prose or a list. */
+export function spaceChild(call: any, result: any): string {
+  if (call?.type !== 'tool_use' || !call.id || call.name !== 'create_thread' || result?.type !== 'tool_result' ||
+      result.toolUseID !== call.id || result.run?.status !== 'done') denied();
+  const id = result.run.result?.threadID ?? result.run.result?.threadId;
+  if (!valid(id)) denied();
+  return id;
+}
+
 /** Only the isolated launcher records successful creates. A copied ID or Space membership has no authority. */
 export class Trial {
   readonly workers: Set<string>;
@@ -36,12 +45,10 @@ export class Trial {
         this.spaces.set(item.id, item.title);
         continue;
       }
-      if (item.kind !== 'createWorker') denied();
-      if (typeof item.response !== 'string' || !item.response.includes(item.id)) denied();
-      if (item.space !== undefined) {
-        if (!this.spaces.has(item.space)) denied();
+      if (item.kind === 'spaceStart') {
+        if (!this.spaces.has(item.space) || item.id !== spaceChild(item.call, item.response)) denied();
         this.starts.set(item.id, item.space);
-      }
+      } else if (item.kind !== 'createWorker' || item.space !== undefined || typeof item.response !== 'string' || !item.response.includes(item.id)) denied();
       this.workers.add(item.id);
     }
     this.db = new Database(path.join(dir, 'guard.db'));
@@ -72,6 +79,7 @@ export class Trial {
   }
 
   read(id: string) {
+    if (process.argv[2] === '--start' && this.spaces.has(id) && !this.readOnly) return;
     if (!this.workers.has(id) && !this.readings.has(id)) denied();
   }
 
@@ -85,7 +93,7 @@ export class Trial {
   socket(id: string, method: string) {
     this.read(id);
     if (method === 'client_resume' || method === 'client_reauthorize') return;
-    if (method !== 'client_append_user_msg') denied();
+    if (this.spaces.has(id) ? method !== 'client_post_space_chat_message' : method !== 'client_append_user_msg') denied();
     this.write();
   }
 }

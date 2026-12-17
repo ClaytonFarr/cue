@@ -16,7 +16,7 @@ test('trial verifies creation, confines transport and pauses overlapping helpers
   process.env.CUE_ACCOUNT_HOME = process.env.HOME = dir;
   process.env.CUE_PORTAL_OWNER_ID = 'user_test';
   process.env.CUE_AMP_BIN = `${dir}/nonexistent`;
-  const { trial, Trial } = await import('../server/trial.ts');
+  const { trial, Trial, seal, spaceChild } = await import('../server/trial.ts');
   const { amp, wsToken, internal } = await import('../server/amp/internal.ts');
   const { amp: cli, newRunnerChat } = await import('../server/amp/cli.ts');
   const { initializeAccountAuth } = await import('../server/account-auth.ts');
@@ -81,6 +81,27 @@ test('trial verifies creation, confines transport and pauses overlapping helpers
   assert.throws(() => device.reading(other), refusal);
   assert.throws(() => device.socket(worker, send), refusal);
   assert.throws(() => device.cli(['threads', 'archive', worker]), refusal);
+  const call = { type: 'tool_use', name: 'create_thread', id: 'create' };
+  const response = { type: 'tool_result', toolUseID: 'create', run: { status: 'done', result: { threadID: worker } } };
+  for (const bad of [{ ...response, toolUseID: 'other' }, { ...response, run: { ...response.run, status: 'error' } },
+    { ...response, run: { status: 'done', result: worker } }]) assert.throws(() => spaceChild(call, bad), refusal);
+  assert.throws(() => spaceChild({ ...call, name: 'find_thread' }, response), refusal);
+  for (const readOnly of [true, false]) {
+    const record = { readOnly, created: [{ kind: 'createSpace', id: other, title: 'Test', response: { threadID: other } },
+      { kind: 'spaceStart', space: other, id: worker, call, response }] };
+    fs.writeFileSync(`${dir}/trial.json`, JSON.stringify({ record, signature: seal(record) }));
+    const guard = new Trial(dir);
+    const post = 'client_post_space_chat_message';
+    assert.throws(() => guard.socket(other, post), refusal);
+    assert.throws(() => guard.socket(worker, post), refusal);
+    const args = process.argv;
+    process.argv = [...args.slice(0, 2), '--start'];
+    try {
+      assert.throws(() => guard.socket(other, send), refusal);
+      if (readOnly) assert.throws(() => guard.socket(other, post), refusal);
+      else guard.socket(other, post);
+    } finally { process.argv = args; }
+  }
   fixture(dir, [worker]);
   const second = new Trial(dir);
   let now = Date.now() + 60000;
