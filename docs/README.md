@@ -19,6 +19,7 @@ These files are the source of truth for Cue's decisions and for what Amp exposes
 
 Reference kept for future thinking. These are not current decisions.
 
+- [December 11 design edits](archive/cue-design-2026-12-11.md) - the five local documentation edits from the architecture review, preserved against their original base.
 - [Personal coordinator brief](archive/personal-coordinator-brief.md) and [diagram](archive/personal-coordinator-diagram.png) - Clayton's original design brief for Cue, unchanged. It was written before any screen was tried; keep its Fixed, Observed and Guess marks when quoting it.
 - [Shaper](archive/shaper.md), [element context](archive/element-context.md) and [prior art](archive/prior-art.md) - the in-app editing layer, set aside in `shaper/`, its element format, and what other products teach about it.
 
