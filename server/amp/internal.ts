@@ -1,5 +1,5 @@
 import { authFetch } from '../token.ts';
-import { trial, denied } from '../trial.ts';
+import { trial, denied, readOnly } from '../trial.ts';
 import { VERIFIED_AUTH, accountToken } from '../account-auth.ts';
 
 /** Unpublished route: POST /api/internal?<method>. Undocumented; can change without notice (see docs/amp-routes.md, Unpublished-call risks). */
@@ -17,7 +17,10 @@ export async function internal<T = any>(method: string, params: Record<string, u
       if (!ids.length) return { threads: [] } as T;
       params = { ...params, threadIDs: ids };
     } else if (method === 'getThreadMessagesPage') trial.read(params.thread as string);
-    else if (method === 'updateThread' && params.title === 'Cue (background)' && !trial.workers.has(params.thread as string)) trial.read(params.thread as string);
+    else if (method === 'updateThread' && Object.keys(params).length === 2 && params.title === 'Cue (background)' && !trial.workers.has(params.thread as string)) {
+      trial.read(params.thread as string);
+      trial.write();
+    }
     else if (method !== 'getAgentSettings' && method !== 'listAgentModes') denied();
   }
   const r = await authFetch(`https://ampcode.com/api/internal?${method}`, {
@@ -71,6 +74,8 @@ export const amp = {
 
 /** A new Puck conversation (docs/capability-map.md, Puck). Returns its thread ID. It gets no automatic title. */
 export async function startPuck(): Promise<string> {
+  if (readOnly) denied();
+  trial?.write();
   const r = await authFetch('https://ampcode.com/api/thread-actors', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -86,6 +91,7 @@ export async function startPuck(): Promise<string> {
 
 /** A short-lived token for one thread's WebSocket (valid 5 minutes). */
 export async function wsToken(threadId: string): Promise<string> {
+  if (readOnly) denied();
   trial?.read(threadId);
   const r = await authFetch('https://ampcode.com/api/thread-actors', {
     method: 'POST',

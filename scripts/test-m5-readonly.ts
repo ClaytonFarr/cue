@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { fixture } from './trial-fixture.ts';
 
 test('a zero-send trial labels tool use unknown without opening a socket', async t => {
   const dir = fs.mkdtempSync(`${process.cwd()}/.amp/in/orb-backup/m5-readonly-`);
@@ -14,7 +15,8 @@ test('a zero-send trial labels tool use unknown without opening a socket', async
   process.env.CUE_ACCOUNT_HOME = process.env.HOME = dir;
   process.env.CUE_PORTAL_OWNER_ID = worker.creatorUserID;
   process.env.CUE_AMP_BIN = `${dir}/amp`;
-  fs.writeFileSync(`${dir}/trial.json`, JSON.stringify({ workers: [id, idle], limit: 0 }));
+  process.env.CUE_TRIAL_BUILD = 'a'.repeat(40);
+  fixture(dir, [id, idle], true, undefined, worker.creatorUserID);
   fs.writeFileSync(process.env.CUE_AMP_BIN, `#!/bin/sh
 if [ "$3" = '${idle}' ]; then
 echo '${JSON.stringify({ id: idle, messages: [], meta: { lastKnownAgentState: { state: 'idle' } } })}'
@@ -29,6 +31,13 @@ fi
   });
   const { initializeAccountAuth } = await import('../server/account-auth.ts');
   await initializeAccountAuth();
+  const { startPuck, wsToken, amp } = await import('../server/amp/internal.ts');
+  const before = globalThis.fetch;
+  globalThis.fetch = async () => { throw Error('Unexpected transport'); };
+  await assert.rejects(startPuck(), { status: 403 });
+  await assert.rejects(wsToken(id), { status: 403 });
+  await assert.rejects(amp.update(id, { title: 'Cue (background)' }), { status: 403 });
+  globalThis.fetch = before;
   const { ThreadSocket } = await import('../server/amp/threadSocket.ts');
   const { sidebar } = await import('../server/sidebar.ts');
   const socket = t.mock.method(ThreadSocket.prototype, 'call', async () => { throw Error('unexpected socket'); });

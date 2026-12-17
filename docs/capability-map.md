@@ -1,5 +1,7 @@
 # Capability map
 
+Engine trial only (I until live): typed Send goes directly to the asking worker with routing off. The restricted launcher uses existing orb creation, history export and archive capabilities. No new capability or verification credit.
+
 **Tier 3 (O, simulated):** [Explicit local selection](puck-fallback.md) gates submissions. Signed-out history stays readable. Background readings remain separate. No additional Amp calls or live verification credit.
 
 **M7 (O, synthetic only):** [Evidence and local screen targets](m7.md) use the existing report read. No new Amp capability, row or live verification credit.

@@ -234,7 +234,8 @@
   }
   const failure = (e: any) => e instanceof TypeError ? 'Cue could not reach the helper.' : e.message;
   // Direction (docs/intent-and-direction.md, Direction and receipts). Leg states come from the helper's operation journal.
-  let dirView = $state<{ enabled: boolean; directions: CueDirectionView[] } | null>(null);
+  let dirView = $state<{ enabled: boolean; routing?: boolean; directions: CueDirectionView[] } | null>(null);
+  let routing = $state(true);
   let split = $state<CueSplit | null>(null);
   let correcting = $state<string | null>(null);
   let sending = $state(false);
@@ -242,7 +243,10 @@
   const loadDirections = async () => {
     const request = ++directionRequest;
     const view = await api<typeof dirView>(selected ? `cue/directions/${selected}` : 'cue/directions').catch(() => null);
-    if (view && request === directionRequest) dirView = view;
+    if (view && request === directionRequest) {
+      routing = view.routing !== false;
+      dirView = view;
+    }
   };
   const askDirections = $derived(dirView?.directions.filter(d => d.ask === selected) ?? []);
   // A split is kept per ask with its ID, so a reload or a repeated Send uses the same record and cannot send twice.
@@ -362,7 +366,7 @@
     if (split) return say('Finish the pending answer first. Your draft is kept.');
     if (current.pending || stale(current)) { error = 'Evidence changed. Review the update first. Nothing sent.'; return; }
     if (provisional(current)) return say('Still checking this ask. Your draft is kept.');
-    if (!typed && !correcting) return routeDraft(current, text);
+    if (routing && !typed && !correcting) return routeDraft(current, text);
     sending = true;
     try {
       const ask = current.id, corrects = correcting;
@@ -745,8 +749,8 @@
           }}
           bind:files={() => (onAsk ? [] : homeFiles), (f) => { if (!onAsk) homeFiles = f; }}
           attach={!onAsk} fieldId={onAsk ? 'cue-draft' : 'cue-home'} fieldLabel={onAsk ? `Reply about ${subject(current!.subject)?.title}` : 'Reply, ask or direct'}
-          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (currentDialog ? 'Check the dialog in Amp before sending' : correcting ? 'Correct your direction' : askDirections.length ? 'Use Send a Correction to change your reply' : 'Answer, discuss or ask the worker') : 'Ask or give direction'}
-          suggestion={sug} label="Send" title={onAsk ? (correcting ? 'Send correction' : 'Submit to Cue') : 'Send to Puck'}
+          placeholder={pane === 'overview' ? 'What changed? For example “Finance before Product today”' : onAsk ? (currentDialog ? 'Check the dialog in Amp before sending' : correcting ? 'Correct your direction' : askDirections.length ? 'Use Send a Correction to change your reply' : routing ? 'Answer, discuss or ask the worker' : `Reply to ${workName(current!.sources[0].thread)}`) : 'Ask or give direction'}
+          suggestion={sug} label="Send" title={onAsk ? (correcting ? 'Send correction' : routing ? 'Submit to Cue' : `Send to ${workName(current!.sources[0].thread)}`) : 'Send to Puck'}
           disabled={sending || !value.trim() || (onAsk && (!!currentDialog || !!provisional(current!)))} onsubmit={() => (onAsk ? void direct() : continueWithPuck())}
           ontalk={from => talkNow(onAsk, from)}
           onkey={(e) => { if (e.key === 'Escape' && onAsk && correcting) { e.preventDefault(); e.stopPropagation(); correcting = null; } }}

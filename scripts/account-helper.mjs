@@ -1,5 +1,5 @@
-// The orb's live Cue (service account-portal, scripts/update-live-cue.sh): the owner's real account behind the portal.
-import { spawn } from 'node:child_process';
+// Dedicated Engine service. Never use the daily profile or its checkout.
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,18 +24,23 @@ export function helperEnvironment(parent, home, state) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // An older checkout's updater can invoke this file without forwarding --trial.
-  const trial = process.argv.length === 3 && process.argv[2] === '--trial';
+  const action = process.argv[2];
+  const trial = process.argv.length === 3 && ['--trial', '--create', '--history', '--archive'].includes(action);
   const credential = process.env.CUE_ACCOUNT_ACCESS_TOKEN ?? process.env.AMC_ACCOUNT_ACCESS_TOKEN;
   if (!trial && (credential !== undefined || process.argv.length !== 2)) throw new Error('This helper requires --trial');
-  const state = path.join(os.homedir(), '.local/state/cue-trial');
+  const build = process.env.CUE_TRIAL_BUILD;
+  const git = (...args) => execFileSync('git', args, { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
+  if (trial && (!build || git('rev-parse', 'HEAD') !== build || git('rev-parse', 'origin/cue-engine-pass1') !== build || git('status', '--porcelain'))) throw Error('Wrong Engine build');
+  const state = path.join(os.homedir(), '.local/state/cue-engine', build ?? 'probe');
   // Keep the credential-free startup probe's temporary CLI home separate from all trial state.
   const parent = trial ? state : path.join(os.homedir(), '.local/state/cue');
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
   // Each start gets a clean CLI HOME; no retained login is needed for recreation.
   const home = fs.mkdtempSync(path.join(parent, 'account-home-'));
-  const child = spawn(process.execPath, ['--import', 'tsx', 'server/main.ts', '--trial'], {
+  const target = action === '--trial' || !trial ? ['server/main.ts', '--trial'] : ['scripts/engine-worker.ts', action];
+  const child = spawn(process.execPath, ['--import', 'tsx', ...target], {
     cwd: path.resolve(import.meta.dirname, '..'),
-    env: { ...helperEnvironment(process.env, home, path.join(state, 'app')), CUE_TRIAL_DIR: state },
+    env: { ...helperEnvironment(process.env, home, path.join(state, 'app')), CUE_TRIAL_BUILD: build, CUE_TRIAL_DIR: state },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => child.kill(signal));

@@ -214,8 +214,9 @@ route('POST', '/cue/open/(a-[a-f0-9]{24})', (_q, _r, m) => {
   return cueKnowledge().read();
 });
 // Direction on an ask. Sending is on unless CUE_SENDING=0 (then planning and sending return 501).
-route('GET', '/cue/directions(?:/([\\w-]+))?', (_q, _r, m) => cueDirections().view(m[1]));
+route('GET', '/cue/directions(?:/([\\w-]+))?', async (_q, _r, m) => ({ ...await cueDirections().view(m[1]), routing: !trial }));
 route('POST', '/cue/route', async (req, res) => {
+  if (trial) throw httpError(501, 'Routing is off. Use Send to answer this worker.');
   if (req.headers['content-type'] !== 'application/json') throw httpError(400, 'Expected JSON');
   const turn = new AbortController();
   res.once('close', () => turn.abort());

@@ -1,5 +1,7 @@
 # Amp routes: how Cue calls Amp
 
+**Engine trial (I until live):** `scripts/engine-worker.ts` uses the existing CLI create, export and archive calls only for disposable work. The restricted helper disables `/cue/route` and keeps the direct direction path. The [guard](fresh-build-backlog.md#trial-guard) checks signed creation records before startup.
+
 **Tier 3 (O, simulated):** [Explicit local selection](puck-fallback.md) gates submissions. Signed-out history stays readable. Background readings remain separate. No additional Amp calls or live verification credit.
 
 **M7 (O, synthetic only):** [Evidence checks](m7.md) compare the block with visible text in the existing source read. The source cache adds block hashes, never report text. A hash-only legacy check withholds the block until rechecked. Screen targets stay local. No new call or change to the unpublished Amp routes.
@@ -62,7 +64,7 @@ Route says whether the call is public (CLI) or private (Unpublished). **Public o
 
 | Call | Route | What Cue uses it for | Where | Public option (2026-12-09) |
 | --- | --- | --- | --- | --- |
-| `amp -ox` | CLI | Start a chat in an orb, with or without a project | `server/amp/cli.ts` | Is public (CLI) |
+| `amp -ox` | CLI | Start a chat in an orb, with or without a project | `server/amp/cli.ts`, `scripts/engine-worker.ts` | Is public (CLI) |
 | `amp -x` | CLI | Start a chat on the Mac runner, in a chosen folder | `server/amp/cli.ts` | Is public (CLI) |
 | `amp account list` | CLI | The signed-in user's ID | `server/amp/cli.ts` | Is public (CLI) |
 | `amp login` | CLI | Sign In with Amp, while signed out or after Couldn't Reconnect: the device link and code it prints without a terminal; the one-line install, in Terminal, when the CLI is signed out | `server/sign-in.ts`, `scripts/install.sh` | Is public (CLI) |
