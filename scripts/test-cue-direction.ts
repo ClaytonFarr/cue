@@ -125,7 +125,7 @@ async function routing(question?: string, summary?: string) {
     chat: selected,
     generate: async prompt => { prompts.push(prompt); state.turns++; state.after(); return JSON.stringify({ intent: state.intent, basis: state.intent === 'answer' ? state.basis : undefined, quote: state.quote }); },
   });
-  return { t, submit, state, work, focus, agent, chat, prompts, discussions, reopen: () => { db.close(); db = open(); } };
+  return { t, submit, state, work, access, focus, agent, chat, prompts, discussions, reopen: () => { db.close(); db = open(); } };
 }
 
 const assent = 'Sounds good, go with your suggestion.';
@@ -882,6 +882,27 @@ test('M8: the route body cannot supply any destination, even alongside a valid r
     assert.equal(state.turns, 0);
     assert.deepEqual(t.attempts, []);
   } finally { t.close(); }
+});
+
+for (const stale of [true, false]) test(`M8: a throttled post-inference check revalidates without replay, stale=${stale}`, async ctx => {
+  const { t, submit, state, work, access } = await routing();
+  ctx.after(() => t.close());
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const paused = Promise.withResolvers<void>();
+  state.after = () => ctx.mock.method(access, 'work', async () => {
+    paused.resolve();
+    throw Object.assign(Error('throttled'), { ampCode: 'rate-limit-exceeded' });
+  }, { times: 1 });
+  const result = submit({ text: 'Keep $249.' });
+  await paused.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(t.texts('T-price'), []);
+  if (stale) work.latest = 'M-new-user';
+  ctx.mock.timers.tick(60_000);
+  if (stale) await assert.rejects(result, { status: 409 });
+  else assert.equal((await result).intent, 'answer');
+  assert.deepEqual(t.texts('T-price'), stale ? [] : ['Keep $249.']);
+  assert.equal(state.turns, 1);
 });
 
 test('M8: fail closed before disclosure, after generation and at claim, even on restart', async () => {

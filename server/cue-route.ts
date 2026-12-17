@@ -3,7 +3,7 @@ import { z } from 'zod';
 import nlp from 'compromise';
 import { safeDraft, sensitive } from './advisory.ts';
 import { unspecifiedAssent } from './assent.ts';
-import { currentAsk, type AskAccess } from './current-ask.ts';
+import { currentAsk, readAfterThrottle, type AskAccess } from './current-ask.ts';
 import type { CueDirections } from './cue-direction.ts';
 import { answers, recommended, screenOrder, sumLines } from './ask-options.ts';
 import { isOffer, type BoxTurn, type Discussions } from './discussions.ts';
@@ -225,7 +225,7 @@ export async function routeMessage(input: unknown, access: AskAccess, directions
   running.add(key);
   try {
     const check = async (reserved = false) => {
-      const current = await currentAsk(access, { ...focus, revision: focus.revision + Number(reserved) }, owner, reserved ? id : undefined);
+      const current = await readAfterThrottle(() => currentAsk(access, { ...focus, revision: focus.revision + Number(reserved) }, owner, reserved ? id : undefined), agent.signal);
       if (!current || agent.signal.aborted || agent.current?.() === false) return refuse('The ask, account or work changed. Nothing sent. Review the latest ask.');
       return current;
     };

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { messageId } from './amp/message-id.ts';
+import { readAfterThrottle } from './current-ask.ts';
 
 const character = z.strictObject({
   name: z.string().trim().regex(/^\p{L}[\p{L}\p{M}]{0,23}$/u),
@@ -182,13 +183,14 @@ export class Discussions {
   }
 
   private async settle(ask: string, { thread, position }: Binding, id: string, message: string) {
-    if (typeof this.agent === 'function') return conflict();
-    const messages = await this.agent.history(thread, position);
+    const agent = this.agent;
+    if (typeof agent === 'function') return conflict();
+    const messages = await readAfterThrottle(() => agent.history(thread, position), this.disclosureSignal(ask));
     const [user, answer] = messages;
     if (messages.length > 2 || user && (user.role !== 'user' || mid(user) !== message)
       || answer && answer.role !== 'assistant') conflict();
     if (answer?.state?.type !== 'complete') return;
-    if (answer.state.stopReason !== 'end_turn' || !mid(answer) || !await this.agent.owned(thread)) conflict();
+    if (answer.state.stopReason !== 'end_turn' || !mid(answer) || !await agent.owned(thread)) conflict();
     const reply: string = answer.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n').trim();
     if (!reply) conflict();
     this.change(ask, () => {

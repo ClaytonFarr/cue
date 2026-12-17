@@ -1,4 +1,17 @@
+import timers from 'node:timers/promises';
 import type { CueService } from './cue-service.ts';
+
+/** Retry only a read, never the submission or the append that preceded it. */
+export async function readAfterThrottle<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  try { return await read(); }
+  catch (error) {
+    if (!(error instanceof Error && 'ampCode' in error && error.ampCode === 'rate-limit-exceeded')) throw error;
+    console.info('cue routing: history throttled, waiting 60s');
+    await timers.setTimeout(60_000, undefined, { signal });
+    signal.throwIfAborted();
+    return read();
+  }
+}
 
 export type Focus = { generation: string; revision: number; ask: string };
 

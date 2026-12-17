@@ -6,7 +6,7 @@ import { CueStore, cueSourceHash } from '../server/cue-store.ts';
 import { discussion } from '../server/model-discussion.ts';
 import fs from 'node:fs';
 
-function fixture(beforeReply = async (_prompt: string) => {}, failRead = false) {
+function fixture(beforeReply = async (_prompt: string) => {}, failRead: boolean | 'throttle' = false) {
   const db = new Database(':memory:');
   const history = new Map<string, any[]>();
   let available = true, fresh = true, sends = 0;
@@ -18,6 +18,10 @@ function fixture(beforeReply = async (_prompt: string) => {}, failRead = false) 
     },
     owned: async () => available,
     history: async (id, from) => {
+      if (sends && failRead === 'throttle') {
+        failRead = false;
+        throw Object.assign(Error('throttled'), { ampCode: 'rate-limit-exceeded' });
+      }
       if (sends && failRead) { failRead = false; throw Error('offline'); }
       return history.get(id)!.slice(from);
     },
@@ -93,6 +97,24 @@ test('different tabs proceed independently; late A cannot appear in selected B',
   await late;
   assert.deepEqual(await b.view('b'), visible);
   assert.deepEqual(await a.view('a'), [{ name: 'Puck', text: 'apricot', reply: 'advice 2' }]);
+});
+
+for (const changed of [false, true]) test(`throttled discussion reads wait for the original ID, changed=${changed}`, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(undefined, 'throttle');
+  const chat = f.open();
+  const result = f.turn(chat, 'a', 'first');
+  const check = changed ? assert.rejects(result, /changed/) : result.then(reply => assert.equal(reply, 'advice 1'));
+  await new Promise(resolve => setImmediate(resolve));
+  const [user] = f.history.get('puck-0')!;
+  t.mock.timers.tick(59_999);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(chat.uncertain('a'), 'puck-0');
+  if (changed) user.protocolMessageID = 'foreign';
+  t.mock.timers.tick(1);
+  await check;
+  assert.equal(chat.uncertain('a'), changed ? 'puck-0' : null);
+  assert.equal(f.count(), 1);
 });
 
 test('an uncertain append recovers only its exact reply after reopening, without a resend', async () => {
