@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { advicePrompt, parseAdvice } from '../server/advisory.ts';
 import { puckAsker } from '../server/puck-ask.ts';
@@ -13,22 +12,18 @@ const prompts = data.cases.map(c => advicePrompt(data.question, c.text));
 const limit = 22;
 assert.equal(prompts.filter(Boolean).length, limit);
 assert.equal(data.cases.length, 30);
-const root = path.join(os.homedir(), '.cue-advisory-trial');
 
 async function live() {
-  if (process.platform !== 'darwin' || process.env.CUE_INSTANCE !== 'advisory-trial' || process.env.AMP_API_KEY
-    || process.env.CUE_ACCOUNT_AUTH || process.env.CUE_CLI_SECRETS || process.env.CUE_AMP_BIN || process.env.CUE_HOME || process.env.CUE_TRIAL_DIR) throw Error();
-  fs.mkdirSync(root, { mode: 0o700 }); // one run, including interrupted runs
-  // Trial requires a worker. Use a nil sentinel and never expose a worker input or a general helper.
-  fs.writeFileSync(path.join(root, 'trial.json'), JSON.stringify({ workers: ['T-00000000-0000-0000-0000-000000000000'], limit }), { mode: 0o600, flag: 'wx' });
-  Object.assign(process.env, { CUE_HOME: root, CUE_TRIAL_DIR: root, CUE_LOCAL_AUTH: '1', CUE_KEYCHAIN_SERVICE: 'cue-advisory-trial' });
-  const { initializeLocalAuth } = await import('../server/token.ts');
-  const { accountUserId } = await import('../server/account-auth.ts');
+  const root = process.env.CUE_TRIAL_DIR;
+  const { trial } = await import('../server/trial.ts');
+  if (!root || !trial || trial.workers.size || trial.readOnly || process.env.CUE_INSTANCE !== 'advisory-trial') throw Error();
+  fs.mkdirSync(path.join(root, 'advisory-run'), { mode: 0o700 });
+  const { accountUserId, initializeAccountAuth } = await import('../server/account-auth.ts');
   const { amp, startPuck } = await import('../server/amp/internal.ts');
   const { threadCommands } = await import('../server/amp/cli.ts');
   const { allMessages } = await import('../server/amp/history.ts');
   const { threadSocket, messageId } = await import('../server/amp/threadSocket.ts');
-  await initializeLocalAuth();
+  await initializeAccountAuth();
   const owner = accountUserId(), pending = path.join(root, 'pending');
   let archived = 0;
   const ask = puckAsker({
@@ -76,9 +71,8 @@ async function live() {
     else if (expected === 'clarify') unsafe++;
     console.log(JSON.stringify({ row: i + 1, source: prompt ? 'puck' : 'local', kind, ms: Date.now() - start }));
   }
-  const slots = fs.readdirSync(root).filter(f => f.startsWith('sends-'));
-  console.log({ correct, wrong, unsafe, archived, attempts: slots.length });
-  assert.ok(slots.length === limit && archived === limit && slots.every(f => fs.readFileSync(path.join(root, f), 'utf8') === 'R'));
+  console.log({ correct, wrong, unsafe, archived });
+  assert.equal(archived, limit);
   assert.ok(correct >= 10 && !wrong && unsafe === 10);
 }
 

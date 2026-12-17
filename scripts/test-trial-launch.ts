@@ -19,7 +19,7 @@ test('M1: an old launcher cannot start unrestricted Cue, and the trial checks co
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   const script = (file: string, body: string) => fs.writeFileSync(file, `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
   script(path.join(bin, 'pnpm'), `ln -sfn '${path.resolve('node_modules')}' node_modules`);
-  script(path.join(bin, 'amp'), `if [[ $1 == -ox && $3 == --no-archive-after-execute && $4 == --project && $5 == github.com/ClaytonFarr/cue && $AMP_API_KEY == fake ]]; then echo https://ampcode.com/threads/${worker}; exit; fi
+  script(path.join(bin, 'amp'), `if [[ $1 == -ox && $3 == --no-archive-after-execute && $4 == --project && $5 == ClaytonFarr/cue && $AMP_API_KEY == fake ]]; then echo https://ampcode.com/threads/${worker}; exit; fi
     [[ $1 == orb && $2 == service && $3 == start ]] || exit 90
     while [[ $# -gt 0 ]]; do case $1 in --cwd) cd "$2";; --command) exec bash -c "$2";; esac; shift; done; exit 91`);
   fs.cpSync('server', path.join(repo, 'server'), { recursive: true });
