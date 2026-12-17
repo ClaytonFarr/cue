@@ -64,13 +64,34 @@ async function setup(questionA = 'Change checkout?', summary = 'Summary.') {
     return directions.view();
   };
   return { dir, live, service, modes, fresh, allowed, vanish: () => { for (const k of hidden) { arrived.delete(k); gone.add(k); } hidden.clear(); }, listLate: () => { for (const k of gone) arrived.add(k); gone.clear(); }, failLooks: (v: boolean) => { lookFails = v; }, attempts, sends, texts: (r: string) => texts.filter(x => x[0] === r).map(x => x[1]), get directions() { return directions; }, settle,
-    transport, access,
+    transport, access, operations: () => ops,
     reveal: () => hidden.clear(),
     restart: () => { ops.close(); ops = new CoordinatorOperations(new CoordinatorJournal(path.join(dir, 'journal'), scope), access, transport, { profile: 'cue-direction' }); directions = make(); },
     close: () => { ops.close(); service.close(); } };
 }
 const legs = (v: Awaited<ReturnType<CueDirections['view']>>, id: string) => Object.fromEntries(v.directions.find(d => d.id === id)!.legs.map(l => [l.destination, l]));
 const D1 = 'd-pricing-0000000000001';
+
+test('explicit Send requires the displayed revision and latest worker turn, even under a fresh request ID', async t => {
+  const f = await setup();
+  t.after(f.close);
+  let latest = 'M-other';
+  const direct = new CueDirections(f.service, { operations: f.operations, current: async source => source.message === latest });
+  const { generation, record } = await f.service.read();
+  const text = '  Keep $249.\n';
+  const input = { generation, revision: record.revision, id: D1, ask: 'ask-pricing', text, corrects: null, legs: [{ destination: 'T-price', text }] };
+  await assert.rejects(direct.send(input), { status: 409 });
+  latest = 'M-price';
+  await assert.rejects(direct.send({ ...input, revision: record.revision - 1 }), { status: 409 });
+  await assert.rejects(direct.send({ ...input, generation: 'wrong' }), { status: 409 });
+  assert.deepEqual(f.attempts, []);
+  await direct.send(input);
+  await f.settle();
+  await direct.send(input);
+  await assert.rejects(direct.send({ ...input, id: crypto.randomUUID(), revision: (await f.service.read()).record.revision }), { status: 409 });
+  assert.deepEqual(f.texts('T-price'), [text]);
+  assert.deepEqual(f.texts('T-copy'), []);
+});
 
 async function routing(question?: string, summary?: string) {
   const t = await setup(question, summary);

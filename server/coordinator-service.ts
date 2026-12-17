@@ -162,8 +162,24 @@ async function dialogBlocked(id: string) {
   return blocked;
 }
 
+async function currentReply(thread: string, hash: string) {
+  // Use the cached length only as an index. A new prompt or a truncated history must fail this fresh read.
+  const count = (await sourceHistory(thread)).length;
+  if (!count) return null;
+  const tail = await amp.messagesPage(thread, count - 1, 2);
+  if (tail.messages.length !== 1 || tail.nextMessageIndex !== null) return null;
+  const last = tail.messages[0];
+  if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.state.stopReason !== 'end_turn'
+    || cueSourceHash(JSON.stringify(last.content)) !== hash) return null;
+  return last;
+}
+
 export function cueDirections() {
   return directions ??= new CueDirections(cueKnowledge(), { operations: cueSending,
+    current: async source => {
+      const last = await currentReply(source.thread, source.hash);
+      return (last?.protocolMessageID ?? last?.messageId) === source.message;
+    },
     history: async id => (await workThread(id, accountUserId())) ? sourceHistory(id) : [],
     open: async (id, fresh) => {
       if ((await workThread(id, accountUserId(), fresh))?.archived !== false) return false;
@@ -278,14 +294,8 @@ export async function cueRoute(input: unknown, signal: AbortSignal) {
       const owner = accountUserId();
       const work = await workThread(thread, owner, true);
       if (!work || work.archived) return null;
-      // Use the cached length only as an index. A new prompt or a truncated history must fail this fresh read.
-      const count = (await sourceHistory(thread)).length;
-      if (!count) return null;
-      const tail = await amp.messagesPage(thread, count - 1, 2);
-      if (tail.messages.length !== 1 || tail.nextMessageIndex !== null) return null;
-      const last = tail.messages[0];
-      if (last?.role !== 'assistant' || last.state?.type !== 'complete' || last.state.stopReason !== 'end_turn'
-        || cueSourceHash(JSON.stringify(last.content)) !== hash) return null;
+      const last = await currentReply(thread, hash);
+      if (!last) return null;
       const workerText = last.content.filter((b: any) => b.type === 'text' && !b.hidden).map((b: any) => b.text).join('\n');
       return { owner, thread, title: work.title, open: true, blocked: await dialogBlocked(thread), workerText, latest: last.protocolMessageID ?? last.messageId };
     },
@@ -308,7 +318,7 @@ export const cueProgress = () => ({ first: cueFirstLook(), running: Boolean(catc
 let catching: Promise<CueCaughtUp> | null = null;
 /** A failure saved by an earlier run says nothing about this one: the first check after a start reads again at once. */
 let retestedSaved = false;
-/** Cue has never checked this account's work: the next catch-up is the first look (the last week), which takes longer. */
+/** A new account starts at onboarding. An existing profile keeps its watch and pending decisions. */
 export function cueFirstLook() { return !loadState(accountUserId(), 'watch'); }
 /** now: the person pressed Try Now, so a reading is due even inside the longer gap that follows a failed one. */
 export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
@@ -319,6 +329,11 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   if (now && catching) return catching.catch(() => {}).then(() => cueCatchUpNow(true));
   // A retest that failed before it reached a reading (such as a sidebar error while the helper starts) stays due.
   const before = loadState(ownerId, 'watch');
+  let startedAt = loadState(ownerId, 'started-at');
+  if (!before && startedAt === null) {
+    startedAt = Date.now();
+    saveState(ownerId, 'started-at', startedAt);
+  }
   const retest = !catching && !retestedSaved && (before?.failures ?? 0) > 0;
   if (!catching) retestedSaved = true;
   let listed: ReturnType<typeof sidebar> | undefined;
@@ -338,6 +353,7 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
   const items = (open?: string[]) => (listed ??= list(open));
   if (catching) return catching;
   catching = cueCatchUp(service, {
+    startedAt: startedAt ?? undefined,
     flagsOnly: readOnly,
     onFlag: () => events.emit('cue'),
     look: async threads => {
@@ -369,6 +385,7 @@ export function cueCatchUpNow(now = false): Promise<CueCaughtUp> {
     // The person's own words in every thread they wrote in since then, archived too: Amp's thread list leaves out Puck
     // chats, where answers are often given (O 2026-12-09), so they come from Puck search. Cue's readings are left out.
     said: async since => {
+      since = Math.max(since, startedAt ?? 0);
       const [{ threads }, pucks] = await Promise.all([amp.threads({ limit: 100, includeArchived: true }),
         cli(['threads', 'search', 'puck:true', '--json', '--limit', '100']).then(o => JSON.parse(o) as { id: string; title: string; updatedAt: string }[])]);
       const found = new Map<string, { title: string; activity: number }>();

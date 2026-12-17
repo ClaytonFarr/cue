@@ -4,7 +4,7 @@
   import { cueProjectStyle } from '../lib/cue-theme.svelte.ts';
 
   /** Keep a pending send's ID across a lost response or reload. */
-  export type CueSplit = { id: string; ask: string; text: string; corrects: string | null; legs: { destination: string; text: string }[] };
+  export type CueSplit = { id: string; ask: string; generation: string; revision: number; text: string; corrects: string | null; legs: { destination: string; text: string }[] };
   type Work = { title: string; project: { id: string | null; name: string } | null };
   /** done: the ask is settled, so nothing more can be sent on it and no correction is offered. */
   let { split = $bindable(), directions, question, done = false, busy, work, onsend, oncancel, onleg, oncorrect }: {

@@ -11,6 +11,7 @@ export type CueLegView = CueLeg & { state: CueLegState; held: boolean; approval:
 export type CueDirectionView = Omit<CueDirection, 'legs'> & { legs: CueLegView[] };
 export type CueDirectionPorts = {
   operations: () => CoordinatorOperations | null;
+  current?: (source: CueAsk['sources'][number]) => Promise<boolean>;
   history?: (thread: string) => Promise<any[]>;
   /** False for work that takes no new direction: archived, or no longer available; `fresh` skips any recent lookup. Absent: all work is open. */
   open?: (thread: string, fresh?: boolean) => Promise<boolean>;
@@ -97,7 +98,7 @@ export class CueDirections {
   private async sendNow(input: unknown, route?: Routing) {
     const ops = this.ports.operations() ?? disabled();
     const b = input as Record<string, any>;
-    if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['id', 'ask', 'text', 'corrects', 'legs'].includes(k)) ||
+    if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(k => !['id', 'ask', 'text', 'corrects', 'legs', 'generation', 'revision'].includes(k)) ||
         typeof b.id !== 'string' || !/^[\w-]{16,90}$/.test(b.id) || !Array.isArray(b.legs) || b.legs.length !== 1 ||
         !(b.corrects === null || typeof b.corrects === 'string')) return fail(400, 'Expected a direction ID, ask, text, correction and legs only');
     const text = str(b.text, 16000) ?? fail(400, 'Write the direction first');
@@ -120,6 +121,11 @@ export class CueDirections {
     const operation = `${b.id}-1`;
     const legs = [{ operation, destination, text }];
     if (!prior && this.ports.open && !await this.ports.open(destination, true)) fail(409, 'This work is archived or unavailable. Nothing was sent.');
+    if (!prior && !route && this.ports.current) {
+      if (b.generation !== read.generation || b.revision !== read.record.revision || read.provisional.includes(ask.id) ||
+          (!earlier && (read.record.directions.some(d => d.ask === ask.id) || !await this.ports.current(ask.sources[0]))))
+        fail(409, 'This ask changed or already has a reply. Check its receipt before writing a fresh answer.');
+    }
     if (!prior) {
       // A new journal beside recorded directions means their delivery records were lost: block, never guess.
       if (!discovered.boundaryAcknowledged) {
@@ -149,6 +155,11 @@ export class CueDirections {
         await ops.cancel(operation).catch(() => {});
         throw error;
       }
+      return this.view();
+    }
+    if (!prior && this.ports.current) {
+      try { await this.service.change(read.generation, read.record.revision, { kind: 'direction', direction }); }
+      catch (e) { await ops.cancel(operation); throw e; }
       return this.view();
     }
     for (let attempt = 0; ; attempt++) {

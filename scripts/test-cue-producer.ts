@@ -130,6 +130,22 @@ function watcher(threads: { id: string; daysAgo: number; text: string }[]) {
     finish: (id: string, n: string, body: string) => { msg.set(id, `M-${id}-${n}`); text.set(id, body); sync(); } };
 }
 
+test('clean onboarding excludes even a recent wait until a new turn finishes, including after restart', async () => {
+  const w = watcher([{ id: 'T-new', daysAgo: 0, text: 'Old question?' }]);
+  w.flag('T-new', 'Choose now');
+  let finishedAt = NOW - 1;
+  const run = () => cueCatchUp(w.service, { ...w.ports, startedAt: NOW,
+    work: async () => (await w.ports.work()).map(item => ({ ...item, finishedAt: new Date(finishedAt).toISOString() })) });
+  await run(); await run();
+  assert.equal(w.reports(), 0);
+  assert.equal(w.puck(), 0);
+  w.finish('T-new', '2', 'Ready. Lead with the Mac install?');
+  w.answer({ asks: [ask(1, { question: 'Start with Mac?' })] });
+  finishedAt = NOW;
+  await run(); await run();
+  assert.deepEqual((await w.service.read()).record.asks.map(a => a.question), ['Lead with the Mac install?']);
+});
+
 test('first visit reads only the last week, newest first, and marks older work seen without reading it', async () => {
   const w = watcher([{ id: 'T-old', daysAgo: 20, text: 'Old question?' }, { id: 'T-new', daysAgo: 1, text: 'New question?' }]);
   const r = await w.run();

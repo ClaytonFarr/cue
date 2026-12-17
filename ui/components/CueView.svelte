@@ -357,7 +357,7 @@
     } finally { sending = false; turn = null; }
   }
   async function direct(typed?: string) {
-    if (!current || sending || currentDialog) return;
+    if (!current || !snapshot || sending || currentDialog) return;
     // An answer button passes its words; they never enter the box, so a refused answer can't ride along with a later one.
     const text = typed ?? boxText(current.id);
     if (!text.trim()) return;
@@ -370,9 +370,10 @@
     sending = true;
     try {
       const ask = current.id, corrects = correcting;
+      const { generation, record: { revision } } = snapshot;
       const plan = await api<{ legs: CueSplit['legs'] }>('cue/direction/plan', { ask, text });
-      if (current?.id !== ask) return;
-      split = { id: `d-${crypto.randomUUID()}`, ask, text, corrects, legs: plan.legs };
+      if (current?.id !== ask || (!typed && boxText(ask) !== text)) return;
+      split = { id: `d-${crypto.randomUUID()}`, ask, generation, revision, text, corrects, legs: plan.legs };
       error = ''; sending = false;
       await commit();
     } catch (e: any) { error = `${failure(e)} Nothing was sent.`; }
@@ -384,7 +385,7 @@
     dialogWorker = null;
     sending = true;
     try {
-      dirView = await api('cue/direction', { id: s.id, ask: s.ask, text: s.text, corrects: s.corrects, legs: s.legs.map(l => ({ destination: l.destination, text: l.text })) });
+      dirView = await api('cue/direction', { id: s.id, ask: s.ask, generation: s.generation, revision: s.revision, text: s.text, corrects: s.corrects, legs: s.legs.map(l => ({ destination: l.destination, text: l.text })) });
       directionRequest++;
       split = null; correcting = null; error = '';
       drafts[s.ask] = ''; store.set(`compose:cue:${s.ask}`, null);
@@ -590,7 +591,7 @@
   {:else if !sync}<p class="sync">{@render pulse()}Checking your work…</p>
   {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}</div>{/snippet}
 <!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
-{#snippet quiet()}{#if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Looking through your work</p><p class="quiet-sub">This first look covers the last week and can take a minute. Anything that needs a decision from you shows up here.</p></div>
+{#snippet quiet()}{#if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Watching for new decisions</p><p class="quiet-sub">New questions will appear here. Cue won’t import earlier decisions.</p></div>
   {:else if sync?.ok && !sync.waiting && !dialogs.length && workRead && !workError}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
 {#snippet fr(w: (typeof finished)[number])}<button class="ur finished" data-thread={w.id} style={cueProjectStyle(w.projectId)} onclick={() => openThread(w.id)}><span class="lp">{w.projectName ?? 'Personal'}</span><span class="t"><b>{w.title}</b>{#if w.status}{` · ${w.status}`}{/if}</span><span class="when">{w.commits ? `${w.commits} commit${w.commits === 1 ? '' : 's'}` : new Date(w.finishedAt!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></button>{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}

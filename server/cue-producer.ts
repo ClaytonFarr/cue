@@ -278,6 +278,8 @@ async function cueWrite(service: CueService, proposals: Proposal[], result: CueP
     const { report } = p;
     let read = await service.read();
     const existing = read.record.asks.find(a => a.state !== 'resolved' && a.sources.some(s => s.thread === report.thread));
+    // Enrich the explanation without paraphrasing an actual question published from this turn.
+    if (phase === 'reading' && existing && read.provisional.includes(existing.id) && existing.sources[0].message === report.message && cueClosingQuestion(report.text)) p.question = existing.question;
     if (existing && phase === 'flag') continue; // New turns on an open ask still require evidence review.
     const fresh = `a-${crypto.createHash('sha256').update(`${report.thread}\n${report.message}${report.stopped ? `\nerror:${report.stoppedAt ?? ''}` : ''}`).digest('hex').slice(0, 24)}`;
     // This exact reply was already an ask the person settled: handled, never raised again.
@@ -520,6 +522,7 @@ export type CueWatch = { seen: Record<string, string>; cursor: Record<string, st
   /** The last answer check (cueHeard); absent before the first. */
   heard?: CueHeardState };
 export type CueCatchUpPorts = {
+  startedAt?: number;
   flagsOnly?: boolean;
   onFlag?: () => void;
   /** Finished, idle work threads (no Puck conversations) with their cheap change signal. */
@@ -582,7 +585,8 @@ export async function cueCatchUp(service: CueService, ports: CueCatchUpPorts): P
     } catch (e: any) { console.error(`cue answer check skipped: ${e.message}`); }
   };
   // A waiting flag can arrive after the idle turn was already read as a report.
-  const work = (await ports.work()).map(w => w.asking && !w.stopped ? { ...w, signal: `waiting:${w.signal}` } : w)
+  const work = (await ports.work()).filter(w => ports.startedAt === undefined || Date.parse(w.finishedAt ?? w.updatedAt) >= ports.startedAt)
+    .map(w => w.asking && !w.stopped ? { ...w, signal: `waiting:${w.signal}` } : w)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   let fresh = work.filter(w => state.seen[w.thread] !== w.signal);
   // The person already wrote to this work after its newest reply (decided 2026-12-08): that reply is handled, not an

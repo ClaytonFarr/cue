@@ -1,6 +1,6 @@
 # Amp routes: how Cue calls Amp
 
-**Engine trial (I until live):** `scripts/engine-worker.ts` uses the existing CLI create, export and archive calls only for disposable work. The restricted helper disables `/cue/route` and keeps the direct direction path. The [guard](fresh-build-backlog.md#trial-guard) checks signed creation records before startup.
+**Engine trial (O, `853d816`):** `scripts/engine-worker.ts` used existing CLI create, export and archive calls for disposable work. The restricted helper disabled `/cue/route` and used the direct direction path. The [guard](fresh-build-backlog.md#trial-guard) checks signed creation records before startup. I: Space attribution needs the first sender, not just `--space`.
 
 **Tier 3 (O, simulated):** [Explicit local selection](puck-fallback.md) gates submissions. Signed-out history stays readable. Background readings remain separate. No additional Amp calls or live verification credit.
 
@@ -76,7 +76,7 @@ Route says whether the call is public (CLI) or private (Unpublished). **Public o
 | `amp projects create` | CLI | Add a project | `server/api.ts` | Is public (CLI) |
 | `amp projects update` | CLI | Rename a project | `server/api.ts` | Is public (CLI) |
 | `amp projects archive` | CLI | Archive or unarchive a project (`archive` or `unarchive`) | `server/api.ts` | Is public (CLI) |
-| `amp spaces create` | CLI | New Space without a project | `server/api.ts` | Is public (CLI) |
+| `amp spaces create` | CLI | New Space without a project, or isolated project Space for Engine | `server/api.ts`, `scripts/engine-worker.ts` | Is public (CLI) |
 | `amp threads search` | CLI | Puck conversations (`puck:true archived:false`); the 100 newest Puck chats, archived too (`puck:true`), whose words Cue's answer check reads; with the person's own login, renewing `amp login`'s short-lived session (`archived:false --limit 1`) | `server/sidebar.ts`, `server/account-auth.ts`, `server/token.ts` | Is public (CLI) |
 | `amp threads archive` | CLI | Archive and unarchive (`--unarchive`); archive each Cue background reading | `server/amp/cli.ts`, `server/amp/smoke.ts` | Is public (CLI) |
 | `amp threads export` | CLI | M1 and M2 restricted trials only. O: an allowlisted worker's export has `meta.statusMessage.waitingOnInput` and `meta.lastKnownAgentState`. Discard the transcript. | `server/sidebar.ts` | Is public (CLI) |

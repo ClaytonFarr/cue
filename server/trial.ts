@@ -17,6 +17,8 @@ export function seal(record: unknown) {
 /** Only the isolated launcher records successful creates. A copied ID or Space membership has no authority. */
 export class Trial {
   readonly workers: Set<string>;
+  readonly spaces = new Map<string, string>();
+  readonly starts = new Map<string, string>();
   private readonly readings = new Set<string>();
   readonly readOnly: boolean;
   private readonly db: Database.Database;
@@ -29,8 +31,17 @@ export class Trial {
     this.readOnly = record.readOnly;
     this.workers = new Set();
     for (const item of record.created) {
-      if (item.kind !== 'createWorker' || !valid(item.id) || this.workers.has(item.id)) denied();
+      if (!valid(item.id) || this.workers.has(item.id) || this.spaces.has(item.id)) denied();
+      if (item.kind === 'createSpace' && item.response?.threadID === item.id && typeof item.title === 'string') {
+        this.spaces.set(item.id, item.title);
+        continue;
+      }
+      if (item.kind !== 'createWorker') denied();
       if (typeof item.response !== 'string' || !item.response.includes(item.id)) denied();
+      if (item.space !== undefined) {
+        if (!this.spaces.has(item.space)) denied();
+        this.starts.set(item.id, item.space);
+      }
       this.workers.add(item.id);
     }
     this.db = new Database(path.join(dir, 'guard.db'));
@@ -56,7 +67,7 @@ export class Trial {
   }
 
   reading(id: string) {
-    if (this.readOnly || !valid(id) || this.workers.has(id)) denied();
+    if (this.readOnly || !valid(id) || this.workers.has(id) || this.spaces.has(id)) denied();
     this.readings.add(id);
   }
 
@@ -83,7 +94,7 @@ const dir = process.env.CUE_TRIAL_DIR;
 export const observing = process.argv.includes('--observe');
 if (observing && (dir !== undefined || process.env.CUE_ACCOUNT_AUTH !== '1' || !process.env.CUE_HOME)) denied();
 if (process.argv.includes('--trial') && !dir) denied();
-if (dir && process.argv[2] === '--create' && !fs.existsSync(path.join(dir, 'trial.json'))) {
+if (dir && ['--init', '--create'].includes(process.argv[2]) && !fs.existsSync(path.join(dir, 'trial.json'))) {
   const record = { created: [], readOnly: false };
   fs.writeFileSync(path.join(dir, 'trial.json'), JSON.stringify({ record, signature: seal(record) }), { mode: 0o600, flag: 'wx' });
 }

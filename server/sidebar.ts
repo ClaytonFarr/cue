@@ -281,6 +281,7 @@ async function readSidebar(receipts?: ReadonlyMap<string, string>, open?: Readon
     const id = await sourceOf(i.id).catch(() => null);
     const starter = id && items.find(t => t.id === id);
     if (starter && starter !== i) i.starter = { id: starter.id, title: starter.title };
+    else if (id && trial && trial.starts.get(i.id) === id) i.starter = { id, title: trial.spaces.get(id)! };
   }));
   // A live choice can be in tool_use without any status flag. Never infer a choice from its text.
   const busy = items.filter(i => i.kind === 'chat' && i.state === 'tool_use');

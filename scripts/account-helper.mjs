@@ -25,7 +25,7 @@ export function helperEnvironment(parent, home, state) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // An older checkout's updater can invoke this file without forwarding --trial.
   const action = process.argv[2];
-  const trial = process.argv.length === 3 && ['--trial', '--create', '--history', '--archive'].includes(action);
+  const trial = process.argv.length === 3 && ['--trial', '--init', '--create', '--space', '--dialog', '--history', '--archive'].includes(action);
   const credential = process.env.CUE_ACCOUNT_ACCESS_TOKEN ?? process.env.AMC_ACCOUNT_ACCESS_TOKEN;
   if (!trial && (credential !== undefined || process.argv.length !== 2)) throw new Error('This helper requires --trial');
   const build = process.env.CUE_TRIAL_BUILD;
