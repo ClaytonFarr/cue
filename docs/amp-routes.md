@@ -2,6 +2,8 @@
 
 **Engine:** The installed and restricted helpers both reject `POST /api/cue/route` with 501. Explicit Send uses the direction journal. The M8 routing flow below is offline only until Pass 2.
 
+O, `9ff32d0`: Amp copied a worker answer into a report to the parent Space. Cue warns about coordinator visibility and does not send a second message to the Space. See [Lane P](lane-p.md).
+
 **Engine trial (O, `2088c46`):** `scripts/engine-worker.ts` used existing CLI create, export and archive calls for disposable work. Only `--start` used the unpublished Space chat socket on a new private Space. The [guard](fresh-build-backlog.md#trial-guard) verified the Space's creation result and the worker's first sender. `--space` alone did not prove origin. The restricted helper disabled `/cue/route` and used the direct direction path.
 
 **Tier 3 (O, simulated):** [Explicit local selection](puck-fallback.md) gates submissions. Signed-out history stays readable. Background readings remain separate. No additional Amp calls or live verification credit.

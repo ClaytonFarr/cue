@@ -4,6 +4,8 @@ See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decis
 
 ## Trial guard
 
+Before starting the helper, use `--prior` to create one signed worker and confirm it has finished asking via `--history`. It must be visible in Work but absent from decisions. After `--start`, finish `--collect` before creating another fixture. The creation lock protects against unknown results.
+
 Engine checkpoint: `scripts/update-live-cue.sh FULL_SHA --init` initializes an empty signed list. `--trial` runs the owner-only `engine-trial` service. Start clean before `--create` (standalone), `--space` (private Space), `--start` (one fixed request to that Space), `--collect` (verify Space creation result and first sender) and `--dialog`. Run sequentially. Restart the isolated service to reload creation records. `--history` exports independently and `--archive` retires the fixtures. Use only the clean `origin/cue-engine-pass1` tip. State lives under `~/.local/state/cue-engine/FULL_SHA`. No daily service. The signed record binds the CLI response to the account and build. The shared SQLite gate permits a burst of 120 writes and drains at two per second. Overflow pauses writes across restarts. Stop and investigate, never clear the pause to continue.
 
 O: `--space` placement on `d00b6b5` did not establish a Space sender. On `feb6fc3`, the private Space's completed `create_thread` result matched the worker and the first sender was that Space. Cue showed both real questions and attributed the Space ask correctly. Archived the Space and three workers. No answers sent.

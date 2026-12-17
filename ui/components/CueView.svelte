@@ -590,8 +590,7 @@
   {:else if sync?.ok === false}<p class="sync failed">{sync.unreachable ? "Your work isn't being checked right now." : "Couldn't check your work for anything new."} <button class="text-btn" bind:this={tryNow} onclick={retryCatchUp}>Try Now</button></p>
   {:else if !sync}<p class="sync">{@render pulse()}Checking your work…</p>
   {:else if sync.waiting}<p class="sync">Some finished work hasn't been checked yet.</p>{/if}</div>{/snippet}
-<!-- Where the asks would be, when none is open: the first look at a new account's work while it runs, then "You're all set". -->
-{#snippet quiet()}{#if firstLook && !sync}<div class="quiet-state"><p class="quiet-h">Watching for new decisions</p><p class="quiet-sub">New questions will appear here. Cue won’t import earlier decisions.</p></div>
+{#snippet quiet()}{#if (firstLook && !sync) || (sync?.ok && !asks.length && !dialogs.length && !sync.waiting && workRead && !workError)}<div class="quiet-state"><p class="quiet-h">Watching for new decisions</p><p class="quiet-sub">New questions will appear here. Cue won’t import earlier decisions.</p>{#if workRead}<button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button>{/if}</div>
   {:else if sync?.ok && !sync.waiting && !dialogs.length && workRead && !workError}<div class="quiet-state"><p class="quiet-h">You're all set</p><p class="quiet-sub">When your work needs a decision from you, it shows up here. Talk, or type below, to start something.</p><button class="text-btn" onclick={() => openPane('overview')}>See What's in Play</button></div>{/if}{/snippet}
 {#snippet fr(w: (typeof finished)[number])}<button class="ur finished" data-thread={w.id} style={cueProjectStyle(w.projectId)} onclick={() => openThread(w.id)}><span class="lp">{w.projectName ?? 'Personal'}</span><span class="t"><b>{w.title}</b>{#if w.status}{` · ${w.status}`}{/if}</span><span class="when">{w.commits ? `${w.commits} commit${w.commits === 1 ? '' : 's'}` : new Date(w.finishedAt!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></button>{/snippet}
 {#snippet doneRows()}{#each done.slice(0, 4) as a (a.id)}{@render ur(a)}{/each}{/snippet}
@@ -624,6 +623,7 @@
           <h1 bind:this={subjectHeading} tabindex="-1">{current.question}</h1></header>
           <div class="bd">
           {#if worker}<p class="asked">Asked by <b>{worker.title}</b>{#if starter}{' · '}Started from <a href={`https://ampcode.com/threads/${starter.id}`} target="_blank" rel="noopener noreferrer">{starter.title}</a>{/if}</p>{/if}
+          {#if starter || worker?.startedBy || !worker}<p class="asked">A Space coordinator can see answers to workers it started.</p>{/if}
           <div class="body summary">{@render sum(current)}</div>
           <!-- One block of the report, exactly as written, when seeing it helps decide (decided 2026-12-09). -->
           {#if current.show && available(current)}{@const code = codeOf(current.show)}

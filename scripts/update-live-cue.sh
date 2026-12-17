@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Restricted builds only. Always supply the full candidate SHA.
 set -euo pipefail
-if [[ $# != 2 || ! $1 =~ ^[0-9a-f]{40}$ || ! $2 =~ ^--(trial|init|create|space|start|collect|dialog|history|archive)$ ]]; then
-  echo 'Use scripts/update-live-cue.sh SHA --init|--trial|--create|--space|--start|--collect|--dialog|--history|--archive' >&2
+if [[ $# != 2 || ! $1 =~ ^[0-9a-f]{40}$ || ! $2 =~ ^--(trial|init|prior|create|space|start|collect|dialog|history|archive)$ ]]; then
+  echo 'Use scripts/update-live-cue.sh SHA --init|--trial|--prior|--create|--space|--start|--collect|--dialog|--history|--archive' >&2
   exit 1
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd)

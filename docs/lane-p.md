@@ -4,7 +4,7 @@ Closed Dec 15, 2026. Independent review **passed `c7e6b2f`** against the [fresh 
 
 ## Keep all three fallbacks
 
-- M4: Show “started from” and answer only the asking thread. O: Both children identified their starter in the first message. A relay can prompt a duplicate question.
+- M4: Show “started from” and answer only the asking thread. Disclose coordinator visibility before answering. O: On `9ff32d0`, Amp included the answer in a worker report to its parent Space. Decided: compare the ID and words in every history. A parent report is not a second delivery. A second Cue message, even with a different ID, fails.
 - M5 dialogs: Say a dialog waits and open it in Amp. O: A cancelled dialog produced the option text. I: A durable receipt and discovery without an open socket.
 - M5 posts: Open the Space without raising a post ask. O: The Space agent received a waiting worker's report without posting its question. I: Which posts name or wait on the owner.
 

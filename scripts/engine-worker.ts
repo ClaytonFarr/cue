@@ -6,12 +6,12 @@ import { denied, seal, spaceChild, trial } from '../server/trial.ts';
 
 const action = process.argv[2];
 const dir = process.env.CUE_TRIAL_DIR;
-if (!trial || !dir || process.argv.length !== 3 || !['--init', '--create', '--space', '--start', '--collect', '--dialog', '--history', '--archive'].includes(action)) denied();
+if (!trial || !dir || process.argv.length !== 3 || !['--init', '--prior', '--create', '--space', '--start', '--collect', '--dialog', '--history', '--archive'].includes(action)) denied();
 if (action === '--init') process.exit(0);
 const file = path.join(dir, 'trial.json');
 const { record, signature } = JSON.parse(fs.readFileSync(file, 'utf8'));
 if (signature !== seal(record)) denied();
-const creating = ['--create', '--space', '--dialog', '--collect'].includes(action);
+const creating = ['--prior', '--create', '--space', '--dialog', '--collect'].includes(action);
 const [space] = trial.spaces.keys();
 if (action === '--collect' || action === '--start') {
   if (!space || trial.spaces.size !== 1 || trial.readOnly || trial.starts.size) denied();
@@ -68,7 +68,8 @@ if (action === '--start') {
     console.log('Verified Space start', id);
     process.exit(0);
   }
-  const goal = action === '--dialog' ? 'Review README headings. Use ask_user_choice to ask me to pick between Get Started and Quick Start. Leave the dialog waiting for me.'
+  const goal = action === '--prior' ? 'Ask whether the license belongs near the introduction or at the end. Wait for an answer.'
+    : action === '--dialog' ? 'Review README headings. Use ask_user_choice to ask me to pick between Get Started and Quick Start. Leave the dialog waiting for me.'
     : 'Review the Get Started section. Ask whether to lead with the sample data or Mac install. After my answer, ask a separate question about whether to put system requirements before or after the steps. Wait again before drafting.';
   const task = `Prepare a short alternative passage for the Cue README. ${goal} Explain each tradeoff in one sentence and mark the thread waiting for input. Stop for each answer. Give the draft here. Do not change files, contact anyone or launch other threads.`;
   trial.write();
