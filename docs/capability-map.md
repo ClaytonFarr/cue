@@ -1,6 +1,6 @@
 # Capability map
 
-Engine trial only (O, `2088c46`): with routing off, typed Send reached the asking standalone and Space workers once each. The restricted launcher uses existing creation, private Space chat, history export and archive capabilities. No new capability or verification credit.
+Engine uses explicit Send only. Agent routing and quoted confirmations in the direction row remain offline until Pass 2. O, restricted `9ff32d0`: both workers received their own answer once. Hidden discovery recovered from throttling and found both follow-ups. The restricted launcher uses existing creation, private Space chat, history export and archive capabilities. No new capability or verification credit.
 
 **Tier 3 (O, simulated):** [Explicit local selection](puck-fallback.md) gates submissions. Signed-out history stays readable. Background readings remain separate. No additional Amp calls or live verification credit.
 

@@ -20,6 +20,8 @@ O, Dec 17: first live trial started seven minutes in. The CLI did not return a w
 
 ### Realistic project discovery - open
 
+O, `9ff32d0`: four decisions matched four source turns. Both answers matched one ID and the exact words only in the intended history. After interruption the receipt and reply appeared automatically. With the page closed, the helper recovered from a throttle and found both new questions. The installed helper still enabled routing on that build. Repeat with routing off on both helpers. The signed-out Studio preflight needs a simulated CLI login for the spare-port status check; the installed job must remain signed out.
+
 Compare independent Amp waits with Cue for both standalone and Space-created disposable workers doing real decision tasks in a real project. Exercise each visible and hidden without seeding asks. Check one record per decision, provisional text, ranking, stable opened wording and a distinct next question. Empty samples cannot pass.
 
 With routing off, use explicit Send. Match one message ID and exact words in the asking worker's history and none in the other histories. Verify automatic receipt and reply across restart. Reject stale and duplicate sends. Interrupt between dispatch and receipt. Simulate missing evidence separately: no resend on uncertainty, hold dependent corrections, require approval after Not Sent.
