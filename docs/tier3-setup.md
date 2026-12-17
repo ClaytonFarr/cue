@@ -4,8 +4,6 @@
 
 ## Original setup checks
 
-Lane P, Dec 16, 2026. Base `43d533d` on `cue-next`. Fresh build decision revision 5 supersedes the earlier onboarding hold for setup in Preferences. First independent slice: existing local Preferences, account controller and explicit Puck selection. No new installer or first-run flow. Four active hours including one reserved for independent review. Start 04:56 UTC. After two failed fixes or 45 minutes without evidence, compare the last pass, record the failed assumption and choose between two alternatives. Change approach or escalate at six active hours or two more failures. Exclude waiting.
-
 | Check before implementation | Positive proof | Negative control |
 | --- | --- | --- |
 | P1 Setup | Render Settings > Preferences with synthetic owner, Puck default, costs and login ownership visible before action. Check wide and narrow layouts. | No browser login, CLI probe or model call on open. No key entry. Do not claim setup changes today's ask handling or readings. |
@@ -13,15 +11,13 @@ Lane P, Dec 16, 2026. Base `43d533d` on `cue-next`. Fresh build decision revisio
 | P3 Claude Code | Explicitly check installed login, identify it, choose it and run one synthetic turn. | Missing, signed out, key, cloud, unknown or changed identity cannot release a prompt. Change the login between check and selection, before a turn and during SDK startup. No silent recovery onto another account. |
 | P4 Fallback | Choose Puck after failure and submit a fresh synthetic turn. Count destination calls. | Failure or disconnect never replays or switches. Block stale turns and owner changes. Restart on Puck, never auto-resume. |
 
-Use the existing offline model suites, signed synthetic fixtures, fake CLI and a browser fixture. No live checks or new permissions. Keep [prior trials and limits](tier3-signin.md) separate. No schema change. To roll back, return to `43d533d` with the helper stopped. Keep each profile in place.
-
 Independent plan review added these controls before the second slice. Show sanitized signed account labels only in local Preferences. Reorder and remove ChatGPT rows before acting. Reject missing IDs, positional selection and stale disconnect. Compare a lapsed discussion with Preferences and count Amp/Puck calls on plan errors. Require no SDK start on a changed Claude login and child-only retry and model fallback controls. Check 529 and 500 locally only if network isolation is available without additional permissions. Distinguish configuration from observed request counts. Explain linked billing and separate Puck readings before selection.
 
 **Dependencies.** Setup uses the reviewed local owner gate, per-owner ChatGPT store, pinned Codex path and installed Claude Code checks. No Tier 1 or 2 branch needed. App actions require verified current asks and delivery (Tier 1), safe typed and spoken intent routing (M8), per-ask context and character (M6), and a Puck adapter at the same turn boundary. M8 and M6 ambiguity failures remain blockers. Tool-free readings need separate refusal and billing proof. Keep existing readings. Do not reopen Amp access research. Live setup, attribution of charges, fallback and delivery remain unverified.
 
 ## Candidate `13f8ebf` - offline only
 
-Checks committed at `70cf4d1`, `396301c` and `0cfb20d` before their respective changes. Three initial failures, four additional contract failures and a generic error on mid-turn login loss preceded the corresponding fixes. Linux orb, Node 26.13.1 (repo pins 24), 15 active builder minutes to first evidence record. No rethink threshold reached. Independent Opus review passed the offline code and required restoring Clayton's open setup question. No live activity, installs, integration or profile migration.
+Checks committed at `70cf4d1`, `396301c` and `0cfb20d` before their respective changes. Three initial failures, four additional contract failures and a generic error on mid-turn login loss preceded the corresponding fixes. Linux orb, Node 26.13.1 (repo pins 24). Independent Opus review passed the offline code and required restoring Clayton's open setup question. No live activity, installs, integration or profile migration.
 
 | Check | Fixture result | Live result |
 | --- | --- | --- |
@@ -43,7 +39,7 @@ Reproduce with `pnpm exec tsx --test scripts/test-{model-accounts,model-setup,cl
 
 ## Background reading isolation - offline, Dec 16
 
-Lane P on setup tip `ebaa9be`, base `43d533d`. Initial checks `0a8462c` and `4f75629`. No product defect reproduced or product change made. One active builder hour budget. Independent review separate from the setup review above.
+Lane P on setup tip `ebaa9be`, base `43d533d`. Initial checks `0a8462c` and `4f75629`. No product defect reproduced or product change made.
 
 **Observed in simulation.** Six journeys passed: ChatGPT selected, active grant lost, disconnected, Claude Code selected, signed out in Claude Code, and Puck by default. Each used `localModels()` and `cueCatchUpNow()` together with the real producer, Puck asker, SQLite store and per-owner files. Each started a second Node process on the same profile, checked the Puck default, then explicitly recreated the synthetic scenario. The fixture does not test grant persistence. Claude Code owns its login. Cue has no Claude disconnect action.
 
@@ -63,5 +59,3 @@ node --import tsx --test scripts/test-{cue-producer,puck-ask,model-accounts}.ts
 ```
 
 The related suites passed 57 checks. **Limits:** synthetic owner, history, provider sessions, Puck replies, socket, HTTP responses and child processes. Worker delivery disabled. Cue requests Puck. The request does not establish who Amp bills (I). Actual Amp handling, tool use, live sign-in, UI and Studio remain unverified. No new Amp calls or capabilities.
-
-**Next:** keep the live gate closed. Future authorized app proof must cover the actual owner, sign-in, selection, login loss, a fresh explicit fallback, readings and billing separately. Do not repeat the closed provider trials.

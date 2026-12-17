@@ -12,12 +12,9 @@ Guidance for agents working in this repository. Start with the [README](README.m
 
 ## Working method
 
-- Before starting, define what success looks like: concrete criteria, and how each one will be checked.
-- Build checks that fail when the work is wrong or incomplete: tests, evaluations or review loops.
-- Before an open-ended fix, tuning or optimization, record the fallback or scope cut, a metric and a first limit of 1 to 2 active hours. Include time already spent. Keep any stricter stop rule. At expiry, stop if the numbers do not show clear progress. Never extend silently. Report **NEEDS YOU** with elapsed time, results and two or three options. Flag blockers immediately and keep independent work moving.
-- Audit the work before reporting it. Nothing counts as done until it has been checked, and say what could not be verified and why.
-- Run the checks yourself rather than leaving them to the person you work for.
-- The [fresh build](docs/fresh-build.md) targets `cue-next`. Fetch and rebase on the intended target before pushing. If the reviewed combination changes, repeat the affected checks and independent review before publishing. Keep `main`, the daily app and parked evidence separate.
+- Follow the [five passes](docs/fresh-build.md) and the Cue Space's fresh build plan. Use one builder and one work branch. Attempt the live journey within the first active hour of each pass or post **NEEDS YOU** naming the blocker.
+- Before an open-ended fix or tuning, name the baseline, measurable target, agreed fallback and a limit of 1 to 2 active hours including prior attempts. At the limit or the same failure twice, whichever comes first, take the fallback or post **NEEDS YOU** with results and options. No silent extensions.
+- Until the pass has recorded live proof, only fix it or take the agreed fallback. Independent review must block without that proof on the exact build. Fetch and rebase before pushing. If the build changes, renew proof and review. Get Clayton's specific approval for each reviewed pass before pushing or merging it to `main`. The [scheduled changelog](docs/changelog.md) exception covers only its own entry.
 
 ## Running and testing
 
@@ -26,9 +23,9 @@ Guidance for agents working in this repository. Start with the [README](README.m
   1. Confirm the checkout matches the candidate under review, then run `bash .agents/setup` and `amp orb services ensure`. After you change server code, run `amp orb service restart client-preview`. Don't start a one-off service or portal for it.
   2. Run `scripts/check-portal.sh` and require `OK`. It checks for HTTP 200 through Amp's public proxy with the owner's session and both `document` and `iframe` request headers. Check rendering and interaction separately in a browser.
   3. Share the exact URL `ensure` printed as a portal link, `[Preview](URL "amp-portal")`, and say it opens from the thread's Portal tab. Only the orb's owner (`$AMP_USER_ID`, the person who owns the thread) can open it, signed in to Amp.
-- `scripts/update-live-cue.sh` on this branch is a restricted trial launcher. Use it only for an authorized session on `origin/cue-next`. Do not restart the account service from a working checkout.
+- For a build pass Clayton has started, use only the committed restricted trial launcher on the exact candidate with isolated state and build-created targets. Check the [launcher gap](docs/fresh-build-backlog.md#trial-guard) first. On `main`, `scripts/update-live-cue.sh` updates live Cue. Never use the daily service for trials.
 - `pnpm dev` runs the client against your own Amp account on `127.0.0.1:4318`. Never expose its port: it acts with your Amp token.
 - The Mac app runs the helper only while it is open (`docs/intent-and-direction.md`, Lifecycle). Test app and helper changes with throwaway copies (`CUE_INSTANCE`, `pnpm test:mac-install`), never by quitting or replacing the copy someone uses every day.
 - On a Mac, don't search, scan or watch from `/` or `~`, and stay out of `~/Library/CloudStorage` and other cloud-synced folders: macOS then asks the user for access. Search known places instead: the repo and its worktrees, `~/.cue*` (live checkout, builds, state, logs), the voice venv (`voice/.venv`), `~/.cache/uv` and the speech models in `~/.cache/huggingface/hub`.
 - `shaper/` is unfinished work set aside: the app doesn't import or build it. Don't wire it back in without a decision.
-- After merge remove only your own disposable worktrees with `git worktree remove`. Never use `--force` over uncommitted changes. Preserve Studio worktrees and trial evidence.
+- After merge remove only your own disposable worktrees with `git worktree remove`. Never use `--force` over uncommitted changes. Preserve trial evidence and active Studio worktrees until Mac work ends, then follow Clayton's Mac cleanup rules.

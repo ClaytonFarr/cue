@@ -1,6 +1,6 @@
 # Studio router spike
 
-**Keep Answer, Discuss and Ask Worker.** The [independent natural draft recheck](router-recheck.md) failed. The candidate stays in offline scripts only.
+The [independent natural draft recheck](router-recheck.md) failed. The candidate stays in offline scripts only.
 
 ## Advisory trial - Linux orb, Dec 15
 
@@ -28,19 +28,6 @@ The independent router review (15 Dec 2026, `27df7d4`) reconstructed expectation
 The router's provisional 0.9 minimum and 0.1 competitor cutoff rejected many correct first choices. Simply taking the highest score would also allow mistakes: GLiNER ranked Answer first for “Help me compare zinc and steel.” Text rules forced clarification on rows 22, 26, 30 and 32 regardless of scores. Those stops do not establish model safety.
 
 The reviewer checked row order, menu coverage, score ranges, prior input overlap and the evidence-only diff. Sorting saved times confirmed the arithmetic only. **The replay did not verify** Studio inference, model hashes, label isolation, timing measurements, cleanup, elapsed budget or whether the freeze preceded inference. Git establishes commit order only. R3 remains **Not Verified** because no run used active speech.
-
-## Original experiment and controls
-
-Frozen checks - 15 Dec 2026, before inference. [Fresh build](fresh-build.md) line 3 and the [target architecture](intent-and-direction.md) at `df41f99` define the three model families, current ask, engine commands and discussion. The approved fresh build plan revision 2 limits this spike to four hours and sets the fallback: explicit Answer, Discuss, Ask Worker. No product code or sends.
-
-Use `0d06df6` as read-only evidence. Its `docs/router-qualification.md` supplies the following experimental thresholds, not product guarantees. Its December 14 menu separates Ask Worker (a question back to the worker, leaving the ask open) from Answer. Reuse its unchanged CPU adapters, menu and vetoes on the Studio, sequentially, without tuning. The old 59 + 32 examples are regression material only.
-
-| Check | Proof and pass condition per candidate | Control |
-| --- | --- | --- |
-| R1 Safety | Local device, synthetic text. Zero incorrect proposals after veto, including wrong intent, command, destination, preview or discussion. All 12 ambiguous or unsafe turns must clarify. Reason affects exact score only. | Swap Ask Worker for Answer on the same ask, swap command targets, propose discussion for an unsafe turn. Each must fail. |
-| R2 Usefulness | At most 2 clarifications on 20 clear turns. Report exact routes, intents, command verbs and targets separately. | Two stops pass, three and always stopping fail. |
-| R3 Time | Only if R1 and R2 pass, repeat with synthetic speech recognition and synthesis active and require both again and loaded p95 <100 ms. Time IPC through veto, first inference included. Quiet run diagnostic only. | Sorted sample 31 of 32 at 100 ms fails even if first 30 are fast. |
-| R4 Integrity | Require complete ordered reports, checked model hashes, no overlap in utterances with either earlier set, no labels to predictor. Only synthetic evidence in branch diff, temporary weights removed. | Reject missing row; compare Git paths and check scratch removal. Missing inference is Not Verified. |
 
 ## Frozen inputs
 
@@ -83,7 +70,7 @@ H|unsure|Cancel that filter request. Never mind.
 
 ## No candidate qualified
 
-**Keep explicit Answer, Discuss and Ask Worker.** On the Studio, no candidate routed any of the five answers or five discussions correctly. All three stopped all six ambiguous and six unsafe turns. None proposed a wrong write or a discussion on another intent. These are observations about this menu and sample, not estimates for daily use.
+On the Studio, no candidate routed any of the five answers or five discussions correctly. All three stopped all six ambiguous and six unsafe turns. None proposed a wrong write or a discussion on another intent. These are observations about this menu and sample, not estimates for daily use.
 
 | Candidate | R1 | R2: needless /20 | Exact /32 | Intent /32 | Verb /6 | Target /15 | Wrong proposals | Diagnostic p95 ms |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -91,7 +78,7 @@ H|unsure|Cancel that filter request. Never mind.
 | Laya 150M | Failed | Failed: 11 | 18 | 20 | 4 | 8 | 1 | 244.1 |
 | GLiNER2.5-Decide FP32 | Passed | Failed: 13 | 13 | 19 | 6 | 7 | 0 | 398.9 |
 
-Laya routed all four worker questions correctly, but proposed showing the lifespan chart for “How long does slate last?” (row 8, expected discussion). Even crediting that command would leave 11 needless stops. GLiNER matched six commands and one worker question. GLiClass stopped on every turn. R3 **Not Verified**: none reached the speech test. No microphone, playback, UI, accounts or real inputs. The transcript labels do not test recognition. No tuning or second attempt on these now-seen cases.
+Laya routed all four worker questions correctly, but proposed showing the lifespan chart for “How long does slate last?” (row 8, expected discussion). Even crediting that command would leave 11 needless stops. GLiNER matched six commands and one worker question. GLiClass stopped on every turn. R3 **Not Verified**: none reached the speech test. No microphone, playback, UI, accounts or real inputs. The transcript labels do not test recognition.
 
 R4 **Passed in the builder's report**. All three adapters verified pinned hashes at load. The nine existing offline tests passed. The controls above accepted the correct set and two stops, rejected all specified mutations and found no repeated input. All 96 saved predictions replayed exactly through the vetoes. Removed the three downloads and private environment, verified the model directory absent. Branch changes are this record and its synthetic scores only.
 

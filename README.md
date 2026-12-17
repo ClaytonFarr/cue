@@ -6,7 +6,7 @@
 
 ## Get Started
 
-**This is the `cue-next` development branch.** The installer below uses `main`. For this branch, start with the [fresh build status](docs/fresh-build.md) and [sample data](#sample-data-and-demo-states). The trial results do not establish readiness for daily use.
+**This development branch starts from `cue-next`.** The installer below uses `main`. For this branch, start with the [fresh build status](docs/fresh-build.md) and [sample data](#sample-data-and-demo-states). The trial results do not establish readiness for daily use.
 
 Cue currently runs on [Amp](https://ampcode.com/), so you need an Amp account (a free account should work). You can use Cue as a Mac app (preferred) or in a browser. The Mac app needs macOS 26.2 or later.
 

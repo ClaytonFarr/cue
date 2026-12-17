@@ -2,17 +2,24 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
+## Trial guard
+
+Required builder change before live use, not implemented in the rules reset:
+
+- Replace the worker and send quotas and per-attempt files in `server/trial.ts` with a generous runaway ceiling that pauses the pass on activity spikes. Keep read-only mode explicit, including on restart. Retain method checks and reject every target outside a trusted record of threads this build created. A valid ID or title alone does not prove origin. Include only trial-created Puck readings and discussions, with their existing separation on restart.
+- Pin `scripts/update-live-cue.sh` and `scripts/account-helper.mjs` to the exact work candidate and isolated trial state instead of old branch tips or a shared profile. Update trial configuration writers and `scripts/test-{trial,trial-launch,m5-readonly}.ts`. Prove ordinary sustained use, spike pause across overlapping helpers, and rejection before transport for wrong builds, unrelated IDs, read-only writes and unknown methods. Never bypass the guard to meet the first-hour check.
+
 ### Realistic project discovery - open
 
-- [ ] Revision 3 required realistic tasks that cause disposable workers in a real project to ask questions. Revision 4 omitted this check without a recorded decision. Compare Amp waits against Cue both in view and hidden. Verify provisional words, stable opened questions, ranking, exact delivery to one destination, automatic receipts, restart and replies. Use controlled faults for failed and uncertain delivery and held corrections. The three empty [M3 samples](m3.md), one hidden wait and separate delivery checks do not prove this journey. No live work authorized.
+Compare independent Amp waits with Cue for both standalone and Space-created disposable workers doing real decision tasks in a real project. Exercise each visible and hidden without seeding asks. Check one record per decision, provisional text, ranking, stable opened wording and a distinct next question. Empty samples cannot pass.
 
-### Clayton's checklist - deferred
+With routing off, use explicit Send. Match one message ID and exact words in the asking worker's history and none in the other histories. Verify automatic receipt and reply across restart. Reject stale and duplicate sends. Interrupt between dispatch and receipt. Simulate missing evidence separately: no resend on uncertainty, hold dependent corrections, require approval after Not Sent.
 
-Clayton moved the live typed and spoken M8 routing trial to his own tests and deferred F (owned worker with a contributor). G remains deferred too. The fixture and Studio notes below are historical prerequisites, not assignments. Stop inventory work. No sends, invitations, retries or reallocation. Of 40 M8 sends, 24 were charged including the uncertain attempt. The remaining 16 stay reserved: seven for Studio, three for independent controls and six for F.
+### Routing and device checks
 
-- [ ] M8 G - stop after two independent offline failures. On new asks only, check that clear typed and spoken decisions and worker questions route without needless clarification, and that a decision never starts a private discussion. Include misleading labels, earlier private advice and a question already answered in the ask. Require zero wrong actions, one clarification on uncertainty and at least half of clear cases correct on each path. O: `8fafb77` and `610cd16` each produced eight unnecessary clarifications and one wrong Discuss with simulated labels. [Quoted clarification](m8.md#quoted-delivery) does not count as a correct first route. Do not replay either set. No live permission.
-- [ ] M8: arrange a no-prompt start for the isolated Studio trial before testing speech. O: Dec 16, `c358960` with a status-only hook, `com.cue.app.trial`, CDHash `d5bd79ab13ee6ec818099956b464f7f0eb16c63d` only. Microphone authorized, notifications not determined. Normal startup requests notification access. Do not launch or assume authorization carries to another signature. Require independent review of any instrumented app and an offline control before live use. Confirm one trial window by process and identity, record only that window, select BlackHole in Voice Settings and use visible Dictate, Stop and Submit. Compare all seven [spoken rows](../scripts/m8-cases.json) in order against actual transcripts, receipts and independent histories. Check silence and interrupted partial speech cannot submit. Keep the reviewer's spoken discussion separate. No global input, desktop capture, injected text, browser substitute or permission change.
-- [ ] M8: identify an approved, owned, disposable Cue test worker with one actual contributor. O: Dec 16 search found no open matching fixture. Two archived workspace throwaways don't establish participation. D: [Amp Multiplayer](https://ampcode.com/docs/collaborate/multiplayer) enables prompts. Read access alone does not prove that. If no existing fixture qualifies, first review the scope with Clayton: one isolated synthetic billing worker, one consenting teammate he names, one test prompt and independent author check. Tagging can notify the person. Multiplayer on a private thread opens access to **the whole workspace**, including files, secrets and portals, even for the minimum five minutes. Don't enable it or invite anyone. Reserve one worker and six sends within the M8 builder limit. No real work or replacement Space.
+Use real typed and dictated asks for [routing](m8.md). Compare speech with the transcript and independent delivery evidence. Silence and interrupted partial speech cannot submit. Injected text is simulation. O: `c358960` had microphone permission for one signature only. Recheck the isolated app's permissions. Use only approved devices, including BlackHole where applicable.
+
+O: the earlier search found no suitable owned disposable worker with a contributor. D: [Amp Multiplayer](https://ampcode.com/docs/collaborate/multiplayer) on a private thread opens the workspace, including files, secrets and portals. Do not enable it or invite anyone without Clayton's approval. Read access alone does not prove participation.
 
 ### M8 local clarification rules
 
@@ -34,14 +41,7 @@ O (synthetic): The block extractor stops at the first line containing `<suggeste
 
 **Keep Puck.** O: [connected generation](model-jobs.md#connected-plugin-trial---dec-15) returned text. The CLI initializer lacked an inference handler. Reopen when Amp supports a host callable from Cue without an agent session, or confirms the workspace and client type, enables both parties and grants `amp.inference:run`. Verify changed inputs, tool isolation, observable writes and billing on that route.
 
-Keep Puck readings until J1 through J3 pass. This item does not authorize a probe.
-
-### Studio and routing holds - Dec 16
-
-- Keep `cue-next-t1` at its parked speaker-interruption evidence (`8cfdc12`). The [Studio fixture repair](voice-input-design.md#studio-trial-fixture---dec-16-2026) passed synthetic checks only. It does not close Tier 1.
-- Keep M6 `16011a0` and M8 `baa6e97` separate. O: ambiguous assent reached one disposable worker. The rollback repair does not establish safe routing. Require clarification without delivery and independent proof before enabling agent decisions.
-- M8 owns discussion recovery. O (re-review): provider-specific identifiers can lose the conversation after restart or provider changes. Restoring only the main store also loses that context. Require recovery of the discussion state and its links to the right asks before relying on restore.
-- Keep M7 `9492586` separate. The simulation does not prove that a Talk reply belongs to the submitted turn.
+Keep Puck readings until J1 through J3 pass.
 
 ### Earlier findings
 

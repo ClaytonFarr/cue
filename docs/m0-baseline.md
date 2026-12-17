@@ -1,6 +1,6 @@
 # M0 passed on `32dfda9`
 
-The builder and an independent Opus 5.5 reviewer passed all four [baseline checks](fresh-build.md#exit-checks-written-before-implementation) on `32dfda94f31d156da91eab1b0b34d8ffd19debce`. Discovery depended on the approved Puck fallback and direct wording. M1 still has to prove discovery without a model.
+The builder and an independent Opus 5.5 reviewer passed all four [baseline checks](fresh-build.md#spec-and-acceptance-checks) on `32dfda94f31d156da91eab1b0b34d8ffd19debce`. Discovery depended on the approved Puck fallback and direct wording.
 
 Sources (O, Dec 15, 2026): the live baseline and independent review runs, their private Chrome captures, Cue journals, external CLI history comparisons and test output. The base was `f2e4386`. Neither run seeded asks.
 
@@ -32,4 +32,4 @@ M1 check 2 needs an allowlisted source for the flag and an indirect question as 
 
 The reviewer reran 131 checks plus 38 sidebar and Puck reading checks. All 169 passed. No existing test changed. Type checks and the capability map passed. The map warned about existing CLI command drift. No unrestricted smoke ran.
 
-Build and review took about 50 active minutes combined before closeout. M0 used three worker slots, one Space and 17 of 40 sends including setup and readings. Both trial services and browsers stopped. The disposable Space and two active fixtures remain available for coordinated reuse. Keep identifiers private.
+Both trial services and browsers stopped.

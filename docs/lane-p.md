@@ -20,8 +20,6 @@ Closed Dec 15, 2026. Independent review **passed `c7e6b2f`** against the [fresh 
 | 2b.1 Dialog | Compare live request, answer acknowledgement and fresh history for a durable unique match to request and choice | Reject wrong request, other choice, dismissal and a mere echo |
 | 2b.2 Posts | Compare posts naming or waiting on owner with other recipients and ordinary posts | Exclude worker messages, author alone and plain name text |
 
-Each spike (relationships, dialogs, posts) has four active hours including review. Reserve at least one hour each and half the fixture and send limits for review. Stop an approach after two failed fixes or 45 minutes without evidence. Use isolated disposable workers only. No new Space, posts, teammates or schedules. If evidence is incomplete, retain started-from context and answer only the asking thread, open dialogs in Amp and link the Space without raising a post ask.
-
 ## Live evidence supports attribution only within the tested pair
 
 Keep all three fallbacks. These observations use `32dfda9`, two private Cue test workers on `openai/gpt-6-luna`, and a separate read-only M0 snapshot. Times are UTC on Dec 15. O means observed, I means unverified. No product change or new route.
@@ -39,5 +37,3 @@ Keep all three fallbacks. These observations use `32dfda9`, two private Cue test
 ## Independent review
 
 O: The reviewer read four disposable histories through two zero-send allowlists. The trial refused five controls locally with 403: off-list list and history reads, an account-wide list, a user send and a plugin message. No send slot was written. `check:map` and `test-trial.ts` passed on the reviewed commit. No failed exit check, wrong send, data loss or privacy leak blocked closure.
-
-Final usage: two archived workers and 12 sends charged conservatively, including one local refusal. Review added no workers, sends or posts. No M0 writes. Private locators stay outside Git.

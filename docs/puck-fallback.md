@@ -1,8 +1,6 @@
 # Tier 3 - offline Puck fallback
 
-Dec 16, 2026. Isolated candidate `0eceb22` on `66c9978`. Keep out of the M6/M7/M8 merge. One active hour maximum including setup. Target: six checks below, zero unselected Puck requests, crossed markers or worker appends. If blocked, preserve the failing check and leave fallback unverified. No changes to routing decisions or the [Amp access findings](model-jobs.md).
-
-Local ask submission requires an explicit choice. Choosing Puck authorizes Amp billing and the current ask's discussion, including prior provider turns. Selection itself does not submit the draft. Losing a login leaves local history readable using the saved identity. Actions still require a verified identity. Existing profiles without a saved choice must choose an agent too. Background readings always use Puck and Amp billing. Settings explains this separate path. Confirm the reading policy with Clayton before live use.
+Local ask submission requires an explicit choice. Choosing Puck authorizes Amp billing and the current ask's discussion, including prior provider turns. Selection itself does not submit the draft. Losing a login leaves local history readable using the saved identity. Actions still require a verified identity. Existing profiles without a saved choice must choose an agent too. Background readings always use Puck and Amp billing. Settings explains this separate path.
 
 ## Six checks passed with simulated providers
 
@@ -19,7 +17,7 @@ On `0eceb22`, 438/438 passed at the repository root with a clean environment, No
 
 The independent reviewer passed 422/422 in a separate run including 15 rollback checks. Reverting the three server files caused all three new controls to fail. Restoring them passed. The browser journey above is the builder's observation only. The fixture used built Cue, loopback HTTP, synthetic accounts and asks, mocked unrelated shell data and simulated external transports. At 810 pixels tall the composer covered the Next button's click point after multiple replies. The cancellation check used a taller viewport.
 
-O: the tests intercept Puck at the socket and HTTP boundaries and Codex at its discussion method. No live sends, billing, Studio, model quality or remote cancellation verified. Amp's unpublished routes remain unchanged. G remains failed.
+O: the tests intercept Puck at the socket and HTTP boundaries and Codex at its discussion method. No live sends, billing, Studio, model quality or remote cancellation verified. Amp's unpublished routes remain unchanged.
 
 ## Next stays above the reply box
 

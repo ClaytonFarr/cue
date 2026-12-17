@@ -67,8 +67,8 @@ The builder ran all 13 checks on `55608d4` with the evidence files added. For th
 - **Extra reads hit Amp's rate limit.** Each check re-reads every flagged reply even inside the reading cooldown, and in a trial it also exports each worker. Two catch-ups and one answer check failed with `rate-limit-exceeded`.
 - **The reading drops a stated deadline.** The banner reply says the order is due December 16, 2026, but no reading saved a due date (inherited Puck reading).
 - **Home showed "Couldn't check your work for anything new"** after a successful reading, when only the answer check had failed. The cause was not traced.
-- **`main`'s updater still drops `--trial`.** `cue-next` refuses this now. `main` stays unchanged until release.
+- **`main`'s updater still drops `--trial`.** `cue-next` refuses this now.
 
-## Review usage
+## Trial cleanup
 
-The reviewer reused three build fixtures and added one worker. Six sends covered one setup, four background readings (one failed on the rate limit) and one answer. The builder used four workers and 14 sends. Together they used 5 of 12 workers and 20 of 40 sends. All five disposable workers and all background readings were archived at closeout.
+All five disposable workers and all background readings were archived at closeout.

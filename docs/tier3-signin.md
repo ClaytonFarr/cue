@@ -2,7 +2,7 @@
 
 ## Current decision and proof
 
-**The isolated provider trial passed. No further runs.** Clayton reported these two separately consented Studio results. Each required exactly one synthetic Friday proposal and a fresh random label returned by the tool, absent from the prompt. Neither sent work to a worker.
+**The isolated provider trial passed.** Clayton reported these two separately consented Studio results. Each required exactly one synthetic Friday proposal and a fresh random label returned by the tool, absent from the prompt. Neither sent work to a worker.
 
 | Live revision | What passed | End of access |
 | --- | --- | --- |
@@ -15,7 +15,7 @@
 
 **Account UI observation.** ChatGPT Settings showed two identity-only Cue entries. Disconnect did not work for either. This observation does not independently establish remote registration state or removal. Zero local grants and acknowledged revocation do not establish remote grant state, provider retention or sign-out.
 
-The Codex adapter did not change between these revisions. The Claude proof does not repeat the Codex test. No usage attribution, charge, provider-side token invalidation or reliability claim follows from either run. The trials do not verify setup, account selection, Puck fallback or readings end to end in the app. Those remain Tier 3 work. M8 still needs typed and spoken routing and delivery proof.
+The Codex adapter did not change between these revisions. The Claude proof does not repeat the Codex test. No usage attribution, charge, provider-side token invalidation or reliability claim follows from either run. The trials do not verify setup, account selection, Puck fallback or readings end to end in the app. M8 still needs typed and spoken routing and delivery proof.
 
 Choose a signed-in ChatGPT account through Codex, the local Claude Code login or Amp/Puck. Opening Preferences does not start login or probe Claude Code. Cue restores the owner's saved selection on restart. Switching invalidates pending turns and keeps this ask's discussion. The new agent can receive that history on the next submission. A lost login blocks submission until access returns or the user chooses another agent. Disconnecting ChatGPT removes its local grant even if remote revocation is unconfirmed. No API keys, automatic switch or replay.
 
@@ -81,7 +81,7 @@ The [local setup slice](tier3-setup.md) explains sign-in in Preferences. Cue use
 
 ## Agent adapter checks
 
-Four active hours for each provider. Change plan at six. Exit requires independent review, a synthetic tool round, an isolated second profile, disconnect and no fallback request. Simulations alone do not pass the live gate. The discussion controller keeps at most four exchanges in memory, tied to one owner, session, question and revision. It can hold one draft. It cannot address or send a message. Account selection, source verification and delivery remain outside model control.
+Account selection, source verification and delivery remain outside model control.
 
 **ChatGPT.** Both initial sign-in and renewal attempt to revoke an issued refresh token if validation or storage fails. A failed acknowledgement is not proof of revocation. Disconnect can target an inactive account after restart. The five-minute deadline spans tool rounds. Signed fixtures cover invalid identity and scope, a SQLite write failure, and a tool returning at 299,999 versus 300,000 ms.
 
@@ -101,7 +101,7 @@ The [Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview#get-started) 
 
 The original spike kept Puck because it did not establish direct sign-in. Independent review of `5b55543` found no blocker to that decision. The checks and planned tests below describe that earlier baseline only.
 
-Checks before trial, Dec 15, 2026. Base `cue-next` at `df41f99`. Sources: approved fresh build plan revision 2 (direct sign-in spike), [Tier 3 and change rules](fresh-build.md), [agent and fallback](intent-and-direction.md#target-architecture-decided-2026-12-11-not-built), lines 186 and 193 to 194. Four hours maximum. Synthetic data only. Checks committed first at `7d4cbd8`.
+Checks before trial, Dec 15, 2026. Base `cue-next` at `df41f99`. Checks committed first at `7d4cbd8`.
 
 | Check | Required proof | Reject |
 | --- | --- | --- |
@@ -110,7 +110,7 @@ Checks before trial, Dec 15, 2026. Base `cue-next` at `df41f99`. Sources: approv
 | S3 Agent | Live in A: use the supported plan route for a synthetic turn that calls a single inert lookup for item pine. Return a fresh random label only through the tool result. Require the same label in the reply. | Text alone, wrong argument, extra actions, other provider or an API bill. |
 | S4 Disconnect | Disconnect A. Verify local erasure and zero outgoing requests or tool calls from either profile on a new turn, including after restart. Report remote revocation separately. | Cached session reuse, credential substitution or claiming remote success without confirmation. |
 
-Stop before sign-in if eligibility is unresolved. Keep Puck unless all checks pass. Reopen only with evidence for the missing gate. No product changes.
+Stop before sign-in if eligibility is unresolved.
 
 ## Evidence for independent review - Dec 15 UTC
 
