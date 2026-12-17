@@ -2,6 +2,17 @@
 
 See also the [five Lane P findings](lane-p-backlog.md) and [three fallback decisions](lane-p.md).
 
+## Home follow-up after Routing, before Stage 3
+
+Decided Dec 17: make this a separate change after Routing merges. Clayton must approve its merge. Keep only Needs You and Done on Home. Fold Finished since you looked into Done without losing access to any results.
+
+O, read-only incident investigation on `595c059`: a stale Dec 10 ask showed a pending preview like a discussion message, then refused Send before dispatch. The preview vanished. The draft survived, but the error pointed to a nonexistent receipt. Zero deliveries, duplicates or queued sends. Why settlement missed the ask is unproven. A separate missing history record blocked Discussion. This was not an agent routing failure. Leave the real card alone. Reproduce with disposable data.
+
+- Backfill missing `cue_history` safely for legacy asks or allow Discussion to verify them without that row. Preserve source and ownership checks.
+- Keep refused text visible. Explain the reason and the next step. Make Try Again show a useful result or remove it. Refresh alone cannot repair the history or resend the draft.
+- Settle or flag asks when evidence shows the source has moved on. Do not present a stale decision as ready to send.
+- Always name the recipient beside Send, including while the box contains text.
+
 ## Trial guard
 
 Before starting the helper, use `--prior` to create one signed worker and confirm it has finished asking via `--history`. It must be visible in Work but absent from decisions. After `--start`, finish `--collect` before creating another fixture. The creation lock protects against unknown results.
