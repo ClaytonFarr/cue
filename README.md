@@ -8,9 +8,7 @@
 - **Two ideas mattered most: queuing and focus.** Separating when work is done from when it's shown to me made the firehose manageable. Taking one thing at a time, with everything I needed in one place and room to dig in or talk it through, made each call easier. The Key Elements below build on both.
 - **The real gap is** ***distillation***. Turning a pile of agent work into either a *decision* I need to make or a *report* that it's done. That likely belongs with the agent that did the work rather than a separate layer, and I'd rather see platforms build it in.
 - **Voice only works if it's effectively free.** You need to blab as much as you want without watching a meter. Hosted real-time voice bills by the minute. Running speech locally costs nothing, so you use it freely.
-- **Much of what I was building, the platforms will/should absorb.** Reading thread history, polling, rate limits, delivering each answer exactly once: I was mostly rebuilding what Amp and others already have or soon will. That's not the best use of our time, especially when decent agent instructions already get you about 80% of the way there.
-
-**Try it today:** [Coordinator instructions](docs/coordinator-instructions.md) are the instructions I use with Amp's Puck, cleaned up for anyone to copy. They cover protecting your attention, writing updates you can scan, and behaving well on voice calls. Paste them into Puck's instructions, or any coordinator's, and adjust to taste.
+- **Much of what I was building, the platforms will/should absorb.** Reading thread history, polling, rate limits, delivering each answer exactly once: I was mostly rebuilding what Amp and others already have or soon will. That's not the best use of our time, especially when decent agent instructions already get you about 80% of the way there: [Coordinator instructions](docs/coordinator-instructions.md).
 
 ## What might be useful to you
 
