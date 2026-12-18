@@ -1,6 +1,6 @@
 # Coordinator instructions
 
-Instructions for an AI coordinator: the agent you talk to while other agents do your work. Paste the block below into your coordinator's instructions, such as Puck's in Amp settings, and adjust to taste. They put Cue's [Key Elements](../README.md#key-elements) into practice without Cue.
+Instructions for an AI coordinator: the agent you talk to while other agents do your work. Paste the block below into your coordinator's instructions, such as Puck's in Amp settings, and adjust to taste. They put Cue's [Key Elements](../README.md#key-elements) into practice.
 
 ```markdown
 ## Directing attention
