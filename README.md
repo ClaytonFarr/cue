@@ -1,12 +1,30 @@
 # Cue - a personal coordinator for AI work
 
-> **A work in progress.** Cue is how I'm currently using Amp to dogfood the right UX shape for an AI tool that works **first** as a personal coordinator and *second* as a work browser. It uses Amp's features, but it isn't currently a one-to-one copy of Amp's client app. Expect rough edges as the experience and ideas take shape.
+> **Parked.** Cue was an experiment in how to better work with the output of many AI workstreams without drowning in it. I built it as an Amp client, and have stopped working on this version. It did get me what I needed: a clearer picture of what that tool should do, and a sense of which parts are worth building yourself.
+
+## What I took from it
+
+- **Funneling work through one coordinator fixes hunting, but creates a firehose.** Every item makes you reorient: What is this? What happened last? What's needed from me?
+- **Two ideas mattered most: queuing and focus.** Separating when work is done from when it's shown to me made the firehose manageable. Taking one thing at a time, with everything I needed in one place and room to dig in or talk it through, made each call easier. The Key Elements below build on both.
+- **The real gap is** ***distillation***. Turning a pile of agent work into either a *decision* I need to make or a *report* that it's done. That likely belongs with the agent that did the work rather than a separate layer, and I'd rather see platforms build it in.
+- **Voice only works if it's effectively free.** You need to blab as much as you want without watching a meter. Hosted real-time voice bills by the minute. Running speech locally costs nothing, so you use it freely.
+- **Much of what I was building, the platforms will/should absorb.** Reading thread history, polling, rate limits, delivering each answer exactly once: I was mostly rebuilding what Amp and others already have or soon will. That's not the best use of our time, especially when decent agent instructions already get you about 80% of the way there.
+
+**Try it today:** [Coordinator instructions](docs/coordinator-instructions.md) are the instructions I use with Amp's Puck, cleaned up for anyone to copy. They cover protecting your attention, writing updates you can scan, and behaving well on voice calls. Paste them into Puck's instructions, or any coordinator's, and adjust to taste.
+
+## What might be useful to you
+
+- **The coordinator instructions** above, and the Key Elements below that they put into practice.
+- **Local voice:** Parakeet for speech-to-text and Kokoro for speech.
+- **Engine,** if you're building your own Amp client: finding questions across threads, sending each answer exactly once, surviving restarts. Use it as reference code, not a dependency.
+
+## Where it was headed
+
+`main` works as is. Next up would have been routing answers to the right agent (nearly done, on its own branch), proof and one-tap actions on each item, your own model subscriptions, voice onboarding, and Chat, Focus and Away modes.
 
 <img width="600" alt="image" src="https://github.com/user-attachments/assets/622c7412-23d3-4704-8fe2-d8a9effcc817" />
 
 ## Get Started
-
-**This development branch starts from `cue-next`.** The installer below uses `main`. For this branch, start with the [fresh build status](docs/fresh-build.md) and [sample data](#sample-data-and-demo-states). The trial results do not establish readiness for daily use.
 
 Cue currently runs on [Amp](https://ampcode.com/), so you need an Amp account (a free account should work). You can use Cue as a Mac app (preferred) or in a browser. The Mac app needs macOS 26.2 or later.
 
@@ -142,7 +160,7 @@ The install line in [Get Started](#get-started) checks what Cue needs and gets w
 
 Then it downloads Cue into `~/.cue/live`, builds the app, opens it and ends with a summary. Cue is `Cue.app` in `~/Applications` (in your home folder, not the main `/Applications`); Spotlight finds it. It runs a small local service while it is open and stops it when you quit, so you can close Terminal.
 
-**Voice.** On Cue Next, setup uses `uv` on Apple Silicon to install the voice software and any missing speech models (about 2.8 GB). If you already have voice models but haven't run the new setup, choose **Settings > Voice > Set Up Voice** once. Setup checks cached models offline before downloading. If setup fails, you can still type. Retry in Settings > Voice. Calls and dictation do not install missing models. Talk on Home uses Puck and Amp billing, regardless of your agent choice for asks. The `main` installer above still downloads models on first use.
+**Voice.** When `uv` is installed, setup uses it on Apple Silicon to install the voice software and any missing speech models (about 2.8 GB). The installer runs this setup. If you installed Cue before voice setup existed, choose **Settings > Voice > Set Up Voice** once. Setup checks cached models offline before downloading. If setup fails, you can still type. Retry in Settings > Voice. Calls and dictation do not install missing models. Talk on Home uses Puck and Amp billing, regardless of your agent choice for asks.
 
 **Sign in.** Cue uses the Amp CLI's sign-in. If the sign-in later lapses, Cue shows Sign In with Amp: it opens Amp in your browser, and Cue continues by itself once you confirm. `amp login` in Terminal does the same. After you sign in to Amp as someone else, quit and reopen Cue.
 
@@ -200,7 +218,7 @@ rm -rf ~/Library/WebKit/com.cue.app ~/Library/Caches/com.cue.app ~/Library/HTTPS
 rm -rf ~/.cue/live/voice/.venv ~/.cache/huggingface/hub/models--mlx-community--parakeet-tdt-0.6b-v3 ~/.cache/huggingface/hub/models--mlx-community--Kokoro-82M-bf16 ~/.cache/huggingface/xet
 ```
 
-Then open Cue Next and run setup in Settings > Voice before Talk. The `tccutil` line works only while Cue is installed. The models are about 2.8 GB to download again. `~/.cache/huggingface/xet` is a download cache that other Hugging Face tools on the Mac share; they download again too.
+Then open Cue and run setup in Settings > Voice before Talk. The `tccutil` line works only while Cue is installed. The models are about 2.8 GB to download again. `~/.cache/huggingface/xet` is a download cache that other Hugging Face tools on the Mac share; they download again too.
 
 ### Sample Data and Demo States
 

@@ -2,6 +2,8 @@
 
 Guidance for agents working in this repository. Start with the [README](README.md) and [docs](docs/README.md).
 
+Cue is parked: no active development. Don't start new build passes, trials or live updates without Clayton's decision.
+
 ## Docs
 
 - `docs/` holds the decisions, what Amp exposes and how the client calls it. When a decision changes or a finding is confirmed, update the matching doc in the same change. Mark decided, leaning and open items as such.
